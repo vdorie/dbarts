@@ -273,14 +273,15 @@ sbcDiscreteSelfCheck <- function(
 # --- the negative-binomial shape -------------------------------------------
 
 # The shape's prior, transcribed from src/bartcore/model.hpp (NBShapePrior):
-# inverse gamma(0.4, 0.3), cut at a million. Its distribution function, from that
-# of 1 / r, a gamma, and its inverse.
+# inverse gamma(0.4, 0.3), cut at 1e15. Its distribution function, from that of
+# 1 / r, a gamma, and its inverse.
+sbcLargestShape <- 1e15
 sbcShapeCdf <- function(shape) {
   pgamma(0.3 / shape, 0.4, lower.tail = FALSE) /
-    pgamma(0.3 / 1e6, 0.4, lower.tail = FALSE)
+    pgamma(0.3 / sbcLargestShape, 0.4, lower.tail = FALSE)
 }
 sbcShapeQuantile <- function(p) {
-  p <- p * pgamma(0.3 / 1e6, 0.4, lower.tail = FALSE)
+  p <- p * pgamma(0.3 / sbcLargestShape, 0.4, lower.tail = FALSE)
   0.3 / qgamma(p, 0.4, lower.tail = FALSE)
 }
 

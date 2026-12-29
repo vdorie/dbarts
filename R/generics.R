@@ -3645,7 +3645,9 @@ multinomialCountPpdFromProbs <- function(
     n.draws <- length(split) %/% (nObs * K)
     flat <- split
     dim(flat) <- c(n.draws * nObs, K)
-    remaining <- rep(as.integer(trials), each = n.draws)
+    fitsInteger <- all(trials <= .Machine$integer.max, na.rm = TRUE)
+    trials <- if (fitsInteger) as.integer(trials) else as.double(trials)
+    remaining <- rep(trials, each = n.draws)
     noTrials <- if (drawZero) which(!is.na(remaining) & remaining == 0L)
     remaining[noTrials] <- 1L
     probabilityLeft <- rowSums(flat)

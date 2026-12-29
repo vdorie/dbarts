@@ -43,7 +43,7 @@ and the observed proportion minus it, while its predictive draws stay counts.
 | family | values taken | read as | a 0 |
 |---|---|---|---|
 | gaussian, Student-t, heteroscedastic | finite, non-negative | precision: noise variance sigma^2 / w | out of the likelihood, in the design |
-| logistic, hazard.logistic | positive integers up to 1e6 | copies: Polya-Gamma shape w | refused, after a warning that it stays in the fit |
+| logistic, hazard.logistic | positive integers up to 1e6 (no limit since dec-B1128) | copies: Polya-Gamma shape w | refused, after a warning that it stays in the fit |
 | probit, ordinal, nbinom, hazard and hazard.probit | 0 and 1 | the active-row mask | out of the likelihood, in the design |
 | multinomial | all ones | refused otherwise | refused |
 | aft, hurdle.lognormal | none | refused | refused |
@@ -115,8 +115,8 @@ is whether the likelihood to the power w keeps a one-draw form (dec-B563).
 
 On the Polya-Gamma families nothing about the latent changes but its shape, exactly as logistic's counts
 already work ([weighted-logistic.md](weighted-logistic.md)); nbinom's shape step and multinomial's softmax
-margins read the likelihood and take the power. Drawn as unit draws, as when this was decided, a sweep at the cap of
-dec-B202 is long: about 160 ns per unit draw, 0.16 s a sweep for one row of a million and 16 s for 100 such rows, and
+margins read the likelihood and take the power. Drawn as unit draws, as when this was decided, a sweep at the cap that
+dec-B202 set and dec-B1128 lifted is long: about 160 ns per unit draw, 0.16 s a sweep for one row of a million and 16 s for 100 such rows, and
 5.2 s a sweep for 100 multinomial rows of 100,000 trials over three categories. Many rows of large shape now take a
 faster draw ([approximate-draws.md](approximate-draws.md)). Real w there waits on a real-shape draw, dated after
 1.0-0 on 2026-08-28 and now inside the approximate-draw research (dec-B567). hurdle.lognormal's weights stay
@@ -320,8 +320,8 @@ and the predictive and log-likelihood code reads n.
     a defect on main, filed apart from this note; the binomial slice reads the corrected rule. Alternative: one
     loss per row, which weights a row of one trial like a row of a thousand.
 13. Refused by name: successes or failures negative, not whole, or missing outside na.action's handling;
-    failures written so that k exceeds n is a negative failure count; trials above dec-B202's cap of one
-    million, frequency weight included. A row of 0 trials is taken as dec-B133 takes a multinomial zero-trial
+    failures written so that k exceeds n is a negative failure count. (Trials above a million too, until
+    dec-B1128.) A row of 0 trials is taken as dec-B133 takes a multinomial zero-trial
     row: out of the likelihood under the row mask, with its warning; its pointwise log-likelihood 0 in every
     draw, not a zero weight's NaN; its predictive draw 0, Binomial(0, p), as a zero-trial multinomial row draws
     zeros (dec-B177); its residual -p, its observed proportion read as 0, glm's response residual at a
@@ -381,7 +381,7 @@ that runs today except the count families' training predictive draws (dec-B566).
 
 1. Engine, gaussian-type: the reading flag and per-row count, sigma's df, the variance leaf, Student-t; C++ tests against the expanded data and the w = 1 identity. About 250 lines, 250 of tests.
 2. Engine, Polya-Gamma: nbinom's and multinomial's shapes times w, the shape step and softmax margins under the
-   power, the cap on the product. About 150 lines, 200 of tests.
+   power, the cap on the product (since lifted, dec-B1128). About 150 lines, 200 of tests.
 3. R and bridge: weights.type, the model record, the refusals, sigest and the read-off quantities, the
    log-likelihood, the predictive draws of dec-B565 and dec-B566, help and NEWS. About 500 lines, 400 of tests.
 4. Binomial: the cbind and two-column parse, family routing and the "auto" message, the counts slot and

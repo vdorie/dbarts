@@ -1809,7 +1809,7 @@ public:
   /// an O(n) pass. The trees carry over, fitted to the previous counts; the
   /// next sweep forms every per-forest response against the new ones. Every
   /// row is marked.
-  bool setCounts(const int* counts, const int* trials) {
+  bool setCounts(const int* counts, const double* trials) {
     if (!supportsCountsMutation()) return false;
     response_->markEveryRow();
     combiner_->setCounts(counts, trials);
@@ -2700,8 +2700,8 @@ public:
   }
 
   /// Arms or disarms the refresh poll. It is armed only around the sweep's
-  /// own Polya-Gamma draws, which Chain::run catches the stop of: the same
-  /// draws reached from a host hook's setResponse or setWeights mid-run have
+  /// own Polya-Gamma draws, whose stop ends run() or growForestFromRoot(): the
+  /// same draws reached from a host hook's setResponse or setWeights mid-run have
   /// no catch between them and the host's frames, and must not throw.
   void armRefreshCancel(bool armed) {
     const std::function<bool()>* cancel = armed ? cancel_ : nullptr;
@@ -2715,15 +2715,15 @@ public:
   /// leaf's U'WU cache dropped where the draw moves the weights it is stated
   /// against. The fits are formed only for a family that holds latents; one
   /// that holds none draws nothing here (the multinomial draws its own inside
-  /// the tree loop). polled arms the run's cancel for the draw alone. A
-  /// completed draw clears the response's marksSet(), so what the sweep
-  /// itself marked does not read as a change at the next sweep's start.
-  void drawAugmentation(bool polled) {
+  /// the tree loop). The call's cancel is armed for the draw alone. A completed
+  /// draw clears the response's marksSet(), so what the sweep itself marked does
+  /// not read as a change at the next sweep's start.
+  void drawAugmentation() {
     if (response_->latents() != nullptr) {
       const double* fits = combinedFits();
-      if (polled) armRefreshCancel(true);
+      armRefreshCancel(true);
       response_->refreshLatents(rng_, fits, sigma_);
-      if (polled) armRefreshCancel(false);
+      armRefreshCancel(false);
     }
     if constexpr (L::hasVectorParams)
       if (workingWeightsVaryPerSweep())
@@ -2933,7 +2933,7 @@ public:
       // fit values drawn before it, exact only for an outer step that
       // conditions on them
       try {
-        drawAugmentation(true);
+        drawAugmentation();
       } catch (...) {
         if (rescaled) undoCollapsedRescale();
         // what this sweep marked is no change between sweeps
@@ -3994,11 +3994,11 @@ public:
   /// against the tree's residual. Constant leaf only (the scan's marginal);
   /// vector leaves are refused on the R surface and no-op here.
   ///
-  /// shouldCancel, if set, is polled between two trees and inside a constrained
-  /// leaf's order count, and an answer of true leaves as Interrupted. An
-  /// exception part way leaves a tree it finds being grown a single leaf
-  /// (settleAfterAllocationFailure); the sweep check's, and a stop between two
-  /// trees, find none and leave every tree as it stands.
+  /// shouldCancel, if set, is polled between two trees, inside a constrained
+  /// leaf's order count and inside a Polya-Gamma draw, and an answer of true
+  /// leaves as Interrupted. An exception part way leaves a tree it finds being
+  /// grown a single leaf (settleAfterAllocationFailure); the sweep check's, and a
+  /// stop outside of a tree, find none and leave every tree as it stands.
   void growForestFromRoot(
       size_t numSweeps, size_t chainIndex = 0,
       const std::function<bool()>* shouldCancel = nullptr) {
@@ -4031,10 +4031,9 @@ public:
 
       for (size_t sweep = 0; sweep < numSweeps; ++sweep) {
         // the sweep's own order: the latents first, against the fits the
-        // grown trees start from, then the working pointers. The draw arms no
-        // cancel: a grow sweep is no run's sweep, even inside a run's hook
+        // grown trees start from, then the working pointers
         markRowsAfterChange();
-        drawAugmentation(false);
+        drawAugmentation();
         double* y = response_->workingResponse();
         const double* weights = response_->workingWeights();
 
@@ -4056,7 +4055,9 @@ public:
           const double* forestY = y;
           const double* forestWeights = treeWeights;
           if (combiner_) {
+            armRefreshCancel(true);
             combiner_->drawForestGlue(f, rng_, forests_);
+            armRefreshCancel(false);
             ForestResponse fr = combiner_->formForestResponse(f, forests_, y,
                                                               treeWeights);
             forestY = fr.response;
@@ -6255,12 +6256,12 @@ public:
     }
     // an NB sampler needs its omega latents (in latents); a state from
     // another family carries none and cannot continue. The shape is judged
-    // only where this sampler draws it and the state holds one - positive,
-    // finite and no larger than maximumCount, as a held one is - and absent
-    // leaves the sampler's own.
+    // only where this sampler draws it and the state holds one - positive and
+    // no larger than its prior's end, as a held one is - and absent leaves the
+    // sampler's own.
     if (facts_->carriesShape && state.latents.size() != n) return false;
     if (response_->drawsShape() && !std::isnan(state.shape) &&
-        !(state.shape > 0.0 && state.shape <= maximumCount))
+        !(state.shape > 0.0 && state.shape <= NBShapePrior::largest))
       return false;
     if (forests_[0].useDart && !state.dartLogWeights.empty() &&
         state.dartLogWeights.size() != data_.numPredictors)

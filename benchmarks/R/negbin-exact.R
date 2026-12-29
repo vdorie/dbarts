@@ -11,17 +11,17 @@
 # transform, so m ~ N(c, tau^2) a priori, tau = A / (k sqrt(numTrees)). The
 # negative-binomial likelihood is CLOSED FORM in (m, r) - the Polya-Gamma
 # augmentation omega integrates out: over rows of count w_i,
-#   sum w_i [lgamma(y_i + r) - lgamma(r) - lgamma(y_i + 1) + y_i (m + o_i)
-#     + r log r - (y_i + r) log(r + exp(m + o_i))],
+#   sum w_i [sum_{j < y_i} log(1 + j / r) - lgamma(y_i + 1) + y_i (m + o_i)
+#     - (y_i + r) log(1 + exp(m + o_i) / r)],
 # so the reference is omega-FREE. It integrates over m on a grid centered on
-# c and, where r is drawn, over 400 log-spaced values of r. Agreement therefore
+# c and, where r is drawn, over 800 log-spaced values of r. Agreement therefore
 # validates the PG mean augmentation, the r step given the means, AND their
 # composition into the sweep (an invalid scan shifts the stationary
 # distribution, which this gate can see).
 #
 # Two details keep the target the sampler's ACTUAL posterior:
 #   - r's prior is the shipped one (NBShapePrior), inverse gamma(0.4, 0.3) cut at
-#     a million;
+#     1e15;
 #   - each structure's posterior weight is its tree prior TIMES its computed
 #     marginal, renormalized over the two structures. The two cells share r, so
 #     under the split they are conditionally independent given r: a per-r sum
@@ -77,12 +77,12 @@ power <- 2.0
 base <- 0.95
 shapeConcentration <- 0.4 # NBShapePrior
 shapeScale <- 0.3
-largestShape <- 1e6
+largestShape <- 1e15
 
 # the values of r the reference sums over: cells even in log r, each taking the
 # prior's mass between its edges, that of 1 / r under a gamma; the
 # prior holds next to nothing under 1e-3
-numShapes <- 400L
+numShapes <- 800L
 shapeEdges <- exp(seq(
   log(1e-3),
   log(largestShape),
@@ -169,12 +169,10 @@ exactArm <- function(arm, shift = shiftOf(arm)) {
       eta <- mGrid + arm$offset[i]
       loglik <- loglik +
         arm$weights[i] *
-          (lgamma(arm$y[i] + r) -
-            lgamma(r) -
+          (sum(log1p((seq_len(arm$y[i]) - 1) / r)) -
             lgamma(arm$y[i] + 1) +
-            arm$y[i] * eta +
-            r * log(r) -
-            (arm$y[i] + r) * log(r + exp(eta)))
+            arm$y[i] * eta -
+            (arm$y[i] + r) * log1p(exp(eta) / r))
     }
     mass <- wM * exp(loglik)
     c(sum(mass), sum(mass * exp(mGrid)))

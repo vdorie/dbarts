@@ -100,8 +100,8 @@
       for shape \eqn{r}. A larger shape is closer to Poisson; \eqn{r} is
       \code{size} in \code{rnbinom} and \code{theta} in MASS and mgcv.
       \code{NULL} estimates it, under the default prior of brms, an inverse
-      gamma with shape 0.4 and scale 0.3, cut at \eqn{10^6}{1e6}: half of it
-      lies below 2.1, and 90 percent between 0.18 and 640. A positive number
+      gamma with shape 0.4 and scale 0.3, cut at \eqn{10^{15}}{1e15}: half of it
+      lies below 2.1, and 90 percent between 0.18 and 720. A positive number
       holds it there. The trees can take up some
       of the extra spread in the counts, so an estimated shape tends to be
       somewhat too large; predictions of new counts are not affected.
@@ -116,7 +116,8 @@
       for most counts, but for counts close to Poisson about 10 seconds at a
       mean of 30 and about 2 minutes at a mean of 300, and such a fit needs
       more draws.
-      A fixed shape above \eqn{10^6}{1e6} is refused, as a count above it is.
+      A fixed shape above \eqn{10^{15}}{1e15} is refused: past it the counts
+      are lost to rounding.
     }
     \item{\code{aft(sigma = NULL)}}{
       Accelerated failure time (log-normal) survival. The log-time

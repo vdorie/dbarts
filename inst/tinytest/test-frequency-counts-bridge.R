@@ -1,8 +1,5 @@
-# The bridge takes nbinom and multinomial weights as counts: a row of count w
-# draws w times its units of Polya-Gamma draws per sweep, refused above one
-# million for w > 1 at creation and at every weight or count change; at
-# w = 1 today's caps stand. The fitting functions still refuse these weights,
-# so the entries are reached directly here.
+# The bridge takes nbinom and multinomial weights as counts, of any size: a row
+# of count w is w identical rows. The entries are reached directly here.
 
 set.seed(20261107L)
 n <- 20L
@@ -48,41 +45,11 @@ withCounts <- function(y, weights) {
   data@weights <- weights
   data
 }
-capText <- "'weights' times (y + r) no larger than 1000000"
-
-large <- replace(y, 1L, 999999)
-expect_true(
-  created(counts$model, withCounts(large, rep(1, n)), "nbinom"),
-  info = "nbinom: y = 999,999 at a count of 1 is taken"
-)
-expect_error(
-  create(counts$model, withCounts(large, replace(rep(1, n), 1L, 2)), "nbinom"),
-  capText,
-  fixed = TRUE,
-  info = "nbinom: y = 999,999 at a count of 2 is refused"
-)
-# a drawn r is read as the 2 a chain starts from; a fixed one as itself
-middle <- replace(y, 1L, 499999)
+large <- replace(y, 1L, 3e9)
 twice <- replace(rep(1, n), 1L, 2)
 expect_true(
-  created(
-    counts$model,
-    withCounts(replace(y, 1L, 499998), twice),
-    "nbinom"
-  ),
-  info = "nbinom: a drawn r takes 2 (499998 + 2)"
-)
-expect_error(
-  create(counts$model, withCounts(middle, twice), "nbinom"),
-  capText,
-  fixed = TRUE,
-  info = "nbinom: a drawn r is read as the one a chain starts from"
-)
-fixed <- counts$model
-fixed@shape <- 1
-expect_true(
-  created(fixed, withCounts(middle, twice), "nbinom"),
-  info = "nbinom: a fixed r of 1 takes 2 (499999 + 1)"
+  created(counts$model, withCounts(large, twice), "nbinom"),
+  info = "nbinom: y of three billion at a count of 2 is taken"
 )
 expect_error(
   create(counts$model, withCounts(y, replace(rep(1, n), 2L, 0.5)), "nbinom"),
@@ -101,21 +68,7 @@ setWeights <- function(sampler, weights) {
     NULL
   )
 }
-counts$setResponse(large)
-expect_error(
-  setWeights(counts, twice),
-  capText,
-  fixed = TRUE,
-  info = "nbinom: $setWeights to a count of 2 at y = 999,999 is refused"
-)
-counts$setResponse(y)
 setWeights(counts, replace(twice, 3L, 0))
-expect_error(
-  counts$setResponse(large),
-  capText,
-  fixed = TRUE,
-  info = "nbinom: $setResponse to y = 999,999 at a count of 2 is refused"
-)
 expect_true(
   all(is.finite(counts$run(0L, 5L)$train)),
   info = "nbinom: a sampler holding counts, one of them 0, runs"
@@ -142,15 +95,13 @@ swapped <- dbarts::dbarts(
   control = control,
   n.trees = 5L
 )
-expect_error(
-  setData(swapped, withCounts(large, twice)),
-  capText,
-  fixed = TRUE,
-  info = "nbinom: $setData to y = 999,999 at a count of 2 is refused"
+setData(swapped, withCounts(large, twice))
+expect_true(
+  all(is.finite(swapped$run(0L, 5L)$train)),
+  info = "nbinom: $setData to y of three billion at a count of 2 runs"
 )
 
-# a $setModel shape install moves r under counts already installed: a fixed r
-# of 3 at y = 499,975 and a count of 2 holds 999,956 units
+# a $setModel shape install moves r under counts already installed
 specOf <- function(family) {
   fit <- dbarts::dbarts(
     x,
@@ -173,33 +124,12 @@ shaped <- dbarts::dbarts(
   control = control,
   n.trees = 5L
 )
-shaped$setResponse(middle)
 setWeights(shaped, twice)
-expect_error(
-  shaped$setModel(modelWith(shaped, dbarts::dbartsFamilies$nbinom())),
-  capText,
-  fixed = TRUE,
-  info = "nbinom: $setModel to a drawn r (read as 2) at y = 499,999 and a count of 2 is refused"
-)
-expect_error(
-  shaped$setModel(
-    modelWith(shaped, dbarts::dbartsFamilies$nbinom(shape = 600000))
-  ),
-  capText,
-  fixed = TRUE,
-  info = "nbinom: $setModel to a fixed r of 600,000 at a count of 2 is refused"
-)
-expect_true(
-  tryCatch(
-    {
-      shaped$setModel(
-        modelWith(shaped, dbarts::dbartsFamilies$nbinom(shape = 0.5))
-      )
-      TRUE
-    },
-    error = function(e) FALSE
-  ),
-  info = "nbinom: $setModel to a fixed r of 0.5 at a count of 2 (999,999) is taken"
+shaped$setModel(modelWith(shaped, dbarts::dbartsFamilies$nbinom(shape = 6e5)))
+expect_equal(
+  shaped$getShape(),
+  6e5,
+  info = "nbinom: $setModel to a fixed r of 600,000 at a count of 2 is taken"
 )
 
 # multinomial: the counts slot's row totals times the weights
@@ -221,16 +151,9 @@ withRows <- function(weights, rowTotal = NULL) {
   data@weights <- weights
   data
 }
-multinomialText <- "'weights' times the 'counts' row totals no larger than 1000000"
 expect_true(
-  created(categories$model, withRows(rep(1, n), 600000L), "multinomial"),
-  info = "multinomial: a row total of 600,000 at a count of 1 is taken"
-)
-expect_error(
-  create(categories$model, withRows(twice, 600000L), "multinomial"),
-  multinomialText,
-  fixed = TRUE,
-  info = "multinomial: a row total of 600,000 at a count of 2 is refused"
+  created(categories$model, withRows(twice, 600000L), "multinomial"),
+  info = "multinomial: a row total of 600,000 at a count of 2 is taken"
 )
 expect_error(
   create(categories$model, withRows(replace(rep(1, n), 2L, -1)), "multinomial"),
@@ -242,27 +165,4 @@ setWeights(categories, replace(twice, 3L, 0))
 expect_true(
   all(is.finite(categories$run(0L, 5L)$train)),
   info = "multinomial: a sampler holding counts, one of them 0, runs"
-)
-big <- y3
-big[1L, ] <- c(600000L, 0L, 0L)
-expect_error(
-  .Call(dbarts:::C_dbarts_bartcore_setCounts, categories$getPointer(), big),
-  multinomialText,
-  fixed = TRUE,
-  info = "multinomial: $setResponse to a row total of 600,000 at a count of 2 is refused"
-)
-# the other order: the row total first at a count of 1, then the weights
-totals <- dbarts::dbarts(
-  x,
-  y3,
-  family = "multinomial",
-  control = control,
-  n.trees = 5L
-)
-.Call(dbarts:::C_dbarts_bartcore_setCounts, totals$getPointer(), big)
-expect_error(
-  setWeights(totals, twice),
-  multinomialText,
-  fixed = TRUE,
-  info = "multinomial: $setWeights to a count of 2 at a row total of 600,000 is refused"
 )

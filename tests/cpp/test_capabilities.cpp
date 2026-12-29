@@ -49,7 +49,8 @@ struct CapabilityData {
   std::vector<double> x, xTest, y, binary, counts, category, status, status2,
     successes, trials, successes2, trials2, basis, column, weights,
     categoryOffset, categoryTestOffset;
-  std::vector<int> table, tableTrials, table2;
+  std::vector<int> table, table2;
+  std::vector<double> tableTrials;
   std::vector<ext_rng*> rngs;
 
   CapabilityData() {

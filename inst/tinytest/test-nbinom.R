@@ -403,18 +403,10 @@ expect_identical(
   as.double(replace(yNew, 1L, yNew[1L] + 1L))
 )
 
-# --- the magnitude cap: 1e6, at creation and on both mutation conduits ---
-# the time a fit takes grows with its counts, so a count has a bound,
-# which creation and every conduit that swaps y state alike (the flat C
-# surface's half is in test-capi.R)
-capRefusal <- paste0(
-  "counts no larger than 1000000; the time a fit takes grows with its ",
-  "counts"
-)
-overBound <- as.double(replace(y, 1L, 1000001))
-expect_error(dbarts(x, overBound, family = "nbinom"), capRefusal)
-
-capSampler <- dbarts(
+# --- a refused swap leaves the installed response alone, on both conduits, and
+# both still take a good one ---
+bad <- as.double(replace(y, 1L, -1))
+swapSampler <- dbarts(
   x,
   as.double(y),
   family = "nbinom",
@@ -422,31 +414,18 @@ capSampler <- dbarts(
   verbose = FALSE,
   n.trees = n.trees
 )
-expect_error(capSampler$setResponse(overBound), capRefusal)
-expect_error(capSampler$setData(dbartsData(x, overBound)), capRefusal)
-# a refused swap leaves the installed response alone, and both conduits still
-# take an in-bound one
+expect_error(swapSampler$setResponse(bad), "count")
+expect_error(swapSampler$setData(dbartsData(x, bad)), "count")
 expect_identical(
-  unname(model.frame(capSampler$data)[[1L]]),
+  unname(model.frame(swapSampler$data)[[1L]]),
   as.double(y)
 )
-capSampler$setResponse(as.double(replace(y, 1L, y[1L] + 1L)))
-capSampler$setData(dbartsData(x, as.double(y)))
+swapSampler$setResponse(as.double(replace(y, 1L, y[1L] + 1L)))
+swapSampler$setData(dbartsData(x, as.double(y)))
 expect_identical(
-  unname(model.frame(capSampler$data)[[1L]]),
+  unname(model.frame(swapSampler$data)[[1L]]),
   as.double(y)
 )
-# the bound itself is IN - the comparison is > and not >= - so a response whose
-# largest count is exactly 1e6 builds
-atBound <- dbarts(
-  x,
-  as.double(replace(y, 1L, 1000000)),
-  family = "nbinom",
-  control = control,
-  verbose = FALSE,
-  n.trees = n.trees
-)
-expect_equal(max(unname(model.frame(atBound$data)[[1L]])), 1e6)
 
 # --- recovery: mean-count calibration and r, statistically ---
 

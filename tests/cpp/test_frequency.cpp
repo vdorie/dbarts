@@ -1283,7 +1283,8 @@ struct MultinomialFixture {
   static constexpr std::size_t K = 3;
   std::size_t n = 0, p = 2;
   std::vector<double> x, w;
-  std::vector<int> counts, trials;
+  std::vector<int> counts;
+  std::vector<double> trials;
 
   explicit MultinomialFixture(std::size_t n_) : n(n_) {
     Fixture f(n_);
@@ -1325,7 +1326,7 @@ struct MultinomialFixture {
 };
 
 std::unique_ptr<Sampler<ConstantGaussianLeaf>> makeMultinomialSampler(
-    const MultinomialFixture& m, const int* counts, const int* trials,
+    const MultinomialFixture& m, const int* counts, const double* trials,
     const double* weights, ext_rng** rng, const double* offset = nullptr) {
   SamplerOptions options;
   options.numTrees = 15;
@@ -1363,7 +1364,8 @@ void testMultinomialAgainstExpansion(bool withOffset) {
   MultinomialFixture m(n);
   std::vector<std::size_t> rowOf;
   MultinomialFixture e = m.expanded(m.w, rowOf);
-  std::vector<int> countsW(m.counts), trialsW(m.trials);
+  std::vector<int> countsW(m.counts);
+  std::vector<double> trialsW(m.trials);
   for (std::size_t i = 0; i < n; ++i) {
     int w = static_cast<int>(m.w[i]);
     trialsW[i] *= w;

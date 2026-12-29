@@ -101,7 +101,7 @@ struct ForestRecord {
 /// borrows them for its life, so they are the caller's to keep.
 struct MultinomialRecord {
   const int* counts;
-  const int* trials;
+  const double* trials;
   const double* categoryOffset;     ///< null for none
   const double* categoryTestOffset; ///< one row a test row; null for none
 };

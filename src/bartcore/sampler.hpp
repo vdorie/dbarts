@@ -2308,9 +2308,10 @@ public:
 
   /// Installs a negative-binomial shape on every chain
   /// (ResponseModel::installShape); false, writing nothing, off a family
-  /// carrying one, or at a NaN or a shape above maximumCount.
+  /// carrying one, or at a NaN or a shape above NBShapePrior::largest.
   bool setNegativeBinomialShape(double shape) override {
-    if (!facts_->carriesShape || std::isnan(shape) || shape > maximumCount)
+    if (!facts_->carriesShape || std::isnan(shape) ||
+        shape > NBShapePrior::largest)
       return false;
     for (auto& chain : chains_) chain->setNegativeBinomialShape(shape);
     return true;
@@ -3155,7 +3156,7 @@ public:
   /// Installs the borrowed replacement counts and trials in every chain, so a
   /// multi-chain sampler cannot be left half swapped; false, installing
   /// nothing, on a refusal. Every chain refuses on the same predicate.
-  bool setCounts(const int* counts, const int* trials) override {
+  bool setCounts(const int* counts, const double* trials) override {
     if (leavesRowOut(trials))
       for (auto& chain : chains_) chain->reserveRowsOut();
     bool installed = true;

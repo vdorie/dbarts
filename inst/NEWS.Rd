@@ -959,7 +959,9 @@
             class has \code{fitted}, \code{predict}, \code{extract},
             \code{residuals}, \code{summary} and \code{plot} methods, and
             \code{family()} returns the family of any fit. See
-            \code{\link{bart}}.
+            \code{\link{bart}}. Counts, numbers of trials and count
+            weights may be of any size, one cell of a matrix of counts up
+            to 2147483647.
       \item Frequency weights. \code{bart}, \code{dbarts},
             \code{dbartsSpec} and \code{xbart} take \code{weights.type}:
             \code{"frequency"} reads a gaussian or Student-t fit's weight

@@ -321,21 +321,11 @@ expect_warning(
 )
 expect_identical(dbarts:::dataCounts(sampler.mn$data), counts.empty)
 expect_silent(sampler.mn$setResponse(countsA))
-# a row sum past the trial cap, here far enough past it to overflow the int
-# the trials are counted in: the accumulation is checked, not wrapped
-counts.overflow <- countsA
-counts.overflow[4L, 1L] <- 2000000000L
-counts.overflow[4L, 2L] <- 2000000000L
-expect_error(
-  sampler.mn$setResponse(counts.overflow),
-  "requires 'counts' row totals no larger than 1000000"
-)
 
 # a refusal leaves the sampler byte-identical, including one that fires PART
-# WAY THROUGH the validation. The overflow matrix is the case that gets
-# furthest: it passes every R-side check and every per-cell check up to the row
-# it overflows on, so a build that validated in place would already have
-# written new counts into the buffer the combiner borrows.
+# WAY THROUGH the validation. The bridge reads the cells in order, so a bad last
+# one gets furthest: a build that validated in place would already have written
+# new counts into the buffer the combiner borrows.
 refusalArmCountsMutation <- function(attempt) {
   set.seed(808)
   sampler <- buildSamplerCountsMutation(countsA)
@@ -344,7 +334,11 @@ refusalArmCountsMutation <- function(attempt) {
   } else {
     tryCatch(
       {
-        sampler$setResponse(attempt, updateState = FALSE)
+        .Call(
+          dbarts:::C_dbarts_bartcore_setCounts,
+          sampler$getPointer(),
+          attempt
+        )
         NA_character_
       },
       error = conditionMessage
@@ -355,9 +349,11 @@ refusalArmCountsMutation <- function(attempt) {
     recordChannelsCountsMutation(sampler, sampler$run(15L, 5L))
   )
 }
-arm.refused <- refusalArmCountsMutation(counts.overflow)
+counts.bad <- countsB
+counts.bad[length(counts.bad)] <- -1L
+arm.refused <- refusalArmCountsMutation(counts.bad)
 arm.untouched <- refusalArmCountsMutation(NULL)
-expect_true(grepl("row totals no larger than 1000000", arm.refused$refused))
+expect_true(grepl("must be non-negative", arm.refused$refused))
 expect_identical(arm.refused$train, arm.untouched$train)
 expect_identical(arm.refused$forestFits, arm.untouched$forestFits)
 expect_identical(arm.refused$runVarcount, arm.untouched$runVarcount)

@@ -370,7 +370,8 @@ void testBCFLegacyVarcount(ShapeFixture& fixture) {
 // coupling can carry K of each while bcf carries K forests and one location.
 void testMultinomial(ShapeFixture& fixture) {
   const size_t K = 3;
-  std::vector<int> counts(ShapeFixture::n * K, 0), trials(ShapeFixture::n, 1);
+  std::vector<int> counts(ShapeFixture::n * K, 0);
+  std::vector<double> trials(ShapeFixture::n, 1);
   for (size_t i = 0; i < ShapeFixture::n; ++i)
     counts[i + (i % K) * ShapeFixture::n] = 1;
 

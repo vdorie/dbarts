@@ -888,7 +888,8 @@ void runStatusCases() {
   const std::size_t n = 60, p = 2;
   std::vector<double> x(n * p), y(n), yBinary(n), z(n), yRange(n), yCount(n),
     yOrdinal(n), survivalStatus(n);
-  std::vector<int> counts(3 * n, 0), categoryTrials(n, 1);
+  std::vector<int> counts(3 * n, 0);
+  std::vector<double> categoryTrials(n, 1);
   for (std::size_t i = 0; i < n; ++i) {
     x[i] = static_cast<double>((i * 37) % n) / static_cast<double>(n);
     x[n + i] = static_cast<double>((i * 11) % n) / static_cast<double>(n);

@@ -263,20 +263,6 @@ expect_identical(
   linearFresh$data@standardization
 )
 
-# the cap holds at setData: a weight times a row's trials above one million
-overCap <- newData
-overCap@counts[1L, ] <- c(300000L, 300000L)
-overCap@y[1L] <- 600000
-overCap@weights <- c(2, rep(1, m - 1L))
-expect_error(
-  binomialOf(withCounts(binary$data, counts))$setData(overCap),
-  paste0(
-    "$setData: family \"logistic\" requires 'weights' times the trials no ",
-    "larger than 1000000"
-  ),
-  fixed = TRUE
-)
-
 # ---- two count columns under family = "auto" ------------------------------------
 
 # a data object carrying exactly two count columns is refused, naming both
@@ -535,6 +521,5 @@ rm(
   linearFresh,
   linearSwapped,
   trialCenter,
-  overCap,
   updateScale
 )

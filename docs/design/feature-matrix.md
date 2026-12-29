@@ -364,8 +364,8 @@ fit's center is a shift, and is re-derived though its cell reads "-"; on `setWei
 
 [f8] Logistic weights are the counts its Polya-Gamma latents are built from, so a swap is a
 model change: after [`LogisticResponse::setWeights`](../../src/bartcore/model.hpp) the next sweep draws omega against
-the new counts. Every conduit takes what creation does: any finite count from 0 up, fractional ones included, to
-the cap ([`enforceBinaryWeightPolicy`](../../src/R_interface_bartcore.cpp)).
+the new counts. Every conduit takes what creation does: any finite count from 0 up, fractional ones included
+([`enforceBinaryWeightPolicy`](../../src/R_interface_bartcore.cpp)).
 
 [f9] Multinomial carries a counts response: the shared counts guard, keyed on `samplerCarriesCounts`, blocks every
 mutation conduit that would touch the response ([`refuseCountsMutation`](../../R/bartcore.R); full

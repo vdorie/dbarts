@@ -17,17 +17,15 @@
 namespace bartcore_bridge {
 
 /// Errors on a response outside its kind's support (validateResponseSupport)
-/// and on one whose \p trials, \p weights or fixed \p shape would have a row
-/// draw more than bartcore::maximumCount Polya-Gamma units a sweep; \p trials
-/// and \p weights are null for none. prepare() holds the rows it is given to
+/// and on a fixed \p shape too large to hold (refuseShapeTooLarge); \p trials
+/// is null for none. prepare() holds the rows it is given to
 /// this. A caller that takes those rows of a larger data set holds the whole
 /// of it first, with enforceBinaryWeightPolicy, or whether a bad row is
 /// refused would turn on which rows were taken.
-void validateWeightedResponse(bartcore::ResponseKind kind,
+void validateResponseAndShape(bartcore::ResponseKind kind,
                               std::size_t numCategories, const double* y,
-                              const double* trials, const double* weights,
-                              double shape, std::size_t numObservations,
-                              const char* caller);
+                              const double* trials, double shape,
+                              std::size_t numObservations, const char* caller);
 
 /// A description's two predictor sets as the store reads them, with the
 /// buffers the views point into.

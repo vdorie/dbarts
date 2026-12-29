@@ -2068,7 +2068,8 @@ static void testBlockGroupScale() {
   const size_t n = 200, p = 2, numTrees = 20, K = 3;
   const double rawScale = 0.37804942330213542;
   std::vector<double> x(n * p), y(n), z(n);
-  std::vector<int> counts(n * K, 0), trials(n, 1);
+  std::vector<int> counts(n * K, 0);
+  std::vector<double> trials(n, 1);
   for (size_t i = 0; i < n; ++i) {
     x[i] = runif01();
     x[i + n] = runif01();
@@ -2475,7 +2476,8 @@ static void testSingleForestColumnRestriction() {
 
   const size_t n = 300, p = 3, numTrees = 20, K = 3;
   std::vector<double> x(n * p), y(n);
-  std::vector<int> counts(n * K, 0), trials(n, 1);
+  std::vector<int> counts(n * K, 0);
+  std::vector<double> trials(n, 1);
   for (size_t i = 0; i < n; ++i) {
     for (size_t j = 0; j < p; ++j) x[i + j * n] = runif01();
     double u1 = runif01(), u2 = runif01();
@@ -2822,10 +2824,10 @@ static void testModelParameterInstalls() {
   auto installed = constant(held4, ResponseFamily::nbinom, counts.data(), 200u);
   auto created = constant(held9, ResponseFamily::nbinom, counts.data(), 200u);
   check(!installed->setNegativeBinomialShape(std::nan("")) &&
-          !installed->setNegativeBinomialShape(2.0e6) &&
+          !installed->setNegativeBinomialShape(2.0e15) &&
           installed->shapeParameter(0) == 4.0,
-        "setNegativeBinomialShape: a shape not a number or past maximumCount "
-        "is refused, writing nothing");
+        "setNegativeBinomialShape: a shape not a number or past the "
+        "largest is refused, writing nothing");
   check(installed->setNegativeBinomialShape(0.3) &&
           installed->shapeParameter(0) == 0.3 &&
           installed->setNegativeBinomialShape(9.0),
@@ -8633,7 +8635,8 @@ static void testSuppliedCutGrid() {
   rngState = 1414213u;
   const size_t n = 150, p = 3, K = 3;
   std::vector<double> x(n * p), y(n), z(n);
-  std::vector<int> counts(n * K, 0), trials(n, 1);
+  std::vector<int> counts(n * K, 0);
+  std::vector<double> trials(n, 1);
   for (size_t i = 0; i < n; ++i) {
     x[i] = runif01();
     x[i + n] = static_cast<double>((i % 6) * (i % 6));  // a weighted grid

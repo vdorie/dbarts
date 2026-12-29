@@ -1527,7 +1527,7 @@ void runMultinomialSetDataArm(const HarnessData& data) {
   constexpr std::size_t K = 3, nNew = 53;
   const std::size_t n = HarnessData::n, p = HarnessData::p;
   auto countsFor = [](std::size_t rows, std::vector<int>& counts,
-                      std::vector<int>& trials) {
+                      std::vector<double>& trials) {
     counts.assign(rows * K, 0);
     trials.assign(rows, 0);
     for (std::size_t i = 0; i < rows; ++i) {
@@ -1536,7 +1536,8 @@ void runMultinomialSetDataArm(const HarnessData& data) {
       counts[((i * 5) % K) * rows + i] += trials[i] - 1;
     }
   };
-  std::vector<int> counts, trials, newCounts, newTrials;
+  std::vector<int> counts, newCounts;
+  std::vector<double> trials, newTrials;
   countsFor(n, counts, trials);
   countsFor(nNew, newCounts, newTrials);
   std::vector<double> newX(nNew * p), weights(nNew), offset(nNew * K);
@@ -1602,7 +1603,8 @@ void runMultinomialTestRowsArm(const HarnessData& data) {
   using S = Sampler<ConstantGaussianLeaf>;
   constexpr std::size_t K = 3;
   const std::size_t n = HarnessData::n;
-  std::vector<int> counts(n * K, 0), trials(n, 1);
+  std::vector<int> counts(n * K, 0);
+  std::vector<double> trials(n, 1);
   for (std::size_t i = 0; i < n; ++i)
     counts[(data.x[i] < 0.3 ? 0 : data.x[i] < 0.6 ? 1 : 2) * n + i] = 1;
   std::vector<ext_rng*> rngs;
@@ -2231,8 +2233,8 @@ void runSetterArms(const MissingData& data) {
     }));
 
   constexpr std::size_t K = 3;
-  std::vector<int> counts(n * K, 0), ones(n, 1);
-  std::vector<double> offset(n * K);
+  std::vector<int> counts(n * K, 0);
+  std::vector<double> offset(n * K), ones(n, 1.0);
   for (std::size_t i = 0; i < n; ++i) counts[(i * 7 % K) * n + i] = 1;
   for (std::size_t m = 0; m < offset.size(); ++m)
     offset[m] = 0.1 * static_cast<double>(m % 7);
@@ -2241,8 +2243,9 @@ void runSetterArms(const MissingData& data) {
   categories.counts = counts.data();
   categories.trials = ones.data();
   categories.forest.numTrees = 3;
-  std::vector<int> fewer(counts), present(ones);
-  present[n - 1] = 0;
+  std::vector<int> fewer(counts);
+  std::vector<double> present(ones);
+  present[n - 1] = 0.0;
   for (std::size_t k = 0; k < K; ++k) fewer[k * n + n - 1] = 0;
   arms(
     "multinomial",

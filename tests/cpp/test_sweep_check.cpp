@@ -16,7 +16,8 @@ struct SweepData {
   static constexpr size_t n = 120, p = 3, nTest = 20, K = 3;
   std::vector<double> x, xTest, y, positive, binary, ordinal, counts, z,
     status;
-  std::vector<int> categoryCounts, trials;
+  std::vector<int> categoryCounts;
+  std::vector<double> trials;
 
   SweepData()
     : x(n * p), xTest(nTest * p), y(n), positive(n), binary(n), ordinal(n),

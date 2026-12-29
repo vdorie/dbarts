@@ -662,12 +662,12 @@ before the conversion.
 | fillSpecification, precisions | hasResidualScale | none can: aft's weights are refused, every other row agrees |
 | fillSpecification, residual df | carriesResidualDf | test-convergence-diagnostics.R, test-setmodel-parameters.R, test-pointwise-loglik.R |
 | applySurvivalStatus | carriesCensoring | test-sampler-bridge-errors.R (new) |
-| bartcore_createFromHandle, a fold's whole data | the kind | test-count-cap.R, test-data-handle.R |
+| bartcore_createFromHandle, a fold's whole data | the kind | test-large-counts.R, test-data-handle.R |
 | requireResolvedSigmaEstimate | hasResidualScale | test-sampler-bridge-errors.R (new for aft and probit) |
 | SamplerBuild::readWeights, precision | hasResidualScale | C++ (R first) |
 | readWeights, trials | takesTrials | C++ (new for nbinom; R first) |
 | readResponse, category count | support | C++ (R first) |
-| validateWeightedResponse, shape | carriesShape | C++ (new); test-frequency-counts-bridge.R, test-count-cap.R |
+| validateResponseAndShape, shape | carriesShape | C++ (new); test-frequency-counts-bridge.R, test-large-counts.R |
 | readResponse, status | carriesCensoring | C++ |
 | refuseBadPriors, sigma | hasResidualScale | C++ (new) |
 | refuseBadPriors, df | carriesResidualDf | C++ (new) |

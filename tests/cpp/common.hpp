@@ -521,7 +521,8 @@ struct CreationFixture {
   ResponseFamily family = ResponseFamily::gaussian;
   CscFixture design;
   std::vector<double> y, basis;
-  std::vector<int> counts, trials;
+  std::vector<int> counts;
+  std::vector<double> trials;
   CreationFixture();
   PredictorSource sparseSource() const {
     return mixedPredictorSource(n, p, nullptr, design.pointers.data(),

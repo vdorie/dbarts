@@ -229,15 +229,6 @@ refusedUntouched(
   },
   "whole numbers"
 )
-# the cap reads the new rows' totals, not the old ones
-heavy <- d2$counts
-heavy[1L, ] <- c(600000L, 0L, 0L)
-refusedUntouched(
-  function() {
-    s$setData(dbartsData(d2$x, counts = heavy, weights = rep(2, 45L)))
-  },
-  "row totals no larger than 1000000"
-)
 # a flat offset written into the slot, past dbartsData()'s own refusal
 flat <- dbartsData(d2$x, counts = d2$counts)
 flat@offset <- rnorm(45L)
@@ -397,10 +388,6 @@ none <- fromFactor()
 ones$setWeights(rep(1, 60L))
 expect_identical(ones$run(), none$run())
 expect_error(s$setWeights(rep(1.5, 60L)), "whole numbers")
-expect_error(
-  s$setWeights(rep(.Machine$integer.max, 60L)),
-  "row totals no larger than"
-)
 expect_identical(model.frame(s$data)[["(weights)"]], weights)
 
 rm(a, b, s, ordered, reordered, restored, ones, none, byLabel, byCount)

@@ -128,9 +128,8 @@ validateCounts <- function(counts, what, prefix = "", rows = NULL) {
   if (!is.null(rows)) {
     counts[!seq_len(nrow(counts)) %in% rows, ] <- NA
   }
-  # a count past the integer range, an infinite one included, is past the
-  # trials cap, and is refused here rather than read as NA by the integer
-  # coercion below
+  # the counts are held as integers: one past their range, an infinite one
+  # included, is refused here rather than read as NA by the coercion below
   tooLarge <- completeRows(counts, counts > .Machine$integer.max)
   bad <- which(notCounts(counts) | tooLarge)
   if (length(bad) > 0L) {

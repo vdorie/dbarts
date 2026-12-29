@@ -261,7 +261,6 @@ void refuseBadTrials(const double* trials, size_t numObservations,
         trials[i] != std::floor(trials[i]))
       refuse(DBARTS_INVALID_ARGUMENT,
              "%s: trials must be non-negative whole numbers", caller);
-  refuseTrialsOverCap(caller, trials, numObservations);
 }
 
 /// The node scale of a kind of response where none is stated, mirroring
@@ -288,23 +287,14 @@ double defaultLeafScale(bartcore::ResponseKind kind) {
 
 } // namespace
 
-void validateWeightedResponse(bartcore::ResponseKind kind,
+void validateResponseAndShape(bartcore::ResponseKind kind,
                               size_t numCategories, const double* y,
-                              const double* trials, const double* weights,
-                              double shape, size_t numObservations,
-                              const char* caller) {
+                              const double* trials, double shape,
+                              size_t numObservations, const char* caller) {
   validateResponseSupport(kind, numCategories, y, numObservations, caller,
                           trials);
-  refuseWeightedTrialsOverCap(caller, weights, trials, numObservations);
-  if (!bartcore::responseFacts(kind).carriesShape) return;
-  // a fixed shape r is a Polya-Gamma draw per unit per row per sweep, the
-  // cost the counts carry; a drawn one's prior keeps it far below the cap
-  if (shape > bartcore::maximumCount)
-    refuseCountOverCap(caller, "nbinom", "a fixed 'shape'",
-                       "each unit of the shape is a Polya-Gamma draw per row "
-                       "per sweep");
-  refuseWeightedCountsOverCap(caller, weights, y, numObservations, shape,
-                              !(shape > 0.0));
+  if (bartcore::responseFacts(kind).carriesShape)
+    refuseShapeTooLarge(shape, caller);
 }
 
 std::unique_ptr<bartcore::ColumnStore>
@@ -400,8 +390,7 @@ void SamplerBuild::readWeights() {
   weights_ = spec_.weights;
   if (weights_ == nullptr) return;
   if (isMultinomial()) {
-    enforceMultinomialWeightPolicy(weights_, numObservations_,
-                                   extension_.multinomial.trials, caller_);
+    enforceMultinomialWeightPolicy(weights_, numObservations_);
   } else {
     if (spec_.weightsType != DBARTS_WEIGHTS_PRECISION &&
         spec_.weightsType != DBARTS_WEIGHTS_FREQUENCY)
@@ -414,8 +403,7 @@ void SamplerBuild::readWeights() {
              "%s: weights.type = \"precision\" needs a residual scale, and "
              "family %d has none: its weights count identical observations or, "
              "at 0 and 1, mark rows in and out", caller_, spec_.family);
-    enforceBinaryWeightPolicy(facts_->kind, weights_, numObservations_,
-                              caller_);
+    enforceBinaryWeightPolicy(facts_->kind, weights_, numObservations_);
   }
   if (dropsUnitWeights(facts_->kind) && allOnes(weights_, numObservations_))
     weights_ = nullptr;
@@ -441,9 +429,9 @@ void SamplerBuild::readResponse() {
     refuseBadLevelIndices(spec_.y, spec_.numCategories, numObservations_,
                           caller_, "");
   else
-    validateWeightedResponse(facts_->kind, spec_.numCategories, spec_.y,
-                             spec_.trials, weights_, spec_.shape,
-                             numObservations_, caller_);
+    validateResponseAndShape(facts_->kind, spec_.numCategories, spec_.y,
+                             spec_.trials, spec_.shape, numObservations_,
+                             caller_);
   if (facts_->carriesCensoring) {
     // a weighted truncated-latent draw is not a coherent likelihood
     if (weights_ != nullptr)

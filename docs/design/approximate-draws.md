@@ -77,14 +77,15 @@ drawn by one rule ([`selectLatentDraw`](../../src/bartcore/pgdraw.hpp), kept per
 [`PolyaGammaRows`](../../src/bartcore/pgrows.hpp)). It reads the row's shape b, its psi and whether the row is
 marked, never the row's omega, so each row keeps its conditional target. In order:
 
-1. a non-finite psi gives NaN, as before;
+1. a psi or a b that is not finite gives NaN, as before;
 2. where b |psi| is at least 2^222, omega is PG(b, psi)'s mean, b / (2 |psi|)
    ([`meanDraw`](../../src/bartcore/pgdraw.hpp));
 3. at an unmarked row of shape 1,000 to 1e6, the accept-or-keep step from the row's value, where |psi| is below 2.25 or
    case 4 would take more than 400 + b / 20 pieces;
 4. where |psi| is at least 2.25 and b over 1, a sum of exact rejection draws, one for each piece of the shape: as many
    pieces of p = max(1, floor(e^|psi| / 4)) as fit, and one of what is left, whole or not
-   ([`drawPieces`](../../src/bartcore/pgdraw.hpp));
+   ([`drawPieces`](../../src/bartcore/pgdraw.hpp)); a b of 2^52 or more is first halved until it is below that, which is
+   exact, and as many equal parts are drawn;
 5. otherwise floor(b) PG(1, psi) units, as before, plus an exact rejection draw of the fraction where b is not whole
    ([`drawSplit`](../../src/bartcore/pgdraw.hpp)).
 

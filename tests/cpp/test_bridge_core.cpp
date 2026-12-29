@@ -57,7 +57,8 @@ constexpr std::size_t n = 40, p = 2;
 /// Small samplers, one per shape the refusals tell apart.
 struct Samplers {
   std::vector<double> x, y, binary, counts;
-  std::vector<int> categoryCounts, trials;
+  std::vector<int> categoryCounts;
+  std::vector<double> trials;
   bartcore_bridge::ChainRngs rngs{1};
 
   Samplers()
@@ -337,14 +338,8 @@ void testValueRefusals(Samplers& samplers) {
                "e: family \"nbinom\" requires a non-negative integer (count) "
                "response",
                "bridge: an nbinom response is a count");
-  const std::string overCap =
-    "e: family \"nbinom\" requires counts no larger than 1000000; the time a "
-    "fit takes grows with its counts";
-  checkAccepted(support(ResponseKind::nbinom, { bartcore::maximumCount }),
-                "bridge: a count at the cap passes");
-  checkRefused(support(ResponseKind::nbinom, { bartcore::maximumCount + 1 }),
-               DBARTS_INVALID_ARGUMENT, overCap,
-               "bridge: a count past the cap is refused");
+  checkAccepted(support(ResponseKind::nbinom, { 1.0, 1e300 }),
+                "bridge: a count has no largest value");
 
   // the swap conduits' whole rule, finiteness ahead of the support
   auto nbinom = samplers.single(ResponseFamily::nbinom);
@@ -353,51 +348,15 @@ void testValueRefusals(Samplers& samplers) {
     bartcore_bridge::refuseSwappedResponse(*nbinom, swapped.data(), "e");
   };
   checkAccepted(swap, "bridge: a response of counts swaps");
-  swapped[n - 1] = bartcore::maximumCount + 1;
-  checkRefused(swap, DBARTS_INVALID_ARGUMENT, overCap,
-               "bridge: a swapped count past the cap is refused");
+  swapped[n - 1] = -1.0;
   swapped[0] = inf;
   checkRefused(swap, DBARTS_INVALID_ARGUMENT,
                "e: response contains non-finite values",
                "bridge: finiteness is read before the support");
 
-  const double weights[2] = { 1.0, 2.0 };
-  const double trials[2] = { 1.0, bartcore::maximumCount };
-  checkRefused(
-    [&] { bartcore_bridge::refuseWeightedTrialsOverCap("e", weights, trials, 2); },
-    DBARTS_INVALID_ARGUMENT,
-    "e: family \"logistic\" requires 'weights' times the trials no larger "
-    "than 1000000; each unit of a count is a Polya-Gamma draw per sweep",
-    "bridge: weighted trials meet the cap");
-  checkRefused(
-    [&] {
-      bartcore_bridge::refuseWeightedCountsOverCap("e", weights, trials, 2,
-                                                   1.0, false);
-    },
-    DBARTS_INVALID_ARGUMENT,
-    "e: family \"nbinom\" requires 'weights' times (y + r) no larger than "
-    "1000000; each unit of a count is a Polya-Gamma draw per sweep",
-    "bridge: weighted counts meet the cap");
-  // where r is drawn the 2 its chain starts at stands for it
-  const double ones[2] = { 1.0, 1.0 };
-  auto drawnShape = [&](double weight) {
-    return [&ones, weight] {
-      const double counts[2] = { 1.0, weight };
-      bartcore_bridge::refuseWeightedCountsOverCap("e", counts, ones, 2, -1.0,
-                                                   true);
-    };
-  };
-  checkAccepted(drawnShape(333333.0),
-                "bridge: weighted counts under the cap pass at a drawn shape");
-  checkRefused(drawnShape(333334.0), DBARTS_INVALID_ARGUMENT,
-               "e: family \"nbinom\" requires 'weights' times (y + r) no larger "
-               "than 1000000; each unit of a count is a Polya-Gamma draw per "
-               "sweep",
-               "bridge: weighted counts at a drawn shape read where r starts");
-
   auto policy = [](ResponseKind kind, double weight) {
     return [kind, weight] {
-      bartcore_bridge::enforceBinaryWeightPolicy(kind, &weight, 1, "e");
+      bartcore_bridge::enforceBinaryWeightPolicy(kind, &weight, 1);
     };
   };
   checkAccepted(policy(ResponseKind::gaussian, 0.5),
@@ -429,11 +388,8 @@ void testValueRefusals(Samplers& samplers) {
                  "logistic weights are observation counts and must be finite "
                  "and non-negative",
                  "bridge: a logistic weight is a count");
-  checkRefused(policy(ResponseKind::logistic, bartcore::maximumCount + 1),
-               DBARTS_INVALID_ARGUMENT,
-               "e: family \"logistic\" requires 'weights' no larger than "
-               "1000000; each unit of a count is a Polya-Gamma draw per sweep",
-               "bridge: a logistic weight meets the cap");
+  checkAccepted(policy(ResponseKind::logistic, 1e300),
+                "bridge: a logistic weight has no largest value");
   checkRefused(policy(ResponseKind::nbinom, 0.5), DBARTS_INVALID_ARGUMENT,
                "nbinom weights are observation counts and must be "
                "non-negative whole numbers; an exposure belongs in the offset "
@@ -1036,7 +992,8 @@ void testForestRecords(const Samplers& samplers) {
 // and moves, which every category's takes.
 void testMultinomialRecord(const Samplers& samplers) {
   Described given(samplers);
-  std::vector<int> counts(samplers.categoryCounts), trials(samplers.trials);
+  std::vector<int> counts(samplers.categoryCounts);
+  std::vector<double> trials(samplers.trials);
   counts[3] += 2;
   trials[3] += 2;
   std::vector<double> offset(2 * n), testOffset(2 * Described::numTest);
@@ -1407,11 +1364,10 @@ void testCreationRefusals(const Samplers& samplers) {
     d.extension.levelsCountFromOne = 1;
     d.levels[1] = 0.0;
   });
-  invalid("e: family \"nbinom\" requires a fixed 'shape' no larger than "
-          "1000000; each unit of the shape is a Polya-Gamma draw per row per "
-          "sweep", [](Described& d) {
+  invalid("e: the negative binomial 'shape' must be no larger than 1e+15; past "
+          "it the counts are lost to rounding", [](Described& d) {
     d.fit(DBARTS_FAMILY_NBINOM);
-    d.spec.shape = bartcore::maximumCount + 1;
+    d.spec.shape = 1.01e15;
   });
   invalid("aft (survival) models require a status vector", [](Described& d) {
     d.spec.family = DBARTS_FAMILY_AFT;

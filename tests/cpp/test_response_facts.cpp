@@ -17,7 +17,8 @@ constexpr double factsRawScale = 0.37804942330213542;
 struct FactsData {
   std::vector<double> x, real, binary, category, count, someCensored,
     allCensored, trials;
-  std::vector<int> categoryCounts, categoryTrials;
+  std::vector<int> categoryCounts;
+  std::vector<double> categoryTrials;
 
   FactsData()
     : x(factsN * factsP), real(factsN), binary(factsN), category(factsN),

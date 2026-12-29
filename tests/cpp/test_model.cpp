@@ -1174,7 +1174,8 @@ static void testFactoryIngestionRefusal() {
         "the bcf factory refuses the same cell");
 
   const size_t K = 2;
-  std::vector<int> counts(n * K, 0), trials(n, 1);
+  std::vector<int> counts(n * K, 0);
+  std::vector<double> trials(n, 1);
   for (size_t i = 0; i < n; ++i) counts[i + (i % K) * n] = 1;
   MultinomialSpec multinomialSpec;
   multinomialSpec.numCategories = K;
@@ -1293,7 +1294,8 @@ static void testVarianceForestRefusal() {
                                3.0, 0.378, options, bcfSpec, rngs) == nullptr,
         "variance forest refused at the bcf factory");
   const size_t K = 2;
-  std::vector<int> counts(n * K, 0), trials(n, 1);
+  std::vector<int> counts(n * K, 0);
+  std::vector<double> trials(n, 1);
   for (size_t i = 0; i < n; ++i) counts[i + (i % K) * n] = 1;
   MultinomialSpec multinomialSpec;
   multinomialSpec.numCategories = K;
@@ -10029,9 +10031,9 @@ static double nbShapeLogPrior(double r) {
                    1.0 / NBShapePrior::scale, 1) + std::log(inverse);
 }
 
-/// NBShapePrior: its draw's distribution, no draw past the largest r, which one
-/// in 360 would be if they were let through, and its density up to a constant,
-/// with the Jacobian of log r in it and none outside of its range.
+/// NBShapePrior: its draw's distribution, no draw past the largest r, and its
+/// density up to a constant, with the Jacobian of log r in it and none outside
+/// of its range.
 static void testNBShapePrior() {
   const double largest = NBShapePrior::largest;
   auto below = [](double r) {
@@ -10191,7 +10193,8 @@ static void testNBShapeDrawEdges() {
   bool moves = true;
   for (double r : {1e-300, NBShapePrior::largest}) {
     const double drawn = conditional.draw(rng, r, rows);
-    moves = moves && drawn != r && drawn > 0.0 && drawn <= maximumCount;
+    moves =
+      moves && drawn != r && drawn > 0.0 && drawn <= NBShapePrior::largest;
   }
   check(moves, "nb shape draw: moves from a far too small r and the largest");
 
@@ -10391,8 +10394,9 @@ static void testLogProductSumEdges() {
 /// the largest.
 static void testNBShapeDensityMatchesRowSums() {
   std::uint64_t savedRngState = rngState;
-  const std::vector<double> shapes = {1e-4, 1e-3, 0.2, 1.0, 7.3,
-                                      99.0, 101., 5e3, 1e5, 1e6};
+  const std::vector<double> shapes = {1e-4, 1e-3, 0.2, 1.0,  7.3,  99.0, 101.,
+                                      5e3,  1e5,  1e6, 1e7,  1e10, 1e13,
+                                      NBShapePrior::largest};
   double worst = 0.0, worstAt = 0.0;
   bool finite = true;
   for (int round = 0; round < 3000; ++round) {
@@ -10434,8 +10438,9 @@ static void testNBShapeDensityMatchesRowSums() {
         for (double j = 0.0; j < y[i]; ++j) rising += std::log1p(j / r);
         const double falling = (y[i] + r) * logOnePlusExp(logMean - logR);
         expected += weight * (rising - falling);
-        // r (1 + mu / r) is rounded at the size of r
-        size += weight * (rising + falling + r);
+        // to a million r (1 + mu / r) is rounded at the size of r; past it a
+        // row's error is its own terms', the count among them
+        size += weight * (rising + falling + (r <= 1e6 ? r : y[i]));
       }
       finite = finite && std::isfinite(density[k]);
       const double gap = std::fabs(density[k] - expected) / size;

@@ -2,7 +2,8 @@
 // log-odds psi, for every family that draws such latents (LogisticResponse,
 // NBResponse, MultinomialForestCombiner). In order:
 //
-// 1. psi not finite: NaN, no generator draw, as the unit draw itself gives;
+// 1. b or psi not finite: NaN, no generator draw, as the unit draw itself
+//    gives;
 // 2. fl(b |psi|) >= 2^222: the mean draw;
 // 3. b from 1,000 to 1e6 at a row that is not marked, where |psi| is below
 //    kRejectionAbsPsi or case 4 would take more than stepPieces(b) draws: the
@@ -164,7 +165,7 @@ public:
   bool canStep(double b) const {
     return method_ == LatentMethod::step ||
            (method_ == LatentMethod::rule &&
-            test_.regionScale * b >= pgdensity::kStepShapeFloor);
+            pgdensity::stepCostsLess(test_.regionScale * b, 0.0));
   }
 
   /// The method the rows are drawn by: the rule unless a test forces one.
@@ -297,8 +298,7 @@ private:
       break;
     case LatentMethod::rejection:
       if (
-        std::isfinite(psi) && b < pg::kWholeShapeEdge &&
-        !pg::inMeanRegion(b, absPsi)
+        std::isfinite(b) && std::isfinite(psi) && !pg::inMeanRegion(b, absPsi)
       )
         return pg::LatentDraw::rejection;
       break;

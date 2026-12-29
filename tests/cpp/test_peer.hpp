@@ -658,7 +658,7 @@ struct TestPeer {
   /// the fits as they stand, with no cancel armed.
   template <IntegrableLeafModel L, typename R>
   static void drawAugmentation(Chain<L, R>& chain) {
-    chain.drawAugmentation(false);
+    chain.drawAugmentation();
   }
   /// Forest 0's k and its hyperprior, writable, so a gate can move a frozen
   /// state along the step's orbit.

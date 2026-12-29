@@ -906,7 +906,9 @@ struct MultinomialForestSpec {
 struct MultinomialSpec {
   std::size_t numCategories = 0;      // K
   const int* counts = nullptr;        // borrowed n x K count matrix, category-major
-  const int* trials = nullptr;        // borrowed per-observation trial count n_i
+  // borrowed per-observation trial count n_i, a double since a sum of ints may
+  // pass an int
+  const double* trials = nullptr;
   // borrowed n x K category offset in the same category-major layout, null for
   // none: the latent is f_ik + o_ik, so the offset enters the margins, the
   // working response and the reported softmax, never the leaf values
@@ -1102,7 +1104,7 @@ struct ForestCombiner {
   /// inert unless a subclass carries them. Both are borrowed for the sampler's
   /// lifetime, as the constructed pair is, and both are re-read from scratch on
   /// the next sweep - the coupling caches nothing derived from either.
-  virtual void setCounts(const int*, const int*) {}
+  virtual void setCounts(const int*, const double*) {}
 
   /// Sizes the per-row scratch to the store's observation count after a
   /// whole-data replacement and drops every borrowed per-row buffer and
@@ -1278,8 +1280,7 @@ struct ForestCombiner {
   /// method and test settings; null for one that leaves them to the response.
   virtual PolyaGammaRows* polyaGammaRows() { return nullptr; }
 
-  /// The run's cancel function, which a Polya-Gamma glue draw polls inside its
-  /// draws and answers by throwing RefreshCanceled; null outside a run.
+  /// ResponseModel::setRefreshCancel, for a Polya-Gamma glue draw.
   void setRefreshCancel(const std::function<bool()>* cancel) {
     refreshPoll_.set(cancel);
   }
@@ -2061,7 +2062,7 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
   /// between sweeps. A later setState restores trees against WHATEVER counts
   /// the sampler holds then, as a single-forest restore does against the
   /// current y - the counts are data and ride no wire block.
-  void setCounts(const int* counts, const int* trials) override {
+  void setCounts(const int* counts, const double* trials) override {
     counts_ = counts;
     trials_ = trials;
     composeEffectiveRows();
@@ -2463,7 +2464,7 @@ private:
     std::size_t n = data_.numObservations;
     effectiveRows_ = activeRows_;
     auto out = [&](std::size_t i) {
-      return trials_[i] == 0 || (weights_ != nullptr && weights_[i] == 0.0);
+      return trials_[i] == 0.0 || (weights_ != nullptr && weights_[i] == 0.0);
     };
     std::size_t i = 0;
     while (i < n && !out(i)) ++i;
@@ -2650,7 +2651,7 @@ private:
   const ColumnStore& data_;
   std::size_t numCategories_;
   const int* counts_;    // borrowed n x K count matrix, category-major (k*n + i)
-  const int* trials_;    // borrowed per-observation trial count n_i (>= 0)
+  const double* trials_;  // borrowed per-observation trial count n_i (>= 0)
   const double* offset_; // borrowed n x K category offset, same layout; or null
   const double* weights_;  // borrowed whole counts w_i, or null for one each
   const double* testOffset_ = nullptr;  // borrowed nTest x K test one, or null

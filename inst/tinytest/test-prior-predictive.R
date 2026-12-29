@@ -430,14 +430,14 @@ pit <- randomizedPit(
 )
 expect_true(ksP(as.vector(pit), "punif") > pAbove)
 
-# a drawn shape's prior is inverse gamma(0.4, 0.3), cut at a million: its
+# a drawn shape's prior is inverse gamma(0.4, 0.3), cut at 1e15: its
 # reciprocal is gamma
 shapeProbability <- function(shape) {
   pgamma(0.3 / shape, 0.4, lower.tail = FALSE) /
-    pgamma(0.3 / 1e6, 0.4, lower.tail = FALSE)
+    pgamma(0.3 / 1e15, 0.4, lower.tail = FALSE)
 }
 shapeQuantile <- function(p) {
-  p <- p * pgamma(0.3 / 1e6, 0.4, lower.tail = FALSE)
+  p <- p * pgamma(0.3 / 1e15, 0.4, lower.tail = FALSE)
   0.3 / qgamma(p, 0.4, lower.tail = FALSE)
 }
 countDrawn <- dbarts(

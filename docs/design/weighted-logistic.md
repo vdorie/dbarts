@@ -74,8 +74,8 @@ it.
 ## Real counts
 
 A logistic weight `w` raises its row's likelihood to the power `w`, for any
-real `w >= 0` up to the count cap (dec-B568: frequency weights may be real
-where the draw is exact). The augmentation is the one above at real shape,
+real `w >= 0` (dec-B568: frequency weights may be real where the draw is
+exact). The augmentation is the one above at real shape,
 `omega_i ~ PG(w_i, psi_i)`, and every draw of it is exact (dec-B954):
 `floor(w)` unit draws plus a rejection draw of the fraction, rejection
 draws of the shape's pieces where the log-odds are past 2.25, or the

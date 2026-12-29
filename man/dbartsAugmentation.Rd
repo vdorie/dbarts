@@ -43,7 +43,7 @@ dbartsWorkingResponse(family, latent, y, weights = NULL, offset = NULL,
     \code{"student"} constrains nothing.
   }
   \item{weights}{
-    \code{"logistic"} only, refused by name elsewhere: observation counts, not negative and no larger than \eqn{10^6}{1e6}.
+    \code{"logistic"} only, refused by name elsewhere: observation counts, not negative.
     They may be fractional, as a logistic sampler's may: a row of weight \eqn{w}{w} draws its latent from
     \eqn{PG(w, \psi)}{PG(w, psi)}. A weight of 0 takes the row out. \code{dbartsDrawLatents} gives it a latent
     of 0 and uses no random number for it. \code{dbartsWorkingResponse} gives it minus its offset, or 0 without one.
@@ -57,7 +57,7 @@ dbartsWorkingResponse(family, latent, y, weights = NULL, offset = NULL,
   }
   \item{shape}{
     \code{"nbinom"} only, and required there: the current shape \eqn{r}{r}, a positive
-    number no larger than \eqn{10^6}{1e6}, as \code{\link[=dbartsSampler-class]{getShape}} reports it. An \code{"nbinom"}
+    number, as \code{\link[=dbartsSampler-class]{getShape}} reports it. An \code{"nbinom"}
     location is a log mean, so the Polya-Gamma draw reads the log-odds
     \eqn{\psi_i = f_i + o_i - \log r}{psi_i = f_i + o_i - log r}.
   }

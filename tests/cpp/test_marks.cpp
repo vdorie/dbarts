@@ -431,7 +431,8 @@ void testFamilyMarks() {
   }
   {
     const std::size_t K = 3;
-    std::vector<int> counts(markN * K, 0), trials(markN, 1);
+    std::vector<int> counts(markN * K, 0);
+    std::vector<double> trials(markN, 1);
     for (std::size_t i = 0; i < markN; ++i) {
       counts[(i % K) * markN + i] = 1;
     }

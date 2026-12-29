@@ -1,7 +1,8 @@
 # count-cap: cap logistic count weights, a fixed negative-binomial shape and multinomial trials at one million; interrupt long sweeps
 
 Status: LANDED 2026-10-04 (ad62c2e0 to 3ecc8281) under dec-B202 in [decisions.md](../decisions.md),
-as the maintainer extended it to multinomial trials.
+as the maintainer extended it to multinomial trials. The limit is lifted since (dec-B740, dec-B1128); the interrupt
+stays.
 
 agent: opus implementer, one; opus reviewer.
 rng: NEUTRAL. Accepted inputs below the cap take the same path and the interrupt poll draws nothing; only
@@ -22,7 +23,7 @@ a sweep's Polya-Gamma draws stops the run within about a tenth of a second and l
 - The exact Polya-Gamma draw costs one draw per trial: about 160 ns per trial on the reference machine, so 100
   rows at a million trials take 16 seconds a sweep and a row of a billion 160 seconds, during which no
   interrupt is honored (dec-B202 records the timings and the ruling).
-- The response's cap is [`maximumCount`](../../src/bartcore/model.hpp), applied at creation in R and in
+- The response's cap is (retired: [`maximumCount`](../../src/bartcore/model.hpp)), applied at creation in R and in
   the bridge at every mutation. The weight checks are [`refuseNonCountWeights`](../../R/spec.R) and the
   bridge's [`enforceBinaryWeightPolicy`](../../src/R_interface_bartcore.cpp); the shape enters through the
   `nbinom()` constructor and the shape resolution in R, and through a state install.

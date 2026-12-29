@@ -1144,14 +1144,16 @@ specCount <- dbarts(
   n.trees = 25L
 )
 ptrCount <- specCount$getPointer()
-capRefusal <- paste0(
-  "counts no larger than 1000000; the time a fit takes grows with its ",
-  "counts"
-)
 expect_error(
-  CALL("capi_set_response", ptrCount, replace(yCount, 1L, 1000001), FALSE),
-  capRefusal
+  CALL("capi_set_response", ptrCount, replace(yCount, 1L, -1), FALSE),
+  "non-negative integer (count) response",
+  fixed = TRUE
 )
+expect_equal(
+  CALL("capi_set_response", ptrCount, replace(yCount, 1L, 3e9), FALSE),
+  0L
+)
+expect_equal(CALL("capi_set_response", ptrCount, yCount, FALSE), 0L)
 
 # the shape channel from C. The slot is NA-poisoned before the run, so an
 # unfilled channel cannot pass for a filled one
@@ -2080,52 +2082,6 @@ rm(testOffset, withTest, setTestOffset, runOf, predictOf, bare, bareRun)
 rm(shifted, viaC, viaCRun, viaR, bareNext, both, kept, bad, fewer)
 rm(multinomial, value)
 invisible(gc(FALSE))
-
-# a negative-binomial row of count w draws w (y + r) Polya-Gamma units a
-# sweep, so the flat response conduit holds a counted sampler to the cap
-# $setResponse states, a drawn r read as the 2 a chain starts from; the counts
-# reach the sampler through the bridge entry, which the fitting functions do not
-# yet open
-countY <- as.double(rpois(n, 3))
-nbinomCounts <- dbarts(
-  x,
-  countY,
-  family = "nbinom",
-  control = control,
-  n.trees = 5L
-)
-.Call(
-  dbarts:::C_dbarts_bartcore_setWeights,
-  nbinomCounts$getPointer(),
-  replace(rep(1, n), 1L, 2),
-  FALSE,
-  FALSE,
-  NULL
-)
-expect_error(
-  CALL(
-    "capi_set_response",
-    nbinomCounts$getPointer(),
-    replace(countY, 1L, 499999),
-    FALSE
-  ),
-  paste0(
-    "dbarts_sampler_setResponse: family \"nbinom\" requires 'weights' times ",
-    "(y + r) no larger than 1000000"
-  ),
-  fixed = TRUE
-)
-# 2 (499998 + 2) is not over it
-expect_equal(
-  CALL(
-    "capi_set_response",
-    nbinomCounts$getPointer(),
-    replace(countY, 1L, 499998),
-    FALSE
-  ),
-  0L
-)
-rm(countY, nbinomCounts)
 
 # a binomial sampler (the counts slot under logistic) refuses a flat response
 # on the flat conduit in $setResponse's words

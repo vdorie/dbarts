@@ -3382,9 +3382,8 @@ void refuseVarianceCalibration(const ParsedModel& model, SEXP modelExpr) {
 
 // A binomial response's successes, counts[, 1], and trials, rowSums(counts),
 // read off an n x 2 column-major integer count matrix: a count negative or NA
-// (INT_MIN, so negative) is refused naming its rows, and trials past
-// bartcore::maximumCount by the cap's phrasing, summed in double so that two
-// large counts cannot overflow.
+// (INT_MIN, so negative) is refused naming its rows. The trials are summed in
+// double, so that two large counts cannot overflow.
 void readBinomialCounts(const int* counts, size_t n,
                         std::vector<double>& successes,
                         std::vector<double>& trials, const char* caller) {
@@ -3405,7 +3404,6 @@ void readBinomialCounts(const int* counts, size_t n,
     successes[i] = static_cast<double>(counts[i]);
     trials[i] = successes[i] + static_cast<double>(counts[n + i]);
   }
-  bartcore_bridge::refuseTrialsOverCap(caller, trials.data(), n);
 }
 
 // Under logistic, a data object carrying a counts slot holds a binomial
@@ -3861,21 +3859,16 @@ static void refuseMultinomialFlatOffsets(const ParsedData& data) {
 
 // The per-row trial totals n_i = sum_k Y_ik of a category-major n x K count
 // matrix, the rule creation and $setResponse share: every count non-negative
-// (NA_INTEGER is INT_MIN, so this catches NA too), and every total no larger
-// than bartcore::maximumCount, since a row can cost n_i Polya-Gamma unit draws
-// per category per sweep. The bound also keeps the int totals from overflowing.
+// (NA_INTEGER is INT_MIN, so this catches NA too). The totals are doubles, as a
+// sum of ints may pass an int.
 static void sumMultinomialTrials(const std::vector<int>& counts, size_t n,
-                                 size_t numCategories, std::vector<int>& trials,
-                                 const char* caller) {
-  trials.assign(n, 0);
+                                 size_t numCategories,
+                                 std::vector<double>& trials) {
+  trials.assign(n, 0.0);
   for (size_t k = 0; k < numCategories; ++k)
     for (size_t i = 0; i < n; ++i) {
       int y = counts[k * n + i];
       if (y < 0) Rf_error("multinomial counts must be non-negative");
-      if (static_cast<double>(trials[i]) + y > bartcore::maximumCount)
-        refuseCountOverCap(caller, "multinomial", "'counts' row totals",
-                           "each trial is a Polya-Gamma draw per category per "
-                           "sweep");
       trials[i] += y;
     }
 }
@@ -3892,7 +3885,7 @@ static void sumMultinomialTrials(const std::vector<int>& counts, size_t n,
 // which is what tells a caller that theirs is transposed.
 static void parseMultinomialCounts(SEXP countsExpr, size_t n, size_t K,
                                    std::vector<int>& counts,
-                                   std::vector<int>& trials,
+                                   std::vector<double>& trials,
                                    const char* caller) {
   // dims is an attribute of the rooted countsExpr, so the PROTECT is
   // redundant to that rooting and is what the PROTECT-balance analyzer reads
@@ -3912,7 +3905,7 @@ static void parseMultinomialCounts(SEXP countsExpr, size_t n, size_t K,
              static_cast<unsigned long>(K), numRowsGiven, numColumnsGiven);
   const int* src = INTEGER(countsExpr);
   counts.assign(src, src + n * K);
-  sumMultinomialTrials(counts, n, K, trials, caller);
+  sumMultinomialTrials(counts, n, K, trials);
 }
 
 // A K-forest multinomial (softmax) sampler over a GROUPED-COUNT response: Y is
@@ -3937,7 +3930,7 @@ BartcoreHolder* createMultinomialCountsHolder(SEXP controlExpr, SEXP modelExpr,
   BartcoreHolder* holder = nullptr;
   unwindProtect([&, control = ParsedControl{}, data = ParsedData{},
                  model = ParsedModel{}, moveRecord = MoveRecord{},
-                 counts = std::vector<int>{}, trials = std::vector<int>{},
+                 counts = std::vector<int>{}, trials = std::vector<double>{},
                  offset = std::vector<double>{},
                  testOffset = std::vector<double>{},
                  creation = CreationSpec{}, build = SamplerBuild{},
@@ -4209,12 +4202,11 @@ SEXP bartcore_createFromHandle(SEXP controlExpr, SEXP modelExpr,
       controlExpr, modelExpr, dataExpr, familyName, control, model, data,
       moveRecord);
     // every row of the data, those no fold trains on among them
-    enforceBinaryWeightPolicy(kind, data.weights, data.numObservations,
-                              creationCaller);
-    bartcore_bridge::validateWeightedResponse(
+    enforceBinaryWeightPolicy(kind, data.weights, data.numObservations);
+    bartcore_bridge::validateResponseAndShape(
       kind, model.numOrdinalCategories, data.y,
-      dataOrNull(data.binomialTrials), data.weights, model.shape,
-      data.numObservations, creationCaller);
+      dataOrNull(data.binomialTrials), model.shape, data.numObservations,
+      creationCaller);
     requireResolvedSigmaEstimate(kind, data.sigmaEstimate);
     // a fold's leaf takes its constants from the handle's data, whatever the
     // object records (dec-B304)
@@ -4398,8 +4390,6 @@ static SEXP setBinomialCounts(BartcoreHolder& holder,
     UNPROTECT(1);
     readBinomialCounts(INTEGER(countsExpr), n, successes, trials,
                        "$setResponse");
-    bartcore_bridge::refuseWeightedTrialsOverCap(
-      "$setResponse", holder.sampler->weights(), trials.data(), n);
     const double* y = adoptVector(holder.ownedResponse, successes.data(), n);
     const double* t = adoptVector(holder.ownedBinomialTrials, trials.data(), n);
     control.setBinomialCounts(y, t);
@@ -4445,11 +4435,9 @@ SEXP bartcore_setCounts(SEXP ptrExpr, SEXP countsExpr) {
   size_t K = shape.numReportedLocations;
 
   return unwindProtect([&, counts = std::vector<int>{},
-                        trials = std::vector<int>{}]() mutable -> SEXP {
+                        trials = std::vector<double>{}]() mutable -> SEXP {
     bartcore_bridge::parseMultinomialCounts(countsExpr, n, K, counts, trials,
                                             "$setResponse");
-    bartcore_bridge::refuseMultinomialWeightsOverCap(
-      holder.sampler->weights(), n, trials.data(), "$setResponse");
 
     holder.ownedCounts.swap(counts);
     holder.ownedTrials.swap(trials);
@@ -6258,7 +6246,7 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
                        ownedTestOffset = std::vector<double>{},
                        ownedBinomialTrials = std::vector<double>{},
                        counts = std::vector<int>{},
-                       countTrials = std::vector<int>{},
+                       countTrials = std::vector<double>{},
                        categoryOffset = std::vector<double>{},
                        categoryTestOffset = std::vector<double>{},
                        refused =
@@ -6278,8 +6266,8 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
       bartcore_bridge::parseMultinomialCounts(
         countsExpr, data.numObservations, K, counts, countTrials, "$setData");
       bartcore_bridge::refuseMultinomialFlatOffsets(data);
-      bartcore_bridge::enforceMultinomialWeightPolicy(
-        data.weights, data.numObservations, countTrials.data(), "$setData");
+      bartcore_bridge::enforceMultinomialWeightPolicy(data.weights,
+                                                      data.numObservations);
       dropUnitWeights(data);
       // empty where the data carry none, which is the sampler's record of
       // having none (bartcore_setTestPredictor reads it)
@@ -6317,7 +6305,7 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
     if (data.weights != NULL && !ownsCounts) {
       refuseBinaryWeightChange(sampler);
       enforceBinaryWeightPolicy(shape.responseKind, data.weights,
-                                data.numObservations, "$setData");
+                                data.numObservations);
       if (dropsUnitWeights(shape.responseKind)) dropUnitWeights(data);
     }
     // the whole-data conduit swaps y too, so it carries the same support rule
@@ -6326,13 +6314,6 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
                               shape.numOrdinalThresholds + 1,
                               data.y, data.numObservations,
                               "$setData", newTrials);
-    bartcore_bridge::refuseWeightedTrialsOverCap(
-      "$setData", data.weights, newTrials, data.numObservations);
-    // and the counts' cap, r kept across the swap
-    if (has.shape != nullptr)
-      bartcore_bridge::refuseWeightedCountsOverCap(
-        "$setData", data.weights, data.y, data.numObservations,
-        has.shape->shapeParameter(0), shape.drawsShape);
     // the kind fixes the grid, so a replacement that changes it is a
     // different design rather than new values for this one
     if (data.columnTypes != sampler.data().types)
@@ -6718,23 +6699,11 @@ SEXP bartcore_setWeights(SEXP ptrExpr, SEXP weightsExpr,
   const double* weights = REAL(weightsExpr);
   // the same values creation accepts, or the swap walks the sampler off its
   // family's weight policy: a negative or infinite logistic count has no
-  // Polya-Gamma shape. A multinomial sampler's rule reads its trials.
-  const bartcore::SamplerCapabilities has = holder.sampler->capabilities();
-  if (has.countsCoupling != nullptr) {
-    bartcore_bridge::enforceMultinomialWeightPolicy(
-      weights, numObservations, holder.ownedTrials.data(), "$setWeights");
-  } else {
-    enforceBinaryWeightPolicy(shape.responseKind, weights, numObservations,
-                              "$setWeights");
-    if (has.binomialCounts != nullptr)
-      bartcore_bridge::refuseWeightedTrialsOverCap(
-        "$setWeights", weights, holder.ownedBinomialTrials.data(),
-        numObservations);
-    if (has.shape != nullptr)
-      bartcore_bridge::refuseWeightedCountsOverCap(
-        "$setWeights", weights, holder.ownedResponse.data(), numObservations,
-        has.shape->shapeParameter(0), shape.drawsShape);
-  }
+  // Polya-Gamma shape
+  if (holder.sampler->capabilities().countsCoupling != nullptr)
+    bartcore_bridge::enforceMultinomialWeightPolicy(weights, numObservations);
+  else
+    enforceBinaryWeightPolicy(shape.responseKind, weights, numObservations);
   // all ones is no weights where the data conduits hand the engine none
   const bool asNone =
     dropsUnitWeights(shape.responseKind) && allOnes(weights, numObservations);
@@ -6963,14 +6932,11 @@ SEXP bartcore_setModel(SEXP ptrExpr, SEXP modelExpr, SEXP dataExpr,
       Rf_error("$setModel: this sampler has no Student-t degrees of freedom "
                "('resid.df') to change");
     bool installsShape = model.countResponse;
-    if (installsShape &&
-        (has.shape == nullptr || model.shape > bartcore::maximumCount))
-      Rf_error("$setModel: the negative-binomial shape must be no larger than "
-               "%g, on a negative-binomial sampler", bartcore::maximumCount);
+    if (installsShape && has.shape == nullptr)
+      Rf_error("$setModel: this sampler has no negative binomial shape to "
+               "change");
     if (installsShape)
-      bartcore_bridge::refuseWeightedCountsOverCap(
-        "$setModel", sampler.weights(), holder.ownedResponse.data(),
-        shape.numObservations, model.shape, !(model.shape > 0.0));
+      bartcore_bridge::refuseShapeTooLarge(model.shape, "$setModel");
     bool installsDart = parseDartSettings(dart, modelExpr);
     if (installsDart != shape.usesDart)
       Rf_error("$setModel cannot change the tree prior's kind");
@@ -8877,34 +8843,6 @@ static AugmentationInputs augmentationInputs(SEXP fitExpr, SEXP yExpr,
   return in;
 }
 
-// The count bound a sampler holds its logistic weights, nbinom counts and a
-// fixed shape to, stated for the helpers too: dbartsDrawLatents, whose draws
-// cost what a sampler's do, gives that reason, and dbartsWorkingResponse,
-// which takes what dbartsDrawLatents takes, is held to its bound. It runs
-// ahead of validateResponseSupport, whose reason for the same bound on the
-// counts is a sampler's sweep.
-static void refuseAugmentationCountsOverCap(
-    AugmentationDistribution distribution, const AugmentationInputs& in,
-    bool drawing) {
-  auto refuse = [drawing](const char* family, const char* what) {
-    if (drawing)
-      bartcore_bridge::refuseCountOverCap(
-        "dbartsDrawLatents", family, what,
-        "the time a row's latent takes to draw grows with it");
-    bartcore_bridge::refuseCountOverCapAs("dbartsWorkingResponse", family,
-                                          what, "dbartsDrawLatents");
-  };
-  const double* counts =
-    distribution == AugmentationDistribution::nbinom ? in.y : NULL;
-  for (size_t i = 0; i < in.numObservations; ++i) {
-    if (in.weights != NULL && in.weights[i] > bartcore::maximumCount)
-      refuse("logistic", "'weights'");
-    if (counts != NULL && counts[i] > bartcore::maximumCount)
-      refuse("nbinom", "counts");
-  }
-  if (in.shape > bartcore::maximumCount) refuse("nbinom", "'shape'");
-}
-
 // R/augmentation.R has validated every length, every family's applicable
 // arguments and the scalars' ranges; the response support is stated HERE, by
 // the same function every conduit that swaps a y calls.
@@ -8918,7 +8856,6 @@ SEXP bartcore_drawLatents(SEXP familyExpr, SEXP fitExpr, SEXP yExpr,
     augmentationInputs(fitExpr, yExpr, weightsExpr, offsetExpr,
                        ordinalThresholdsExpr, sigmaExpr, shapeExpr,
                        dfExpr);
-  refuseAugmentationCountsOverCap(distribution, in, true);
   validateResponseSupport(responseKindOf(distribution),
                           in.numOrdinalThresholds + 1, in.y,
                           in.numObservations, "dbartsDrawLatents");
@@ -8944,7 +8881,6 @@ SEXP bartcore_workingResponse(SEXP familyExpr, SEXP latentExpr, SEXP yExpr,
   AugmentationInputs in =
     augmentationInputs(latentExpr, yExpr, weightsExpr, offsetExpr, R_NilValue,
                        R_NilValue, shapeExpr, R_NilValue);
-  refuseAugmentationCountsOverCap(distribution, in, false);
   // the ordinal working response is the latent less the offset, so y never
   // enters it and there is no category count here to state its support against
   if (distribution != AugmentationDistribution::ordinal)

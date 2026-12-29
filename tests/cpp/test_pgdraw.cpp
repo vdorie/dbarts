@@ -831,16 +831,23 @@ quantilePValue(const QuantileCell& cell, const std::vector<double>& draws) {
 }
 
 /// The shapes drawPieces cuts \p b in at \p absPsi, formed by a remainder where
-/// it subtracts: equal pieces, then what is left.
+/// it subtracts: equal pieces, then what is left, over again for each of the
+/// equal parts of a \p b of 2^52 or more.
 std::vector<double> pieceShapes(double b, double absPsi) {
+  const int halvings = std::max(0, std::ilogb(b) - 51);
+  const double part = std::ldexp(b, -halvings);
   const double piece = pg::rejectionPiece(absPsi);
-  const double rest = std::fmod(b, piece);
-  std::vector<double> shapes(
-    static_cast<std::size_t>(std::round((b - rest) / piece)),
-    piece
-  );
-  if (rest > 0.0)
-    shapes.push_back(rest);
+  const double rest = std::fmod(part, piece);
+  std::vector<double> shapes;
+  for (int k = 0; k < 1 << halvings; ++k) {
+    shapes.insert(
+      shapes.end(),
+      static_cast<std::size_t>(std::round((part - rest) / piece)),
+      piece
+    );
+    if (rest > 0.0)
+      shapes.push_back(rest);
+  }
   return shapes;
 }
 
@@ -957,6 +964,7 @@ void testLargeShapeMoments() {
     {1e6, 16.0, true},
     {1e9, 20.74, true},
     {1e9, 23.0, true},
+    {1e16, 36.0, true},
     {5e3, 8.53, false},
     {1e6, 12.73, false}
   };
@@ -1007,6 +1015,37 @@ void testLargeShapeMoments() {
   ext_rng_destroy(rng);
 }
 
+/// A shape past a million where the rule sums units: the mean and variance of a
+/// few such sums, each of a million units and a fraction.
+void testLargeSplitMoments() {
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
+  ext_rng_setSeed(rng, 8u);
+  pg::ExtRngWordSource words{rng};
+  TallyPoll poll;
+  constexpr int numDraws = 50;
+  const double b = 1e6 + 1.5, psi = 1.0;
+  double sum = 0.0, sumSquares = 0.0;
+  for (int i = 0; i < numDraws; ++i) {
+    pg::FreshDraw r;
+    pg::drawSplit(b, psi, -1.0, rng, words, poll, 0.0, r);
+    const double z = (r.omega - pgMean(b, psi)) / std::sqrt(pgVariance(b, psi));
+    sum += z;
+    sumSquares += z * z;
+  }
+  std::printf(
+    "pgdraw: split at b %.1f: mean %.3g sd off, variance ratio %.3f\n",
+    b,
+    sum / std::sqrt(numDraws),
+    sumSquares / numDraws
+  );
+  check(
+    std::fabs(sum) < 4.5 * std::sqrt(numDraws) &&
+      std::fabs(sumSquares / numDraws - 1.0) < 4.5 * std::sqrt(2.0 / numDraws),
+    "pgdraw: the split past a million units has PG(b, psi)'s mean and variance"
+  );
+  ext_rng_destroy(rng);
+}
+
 void testMeanDraw() {
   check(
     pg::meanDraw(2.0, 0x1p223) == 0x1p-223,
@@ -1045,18 +1084,17 @@ void testRejectionEdges() {
   const double edge = pg::kRejectionAbsPsi;
   bool inside = true, outside = true;
   for (double b : {std::nextafter(1.0, 2.0), 1.5, 2.0, 25.0, 1e6,
-                   std::nextafter(0x1p52, 0.0)}) {
+                   0x1p52, 0x1p900}) {
     inside = inside && pg::rejectionCostsLess(b, edge) &&
              pg::rejectionCostsLess(b, 1e10);
     outside = outside && !pg::rejectionCostsLess(b, std::nextafter(edge, 0.0));
   }
-  for (double b : {0.5, 1.0, 0x1p52})
+  for (double b : {0.5, 1.0})
     outside = outside && !pg::rejectionCostsLess(b, edge) &&
               !pg::rejectionCostsLess(b, 40.0);
   check(
     inside && outside,
-    "pgdraw: the rejection draws take shapes over 1 and below 2^52 from their "
-    "log-odds on"
+    "pgdraw: the rejection draws take shapes over 1 from their log-odds on"
   );
 }
 
@@ -1070,8 +1108,9 @@ void testSelector() {
     check(
       select(2.0, kInf, marked) == LatentDraw::nonFinite &&
         select(2.0, -kInf, marked) == LatentDraw::nonFinite &&
-        select(2.0, kNaN, marked) == LatentDraw::nonFinite,
-      "pgdraw: rule at a psi that is not finite"
+        select(2.0, kNaN, marked) == LatentDraw::nonFinite &&
+        select(kInf, 1.0, marked) == LatentDraw::nonFinite,
+      "pgdraw: rule at a shape or a psi that is not finite"
     );
 
     // fl(b |psi|) each side of 2^222
@@ -1088,8 +1127,9 @@ void testSelector() {
       "pgdraw: rule just below b |psi| = 2^222"
     );
     check(
-      select(0x1p52, 0x1p200, marked) != LatentDraw::mean,
-      "pgdraw: no mean draw from b 2^52"
+      select(0x1p52, 0x1p170, marked) == LatentDraw::mean &&
+        select(0x1p52, 0x1p169, marked) != LatentDraw::mean,
+      "pgdraw: the mean draw's edge is the same past b 2^52"
     );
 
     // where the step is not taken: the rejection draws at a shape over 1, from
@@ -1134,7 +1174,8 @@ void testSelector() {
 
 /// drawPieces against rejection draws of the pieces' shapes made by hand from
 /// the same seed, bitwise, the generator's state after included: at shapes
-/// with and without a rest, one near 2^52, and an unbounded piece.
+/// with and without a rest, on both sides of 2^52, past which the shape is
+/// drawn in equal parts, and an unbounded piece.
 void testPiecesComposition() {
   const double cells[][2] = {
     {2.0, 2.25},
@@ -1142,6 +1183,9 @@ void testPiecesComposition() {
     {7.0, 3.0},
     {300.25, 2.5},
     {std::nextafter(0x1p52, 0.0), 34.0},
+    {0x1p52, 34.0},
+    {0x1.8p53, 34.0},
+    {0x1p55, 40.0},
     {3.5, 800.0}
   };
   bool same = true;
@@ -1397,6 +1441,12 @@ void testPoll() {
       poll.charged == r.tries,
     "pgdraw: below shape 1 the split charges its fraction's tries alone"
   );
+  TallyPoll whole;
+  check(
+    pg::drawSplit(1200000.0, 1.0, 1.0, rng, words, whole, 0.0, r) &&
+      whole.charged == 1200000,
+    "pgdraw: a split of more than a million units draws every one"
+  );
   ext_rng_destroy(rng);
 }
 
@@ -1426,4 +1476,5 @@ void runPgdrawTests() {
   testPoll();
   testQuantiles();
   testLargeShapeMoments();
+  testLargeSplitMoments();
 }

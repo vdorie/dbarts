@@ -174,25 +174,10 @@ expect_error(
 )
 large <- cbind(successes, trials - successes)
 large[1L, ] <- c(600000L, 400001L)
-expect_error(
-  create(withCounts(large)),
-  "family \"logistic\" requires the trials no larger than 1000000",
-  fixed = TRUE,
-  info = "binomial: trials over one million are refused"
-)
-half <- cbind(successes, trials - successes)
-half[1L, ] <- c(300000L, 300000L)
 twice <- replace(rep(1, n), 1L, 2)
-capText <- "'weights' times the trials no larger than 1000000"
 expect_true(
-  inherits(create(withCounts(half)), "externalptr"),
-  info = "binomial: 600,000 trials at a weight of 1 are taken"
-)
-expect_error(
-  create(withCounts(half, twice)),
-  capText,
-  fixed = TRUE,
-  info = "binomial: 600,000 trials at a weight of 2 are refused"
+  inherits(create(withCounts(large, twice)), "externalptr"),
+  info = "binomial: trials over one million are taken, with a weight too"
 )
 expect_true(
   inherits(
@@ -253,12 +238,6 @@ expect_error(
   fixed = TRUE,
   info = "binomial: the counts entry to a negative count is refused"
 )
-expect_error(
-  setCounts(binomial, large),
-  "$setResponse: family \"logistic\" requires the trials no larger than 1000000",
-  fixed = TRUE,
-  info = "binomial: the counts entry to trials over one million is refused"
-)
 zeroTrials <- cbind(successes, trials - successes)
 zeroTrials[c(6L, 9L), ] <- 0L
 setCounts(binomial, zeroTrials)
@@ -277,21 +256,12 @@ setWeights <- function(pointer, weights) {
     NULL
   )
 }
-weighted <- create(withCounts(half))
-expect_error(
-  setWeights(weighted, twice),
-  paste0("$setWeights: family \"logistic\" requires ", capText),
-  fixed = TRUE,
-  info = "binomial: $setWeights to a weight of 2 at 600,000 trials is refused"
-)
-setWeights(weighted, replace(rep(1, n), 2L, 2))
-halfTwice <- half
-halfTwice[2L, ] <- c(300000L, 300000L)
-expect_error(
-  setCounts(weighted, halfTwice),
-  capText,
-  fixed = TRUE,
-  info = "binomial: the counts entry to 600,000 trials at a weight of 2 is refused"
+weighted <- create(withCounts(large))
+setWeights(weighted, twice)
+setCounts(weighted, large)
+expect_true(
+  all(latents(weighted) > 0),
+  info = "binomial: a weight of 2 on trials over one million is taken"
 )
 
 # a flat response cannot state the counts; a whole data replacement does

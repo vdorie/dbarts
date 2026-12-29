@@ -1202,8 +1202,8 @@ mutations <- c(
     r3(
       "m102",
       "src/bartcore/pgdraw.hpp",
-      "for (double left = b; left > 0.0;) {",
-      "for (double left = b > piece ? b - piece : b; left > 0.0;) {",
+      "for (double left = part; left > 0.0;) {",
+      "for (double left = part > piece ? part - piece : part; left > 0.0;) {",
       kCppSuite("pgdraw"),
       "per-row rule: a row drawn in pieces leaves one out"
     ),

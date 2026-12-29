@@ -115,7 +115,8 @@ struct DoorData {
   static constexpr std::size_t n = 240, p = 3;
   std::size_t numTest;
   std::vector<double> x, y, xTest, testOffset;
-  std::vector<int> counts, trials;
+  std::vector<int> counts;
+  std::vector<double> trials;
 
   DoorData(std::size_t numTestRows, ext_rng* rng)
     : numTest(numTestRows), x(n * p), y(n), xTest(testRows(numTestRows, rng)),

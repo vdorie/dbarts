@@ -212,7 +212,7 @@ struct TestBasis {
 /// null for none. The case weights ride the replacement's own weights.
 struct CategoryCounts {
   const int* counts = nullptr;
-  const int* trials = nullptr;
+  const double* trials = nullptr;
   const double* offset = nullptr;
   const double* testOffset = nullptr;
 };
@@ -240,7 +240,7 @@ enum class DerivedValueChoice { derive, keep, supply };
 /// trials are a binomial response's new per-row trials, the successes in the
 /// new y, borrowed for the sampler's life as y is and non-null exactly where
 /// the response holds trials; categoryCounts are a multinomial coupling's new
-/// rows, their int trials among them, non-null exactly where the coupling owns
+/// rows, their trials among them, non-null exactly where the coupling owns
 /// its counts. varied and levelsSeen, the caller's record of these rows, are
 /// SamplerOptions'.
 struct DataReplacement {

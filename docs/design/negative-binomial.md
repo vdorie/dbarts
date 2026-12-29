@@ -91,7 +91,7 @@ sd is stated on the log-mean scale with no conversion.
 ## 2. The r update
 
 RULED (dec-B1068, the maintainer, 2026-12-26): r is any positive number, estimated or held at one the user gives.
-Its prior is brms's, inverse gamma(0.4, 0.3), cut at a million (dec-B1087; section 2C). Sizes below 1 are common in
+Its prior is brms's, inverse gamma(0.4, 0.3), cut at 1e15 (dec-B1087, dec-B1120; section 2C). Sizes below 1 are common in
 real counts, and a list of whole sizes cannot fit them: at a true r of .3 and 300 rows the error of the log mean is .86 on whole sizes from 1 to 50, against .34.
 
 ### 2A: how r moves
@@ -108,9 +108,9 @@ One slice update of x = log r a sweep, given the log means eta_i, the Polya-Gamm
   20 times, split at random between the two sides, which keeps the target at any limit.
 - **The ends.** As r falls to 0 the likelihood falls as r to the number of positive counts, or is flat where there is
   none, and the prior falls as exp(-0.3 / r); as r grows the likelihood levels off at the Poisson's, and the prior's
-  tail and its cut at a million end r there.
-- **The limit** is there because the stepping out needs one, and 20 widths is about the range the prior leaves log r: from
-  a chain's start the cut is 13 widths up, and under fits far from the counts the slice ends about 8 to 12 down at 100 to 1,000
+  tail and its cut at 1e15 end r there.
+- **The limit** is there because the stepping out needs one, and 20 widths is about how far the slice goes: from
+  a chain's start a million is 13 widths up, and under fits far from the counts the slice ends about 8 to 12 down at 100 to 1,000
   rows of zeros and 18 at a million.
 - **A very small r**, which a user may hold, gives a row of count 0 a working response near 1 / r. The running total of
   the fits, kept by adding and taking away against it, then comes back with an error near 1e-14 / r that stays until the
@@ -120,11 +120,10 @@ One slice update of x = log r a sweep, given the log means eta_i, the Polya-Gamm
 - **One evaluation** costs a log-gamma for each distinct positive count, tallied when the counts, their weights or the
   rows in change, and a product or two a row ([`LogProductSum`](../../src/bartcore/logsum.hpp)). From r = 7.5 the ratio of
   gammas is taken from Stirling's series, which does not lose the digits the difference of two log-gammas would
-  ([`LogRisingRatio`](../../src/bartcore/model.hpp)).
+  ([`LogRisingRatio`](../../src/bartcore/model.hpp)). Past r = 1e6 each row's log(1 + mu / r) is taken by itself: the
+  product's factors are rounded near 1, and r times the logarithm of that is an error of r 2^-53 a row, 1e-4 at 1e12.
 - **The prior** is stated once, with its draw, its end and the start of a chain, 2, near its median
-  ([`NBShapePrior`](../../src/bartcore/model.hpp)). The cap on a weighted count, w (y + r) at most a million, reads a drawn r
-  as that start ([`refuseWeightedCountsOverCap`](../../src/bridge_core.cpp)): how large it will be is not known ahead, and far from a
-  row's mean a larger r adds little time.
+  ([`NBShapePrior`](../../src/bartcore/model.hpp)).
 
 ### 2B: the Polya-Gamma draw where r is not whole
 
@@ -141,7 +140,7 @@ conditional: every row is drawn fresh on every sweep, again after a comparison t
 RULED (dec-B1087, the maintainer, 2026-12-27): brms's default, inverse gamma with shape 0.4 and scale 0.3, Vehtari's approximation
 to a penalized complexity prior, which starts from the Poisson
 ([his case study](https://users.aalto.fi/~ave/casestudies/Priors/negbinomial_shape_prior.html)). Half of it is below
-2.1, 90 percent between 0.18 and 640, and 1 percent above 22,000. It replaced an exponential with mean 10.
+2.1, 90 percent between 0.18 and 720, and 1 percent above 40,000. It replaced an exponential with mean 10.
 
 **It stays after a study of twelve priors** (dec-B1140, the maintainer, 2026-12-30): four exponentials, four inverse gammas and four
 penalized complexity priors on the evaluation suite's count list. None was detectably better on the average error of the log
@@ -149,8 +148,11 @@ expected count or on the prediction of new counts over 54 real sources. The expo
 average, and priors that favor a large shape on 200 rows of rare, very scattered counts. That the default is the best was not
 shown, and few rows of rare, nearly Poisson counts were not run.
 
-**It is cut at a million,** the largest shape a saved state or a user may hold, which leaves out 0.3 percent of it. So no such
-shape lies outside of the prior, where a chain would never move, and a fit can always be restored from its own state. A
+**It is cut at 1e15,** the largest shape a saved state or a user may hold, which leaves out 7 parts in ten million of it. So
+no such shape lies outside of the prior, where a chain would never move, and a fit can always be restored from its own
+state. The end is where digits are lost: the trees read a row through (y - r) / 2 over its latent, and at 1e15 the
+rounding of that is worth 3 percent of the noise of a count of mean 1; at 1e16 y - r no longer holds a count of 1. Until
+dec-B1120 (the maintainer, 2026-12-28) the end was a million, the largest count that a fit took. A
 bound that follows the counts, 30 times the largest and at least 1,000, was compared with it, and so was none, on counts Poisson or nearly so
 of means 3 to 100,000: intervals for the means and for new counts cover alike and are as wide, within the noise. The bound
 that follows the counts gives 1.5 to 1.8 times the effective draws of the fits up to a mean of 100 and no more at 3,000,
@@ -299,7 +301,7 @@ however high r reads elsewhere.
 `"negbinomial"` and MASS `"negative.binomial"`. `dbarts()` and `bart()` take it ([`dbarts`](../../R/dbarts.R), [`bart`](../../R/bart.R)), and
 the model object's check lists it ([`dbartsModel`](../../R/A_class.R)).
 
-**Response validation.** y is non-negative whole numbers, unbounded above but for the cap of 1e6 on a count. The
+**Response validation.** y is non-negative whole numbers, of any size. The
 check is in the numeric-response branch of the family resolution ([`resolveSamplerSpec`](../../R/spec.R)), beside the binary
 families' 0/1 test, and refuses anything else by name: the distribution puts no mass off the whole numbers.
 
@@ -338,7 +340,7 @@ shape. predict requires keepTrees (the predict.bart guard).
 restores it ([`NBResponse::shape`](../../src/bartcore/model.hpp), [`NBResponse::restoreShape`](../../src/bartcore/model.hpp)), as the Student t does its degrees
 of freedom. Where r is drawn, a chain's state holds it ([`ChainStateData::shape`](../../src/bartcore/combiner.hpp), NaN where absent) and the bridge writes it
 as the block `shape` ([`storeState`](../../src/R_interface_bartcore.cpp)). [`Chain::stateIsValid`](../../src/bartcore/chain.hpp) refuses one that is
-not positive, not finite or over 1e6. A state without the block leaves the sampler's own r, and a held r stays as the sampler was given it.
+not positive, not finite or over 1e15. A state without the block leaves the sampler's own r, and a held r stays as the sampler was given it.
 
 **c rides the existing fit.scale block as (c, c + 1).** The response
 transform is state: under updateScale = FALSE it is not recoverable from the

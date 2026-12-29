@@ -335,7 +335,7 @@ void testUnitSumEdges() {
   check(splits, "pgrows: a split row is the split, bitwise, charged as it is");
   bool marksMatter = true;
   const PolyaGammaRows rows;
-  for (double b : {1.0, 999.5, 1000.0, 1200.0})
+  for (double b : {1.0, 999.5, 1000.0, 1200.0, 1e6, 1000001.0, 1e9})
     marksMatter = marksMatter && rows.canStep(b) == pg::stepCostsLess(b, 0.0);
   check(
     marksMatter,
@@ -1985,23 +1985,26 @@ void testCanceledSweepIsNoChange() {
 }
 
 /// A multinomial coupling of \p K categories on fits held fixed, one row an
-/// entry of \p fits' columns.
+/// entry of \p fits' columns. A row's trials are of the first category, up to
+/// the largest int, and what is left of them of none.
 struct HeldCoupling {
   std::size_t n, K;
   std::vector<double> x;
   ColumnStore data;
-  std::vector<int> counts, trials;
+  std::vector<int> counts;
+  std::vector<double> trials;
   std::vector<Forest<ConstantGaussianLeaf>> forests;
   std::unique_ptr<MultinomialForestCombiner<ConstantGaussianLeaf>> combiner;
 
   HeldCoupling(
     const std::vector<std::vector<double>>& fits,
-    std::vector<int> rowTrials
+    std::vector<double> rowTrials
   )
       : n(rowTrials.size()), K(fits.size()), x(n, 0.0), counts(n * K, 0),
         trials(std::move(rowTrials)), forests(K) {
     built(data.build(x.data(), n, 1, 100));
-    std::copy(trials.begin(), trials.end(), counts.begin());
+    for (std::size_t i = 0; i < n; ++i)
+      counts[i] = firstCount(i);
     for (std::size_t k = 0; k < K; ++k)
       forests[k].totalFits = fits[k];
     MultinomialSpec spec;
@@ -2013,6 +2016,12 @@ struct HeldCoupling {
         data,
         spec
       );
+  }
+
+  int firstCount(std::size_t i) const {
+    return static_cast<int>(
+      std::min<double>(trials[i], std::numeric_limits<int>::max())
+    );
   }
 
   /// One sweep's draws from \p rng, category by category: each row's precision
@@ -2032,12 +2041,12 @@ struct HeldCoupling {
 
 /// A multinomial row takes the draw the rule gives a marked row of its trials,
 /// times its weight: bitwise the draw named, on both sides of each edge, and
-/// the units alone at 1 trial at any log-odds. The categories are two, so a
-/// row's log-odds are its second fit and its negative.
+/// the units alone at 1 trial at any log-odds, trials past an int among them.
+/// The categories are two, so a row's log-odds are its second fit and its
+/// negative.
 void testMultinomialEdges() {
   struct Edge {
-    int trials;
-    double weight, psi;
+    double trials, weight, psi;
     pg::LatentDraw draw;
   };
   constexpr auto rejection = pg::LatentDraw::rejection;
@@ -2048,11 +2057,11 @@ void testMultinomialEdges() {
     {1, 50.0, 2.24, split},         {1, 50.0, 2.25, rejection},
     {300, 1.0, 2.24, split},        {300, 1.0, 5.7, rejection},
     {2000, 1.0, 0.5, split},        {2000, 1.0, 2.25, rejection},
-    {49999, 1.0, 9.73, rejection},  {1000000, 1.0, 12.8, rejection}
+    {49999, 1.0, 9.73, rejection},  {1000000, 1.0, 12.8, rejection},
+    {6e9, 1.0, 25.0, rejection},    {6e9, 1e6, 40.0, rejection}
   };
   const std::size_t n = edges.size();
-  std::vector<double> psi(n), weights(n);
-  std::vector<int> trials(n);
+  std::vector<double> psi(n), weights(n), trials(n);
   for (std::size_t i = 0; i < n; ++i) {
     psi[i] = edges[i].psi;
     weights[i] = edges[i].weight;
@@ -2088,7 +2097,7 @@ void testMultinomialEdges() {
       } else {
         pg::drawSplit(b, eta, 0.25 * b, hand, words, poll, 0.0, byHand);
       }
-      const double count = k == 0 ? trials[i] : 0.0;
+      const double count = k == 0 ? rows.firstCount(i) : 0;
       const double margin = k == 0 ? psi[i] : 0.0;
       const double response =
         weights[i] * (count - 0.5 * trials[i]) / byHand.omega + margin;
@@ -2120,7 +2129,7 @@ void testMultinomialEdges() {
 void testMultinomialDrawsFresh() {
   const std::size_t n = 30, K = 3;
   std::vector<std::vector<double>> fits(K, std::vector<double>(n));
-  std::vector<int> trials(n);
+  std::vector<double> trials(n);
   for (std::size_t i = 0; i < n; ++i) {
     for (std::size_t k = 0; k < K; ++k)
       fits[k][i] = 0.3 * static_cast<double>((i * (k + 2)) % 11) - 1.5;
@@ -2136,8 +2145,8 @@ void testMultinomialDrawsFresh() {
   };
 
   std::vector<double> mask(n), weights(n), offset(n * K);
-  std::vector<int> otherCounts(n * K, 2),
-    otherTrials(n, 2 * static_cast<int>(K));
+  std::vector<int> otherCounts(n * K, 2);
+  std::vector<double> otherTrials(n, 2 * static_cast<int>(K));
   for (std::size_t i = 0; i < n; ++i) {
     mask[i] = static_cast<double>(i % 2);
     weights[i] = static_cast<double>(1 + i % 4);
@@ -2217,7 +2226,8 @@ void testMultinomialDrawsFresh() {
 void testMultinomialSampler() {
   const std::size_t n = 60, p = 2, K = 3;
   std::vector<double> x(n * p), offset(n * K), mask(n);
-  std::vector<int> counts(n * K), trials(n, 0), first(n * K), firstTrials(n, 6);
+  std::vector<int> counts(n * K), first(n * K);
+  std::vector<double> trials(n, 0), firstTrials(n, 6);
   for (std::size_t i = 0; i < n; ++i) {
     x[i] = static_cast<double>((i * 7) % n) / static_cast<double>(n);
     x[n + i] = static_cast<double>((i * 13) % n) / static_cast<double>(n);
@@ -2225,7 +2235,7 @@ void testMultinomialSampler() {
     for (std::size_t k = 0; k < K; ++k) {
       counts[k * n + i] =
         static_cast<int>((i * (k + 3)) % 9) + (k == 0 ? 20 : 0);
-      trials[i] += counts[k * n + i];
+      trials[i] += static_cast<double>(counts[k * n + i]);
       first[k * n + i] = 2;
       // the first category far from the rest, where whole rows take the
       // rejection draw
@@ -2234,7 +2244,7 @@ void testMultinomialSampler() {
   }
   auto make = [&](
                 const std::vector<int>& c,
-                const std::vector<int>& t,
+                const std::vector<double>& t,
                 const double* o,
                 ext_rng** rng
               ) {

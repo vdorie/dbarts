@@ -142,7 +142,8 @@ struct Rows {
   std::vector<int> pointers = {0}, rows;
   std::vector<double> values;
   std::vector<double> y, weights, basis;
-  std::vector<int> counts, trials;
+  std::vector<int> counts;
+  std::vector<double> trials;
   std::vector<std::int32_t> sources;
   std::vector<ColumnKind> kinds;
   std::vector<std::uint32_t> levels;

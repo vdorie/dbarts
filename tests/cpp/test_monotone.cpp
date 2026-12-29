@@ -3038,7 +3038,8 @@ static void testMonotoneFactoryRefusal() {
   bcfSpec.tau.numTrees = 5;
   bcfSpec.z = z.data();
   const size_t K = 2;
-  std::vector<int> counts(n * K, 0), trials(n, 1);
+  std::vector<int> counts(n * K, 0);
+  std::vector<double> trials(n, 1);
   for (size_t i = 0; i < n; ++i) counts[i + (i % K) * n] = 1;
   MultinomialSpec multinomialSpec;
   multinomialSpec.numCategories = K;

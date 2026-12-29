@@ -147,7 +147,7 @@ but a weighted logistic fit with a linear leaf or a numeric basis, whose read-of
 - Math: [nmath.h](../../src/include/external/nmath.h), the six ext_ math names (Rmath on the R build, the dbarts_nmath_ copy
   under standalone/nmath otherwise), landed with host-neutral-engine's S1; R's `lchoose` (choose.c) is not among them.
 - Bridge: [`enforceBinaryWeightPolicy`](../../src/R_interface_bartcore.cpp),
-  [`refuseBinaryWeightChange`](../../src/R_interface_bartcore.cpp), [`refuseCountOverCap`](../../src/R_interface_bartcore.cpp),
+  [`refuseBinaryWeightChange`](../../src/R_interface_bartcore.cpp), (retired: [`refuseCountOverCap`](../../src/R_interface_bartcore.cpp)),
   [`validateResponseSupport`](../../src/R_interface_bartcore.cpp), the creation refusals of ordinal, nbinom and aft weights
   beside them, the weights slot read in the data conversion.
 - R: [`enforceWeightPolicy`](../../R/spec.R), [`isMaskedWeightFamily`](../../R/spec.R),

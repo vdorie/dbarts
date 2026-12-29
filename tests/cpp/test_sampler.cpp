@@ -323,7 +323,7 @@ static void testFusedSuffstatMatchesStock(ext_rng* rng) {
 // supplied predicate and returns true when it stops early, on both the
 // single-chain (inline poll) and multi-chain (worker cancel flag) paths.
 static void oneHotCounts(const std::vector<int>& labels, size_t K,
-                         std::vector<int>& counts, std::vector<int>& trials);
+                         std::vector<int>& counts, std::vector<double>& trials);
 
 // The per-draw observer's own bookkeeping. Every write is addressed by the
 // chain index the engine hands over, so concurrent chains touch disjoint slots
@@ -924,7 +924,8 @@ static void testDrawCallbackVarcountForests() {
     x[i + n] = runif01();
     labels[i] = xi < 0.34 ? 0 : (xi < 0.67 ? 1 : 2);
   }
-  std::vector<int> counts, trials;
+  std::vector<int> counts;
+  std::vector<double> trials;
   oneHotCounts(labels, K, counts, trials);
 
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
@@ -1840,7 +1841,7 @@ static void testWeightedLogistic(ext_rng* rng) {
 // first is the sweep's own - falls in the refresh's third row. Logistic and
 // a fixed nbinom shape keep rows 0 and 1 at this sweep's draw and the rest
 // at the previous one; a drawn nbinom shape puts the whole refresh back. The
-// chain runs on and its state restores, and a drawn shape past maximumCount
+// chain runs on and its state restores, and a drawn shape past its end
 // is refused at install.
 static void testRefreshInterrupt() {
   const size_t n = 6;
@@ -1910,12 +1911,12 @@ static void testRefreshInterrupt() {
     check(valid && sampler.setState(state, nullptr),
           (name + ": the chain runs on and its state restores").c_str());
     if (c.shape < 0.0 && c.family == ResponseFamily::nbinom) {
-      state.chains[0].shape = maximumCount;
+      state.chains[0].shape = NBShapePrior::largest;
       check(sampler.setState(state, nullptr),
-            "a drawn shape at the cap installs");
-      state.chains[0].shape = maximumCount + 1.0;
+            "a drawn shape at its prior's end installs");
+      state.chains[0].shape = NBShapePrior::largest + 1.0;
       check(!sampler.setState(state, nullptr),
-            "a drawn shape past the cap is refused");
+            "a drawn shape past its prior's end is refused");
     }
     ext_rng_destroy(rng);
   }
@@ -2310,7 +2311,8 @@ static void testLinearLeafHeldSumsAcrossDraws() {
 static void testMultinomialRefreshInterrupt() {
   const size_t n = 6, K = 3;
   std::vector<double> x = {0.1, 0.5, 0.9, 0.3, 0.7, 0.2};
-  std::vector<int> counts(n * K, 10000), trials(n, 30000);
+  std::vector<int> counts(n * K, 10000);
+  std::vector<double> trials(n, 30000);
   MultinomialSpec spec;
   spec.numCategories = K;
   spec.counts = counts.data();
@@ -3812,7 +3814,8 @@ static void testActiveRows() {
     ext_rng_destroy(rngAft);
 
     const size_t K = 3;
-    std::vector<int> categoryCounts(n * K, 0), trials(n, 1);
+    std::vector<int> categoryCounts(n * K, 0);
+    std::vector<double> trials(n, 1);
     for (size_t i = 0; i < n; ++i) categoryCounts[(i % K) * n + i] = 1;
     MultinomialSpec spec;
     spec.numCategories = K;
@@ -8163,7 +8166,8 @@ static void testForestWeights() {
 
   {
     const size_t K = 3;
-    std::vector<int> counts(n * K, 0), trials(n, 1);
+    std::vector<int> counts(n * K, 0);
+    std::vector<double> trials(n, 1);
     for (size_t i = 0; i < n; ++i) counts[(i % K) * n + i] = 1;
     MultinomialSpec multinomialSpec;
     multinomialSpec.numCategories = K;
@@ -8225,7 +8229,7 @@ static void testForestWeights() {
 // single-trial labels - the count-native combiner's single-trial input, whose
 // draw stream and working response reduce byte-for-byte to the label path.
 static void oneHotCounts(const std::vector<int>& labels, size_t K,
-                         std::vector<int>& counts, std::vector<int>& trials) {
+                         std::vector<int>& counts, std::vector<double>& trials) {
   size_t n = labels.size();
   counts.assign(n * K, 0);
   trials.assign(n, 1);
@@ -8539,7 +8543,8 @@ static void testMultinomialMargins() {
   ColumnStore data;
   built(data.build(xDummy.data(), n, 1, 100));
   auto checkMargins = [&](size_t K, bool offset) {
-    const std::vector<int> counts(n * K, 1), trials(n, 2);
+    const std::vector<int> counts(n * K, 1);
+    const std::vector<double> trials(n, 2);
     MultinomialSpec spec;
     spec.numCategories = K;
     spec.counts = counts.data();
@@ -8623,7 +8628,8 @@ static void testMultinomial(ext_rng* rng) {
     // K = 2: the margin C_i0 is exactly forest 1's fit, so category 0's
     // one-vs-rest is binary logistic with eta = f0 - f1 - the reduction pinned.
     std::vector<int> labels = {0, 1, 0, 1, 0, 1};
-    std::vector<int> counts, trials;
+    std::vector<int> counts;
+    std::vector<double> trials;
     oneHotCounts(labels, 2, counts, trials);
     MultinomialSpec spec;
     spec.numCategories = 2;
@@ -8698,7 +8704,8 @@ static void testMultinomial(ext_rng* rng) {
     ColumnStore data;
     built(data.build(xDummy.data(), n, 1, 100));
     std::vector<int> labels = {0, 1, 2, 1};
-    std::vector<int> counts, trials;
+    std::vector<int> counts;
+    std::vector<double> trials;
     oneHotCounts(labels, 3, counts, trials);
     MultinomialSpec spec;
     spec.numCategories = 3;
@@ -8809,7 +8816,7 @@ static void testMultinomial(ext_rng* rng) {
 
     // K = 2 grouped counts: category 0's one-vs-rest is binomial(n_i, .) with
     // margin exactly forest 1's fit (eta = f0 - f1). Category-major counts.
-    std::vector<int> trials = {1, 2, 3, 4, 5};
+    std::vector<double> trials = {1, 2, 3, 4, 5};
     std::vector<int> y0 = {1, 1, 2, 0, 3};  // category-0 successes, y0 <= trials
     std::vector<int> counts(n * 2);
     for (size_t i = 0; i < n; ++i) {
@@ -8875,7 +8882,8 @@ static void testMultinomial(ext_rng* rng) {
     ColumnStore data;
     built(data.build(xDummy.data(), n, 1, 100));
     std::vector<int> labels = {0, 2, 1, 0, 2, 1, 0, 1};
-    std::vector<int> counts, trials;
+    std::vector<int> counts;
+    std::vector<double> trials;
     oneHotCounts(labels, K, counts, trials);
     MultinomialSpec spec;
     spec.numCategories = K;
@@ -8951,7 +8959,8 @@ static void testMultinomial(ext_rng* rng) {
       labels[i] = u < p0 ? 0 : (u < p0 + p1 ? 1 : 2);
     }
 
-    std::vector<int> counts, trials;
+    std::vector<int> counts;
+    std::vector<double> trials;
     oneHotCounts(labels, K, counts, trials);
     SamplerOptions options;
     options.numTrees = 50;
@@ -9062,7 +9071,8 @@ static void testMultinomial(ext_rng* rng) {
     for (size_t i = 0; i < nTest; ++i)
       for (size_t j = 0; j < p; ++j) xTest[i + j * nTest] = x[i + j * n];
 
-    std::vector<int> counts, trials;
+    std::vector<int> counts;
+    std::vector<double> trials;
     oneHotCounts(labels, K, counts, trials);
     SamplerOptions options;
     options.numTrees = 30;
@@ -9160,7 +9170,8 @@ static void testMultinomialCombinerSeam() {
   ColumnStore data;
   built(data.build(xDummy.data(), n, 1, 100));
   std::vector<int> labels = {0, 1, 2, 1};
-  std::vector<int> counts, trials;
+  std::vector<int> counts;
+  std::vector<double> trials;
   oneHotCounts(labels, K, counts, trials);
   MultinomialSpec spec;
   spec.numCategories = K;
@@ -9310,7 +9321,8 @@ static void testMultinomialGrowForestFromRoot() {
     labels[i] = u < p0 ? 0 : (u < p0 + p1 ? 1 : 2);
   }
 
-  std::vector<int> counts, trials;
+  std::vector<int> counts;
+  std::vector<double> trials;
   oneHotCounts(labels, K, counts, trials);
   SamplerOptions options;
   options.numTrees = 40;
@@ -9368,7 +9380,8 @@ static void testMultinomialCountGrowForestFromRoot() {
   uint64_t savedRngState = rngState;
   const size_t n = 300, p = 2, K = 3;
   std::vector<double> x(n * p);
-  std::vector<int> counts(n * K, 0), trials(n);
+  std::vector<int> counts(n * K, 0);
+  std::vector<double> trials(n);
   for (double& v : x) v = runif01();
   for (size_t i = 0; i < n; ++i) {
     double e0 = 1.5 * x[i], e1 = -1.0 + x[i + n], e2 = 0.5 * (x[i] - x[i + n]);
@@ -9451,8 +9464,8 @@ static void testMultinomialSetCounts() {
 
   // two count matrices over the same rows, differing in successes AND in row
   // totals, category-major (column k at k*n)
-  std::vector<int> trialsA = {1, 2, 1, 3, 1, 2, 1};
-  std::vector<int> trialsB = {2, 1, 3, 1, 4, 1, 2};
+  std::vector<double> trialsA = {1, 2, 1, 3, 1, 2, 1};
+  std::vector<double> trialsB = {2, 1, 3, 1, 4, 1, 2};
   std::vector<int> countsA(n * K, 0), countsB(n * K, 0);
   for (size_t i = 0; i < n; ++i) {
     countsA[(i % K) * n + i] = trialsA[i];
@@ -9597,7 +9610,8 @@ struct MultinomialRows {
   static constexpr std::size_t K = 3, p = 2;
   std::size_t n, nTest;
   std::vector<double> x, xTest, weights, offset, testOffset;
-  std::vector<int> counts, trials;
+  std::vector<int> counts;
+  std::vector<double> trials;
 
   MultinomialRows(std::size_t n_, std::size_t nTest_, bool extras)
       : n(n_), nTest(nTest_), x(n_ * p), xTest(nTest_ * p), counts(n_ * K, 0),
@@ -10087,7 +10101,7 @@ static void testMultinomialCategoryOffset() {
   ColumnStore data;
   built(data.build(xDummy.data(), n, 1, 100));
 
-  std::vector<int> trials = {1, 2, 1, 3, 2, 1};
+  std::vector<double> trials = {1, 2, 1, 3, 2, 1};
   std::vector<int> counts(n * K, 0);
   for (size_t i = 0; i < n; ++i) counts[(i % K) * n + i] = trials[i];
 
@@ -10366,7 +10380,8 @@ static void testActiveRowsMultinomialKernel() {
 
   // multi-trial rows, so the arm also covers PG(n_i, .)'s variate summing: a
   // skipped row must consume none of its n_i draws
-  std::vector<int> counts(n * K, 0), trials(n);
+  std::vector<int> counts(n * K, 0);
+  std::vector<double> trials(n);
   std::vector<double> fits(n * K);
   for (size_t i = 0; i < n; ++i) {
     trials[i] = 1 + static_cast<int>(i % 3);
@@ -10375,7 +10390,8 @@ static void testActiveRowsMultinomialKernel() {
       fits[k * n + i] =
         0.4 * static_cast<double>(i) - 1.1 * static_cast<double>(k);
   }
-  std::vector<int> countsKept(m * K, 0), trialsKept(m);
+  std::vector<int> countsKept(m * K, 0);
+  std::vector<double> trialsKept(m);
   std::vector<double> fitsKept(m * K);
   for (size_t j = 0; j < m; ++j) {
     trialsKept[j] = trials[kept[j]];
@@ -10385,7 +10401,7 @@ static void testActiveRowsMultinomialKernel() {
     }
   }
 
-  auto build = [](size_t rows, const int* c, const int* t, const double* f,
+  auto build = [](size_t rows, const int* c, const double* t, const double* f,
                   size_t categories, ColumnStore& data,
                   std::vector<double>& xDummy,
                   std::vector<Forest<ConstantGaussianLeaf>>& forests) {
@@ -10501,8 +10517,10 @@ static void testActiveRowsMultinomialKernel() {
 // bitwise one built over the filled counts.
 static void testZeroTrialsMultinomialKernel() {
   const size_t n = 12, K = 3;
-  std::vector<int> counts(n * K, 0), trials(n, 0);
-  std::vector<int> countsFilled(n * K, 0), trialsFilled(n);
+  std::vector<int> counts(n * K, 0);
+  std::vector<double> trials(n, 0);
+  std::vector<int> countsFilled(n * K, 0);
+  std::vector<double> trialsFilled(n);
   std::vector<double> fits(n * K), active(n, 1.0);
   for (size_t i = 0; i < n; ++i) {
     bool empty = i == 2 || i % 4 == 3;
@@ -10522,12 +10540,13 @@ static void testZeroTrialsMultinomialKernel() {
     ColumnStore data;
     std::vector<double> x;
     std::vector<Forest<ConstantGaussianLeaf>> forests;
-    std::vector<int> counts, trials;
+    std::vector<int> counts;
+    std::vector<double> trials;
     std::unique_ptr<MultinomialForestCombiner<ConstantGaussianLeaf>> combiner;
   };
   // the fixture over the rows in keep, with their counts, trials and fits
-  auto build = [&](const std::vector<size_t>& keep, const int* c, const int* t,
-                   Fixture& fixture) {
+  auto build = [&](const std::vector<size_t>& keep, const int* c,
+                   const double* t, Fixture& fixture) {
     size_t m = keep.size();
     fixture.x.assign(m, 0.0);
     built(fixture.data.build(fixture.x.data(), m, 1, 100));
@@ -12126,7 +12145,8 @@ static void testForestMapWriters() {
     y2[i] = y[i] + 4.0 * x[i + 2 * n] * x[i + 2 * n];
     labels[i] = static_cast<int>(3.0 * unif());
   }
-  std::vector<int> counts, trials;
+  std::vector<int> counts;
+  std::vector<double> trials;
   oneHotCounts(labels, K, counts, trials);
 
   SamplerOptions options;
@@ -15871,7 +15891,8 @@ enum class MoveKind { variance, twoForests, multinomial };
 struct MoveFixtureData {
   static constexpr std::size_t n = 120, p = 2, K = 3;
   std::vector<double> x, y, z;
-  std::vector<int> counts, trials;
+  std::vector<int> counts;
+  std::vector<double> trials;
   MoveFixtureData() {
     makeMutationData(x, y, n);
     z.resize(n);
@@ -19422,7 +19443,8 @@ struct TwoChains {
 
   std::vector<double> x, xPooled, y, binary, weights, basis;
   std::vector<double> edgeWeights, edgeOffset;
-  std::vector<int> counts, trials;
+  std::vector<int> counts;
+  std::vector<double> trials;
   std::vector<ext_rng*> rngs;
 
   TwoChains() {

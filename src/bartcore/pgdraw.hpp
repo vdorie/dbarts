@@ -42,24 +42,24 @@ namespace pgdensity {
 inline constexpr double kMeanDrawEdge = 0x1p222;
 /// fl(b |psi|) below which the rejection draw proposes from the Levy density.
 inline constexpr double kLevyEdge = 0x1p-20;
-/// The shapes the mean draw and the rejection draw are stated for lie below
-/// this; every double from it is a whole number.
+/// The shapes one rejection draw is stated for lie below this; every double from
+/// it is a whole number.
 inline constexpr double kWholeShapeEdge = 0x1p52;
 /// The smallest positive double: a draw that rounds to 0 takes it, so a
 /// latent stays positive and finite.
 inline constexpr double kSmallestDraw = 0x1p-1074;
 
 /// The mean draw: b / (2 |psi|) rounded, at least 2^-1074. Within the
-/// rounding standard of an exact draw wherever b < 2^52 and
-/// fl(b |psi|) >= 2^222, where PG(b, psi) lies within a relative 2^-60 of its
-/// mean except with probability below 2^-99.
+/// rounding standard of an exact draw wherever fl(b |psi|) >= 2^222, where
+/// PG(b, psi) lies within a relative 2^-60 of its mean except with probability
+/// below 2^-99.
 inline double meanDraw(double b, double absPsi) {
   return std::max((0.5 * b) / absPsi, kSmallestDraw);
 }
 
 /// Whether the mean draw serves (b, |psi|).
 inline bool inMeanRegion(double b, double absPsi) {
-  return b < kWholeShapeEdge && b * absPsi >= kMeanDrawEdge;
+  return b * absPsi >= kMeanDrawEdge;
 }
 
 /// The rule's edges between the exact draws, round numbers read off their times
@@ -82,28 +82,28 @@ inline double rejectionPiece(double absPsi) {
 
 /// Whether rejection draws of the shape's pieces cost less than the split.
 inline bool rejectionCostsLess(double b, double absPsi) {
-  return absPsi >= kRejectionAbsPsi && b > 1.0 && b < kWholeShapeEdge;
+  return absPsi >= kRejectionAbsPsi && b > 1.0;
 }
 
 /// How a row's latent is drawn.
 enum class LatentDraw {
-  nonFinite, ///< psi is not finite: no draw
+  nonFinite, ///< b or psi is not finite: no draw
   mean,      ///< the mean draw
   step,      ///< the accept-or-keep step from the row's current value
   rejection, ///< the sum of rejection draws of the shape's pieces
   split      ///< floor(b) units plus a rejection draw of the fraction
 };
 
-/// The one rule for a row of shape b > 0 at log-odds psi, tested in order: a
-/// non-finite psi; the mean draw; the step where takesStep(b, |psi|) says it
-/// costs less than the fresh draws, at an unmarked row only (a marked row is
-/// owed a fresh draw); the rejection draws where rejectionCostsLess; otherwise
-/// the split. It reads b, psi and the mark, never the row's value, so each
-/// row's update keeps its conditional distribution.
+/// The one rule for a row of shape b > 0 at log-odds psi, tested in order: a b
+/// or a psi that is not finite; the mean draw; the step where takesStep(b,
+/// |psi|) says it costs less than the fresh draws, at an unmarked row only (a
+/// marked row is owed a fresh draw); the rejection draws where
+/// rejectionCostsLess; otherwise the split. It reads b, psi and the mark, never
+/// the row's value, so each row's update keeps its conditional distribution.
 template <class StepRegion>
 LatentDraw
 selectLatentDraw(double b, double psi, bool marked, StepRegion&& takesStep) {
-  if (!std::isfinite(psi))
+  if (!std::isfinite(b) || !std::isfinite(psi))
     return LatentDraw::nonFinite;
   const double absPsi = std::fabs(psi);
   if (inMeanRegion(b, absPsi))
@@ -365,10 +365,12 @@ FreshDraw drawRejection(
   }
 }
 
-/// PG(b, psi), 0 < b < 2^52 with fl(b |psi|) < 2^222, as the sum of independent
-/// rejection draws of shape rejectionPiece(|psi|), the last of what is left.
-/// The shapes add up to b exactly, and the loop ends, because a piece is whole
-/// and b below 2^53. Each piece charges \p poll its tries, a try costing about
+/// PG(b, psi), 0 < b < 2^1024 with fl(b |psi|) < 2^222, as the sum of
+/// independent rejection draws of shape rejectionPiece(|psi|), the last of what
+/// is left. A shape of 2^52 or more is first halved, which is exact, until it is
+/// below that, and as many equal parts are drawn. The shapes of a part add up to
+/// it exactly, and its loop ends, because a piece is whole and the part below
+/// 2^53. Each piece charges \p poll its tries, a try costing about
 /// a unit draw. A close call in any piece ends the draw and keeps \p oldOmega
 /// for the whole row. False, with \p out unset, once \p poll asks to stop.
 template <class WordSource, class Poll>
@@ -383,8 +385,11 @@ bool drawPieces(
   FreshDraw& out
 ) {
   const double piece = rejectionPiece(absPsi);
+  double part = b, partsLeft = 1.0;
+  for (; part >= kWholeShapeEdge; part *= 0.5)
+    partsLeft *= 2.0;
   FreshDraw sum;
-  for (double left = b; left > 0.0;) {
+  for (double left = part; left > 0.0;) {
     const double shape = std::min(piece, left);
     const FreshDraw d =
       drawRejection(shape, absPsi, oldOmega, rng, words, testWiden);
@@ -398,6 +403,8 @@ bool drawPieces(
     }
     sum.omega += d.omega;
     left -= shape;
+    if (left == 0.0 && --partsLeft > 0.0)
+      left = part;
   }
   out = sum;
   return true;
@@ -417,8 +424,8 @@ drawUnits(std::uint64_t n, double psi, ext_rng* rng, Poll& poll, double& sum) {
   return true;
 }
 
-/// The split's draw of PG(b, psi), 0 < b < 2^63 with fl(phi |psi|) < 2^222 for
-/// the fraction phi (the rejection draw's range): n = floor(b) units of PG(1,
+/// The split's draw of PG(b, psi), b > 0 with fl(phi |psi|) < 2^222 for the
+/// fraction phi (the rejection draw's range): n = floor(b) units of PG(1,
 /// psi), then where phi = b - n > 0 the rejection draw of PG(phi, psi), the two
 /// added. No unit is drawn at n = 0, and a whole shape draws the units alone,
 /// as the package's sum does. Each unit and each try charges \p poll one. A
@@ -435,11 +442,12 @@ bool drawSplit(
   double testWiden,
   FreshDraw& out
 ) {
-  // b - n is exact: below 2^52 n and b share an exponent or n is 0, and from
-  // there b is whole
-  const std::uint64_t n = static_cast<std::uint64_t>(std::floor(b));
-  static_assert(sizeof n == 8, "a split's unit count runs to 2^64");
-  const double phi = b - static_cast<double>(n);
+  // b - whole is exact: below 2^52 the two share an exponent or whole is 0, and
+  // from there b is whole
+  const double whole = std::floor(b);
+  // the cast's range ends short of 2^64; 2^63 units take ten thousand years
+  const std::uint64_t n = static_cast<std::uint64_t>(std::min(whole, 0x1p63));
+  const double phi = b - whole;
   double sum;
   if (!drawUnits(n, psi, rng, poll, sum))
     return false;

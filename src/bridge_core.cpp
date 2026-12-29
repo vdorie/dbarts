@@ -243,51 +243,6 @@ void refuseChainOffsetRederivation(const bartcore::SamplerBase& sampler,
          "updateScale = FALSE", caller);
 }
 
-void refuseCountOverCap(const char* caller, const char* family,
-                        const char* what, const char* reason) {
-  refuse(DBARTS_INVALID_ARGUMENT,
-         "%s: family \"%s\" requires %s no larger than %.0f; %s", caller,
-         family, what, bartcore::maximumCount, reason);
-}
-
-void refuseCountOverCapAs(const char* caller, const char* family,
-                          const char* what, const char* other) {
-  refuse(DBARTS_INVALID_ARGUMENT,
-         "%s: family \"%s\" requires %s no larger than %.0f, as %s does",
-         caller, family, what, bartcore::maximumCount, other);
-}
-
-void refuseWeightedCountsOverCap(const char* caller, const double* weights,
-                                 const double* y, size_t numObservations,
-                                 double shape, bool drawsShape) {
-  if (weights == NULL || y == NULL) return;
-  const double r = drawsShape ? bartcore::NBShapePrior::start : shape;
-  for (size_t i = 0; i < numObservations; ++i)
-    if (weights[i] > 1.0 && weights[i] * (y[i] + r) > bartcore::maximumCount)
-      refuseCountOverCap(caller, "nbinom", "'weights' times (y + r)",
-                         "each unit of a count is a Polya-Gamma draw per "
-                         "sweep");
-}
-
-void refuseTrialsOverCap(const char* caller, const double* trials,
-                         size_t numObservations) {
-  for (size_t i = 0; i < numObservations; ++i)
-    if (trials[i] > bartcore::maximumCount)
-      refuseCountOverCap(caller, "logistic", "the trials",
-                         "each trial is a Polya-Gamma draw per sweep");
-}
-
-void refuseWeightedTrialsOverCap(const char* caller, const double* weights,
-                                 const double* trials,
-                                 size_t numObservations) {
-  if (weights == NULL || trials == NULL) return;
-  for (size_t i = 0; i < numObservations; ++i)
-    if (weights[i] > 1.0 && weights[i] * trials[i] > bartcore::maximumCount)
-      refuseCountOverCap(caller, "logistic", "'weights' times the trials",
-                         "each unit of a count is a Polya-Gamma draw per "
-                         "sweep");
-}
-
 void refuseBinomialResponseSwap(const bartcore::SamplerBase& sampler,
                                 const char* caller) {
   if (sampler.capabilities().binomialCounts == nullptr) return;
@@ -337,7 +292,7 @@ void SamplerFacts::read(const bartcore::SamplerBase& sampler) {
 
 void enforceBinaryWeightPolicy(bartcore::ResponseKind kind,
                                const double* weights,
-                               size_t numObservations, const char* caller) {
+                               size_t numObservations) {
   if (weights == NULL) return;
   switch (kind) {
   // a value past this scan fits silently rather than erroring, and !(w >= 0.0)
@@ -369,18 +324,12 @@ void enforceBinaryWeightPolicy(bartcore::ResponseKind kind,
                "model");
     break;
   case bartcore::ResponseKind::logistic:
-    for (size_t i = 0; i < numObservations; ++i) {
-      if (!(weights[i] >= 0.0) || !std::isfinite(weights[i]))
-        refuse(DBARTS_INVALID_ARGUMENT,
-               "logistic weights are observation counts and must be finite "
-               "and non-negative");
-      if (weights[i] > bartcore::maximumCount)
-        refuseCountOverCap(caller, "logistic", "'weights'",
-                           "each unit of a count is a Polya-Gamma draw per "
-                           "sweep");
-    }
+    if (!allWithin(weights, numObservations, 0.0,
+                   std::numeric_limits<double>::max()))
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "logistic weights are observation counts and must be finite "
+             "and non-negative");
     break;
-  // the product with the count is capped where y is known
   case bartcore::ResponseKind::nbinom:
     for (size_t i = 0; i < numObservations; ++i)
       if (!(weights[i] >= 0.0) || !std::isfinite(weights[i]) ||
@@ -391,7 +340,7 @@ void enforceBinaryWeightPolicy(bartcore::ResponseKind kind,
                "offset as a log-exposure term");
     break;
   // aft takes no weights, which its callers refuse in their own words, and a
-  // multinomial's meet enforceMultinomialWeightPolicy, with its trials
+  // multinomial's meet enforceMultinomialWeightPolicy
   case bartcore::ResponseKind::aft:
   case bartcore::ResponseKind::multinomial:
     break;
@@ -444,15 +393,11 @@ void validateResponseSupport(bartcore::ResponseKind kind,
                static_cast<unsigned long>(numCategories));
     break;
   case bartcore::ResponseSupport::count:
-    for (size_t i = 0; i < numObservations; ++i) {
+    for (size_t i = 0; i < numObservations; ++i)
       if (!std::isfinite(y[i]) || y[i] < 0.0 || y[i] != std::floor(y[i]))
         refuse(DBARTS_INVALID_ARGUMENT,
                "%s: family \"nbinom\" requires a non-negative integer "
                "(count) response", caller);
-      if (y[i] > bartcore::maximumCount)
-        refuseCountOverCap(caller, "nbinom", "counts",
-                           "the time a fit takes grows with its counts");
-    }
     break;
   // Every enumerator is listed and there is no default arm: a support added
   // without one would get NO validation, and with it the garbage and the cost
@@ -510,10 +455,14 @@ void refuseSwappedResponse(const bartcore::SamplerBase& sampler,
   refuseNonFinite(y, shape.numObservations, caller, "response");
   validateResponseSupport(shape.responseKind, shape.numOrdinalThresholds + 1,
                           y, shape.numObservations, caller);
-  if (const bartcore::ShapeControl* control = sampler.capabilities().shape)
-    refuseWeightedCountsOverCap(caller, sampler.weights(), y,
-                                shape.numObservations,
-                                control->shapeParameter(0), shape.drawsShape);
+}
+
+void refuseShapeTooLarge(double shape, const char* caller) {
+  if (shape > bartcore::NBShapePrior::largest)
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "%s: the negative binomial 'shape' must be no larger than %g; past "
+           "it the counts are lost to rounding", caller,
+           bartcore::NBShapePrior::largest);
 }
 
 void refuseEmptyTreeStore(const bartcore::SamplerBase& sampler,
@@ -903,21 +852,7 @@ bool allOnes(const double* weights, size_t n) {
   return true;
 }
 
-void refuseMultinomialWeightsOverCap(const double* weights,
-                                     size_t n, const int* trials,
-                                     const char* caller) {
-  if (weights == NULL || trials == NULL) return;
-  for (size_t i = 0; i < n; ++i)
-    if (weights[i] > 1.0 &&
-        weights[i] * static_cast<double>(trials[i]) > bartcore::maximumCount)
-      refuseCountOverCap(caller, "multinomial",
-                         "'weights' times the 'counts' row totals",
-                         "each trial is a Polya-Gamma draw per category per "
-                         "sweep");
-}
-
-void enforceMultinomialWeightPolicy(const double* weights, size_t n,
-                                    const int* trials, const char* caller) {
+void enforceMultinomialWeightPolicy(const double* weights, size_t n) {
   if (weights == NULL) return;
   for (size_t i = 0; i < n; ++i)
     if (!(weights[i] >= 0.0) || !std::isfinite(weights[i]) ||
@@ -925,7 +860,6 @@ void enforceMultinomialWeightPolicy(const double* weights, size_t n,
       refuse(DBARTS_INVALID_ARGUMENT,
              "multinomial weights are observation counts and must be "
              "non-negative whole numbers");
-  refuseMultinomialWeightsOverCap(weights, n, trials, caller);
 }
 
 const char* const monotoneProposalMixMessage =

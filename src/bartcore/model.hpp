@@ -5163,19 +5163,10 @@ inline ResponseKind responseKindFor(ResponseFamily family, double residualDf) {
 /// residual scale is read from; fixed at creation.
 enum class WeightsReading { precision, frequency };
 
-/// The largest count any surface accepts, one bound for a negative-binomial
-/// response, a logistic count weight, a fixed negative-binomial shape and a
-/// multinomial row's trial total. A count of c can cost c Polya-Gamma draws per
-/// row per sweep, so the time a sweep takes grows with it without limit. The
-/// prior of a drawn shape ends there too (NBShapePrior).
-inline constexpr double maximumCount = 1.0e6;
-
 /// Thrown from inside a Polya-Gamma latent refresh whose cancel function
 /// turned true, as CountCanceled is from inside an order count.
-struct RefreshCanceled : std::exception {
-  const char* what() const noexcept override {
-    return "the latent refresh was interrupted";
-  }
+struct RefreshCanceled : Interrupted {
+  RefreshCanceled() : Interrupted("the latent draw was interrupted") {}
 };
 
 /// Spaces the polls of a call's cancel function inside a long block of work: a
@@ -5517,8 +5508,9 @@ public:
   /// in force. Does nothing off a family carrying one.
   virtual void installShape(double /*shape*/) {}
 
-  /// The run's cancel function, which the Polya-Gamma refreshes poll inside
-  /// their draws and answer by throwing RefreshCanceled; null outside a run.
+  /// The cancel function of a run or a grow from the root, which the Polya-Gamma
+  /// refreshes poll inside their draws and answer by throwing RefreshCanceled;
+  /// null outside of the draws the sweep itself makes.
   void setRefreshCancel(const std::function<bool()>* cancel) {
     refreshPoll_.set(cancel);
   }
@@ -6814,8 +6806,7 @@ public:
   /// host validates them. A row's Polya-Gamma latent is PG(w, psi), drawn by
   /// PolyaGammaRows' rule, which draws a w of 1 as one PG(1, psi) unit, so
   /// weights of 1 reproduce the unweighted stream bit for bit. trials, where
-  /// not null, are the binomial trials (whole, at most the host's cap), y the
-  /// successes in them.
+  /// not null, are the binomial trials (whole), y the successes in them.
   LogisticResponse(const double* y, const double* offset,
                    const double* weights, std::size_t numObservations,
                    const double* trials = nullptr)
@@ -8059,13 +8050,17 @@ private:
 
 /// The prior a negative-binomial shape r is drawn under: an inverse gamma,
 /// brms's default, cut at the largest shape a sampler may hold, which leaves
-/// out 0.3 percent of it. The spread of the counts beyond Poisson, relative to
-/// their mean, is 1 / sqrt(r), so the prior reaches from counts far more spread
-/// than Poisson ones to counts all but Poisson.
+/// out 7 parts in ten million of it. The spread of the counts beyond Poisson,
+/// relative to their mean, is 1 / sqrt(r), so the prior reaches from counts far
+/// more spread than Poisson ones to counts all but Poisson.
 struct NBShapePrior {
   static constexpr double concentration = 0.4;
   static constexpr double scale = 0.3;
-  static constexpr double largest = maximumCount;
+  /// The largest shape a sampler may hold, drawn or fixed. The trees read a
+  /// count y as (y - r) / 2 over a precision near r / (2 log r), whose rounding
+  /// at this r is worth 3 percent of the noise of a count of 1; at an r 10 times
+  /// as large y - r no longer holds a count of 1.
+  static constexpr double largest = 1.0e15;
   /// The r a chain that draws it starts from, near the prior's median.
   static constexpr double start = 2.0;
 
@@ -8199,12 +8194,18 @@ private:
   /// The slice's width on log r, whose conditional sd runs from about 0.05 at
   /// thousands of rows to 0.7 at 50.
   static constexpr double sliceWidth = 1.0;
-  /// sliceFromZero() needs a limit, and this one is about the range the prior
-  /// leaves log r: from a chain's start its cut is 13 widths up, and under
-  /// fits far from the counts the slice ends about 12 down at a thousand rows
-  /// and 18 at a million. The slice splits a limit at random, so it keeps the
-  /// target at any limit.
+  /// sliceFromZero() needs a limit, and this one is about how far the slice
+  /// goes: from a chain's start a million is 13 widths up, and under fits far
+  /// from the counts the slice ends about 12 down at a thousand rows and 18 at a
+  /// million. The slice splits a limit at random, so it keeps the target at any
+  /// limit.
   static constexpr int sliceStepLimit = 20;
+
+  /// The r past which each row's log(1 + mu_i / r) is taken by itself. The
+  /// running product multiplies factors rounded near 1, and r times the
+  /// logarithm of that rounding is an error of r 2^-53 a row, which grows with r
+  /// where the sum itself does not; a row's own log1p leaves mu_i 2^-53 at any r.
+  static constexpr double productsEnd = 1.0e6;
 
   void takeMeans(const NBRows& rows) {
     means_.resize(rows.numObservations);
@@ -8213,10 +8214,10 @@ private:
   }
 
   /// The log density of log r at \p r, up to a constant, over the rows whose
-  /// means are taken; minus infinity where the prior's is. The rows' sum
-  /// is taken in two, sum_i w_i y_i log(1 + mu_i / r) and r sum_i w_i log(1 +
-  /// mu_i / r), so that both multiply by whole numbers, except at a row whose
-  /// mu_i / r overflows, which reads eta_i.
+  /// means are taken; minus infinity where the prior's is. Up to productsEnd
+  /// the rows' sum is taken in two, sum_i w_i y_i log(1 + mu_i / r) and r sum_i
+  /// w_i log(1 + mu_i / r), so that both multiply by whole numbers, except at a
+  /// row whose mu_i / r overflows, which reads eta_i.
   double logDensity(double r, const NBRows& rows) const {
     const double logR = std::log(r), inverse = 1.0 / r;
     double sum = NBShapePrior::logDensityOfLog(r, logR);
@@ -8227,7 +8228,9 @@ private:
     for (std::size_t i = 0; i < rows.numObservations; ++i) {
       if (!rows.isIn(i)) continue;
       const double weight = rows.weight(i), factor = 1.0 + means_[i] * inverse;
-      if (factor <= DBL_MAX) {
+      if (factor <= DBL_MAX && r > productsEnd) {
+        sum -= weight * (rows.y[i] + r) * std::log1p(means_[i] * inverse);
+      } else if (factor <= DBL_MAX) {
         overCounts.add({factor}, weight * rows.y[i]);
         overRows.add({factor}, weight);
       } else {

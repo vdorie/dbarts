@@ -493,7 +493,8 @@ struct dbarts_sampler_t {
   // multinomial holds an owned copy of the category-major n x K count matrix
   // and the per-observation trials the combiner borrows for the sampler's
   // lifetime (the single-trial label entry builds a one-hot counts matrix)
-  std::vector<int> ownedCounts{}, ownedTrials{};
+  std::vector<int> ownedCounts{};
+  std::vector<double> ownedTrials{};
 
   // a binomial (logistic) sampler's per-row trials, borrowed by the response
   // beside its successes in ownedResponse; empty for every other sampler
@@ -667,53 +668,20 @@ int familyCodeOf(bartcore::ResponseKind kind);
 /// Errors on a weight vector its family cannot carry: probit and ordinal on
 /// any element other than 0 and 1, which are membership composed with the
 /// active-row mask (a weighted truncated-normal latent likelihood is not a
-/// coherent model), logistic on any element that is not finite, non-negative and
-/// no larger than bartcore::maximumCount, a 0 a row out, since its weights are
-/// observation counts, whole or not (a count multiplies the shape of its
-/// PG(w, psi) latent), nbinom on any element that is not a finite non-negative
-/// whole number, its weights also counts and a 0 a row out, and gaussian on any
-/// element that is not finite and non-negative, since a case weight is a
-/// precision multiplier there and a negative one subtracts information from a
-/// leaf's sufficient statistics. numObservations sizes the per-family scan, and
-/// caller names the entry in the cap's refusal; a null weights pointer is a
-/// no-op. Called at creation and on every conduit that installs weights
-/// afterwards, so one text states the rule wherever it is enforced. The R layer
-/// states it first; these errors stand behind it.
+/// coherent model), logistic on any element that is not finite and non-negative,
+/// a 0 a row out, since its weights are observation counts, whole or not (a
+/// count multiplies the shape of its PG(w, psi) latent), nbinom on any element
+/// that is not a finite non-negative whole number, its weights also counts and a
+/// 0 a row out, and gaussian on any element that is not finite and non-negative,
+/// since a case weight is a precision multiplier there and a negative one
+/// subtracts information from a leaf's sufficient statistics. numObservations
+/// sizes the per-family scan; a null weights pointer is a no-op. Called at
+/// creation and on every conduit that installs weights afterwards, so one text
+/// states the rule wherever it is enforced. The R layer states it first; these
+/// errors stand behind it.
 void enforceBinaryWeightPolicy(bartcore::ResponseKind kind,
                                const double* weights,
-                               std::size_t numObservations, const char* caller);
-
-/// Errors on a count past bartcore::maximumCount in the one phrasing every
-/// such refusal shares: "<caller>: family "<family>" requires <what> no larger
-/// than 1000000; <reason>".
-[[noreturn]] void refuseCountOverCap(const char* caller, const char* family,
-                                     const char* what, const char* reason);
-
-/// refuseCountOverCap for a caller held to the bound of \p other, which
-/// states the reason: "...no larger than 1000000, as <other> does".
-[[noreturn]] void refuseCountOverCapAs(const char* caller, const char* family,
-                                       const char* what, const char* other);
-
-/// Errors where a row of count w > 1 would draw more than
-/// bartcore::maximumCount Polya-Gamma units per sweep: w (y + r) on nbinom,
-/// \p shape the fixed r. Where \p drawsShape, r is read as the one a chain
-/// starts from: a larger drawn r is not known ahead, and adds little time once
-/// it is far from the row's mean, where the draw is of pieces (drawPieces).
-/// At w = 1 today's caps on y and r stand. Null weights or y are a no-op.
-void refuseWeightedCountsOverCap(const char* caller, const double* weights,
-                                 const double* y, std::size_t numObservations,
-                                 double shape, bool drawsShape);
-
-/// Errors where a binomial row has more than bartcore::maximumCount trials.
-void refuseTrialsOverCap(const char* caller, const double* trials,
-                         std::size_t numObservations);
-
-/// Errors where a binomial row of weight w > 1 would draw more than
-/// bartcore::maximumCount Polya-Gamma units per sweep, w times its trials;
-/// at w = 1 the trials' own cap stands. Null weights or trials are a no-op.
-void refuseWeightedTrialsOverCap(const char* caller, const double* weights,
-                                 const double* trials,
-                                 std::size_t numObservations);
+                               std::size_t numObservations);
 
 /// Errors on a post-creation case-weight change under the family that carries
 /// no weights at all, aft. gaussian, logistic and nbinom are accepted - a
@@ -728,8 +696,7 @@ void refuseBinaryWeightChange(const bartcore::SamplerBase& sampler);
 /// half of the rule the R surface (R/spec.R) enforces when the sampler is
 /// built: 0/1 for probit and logistic, a logistic response's successes whole
 /// and from 0 to its \p trials where it is binomial, an integer category
-/// index in [1, K] for ordinal, a finite non-negative integer count no larger
-/// than 1e6 for nbinom, whose sweep can cost a draw a unit of each count.
+/// index in [1, K] for ordinal, a finite non-negative integer count for nbinom.
 /// gaussian and aft (log survival times) constrain nothing, so they pass
 /// through. numCategories is K for ordinal and ignored otherwise; a null y is a
 /// no-op. Called at creation (so the flat C API, which has no R surface ahead
@@ -768,13 +735,16 @@ void refuseNaN(const double* values, std::size_t count, const char* caller,
                const char* what);
 
 /// The checks a swapped response's values meet on both swap conduits, the R
-/// setter and the flat one, so the two cannot drift apart: finite, within the
-/// family's support (validateResponseSupport), and under the weighted count
-/// cap against the sampler's own weights and shape where they are nbinom
-/// counts (refuseWeightedCountsOverCap). \p y holds one value per
+/// setter and the flat one, so the two cannot drift apart: finite and within
+/// the family's support (validateResponseSupport). \p y holds one value per
 /// observation; \p caller labels the error.
 void refuseSwappedResponse(const bartcore::SamplerBase& sampler,
                            const double* y, const char* caller);
+
+/// Errors on a negative binomial shape past bartcore::NBShapePrior::largest;
+/// one not positive, which has the shape drawn, passes. \p caller labels the
+/// error.
+void refuseShapeTooLarge(double shape, const char* caller);
 
 /// The two refusals a multi-location (multinomial) predict offset meets, worded
 /// once for the R and the flat route. The first: the sampler carries a train or
@@ -1017,21 +987,11 @@ void refuseInvalidSurvivalStatus(const double* status,
 bool dropsUnitWeights(bartcore::ResponseKind kind);
 bool allOnes(const double* weights, std::size_t numObservations);
 
-/// Errors where a multinomial row of weight w > 1 would draw more than
-/// bartcore::maximumCount Polya-Gamma units a category per sweep, w times its
-/// trials; at w = 1 the row totals' own cap stands. Null weights or trials are
-/// a no-op.
-void refuseMultinomialWeightsOverCap(const double* weights,
-                                     std::size_t numObservations,
-                                     const int* trials, const char* caller);
-
 /// Errors on a multinomial weight that is not a finite non-negative whole
 /// number, a row of count w being w identical rows and one of 0 out of the
-/// likelihood, and on one past the cap above. Null weights are a no-op; null
-/// \p trials checks the values alone.
+/// likelihood. Null weights are a no-op.
 void enforceMultinomialWeightPolicy(const double* weights,
-                                    std::size_t numObservations,
-                                    const int* trials, const char* caller);
+                                    std::size_t numObservations);
 
 /// Whether a forest of \p kind leaves cannot run \p settings: a monotone
 /// sampler proposes birth and death only, since swap, change, perturb and

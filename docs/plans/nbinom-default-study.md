@@ -119,7 +119,7 @@ keeping it costs.
   ([`NBShapePrior`](../../src/bartcore/model.hpp)): 15 percent of its mass at r of 3 or less, 46 percent at
   10 or more.
 - **The refused count.** A count above 10^6 is refused at creation and at every response swap
-  ([`maximumCount`](../../src/bartcore/model.hpp), dec-B202): the exact Polya-Gamma draw costs one draw per
+  (retired: [`maximumCount`](../../src/bartcore/model.hpp), dec-B202): the exact Polya-Gamma draw costs one draw per
   trial, about 160 ns, every row and sweep, and the shape's count histogram is sized by the largest count.
 - **The first study** ([nbinom-prior-predictive.md](../design/nbinom-prior-predictive.md)). Under the default
   S has median 0.93, 90th percentile 3.1, 99th 15; at a mean count of 10, 5 to 10 percent of prior datasets

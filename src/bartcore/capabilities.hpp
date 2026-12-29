@@ -60,7 +60,7 @@ protected:
 class ShapeControl {
 public:
   /// Installs a shape on every chain, one not positive drawing it; false,
-  /// writing nothing, at a NaN or a shape above maximumCount.
+  /// writing nothing, at a NaN or a shape above NBShapePrior::largest.
   virtual bool setNegativeBinomialShape(double shape) = 0;
   /// Chain chainNum's shape in force - the same scalar the recorded shape
   /// channel stores once per kept draw, read mid-sweep and without serializing
@@ -209,7 +209,7 @@ public:
   /// Installs a borrowed replacement count matrix (n x K, category-major) and
   /// its per-observation trials in every chain. Chain::setCounts states the
   /// semantics.
-  virtual bool setCounts(const int* counts, const int* trials) = 0;
+  virtual bool setCounts(const int* counts, const double* trials) = 0;
   /// Installs a borrowed n x K category offset (category-major) on the
   /// coupling's linear predictor in every chain, clearing it at a null pointer.
   /// Distinct from setOffset, which the response model adds after the forests

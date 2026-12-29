@@ -628,7 +628,7 @@ static bool fuzzDrive(S& s, const ConfigSpec& spec, FuzzArena& arena,
   // counts to re-install for the self-swap flavor, the offset so I1 can
   // recompute the reported softmax against the same shift the combiner blends
   const int* liveCounts = nullptr;
-  const int* liveTrials = nullptr;
+  const double* liveTrials = nullptr;
   const double* liveCategoryOffset = nullptr;
 
   // the burn-in, a sweep at a time, so the invariants hold at every sweep
@@ -748,7 +748,8 @@ static bool fuzzDrive(S& s, const ConfigSpec& spec, FuzzArena& arena,
           // half the time, a category offset, all at the new row count; a
           // row is sometimes left with no trials
           size_t K = s.numReportedLocations();
-          std::vector<int> counts(n2 * K, 0), trials(n2, 0);
+          std::vector<int> counts(n2 * K, 0);
+          std::vector<double> trials(n2, 0);
           for (size_t i = 0; i < n2; ++i)
             for (size_t k = 0; k < K; ++k) {
               counts[k * n2 + i] = static_cast<int>(fuzzInt(opRng, 3));
@@ -1016,7 +1017,8 @@ static bool fuzzDrive(S& s, const ConfigSpec& spec, FuzzArena& arena,
             fail("self setCounts mutated state");
           break;
         }
-        std::vector<int> counts(n * K, 0), trials(n, 0);
+        std::vector<int> counts(n * K, 0);
+        std::vector<double> trials(n, 0);
         for (size_t i = 0; i < n; ++i) {
           if (flavor == 0) {
             counts[fuzzInt(opRng, K) * n + i] = 1;
@@ -1243,7 +1245,8 @@ static void fuzzRunMultinomial(const ConfigSpec& spec, std::uint32_t seed,
                    x.data() + j * n0);
   }
   // a covariate-dependent label, one-hot into the category-major count matrix
-  std::vector<int> counts(n0 * K, 0), trials(n0, 1);
+  std::vector<int> counts(n0 * K, 0);
+  std::vector<double> trials(n0, 1);
   for (size_t i = 0; i < n0; ++i) {
     double v = x[i];
     if (std::isnan(v)) v = 0.5;
@@ -1566,7 +1569,8 @@ static void testSnapshotSeesSparseCodes() {
 // walk, so it rides the same fixture.
 struct MultiForestFixture {
   std::vector<double> x, y, z;
-  std::vector<int> counts, trials;
+  std::vector<int> counts;
+  std::vector<double> trials;
   std::vector<size_t> moderators;
   std::vector<ext_rng*> rngs;
   std::unique_ptr<Sampler<ConstantGaussianLeaf>> sampler;
