@@ -601,6 +601,23 @@ engineColumn <- function(frame, layout, j) {
   if (is.factor(column)) column else as.double(column)
 }
 
+## The values of the engine's dense column j, one that waits to be written among
+## them (deferColumns), a factor as its codes.
+waitingColumn <- function(data, j) {
+  pending <- data@pending
+  layout <- data@layout
+  column <- if (!is.null(pending$columns[[as.character(j)]])) {
+    pending$columns[[as.character(j)]]
+  } else if (!is.null(pending$whole)) {
+    pending$whole[, j]
+  } else if (identical(layout$kind, "columns")) {
+    .subset2(data@model.frame, layout$names[j])
+  } else {
+    engineColumn(data@model.frame, layout, j)
+  }
+  if (is.factor(column)) as.integer(column) - 1 else as.double(column)
+}
+
 ## The model frame with the engine's predictors `x` put in: every column, or
 ## those named in `columns` (positions among the engine's). A matrix the frame
 ## holds whole is replaced; a column of a matrix term is written into a copy of
