@@ -1,7 +1,7 @@
 # several-forests-rows: a fit and a sampler of several forests at new rows
 
-Status: CRITIQUED 2026-12-29 (planned the same day on main 838bbf76d, revised from its blind critique), being built on
-branch several-forests-rows from 2c975972d. Slice 4 waits for the maintainer ([Decision](#decision)). Two board items
+Status: slices 1 to 3 LANDED ([Landing](#landing)); slice 4 waits for the maintainer ([Decision](#decision)). Planned
+2026-12-29 on main 838bbf76d and revised the same day from its blind critique. Two board items
 built as one feature: several-forests-test-rows (slice S5 of [engine-abstractions.md](engine-abstractions.md), with
 its D1) and predict-in-the-loop. Rulings: dec-B985, dec-B988 (`test =`, each forest's part, `keepForestFits`),
 dec-B1115 (the loop, `current = TRUE`, saved draws stop), dec-B1092 (a table a term reads keeps the fit's value),
@@ -331,3 +331,28 @@ The equivalence trio and the snapshots as [RNG classes and their gates](README.m
 every scenario "identical draws", none skipped. `composition-matrix.R` with the turned cells: no mismatch. rc-codoc for
 the new arguments and slots. Then the ledger entry for the calls above, this Status line and a Landing note, S5's
 Status in engine-abstractions.md, and both board items Done.
+
+## Landing
+
+Slices 1 to 3, 2026-12-29, branch several-forests-rows on main 28f21014c: the engine sums the forests at the test rows
+(slice 1), a sampler predicts from its current trees and the basis in force (slice 2), and a fit and a sampler take test
+rows, each basis worked out there from its code (slice 3). Slice 4 is not built: where a basis is given as numbers and
+there are test rows, the call stops and changes nothing, with one message for every way to get there.
+
+What came out other than planned:
+
+- **Test rows of no rows** are taken, as with one forest, and have no bases.
+- **Another number of settings.** A basis that reads a variable `at()` sets is made again at once; the plan had the
+  change stop where such a basis was not the same in every setting.
+- **`pdbart()` on a sampler** gives each row its basis at the value set. Over `log(x)` with a basis on `x` it stops and
+  names `at(x = )`.
+- **A basis on a matrix of the predictors** is worked out from its columns, so one column replaced reaches it.
+- **Cost.** `$setForestBasis(2, ~ I(x2^k))` takes 1.4 ms at 1,000 rows and 5 predictors and 1.8 at 41, for 2.3 and 3.3 as
+  first built; numbers take 0.12. Arithmetic on columns and single numbers is stored without a trial on other rows,
+  which gives the same record.
+- **Size.** About 640 lines of code more in R/ and src/ than main, blank lines and comments left out, for the 550
+  planned.
+
+Reviewed in two parts, with mutants, and again after the fixes. No draw moves: the equivalence harnesses are bitwise the
+baselines' (61, 19 and 12 scenarios, none skipped), and composition-matrix.R agrees in 347 of 347 checks. The leaf map
+made at the first run that wants it (S5 of engine-abstractions.md) is not here and is an item of its own.

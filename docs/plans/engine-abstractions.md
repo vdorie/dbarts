@@ -1,7 +1,7 @@
 # engine-abstractions: each question a row loop asks, answered once
 
 Status: PLANNED (dec-B987, with dec-B984 to dec-B986, dec-B988 to dec-B990 and dec-B994). Built in the slices below,
-each with its own board item. S0, S1b, S2, S3, S4, S4b, S6, S7a, S7b, S7c, S8, S9, S10, S11a, S11b, S12 and L1 to L6 are on main; the calls
+each with its own board item. S0, S1b, S2, S3, S4, S4b, S5, S6, S7a, S7b, S7c, S8, S9, S10, S11a, S11b, S12 and L1 to L6 are on main; the calls
 this plan makes are dec-A630, those made building S4 dec-A663, S1b dec-A671, S4b dec-A670, S3 with S9 dec-A672, S6 dec-A680,
 L2 to L6 dec-A665, S7a dec-A698, the normal draws that landed with it dec-A699, S7b dec-A706, S7c dec-A727, S8 with S11b
 dec-A713, S10 dec-A718 and the further axes of S11b's cells dec-A719. Amended 2026-12-22 on main b9b4c0b54:
@@ -438,7 +438,7 @@ code asks for.
 | H2 | S6 store build and leaf chooser | engine | none | on main | |
 | E2 | S4b test-row leaf map, the off-sweep sites, `CovariateLeafModel` (C35) | engine, with help text | none | on main | |
 | E3 | S13 one way to run threads (dec-B765), then the thread cutoffs | engine | none | S4; S4b for the cutoffs | 12-14 |
-| F | S5 several forests' test rows | engine, R surface | none | S4b; G1 (sampler_build.cpp) | 4-10 |
+| F | S5 several forests' test rows | engine, R surface | none | on main | |
 | J | S11c cost table | gate-only | none | S11b; its bounds are recorded after I5 and I6 | 2-4 |
 | - | S10 R per-call costs | R surface | none | with Order 45 | Order 45's |
 
@@ -944,6 +944,9 @@ rows and the cutoffs remain.
   their timing, and 2 to 3 for the cutoffs.
 
 ### S5. Several forests' test rows
+
+On main 2026-12-29, as slices 1 to 3 of [several-forests-rows.md](several-forests-rows.md), which has the shape as built
+and its calls. The leaf map made at the first sweep that records a test fit (Also here, below) is not built.
 
 - **The change, engine:** the multipliers' basis is carried at the test rows (set with the test predictors, read from
   the test data as `predict(fit, newdata)` reads it); the combiner blends each forest's raw test fits, which each
