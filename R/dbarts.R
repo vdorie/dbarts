@@ -4151,8 +4151,9 @@ dbartsSampler <- setRefClass(
     # it has: warnTestOffsetMissing's
     testOffsetNoted = "ANY",
     testOffsetSaid = "ANY",
-    # whether it has warned of columns that $setPredictor() left out
-    ignoredSaid = "ANY",
+    # the names of a data frame that $setPredictor() left no column out of, or
+    # TRUE once it has warned of those it did
+    columnsTaken = "ANY",
     state = "ANY" # is either a list of states, or a promise to evaluate
   ),
   methods = list(
@@ -4332,7 +4333,7 @@ dbartsSampler <- setRefClass(
 
       testOffsetNoted <<- FALSE
       testOffsetSaid <<- FALSE
-      ignoredSaid <<- FALSE
+      columnsTaken <<- NULL
       callSuper(...)
     },
     run = function(
@@ -5322,7 +5323,7 @@ dbartsSampler <- setRefClass(
       # stored state the update's
       warnScaleKept(!is.null(result$kept), result$kept, units = result$units)
       if (length(result$ignored) > 0L) {
-        ignoredSaid <<- TRUE
+        columnsTaken <<- TRUE
         warnClassed(
           "dbartsIgnoredColumnsWarning",
           "'x' has columns that are not predictors of the sampler, which were ",

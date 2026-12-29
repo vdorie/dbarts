@@ -3965,8 +3965,9 @@ computeTermVariables <- function(rows, terms, parent = baseenv()) {
 ## 'rows' with each date and date-time as the one of the two that the fit had in
 ## its place, 'kept', as c() makes them one: days are not seconds.
 datesAsTrained <- function(rows, kept) {
-  for (name in intersect(names(kept), names(rows))) {
-    if (inherits(rows[[name]], c("Date", "POSIXct"))) {
+  for (name in names(kept)) {
+    other <- if (inherits(kept[[name]], "Date")) "POSIXct" else "Date"
+    if (inherits(.subset2(rows, name), other)) {
       rows[[name]] <- c(kept[[name]], rows[[name]])
     }
   }

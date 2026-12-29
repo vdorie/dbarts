@@ -206,8 +206,8 @@
             way: the variables by name, other columns ignored, and terms
             such as \code{log(z)} computed. \code{setPredictor} warns once
             for a sampler of the columns that it ignores. A date-time given
-            for a column of dates is read as its date; 0.9-34 read it as
-            seconds. A numeric matrix
+            for a column of dates is read as its date in UTC; 0.9-34 read it
+            as seconds. A numeric matrix
             is taken only where every predictor column is numeric, and is
             refused by name on a fit with a factor column; \code{predict}
             had read the codes of such a matrix as levels.

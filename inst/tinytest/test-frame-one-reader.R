@@ -358,6 +358,14 @@ expect_identical(
   ignoring("'o2' and 'y'")
 )
 expect_identical(leftOut(sampler$setPredictor(d)), character())
+# a frame with nothing left out does not end the wait for one that has
+sampler <- build(y ~ x)
+for (names in list("x", "x", c("x", "y"), c("x", "z"))) {
+  expect_identical(
+    leftOut(sampler$setPredictor(d[names])),
+    if ("y" %in% names) ignoring("'y'") else character()
+  )
+}
 expect_identical(
   leftOut(build(d[c("x", "g")], d$y)$setPredictor(d[c("y", "g", "x")])),
   ignoring("'y'")
@@ -435,6 +443,19 @@ for (factors in c("categorical", "indicators")) {
     )
     expect_equal(train(sampler)[, 1:2], wanted)
   }
+}
+
+# labels are taken for the factor that the formula makes of them
+lettered <- transform(d, g = as.character(g))
+sampler <- build(y ~ x + factor(g), lettered)
+for (given in list(new["g"], transform(new["g"], g = as.character(g)))) {
+  sampler$setPredictor(lettered["g"], column = "factor(g)", forceUpdate = TRUE)
+  expect_equal(train(sampler)[, 2L], as.integer(d$g) - 1)
+  sampler$setPredictor(given, column = "factor(g)", forceUpdate = TRUE)
+  expect_equal(train(sampler)[, 2L], as.integer(new$g) - 1)
+  sampler$setTestPredictor(d[c("x", "g")])
+  sampler$setTestPredictor(given, column = "factor(g)")
+  expect_equal(test(sampler)[, 2L], as.integer(new$g) - 1)
 }
 
 # one column is taken for one whatever its name, but not the variable for what

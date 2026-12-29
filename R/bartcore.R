@@ -1281,14 +1281,17 @@ readSetterFrame <- function(
   } else {
     names <- colnames(x.train)[column]
     # one column for one has no order to mistake, so its name is not read,
-    # unless it names a variable that the column is computed from
+    # unless it is numbers and names a variable that the column is computed from:
+    # labels are factor(g)'s own
     computed <- attr(attr(x.train, "terms"), "needs")$computed
     reads <- unlist(computed$reads[computed$columns %in% column])
     if (
       length(column) == 1L &&
         length(x) == 1L &&
         !is.null(names) &&
-        !any(names(x) %in% reads)
+        (is.factor(x[[1L]]) ||
+          is.character(x[[1L]]) ||
+          !any(names(x) %in% reads))
     ) {
       names(x) <- names
     }
@@ -1436,23 +1439,20 @@ alignDataFactorLevels <- function(newData, held) {
   x.test <- dataTestRows(newData)
   names <- colnames(x.train)
   refuseOtherDates(attr(x, "date.columns"), attr(x.train, "date.columns"))
-  renamed <- singleColumnsRenamed(x, x.train)
-  if (length(renamed) > 0L) {
-    x <- renamePredictorColumns(x, renamed)
-    x.test <- renamePredictorColumns(x.test, renamed)
-    terms <- names(renamed)
-    newData@term.templates[terms] <- held@term.templates[terms]
-  }
-  newNames <- colnames(x)
+  newNames <- namesAsHeld(x, x.train)
+  isRenamed <- !identical(newNames, colnames(x))
   order <- matchSamplerNames(
     x.train,
     newNames,
     "$setData",
     "the data's columns"
   )
-  if (is.null(order) && length(renamed) > 0L) {
-    # in their places, but with the sampler's record of its terms
-    order <- seq_along(names)
+  if (isRenamed) {
+    # with the sampler's record of its terms, in their places too
+    if (is.null(order)) {
+      order <- seq_along(names)
+    }
+    newData@term.templates <- held@term.templates
   }
   if (!is.null(order)) {
     x <- permutePredictorColumns(x, order, x.train)
@@ -1554,19 +1554,18 @@ refuseOtherDates <- function(given, held) {
   }
 }
 
-# The names that columns of 'x', the predictors of new data, have in the
-# sampler's: a vector and a matrix of one column, as scale() gives, are the same
-# column, whose name is its term's for the one and has a suffix for the other.
-# Named by the terms and with the places in 'x' as an attribute; of length 0
-# where there are none.
-singleColumnsRenamed <- function(x, x.train) {
-  # by term, the place of each column of numbers that is all of its term
+# The names of the columns of 'x', the predictors of new data, with the sampler's
+# for a term that is one column of numbers in both: a vector's is its term's, and
+# that of a matrix of one column, as scale() gives, has a suffix.
+namesAsHeld <- function(x, x.train) {
+  # the place of each such column, by its term
   places <- function(x) {
     labels <- attr(x, "term.labels")
     blocks <- termColumnBlocks(colnames(x), labels)
     drop <- attr(x, "drop")
     single <- lengths(blocks) == 1L
     if (is.list(drop)) {
+      # a factor's one indicator is no column of numbers
       single <- single & !vapply(drop, is.integer, NA)
     }
     structure(as.integer(unlist(blocks[single])), names = labels[single])
@@ -1574,24 +1573,9 @@ singleColumnsRenamed <- function(x, x.train) {
   given <- places(x)
   held <- places(x.train)
   terms <- intersect(names(given), names(held))
-  names <- as.character(colnames(x.train)[held[terms]])
-  differs <- names != colnames(x)[given[terms]]
-  structure(
-    names[differs],
-    names = terms[differs],
-    places = unname(given[terms][differs])
-  )
-}
-
-# A predictor source with columns renamed as singleColumnsRenamed() says.
-renamePredictorColumns <- function(x, renamed) {
-  places <- attr(renamed, "places")
-  if (inherits(x, "dbartsMixedMatrix")) {
-    x$columnNames[places] <- renamed
-  } else if (!is.null(x)) {
-    colnames(x)[places] <- renamed
-  }
-  x
+  names <- colnames(x)
+  names[given[terms]] <- colnames(x.train)[held[terms]]
+  names
 }
 
 # Column j of a predictor source, a factor, as one of type 'type', ordered or
@@ -1697,9 +1681,10 @@ permutePredictorColumns <- function(x, order, x.train) {
       result$dense <- x$dense[result$map[dense]]
       result$map[dense] <- seq_len(sum(dense))
     }
-    result$columnNames <- x$columnNames[order]
+    result$columnNames <- colnames(x.train)
   } else {
     result <- x[, order, drop = FALSE]
+    colnames(result) <- colnames(x.train)
   }
   for (name in c("varTypes", "factor.levels")) {
     if (!is.null(attr(x, name))) attr(result, name) <- attr(x, name)[order]
@@ -1940,8 +1925,14 @@ bartcoreSamplerSetPredictor <- function(
   } else if (isColumnTable(x)) {
     given <- x
     x <- readSetterFrame(currentX, x)
-    if (!samplerFields(sampler)$ignoredSaid) {
+    fields <- samplerFields(sampler)
+    taken <- fields$columnsTaken
+    # not worked out for each call of a loop
+    if (!isTRUE(taken) && !identical(names(given), taken)) {
       ignored <- columnsLeftOut(given, currentX)
+      if (length(ignored) == 0L) {
+        fields$columnsTaken <- names(given)
+      }
     }
   } else {
     refuseMatrixOfCodes(x, currentX, "'x'")
