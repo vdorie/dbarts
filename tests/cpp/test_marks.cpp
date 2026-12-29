@@ -1181,6 +1181,7 @@ const std::map<std::string, std::pair<Entry, const char*>>& entryTable() {
     {"dbarts_bartcore_setControl", {E::noRow, "run settings"}},
     {"dbarts_bartcore_setTestPredictor", {E::noRow, "test rows"}},
     {"dbarts_bartcore_setTestOffset", {E::noRow, "test rows"}},
+    {"dbarts_bartcore_linkTestOffset", {E::noRow, "test rows"}},
     {"dbarts_bartcore_setTestPredictorAndOffset", {E::noRow, "test rows"}},
     {"dbarts_bartcore_setCategoryTestOffset", {E::noRow, "test rows"}},
     {"dbarts_bartcore_setMonotoneCountHooks", {E::noRow, "a hook"}},

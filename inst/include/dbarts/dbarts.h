@@ -1567,7 +1567,9 @@ dbarts_status dbarts_sampler_setResponse(dbarts_sampler* sampler,
 /// multi-forest sampler, at any forest count, refuses true (see setResponse).
 /// COPIED, on the copy-on-set rule above: the caller's offset is free on
 /// return. The test rows keep their own offset, which
-/// dbarts_sampler_setTestOffset changes.
+/// dbarts_sampler_setTestOffset changes, unless they were given in R as at() of
+/// the training rows with no offset of their own: then each follows its
+/// training row's offset, a sweep hook's for its chain included.
 ///
 /// DBARTS_UNSUPPORTED where the sampler carries no offset at all.
 /// DBARTS_SCALE_KEPT and DBARTS_OUT_OF_MEMORY are as at
@@ -1579,8 +1581,10 @@ dbarts_status dbarts_sampler_setOffset(dbarts_sampler* sampler,
 /// reports, in dbarts_results and to a draw callback, from the next run on, and
 /// moves no draw. The training rows keep their own offset, which
 /// dbarts_sampler_setOffset changes, and dbarts_sampler_predict takes one of
-/// its own and reads neither. COPIED, on the copy-on-set rule above: the
-/// caller's testOffset is free on return.
+/// its own and reads neither. Test rows whose offset followed the training rows'
+/// (dbarts_sampler_setOffset) have the one given here from then on, or none.
+/// COPIED, on the copy-on-set rule above: the caller's testOffset is free on
+/// return.
 ///
 /// A value may be infinite, unlike a training row's, and its row's fits are
 /// then that infinity. Minus infinity is the log of 0, so for nbinom it is a

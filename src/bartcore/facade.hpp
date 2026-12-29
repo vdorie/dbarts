@@ -327,6 +327,9 @@ public:
                                             data().numPredictors));
   }
   virtual void setTestOffset(const double* testOffset) = 0;
+  /// Has the test rows' offset follow the training rows'
+  /// (Sampler::linkTestOffset).
+  virtual void linkTestOffset(const double* change) = 0;
   /// Replace the whole data set, the predictors read as a creation reads them,
   /// each column in the storage \p x gives it, deriving, keeping or taking the
   /// supplied grid, leaf standardization and transform as \p replacement says;

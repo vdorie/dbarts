@@ -6407,7 +6407,7 @@ SEXP bartcore_setTestPredictor(SEXP ptrExpr, SEXP xTestExpr) {
       parseTestContainer(parsed, xTestExpr, shape.numPredictors,
                          holder.sampler->data().types.data());
       validateTestContainerAgainstStore(holder.sampler->data(), parsed.view);
-      if (holder.sampler->data().testOffset != NULL &&
+      if (holder.sampler->data().hasTestOffset() &&
           parsed.view.numRows != shape.numTestObservations)
         Rf_error("test offset length would no longer match; set the predictors "
                  "and offset together");
@@ -6423,7 +6423,7 @@ SEXP bartcore_setTestPredictor(SEXP ptrExpr, SEXP xTestExpr) {
       static_cast<size_t>(INTEGER(dims)[1]) != shape.numPredictors)
     Rf_error("$setTestPredictor: requires a matrix with matching columns");
   size_t numTestObservations = static_cast<size_t>(INTEGER(dims)[0]);
-  if (holder.sampler->data().testOffset != NULL &&
+  if (holder.sampler->data().hasTestOffset() &&
       numTestObservations != shape.numTestObservations)
     Rf_error("test offset length would no longer match; set the predictors "
              "and offset together");
@@ -6456,6 +6456,30 @@ SEXP bartcore_setTestOffset(SEXP ptrExpr, SEXP offsetExpr) {
     Rf_error("length of test offset must equal number of test observations");
   holder.sampler->setTestOffset(
     adoptVector(holder.ownedTestOffset, REAL(offsetExpr), numTestObservations));
+  return R_NilValue;
+}
+
+// Has the test rows take the offset of their training rows, test row i that of
+// row i mod n, and follow every change of it. changeExpr is what each test row's
+// offset has over its training row's, null for nothing.
+SEXP bartcore_linkTestOffset(SEXP ptrExpr, SEXP changeExpr) {
+  BartcoreHolder& holder(holderFromExpression(ptrExpr));
+  refuseMultiForestTestOffset(*holder.sampler, "at() test rows");
+  const bartcore::SamplerShape shape = holder.sampler->shape();
+  const size_t numTestObservations = shape.numTestObservations;
+  if (numTestObservations == 0 ||
+      numTestObservations % shape.numObservations != 0)
+    Rf_error("test rows that take the offset of the training rows must be "
+             "those rows, once or more");
+  if (!Rf_isNull(changeExpr) &&
+      (!Rf_isReal(changeExpr) ||
+       static_cast<size_t>(Rf_xlength(changeExpr)) != numTestObservations))
+    Rf_error("length of the change to the offset must equal number of test "
+             "observations");
+  holder.sampler->linkTestOffset(
+    adoptVector(holder.ownedTestOffset,
+                Rf_isNull(changeExpr) ? NULL : REAL(changeExpr),
+                numTestObservations));
   return R_NilValue;
 }
 

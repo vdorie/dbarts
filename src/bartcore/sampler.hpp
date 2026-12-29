@@ -433,21 +433,24 @@ public:
       return 0;
   }
 
-  /// Replace the test predictors from a borrowed view, keeping any test offset:
-  /// the caller guarantees the row count still matches it (the bridge refuses
-  /// otherwise). Passing a new offset too goes through setTestOffset. The test
-  /// store shares the training cut grid and owns its raw, so the view need not
-  /// outlive the call. Refuses (returns false, test store untouched) a
-  /// designated leaf covariate that would be CSC-backed, since leaf models
-  /// gather dense raw test covariates that sparse storage does not serve, and
-  /// a factor cell that is not a level code of the training table. A throw
-  /// part way leaves the sampler with no test rows.
+  /// Replace the test predictors from a borrowed view, keeping any test offset
+  /// and whether it follows the training rows': the caller guarantees the row
+  /// count still matches it (the bridge refuses otherwise). Passing a new
+  /// offset too goes through setTestOffset. The test store shares the training
+  /// cut grid and owns its raw, so the view need not outlive the call. Refuses
+  /// (returns false, test store untouched) a designated leaf covariate that
+  /// would be CSC-backed, since leaf models gather dense raw test covariates
+  /// that sparse storage does not serve, and a factor cell that is not a level
+  /// code of the training table. A throw part way leaves the sampler with no
+  /// test rows.
   bool setTestData(const PredictorSource& source) override {
     if (!servesLeafCovariates(source)) return false;
     const double* testOffset = data_.testOffset;
+    const bool follows = data_.testOffsetFollows;
     try {
       if (!data_.buildTest(source)) return false;
       data_.testOffset = testOffset;
+      data_.testOffsetFollows = follows;
       for (auto& chain : chains_) chain->resizeTestStorage();
     } catch (...) {
       // the store sets its test count before it allocates, and a chain sizes
@@ -460,9 +463,23 @@ public:
 
   /// Borrowed, length numTestObservations (the caller validates); null
   /// clears. Added to recorded test fits; predictions take their offset as
-  /// an argument instead.
+  /// an argument instead. A training offset set later leaves it alone.
   void setTestOffset(const double* testOffset) override {
     data_.testOffset = testOffset;
+    data_.testOffsetFollows = false;
+  }
+
+  /// Gives the test rows the offset of their training rows, test row i that of
+  /// row i % numObservations, plus \p change, which is borrowed, of length
+  /// numTestObservations, or null for nothing. Every chain reads its own
+  /// training offset as it records a draw, so the test rows follow each change
+  /// of it, a sweep hook's included, until setTestOffset or setData gives them
+  /// another. The caller sees to it that numTestObservations is a multiple of
+  /// numObservations, and that the reported fit is not a blend of several
+  /// locations, whose offsets the coupling holds.
+  void linkTestOffset(const double* change) override {
+    data_.testOffset = change;
+    data_.testOffsetFollows = true;
   }
 
   /// Whether a run of this sampler is in flight: from run()'s entry to its
@@ -2575,7 +2592,7 @@ public:
       }
       if (hasTest) {
         if (!data_.buildTest(xTest)) return false;
-        data_.testOffset = testOffset;
+        setTestOffset(testOffset);
       }
     } catch (...) {
       // a test build part way is dropped, as are test rows quantized on the

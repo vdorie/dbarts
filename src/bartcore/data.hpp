@@ -14,6 +14,7 @@
 #include <type_traits>
 #include <vector>
 
+#include <misc/linearAlgebra.h>
 #include "compiler.hpp"
 #include "paths.hpp"
 
@@ -1247,9 +1248,15 @@ struct ColumnStore {
   // on the dense buildTest path and on views.
   std::vector<double> ownedTestCscValues;
   std::vector<int> ownedTestCscRows;
-  // borrowed; added to recorded test fits. buildTest leaves it alone (the
-  // caller keeps the lengths consistent), resetTestStorage clears it.
+  // borrowed; added to recorded test fits (addTestOffset). buildTest leaves
+  // it and testOffsetFollows alone (the caller keeps the lengths consistent),
+  // resetTestStorage clears both.
   const double* testOffset = nullptr;
+  // Whether the test rows are the training rows some number of times over,
+  // test row i being training row i % numObservations with values changed, and
+  // take their offset from them: testOffset is then what each test row's
+  // offset has over its training row's, null for nothing.
+  bool testOffsetFollows = false;
 
   // Owned raw values of designated columns. build gathers a sampler's leaf
   // covariates (or a data handle's declared columns) so rawColumn serves owned
@@ -2393,6 +2400,35 @@ struct ColumnStore {
     test.sparseColumns.clear();
     clearTestCscSources();
     testOffset = nullptr;
+    testOffsetFollows = false;
+  }
+
+  /// Whether the test rows have an offset, their own or their training rows'.
+  bool hasTestOffset() const {
+    return testOffset != nullptr || testOffsetFollows;
+  }
+
+  /// Adds the test rows' offset to \p out, one value per test row.
+  /// \p trainingOffset, null for none, is the training rows' offset, which is
+  /// read only where the test rows' offset follows it.
+  void addTestOffset(const double* trainingOffset, double* out) const {
+    if (!testOffsetFollows || trainingOffset == nullptr) {
+      if (testOffset != nullptr)
+        misc_addVectorsInPlace(testOffset, numTestObservations, out);
+      return;
+    }
+    for (size_t first = 0; first < numTestObservations;
+         first += numObservations) {
+      double* rows = out + first;
+      if (testOffset == nullptr) {
+        misc_addVectorsInPlace(trainingOffset, numObservations, rows);
+      } else {
+        // summed first, as a test offset of the two would be
+        const double* change = testOffset + first;
+        for (size_t i = 0; i < numObservations; ++i)
+          rows[i] += trainingOffset[i] + change[i];
+      }
+    }
   }
 
   /// Whether every factor cell of a view of new rows, training or test, is a
@@ -2704,6 +2740,7 @@ struct ColumnStore {
         column[i] = parent.codeAt(parentColumns[j], testRows[i]);
     }
     testOffset = nullptr;
+    testOffsetFollows = false;
   }
 
   // Mutation. The new raw values arrive as call arguments (a dense build keeps

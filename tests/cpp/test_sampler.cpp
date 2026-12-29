@@ -18773,6 +18773,131 @@ static void testSweepHookChainIsolation() {
   printf("ok: a sweep hook's write reaches its chain alone\n");
 }
 
+/// Test rows that are the training rows twice over, the first predictor
+/// changed, and whose offset follows the training rows'. After each way the
+/// training offset changes, each recorded draw of each chain is to the bit the
+/// fit a twin of no test offset records plus the offset worked out by hand,
+/// and its training fits are the twin's.
+static void testLinkedTestOffset() {
+  constexpr size_t n = HookData::n, numTest = 2 * n, numDraws = 2;
+  constexpr size_t numChains = HookData::numChains;
+  const HookData data;
+  std::vector<double> xTest(2 * numTest), change(numTest), offset(n),
+    later(n), given(numTest);
+  for (size_t t = 0; t < numTest; ++t) {
+    xTest[t] = t < n ? 1.0 - data.x[t] : 0.5;
+    xTest[t + numTest] = data.x[t % n + n];
+    change[t] = 0.3 * xTest[t] - 0.3 * data.x[t % n];
+    given[t] = std::cos(static_cast<double>(t));
+  }
+  std::vector<std::vector<double>> own(numChains, std::vector<double>(n));
+  for (size_t i = 0; i < n; ++i) {
+    offset[i] = 0.7 * std::sin(static_cast<double>(i));
+    later[i] = -0.2 * offset[i] + 0.1;
+    for (size_t c = 0; c < numChains; ++c)
+      own[c][i] = offset[i] / static_cast<double>(c + 3);
+  }
+
+  HookSampler linkedFixture(data, ResponseFamily::gaussian, 2);
+  HookSampler plainFixture(data, ResponseFamily::gaussian, 2);
+  ConstantLeafSampler& linked = *linkedFixture.sampler;
+  ConstantLeafSampler& plain = *plainFixture.sampler;
+  linked.setTestPredictors(xTest.data(), numTest);
+  plain.setTestPredictors(xTest.data(), numTest);
+
+  // runs both, and holds chain c's test rows to trainingOffset(c) + testChange
+  auto holds = [&](const char* what, auto trainingOffset,
+                   const double* testChange, const SweepHook& hook = {}) {
+    const size_t size = numChains * numDraws;
+    std::vector<double> linkedTrain(size * n), plainTrain(size * n),
+      linkedTest(size * numTest), expected(size * numTest);
+    Results a, b;
+    a.trainingFits = linkedTrain.data();
+    a.testFits = linkedTest.data();
+    b.trainingFits = plainTrain.data();
+    b.testFits = expected.data();
+    linked.run(0, numDraws, a, {}, hook);
+    plain.run(0, numDraws, b, {}, hook);
+    for (size_t k = 0; k < size * numTest; ++k) {
+      const size_t t = k % numTest;
+      const double* base = trainingOffset(k / (numDraws * numTest));
+      if (base != nullptr && testChange != nullptr)
+        expected[k] += base[t % n] + testChange[t];
+      else if (base != nullptr)
+        expected[k] += base[t % n];
+      else if (testChange != nullptr)
+        expected[k] += testChange[t];
+    }
+    check(sameBits(linkedTrain, plainTrain) && sameBits(linkedTest, expected),
+          (std::string("linked test offset: ") + what).c_str());
+  };
+  auto none = [](size_t) { return static_cast<const double*>(nullptr); };
+  auto shared = [&](size_t) { return linked.offset(); };
+  auto ofChain = [&](size_t c) { return linked.chain(c).offset(); };
+  auto setBoth = [&](const double* values) {
+    linked.setOffset(values, false);
+    plain.setOffset(values, false);
+  };
+
+  linked.linkTestOffset(nullptr);
+  holds("nothing where neither the training rows nor the settings have one",
+        none, nullptr);
+  setBoth(offset.data());
+  holds("the training rows' own", shared, nullptr);
+  linked.linkTestOffset(change.data());
+  holds("with each row's change", shared, change.data());
+  setBoth(later.data());
+  holds("after a sampler-wide set", shared, change.data());
+  setBoth(nullptr);
+  holds("the change alone once the training offset is removed", none,
+        change.data());
+
+  setBoth(offset.data());
+  auto writeOwn = [&](ChainView& chain, size_t c, size_t, bool) {
+    chain.setOffsetHoldingScale(own[c].data());
+    return false;
+  };
+  holds("each chain's own after a sweep hook's set",
+        [&](size_t c) { return own[c].data(); }, change.data(),
+        sweepHookOf(writeOwn));
+  // the shift moves the chain's offset at the first sweep, and both kept draws
+  // are made under it
+  std::vector<std::vector<double>> levels(numChains, std::vector<double>(n));
+  std::vector<double> shifts(numChains, 0.0);
+  auto shiftLevel = [&](ChainView& chain, size_t c, size_t sweep, bool) {
+    if (sweep != 0) return false;
+    return chain.drawSharedLevelShift(1.0, 0.0, levels[c].data(),
+                                      &shifts[c]) != LevelShiftOutcome::done;
+  };
+  // the twin runs second and draws the same shifts into the same buffers
+  holds("each chain's own after a level shift", ofChain, change.data(),
+        sweepHookOf(shiftLevel));
+  bool moved = true;
+  for (size_t c = 0; c < numChains; ++c)
+    moved &= shifts[c] != 0.0 && levels[c][0] != own[c][0];
+  check(moved, "linked test offset: the level shift moves every chain's");
+  linked.restoreSharedOffset();
+  plain.restoreSharedOffset();
+  holds("the sampler-wide one once it is restored", shared, change.data());
+
+  linked.setTestPredictors(xTest.data(), numTest);
+  holds("after new values of the test rows", shared, change.data());
+  linked.setTestOffset(given.data());
+  setBoth(later.data());
+  holds("not after a test offset is given", none, given.data());
+  linked.linkTestOffset(change.data());
+  bool installed = true;
+  for (ConstantLeafSampler* sampler : {&linked, &plain})
+    installed &= sampler->setData(data.x.data(), data.y.data(), n, nullptr,
+                                  offset.data(), xTest.data(), numTest,
+                                  nullptr);
+  holds("nor after new data", none, nullptr);
+  linked.linkTestOffset(change.data());
+  holds("until they are linked again", shared, change.data());
+  check(installed, "linked test offset: the new data are taken");
+  printf("ok: a linked test offset follows the training rows'\n");
+}
+
 namespace {
 /// Each chain's draw latents, copied at its last draw, and the draws that
 /// carried train and the log-likelihood.
@@ -19770,6 +19895,7 @@ void runSamplerTests(ext_rng* rng) {
   testSweepHookMatchesOneSweepRuns();
   testSweepHookStopAndThrow();
   testSweepHookChainIsolation();
+  testLinkedTestOffset();
   testDrawInfoLatents();
   testEndToEndProbit(rng);
   testMultiChain();

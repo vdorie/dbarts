@@ -9771,8 +9771,7 @@ private:
           double* dst = out + loc * nTest;
           for (size_t i = 0; i < nTest; ++i)
             dst[i] = scale * testSrc[loc * nTest + i] + shift;
-          if (data_.testOffset != nullptr)
-            misc_addVectorsInPlace(data_.testOffset, nTest, dst);
+          data_.addTestOffset(response_->offset(), dst);
         }
       }
     }

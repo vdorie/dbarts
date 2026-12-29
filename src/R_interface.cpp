@@ -402,6 +402,7 @@ static R_CallMethodDef R_callMethods[] = {
   DEF_FUNC("dbarts_bartcore_getMissingSeen", bartcore_getMissingSeen, 1),
   DEF_FUNC("dbarts_bartcore_setTestPredictor", bartcore_setTestPredictor, 2),
   DEF_FUNC("dbarts_bartcore_setTestOffset", bartcore_setTestOffset, 2),
+  DEF_FUNC("dbarts_bartcore_linkTestOffset", bartcore_linkTestOffset, 2),
   DEF_FUNC("dbarts_bartcore_setTestPredictorAndOffset",
            bartcore_setTestPredictorAndOffset, 3),
   DEF_FUNC("dbarts_bartcore_setWeights", bartcore_setWeights, 5),

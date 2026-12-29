@@ -956,6 +956,51 @@ std::vector<double> lifeOnOneThread(int family, bool& whole) {
   return values;
 }
 
+// Test rows linked to the training rows' offset follow
+// dbarts_sampler_setOffset, and dbarts_sampler_setTestOffset ends that.
+void testLinkedOffsetEntries() {
+  constexpr std::size_t n = SmallSpec::n, draws = 2;
+  SmallSpec given;
+  given.spec.xTest = &given.source;  // the training rows themselves
+  std::vector<double> offset(n), later(n);
+  for (std::size_t i = 0; i < n; ++i) {
+    offset[i] = std::sin(static_cast<double>(i));
+    later[i] = 0.5 - offset[i];
+  }
+  dbarts_sampler *linked = nullptr, *plain = nullptr;
+  bool whole = dbarts_sampler_create(&given.spec, &linked) == DBARTS_OK &&
+               dbarts_sampler_create(&given.spec, &plain) == DBARTS_OK;
+  if (!whole) {
+    check(whole, "capi linked offset: the samplers are created");
+    return;
+  }
+  // the entry set to both, then one draw a chain, with byHand added to the
+  // plain sampler's test fits
+  auto follows = [&](const double* trainingOffset, const double* byHand) {
+    std::vector<double> a(draws * n), b(draws * n);
+    dbarts_results results = DBARTS_RESULTS_INIT;
+    results.test = a.data();
+    bool same =
+      dbarts_sampler_setOffset(linked, trainingOffset, 0) == DBARTS_OK &&
+      dbarts_sampler_run(linked, 0, 1, &results) == DBARTS_OK;
+    results.test = b.data();
+    same = dbarts_sampler_setOffset(plain, trainingOffset, 0) == DBARTS_OK &&
+           dbarts_sampler_run(plain, 0, 1, &results) == DBARTS_OK && same;
+    for (std::size_t k = 0; k < b.size(); ++k) b[k] += byHand[k % n];
+    return same && a == b;
+  };
+  linked->sampler->linkTestOffset(nullptr);
+  whole = follows(offset.data(), offset.data());
+  whole = follows(later.data(), later.data()) && whole;
+  check(whole, "capi linked offset: the test rows follow each set of the "
+               "training offset");
+  whole = dbarts_sampler_setTestOffset(linked, offset.data()) == DBARTS_OK;
+  check(follows(later.data(), offset.data()) && whole,
+        "capi linked offset: until they are given one of their own");
+  dbarts_sampler_destroy(plain);
+  dbarts_sampler_destroy(linked);
+}
+
 // Different samplers at once on different threads, which the header allows:
 // each draws, predicts and reports what it does alone.
 void testSamplersOnThreads() {
@@ -1060,6 +1105,7 @@ void runCapiTests() {
   testResultsSizes();
   testPredictRefusals();
   testSamplersOnThreads();
+  testLinkedOffsetEntries();
   testAdapterCopiesEveryField();
   testRegistration();
   testSweepHookView();
