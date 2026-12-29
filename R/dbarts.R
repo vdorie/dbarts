@@ -2096,10 +2096,6 @@ dbarts <- function(
     data <- withSubjectTestRows(data, hazardAtSubjects)
     data <- expandHazardTest(data, length(hazardPeriods))
   }
-  # a fit's own sampler is given no other predictors
-  if (isDirectCall) {
-    refuseUnheldAt(dataAt(data))
-  }
 
   data <- applyCutSettings(data, copies, !is.null(hazardPeriods))
   # A new fit calibrates from the response it is given: the response's scale
