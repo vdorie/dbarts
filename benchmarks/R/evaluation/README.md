@@ -178,11 +178,10 @@ change to that file is.
   zero. One that holds zero is "no difference detected", with what it allows; one
   without a bound, "not resolved". Every setting is shown, and one that did worse
   stands in the same paragraph as the mean.
-- **Coverage.** Of two on the same side of 95 the one farther from it did worse if
-  its own interval leaves out 95 too (ours); if not, "coverage differs, neither did
-  worse". On either side of 95 the farther did worse if the interval of the paired
-  mean of own + other - 190 leaves out zero (ours); if not, neither did. Both
-  coverages are given.
+- **Coverage.** A coverage did better or worse only where two intervals leave out
+  zero, that of the difference and that of the paired mean of own + other - 190:
+  together they say which is farther from 95 (ours). Where only the first does,
+  "coverage differs, neither did worse". Both coverages are given.
 - **Real outcomes.** The words come only from the mean over the larger sources and
   from single outcomes (ours). Beside that mean stand the signed ranks, the
   interval from resampling the sources, the mean without the files whose rows
