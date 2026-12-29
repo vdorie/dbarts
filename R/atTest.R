@@ -152,16 +152,18 @@ callsAt <- function(expr, env) {
 ## An at() object with what a door has read of the fit that the data object,
 ## given the response and the weights as values, cannot see: the 'weights'
 ## argument as written (weightsArgumentRecord), the response of counts as the
-## formula wrote it, the data the formula was read in, and for rbart_vi 'group',
-## its groups as a fit has them (withAtGroups) and where to read them.
+## formula wrote it, the data the formula was read in, for rbart_vi 'group', its
+## groups as a fit has them (withAtGroups) and where to read them, and for a
+## hurdle 'reads', the variables that its zero part's offset may read.
 atWithFit <- function(
   at,
   weights = NULL,
   trials = NULL,
   source = NULL,
-  group = NULL
+  group = NULL,
+  reads = NULL
 ) {
-  at$fit <- namedList(weights, trials, source, group)
+  at$fit <- namedList(weights, trials, source, group, reads)
   at
 }
 
@@ -219,6 +221,7 @@ resolveAtTest <- function(
     trials.response = if (!is.null(counts)) trials.response,
     read = atSourceReader(source, data)
   )
+  base$uses <- union(base$uses, fit$reads)
   read <- character()
   if (!is.null(offset.test)) {
     # read of the rows, to which the offset() terms are added

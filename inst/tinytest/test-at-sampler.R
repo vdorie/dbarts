@@ -526,6 +526,19 @@ if (requireNamespace("survival", quietly = TRUE)) {
     as.vector(draws),
     as.vector(aperm(stacked, c(1, 3, 2, 4, 5)))
   )
+  # a given offset has a value for each row of the draws, at each setting or at
+  # one
+  for (given in list(seq_len(3L * n), matrix(seq_len(6L * n), 3L * n))) {
+    byAt$setTestOffset(given)
+    every <- array(rep_len(given, 6L * n), c(n, 3L, 2L))
+    byHand$setTestOffset(as.vector(aperm(every, c(1, 3, 2))))
+    expect_identical(byAt$data@offset.test, byHand$data@offset.test)
+  }
+  stacked <- array(byHand$run()$test, c(n, 2L, 3L, 4L, 2L))
+  expect_identical(
+    as.vector(byAt$run()$test),
+    as.vector(aperm(stacked, c(1, 3, 2, 4, 5)))
+  )
   # they follow
   subject <- dbarts:::hazardRowSubjects(byAt$model, byAt$data)
   byAt$setPredictor(2 * d$x[subject], "x", forceUpdate = TRUE)

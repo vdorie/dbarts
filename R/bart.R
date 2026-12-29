@@ -3805,7 +3805,14 @@ ingestHurdleData <- function(
     # read once here, and handed to the data object and to the reading of the
     # zero element beside it
     if (!is.null(dataCall[["test"]])) {
-      handed["test"] <- list(eval(dataCall[["test"]], callingEnv))
+      test <- eval(dataCall[["test"]], callingEnv)
+      if (isAt(test) && !matrixRoute) {
+        # which the data object has no part in: zeroAtTest() has the last word
+        zeroOffset <- zeroSpec[["offset"]][[1L]]
+        reads <- if (is.language(zeroOffset)) expressionDataNames(zeroOffset)
+        test <- atWithFit(test, reads = reads)
+      }
+      handed["test"] <- list(test)
     }
     if (
       is.formula(formula) &&
@@ -4125,6 +4132,9 @@ zeroAtTest <- function(ingested, zero, read, source) {
   dataWritten(data, "offset") <- zero$record
   data <- samplerFrameData(data)
   base <- atBaseOfData(data, read = atSourceReader(source, data))
+  # and what the positive part's alone reads
+  others <- lapply(atPieces(ingested, list(), NULL), `[[`, "reads")
+  base$uses <- union(base$uses, unlist(others))
   read <- intersect(read, c(atBaseNames(base), base$others))
   atTestSet(record$at, data, base, read = read, last = record$settings)
 }

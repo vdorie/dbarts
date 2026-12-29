@@ -182,7 +182,7 @@ refuseAtAsData <- function(formula, data) {
 ##  tables    the levels of each factor, and 'numeric', the columns of numbers
 ##  uses      the variables that may be set
 ##  refused   the variables that may not, by name, with why
-##  others    names that the data had beside those held
+##  others    names beside those held that the data had or the fit reads
 ##  recover   a function of the name of a variable not held that gives its
 ##            values, or NULL; 'found' holds those looked for, and 'lost' ends
 ##            the message on one that is not to be had
@@ -302,7 +302,7 @@ atBaseOfData <- function(
       numeric = names(columns)[vapply(columns, is.numeric, NA)],
       uses = uses,
       refused = refused,
-      others = setdiff(data@frame.columns, names(columns)),
+      others = setdiff(c(data@frame.columns, uses), names(columns)),
       found = list(),
       what = what,
       lost = "",
@@ -389,14 +389,16 @@ atFitReader <- function(object, env) {
     }
     base$lost <- switch(
       stored$why,
-      gone = ", and the data its call names cannot be read here",
+      gone = paste0(", and ", stored$from, " cannot be read here"),
       dropped = paste0(
         ", and those of ",
         quotedNameList(stored$names),
         " are not kept once the sampler's predictors are changed"
       ),
       changed = paste0(
-        ", and the data its call names are no longer those it was made from: ",
+        ", and ",
+        stored$from,
+        " are no longer those it was made from: ",
         stored$differs
       )
     )
@@ -478,7 +480,11 @@ atBaseOfRows <- function(at, own) {
   base$own <- FALSE
   base$matrix <- base$recover <- NULL
   base$columns <- base$computed <- base$found <- list()
-  base$others <- character()
+  # what the fit reads is read of the rows, or not at all
+  base$others <- setdiff(
+    own$uses,
+    if (is.data.frame(rows)) names(rows) else colnames(rows)
+  )
   if (is.data.frame(rows)) {
     lacking <- setdiff(
       intersect(names(own$columns), own$uses),
@@ -554,6 +560,14 @@ recoverAtColumns <- function(base, names, touched = FALSE) {
     reads <- function(piece) name %in% piece$reads
     pieces <- unname(Filter(reads, base$pieces))
     computed <- vapply(pieces, `[[`, "", "text")
+    if (!base$own) {
+      stop(
+        "'data' in at() has no column '",
+        name,
+        "', which at() reads",
+        call. = FALSE
+      )
+    }
     kinds <- vapply(pieces, `[[`, "", "kind")
     # an offset may be given in place of the variable it is made of
     offset <- touched && all(kinds %in% c("offset", "(offset)"))
@@ -1347,7 +1361,7 @@ atBaseOfFit <- function(object, subjects, env) {
   base$parts <- lapply(bases, `[[`, "pieces")
   for (other in bases[-1L]) {
     more <- other$pieces[!other$pieces %in% base$pieces]
-    names(more) <- paste("positive", names(more))
+    names(more) <- sprintf("positive %s", names(more))
     base$pieces <- c(base$pieces, more)
     base$uses <- union(base$uses, other$uses)
     base$refused <- base$refused[!names(base$refused) %in% base$uses]
