@@ -442,7 +442,7 @@
 <li><p>fewer values than rows, <code>x * c(1, 2)</code>, which are repeated from the first new row on;</p></li>
 <li><p>a column of an attached table read with <code>pos</code>, <code>get("v", pos = "rates")</code>;</p></li>
 <li><p>a variable whose name is made by a function, <code>get(tolower("V"))</code>, or an option whose name is in a variable, <code>options(name)</code>;</p></li>
-<li><p>a variable that a function you wrote reads without being given it: in <code>weights</code> always, and in a formula of <span class="pkg">stan4bart</span> or <span class="pkg">bartCause</span> where the function uses it only on some rows. Make it an argument of the function.</p></li>
+<li><p>a variable that a function you wrote is given, <code>f(x, v)</code>, or reads by itself. The function is run on the new rows and what it returns is used, as in <code><a href="https://rdrr.io/r/stats/lm.html" class="external-link">lm</a></code>, in <code>weights</code>, in a forest's <code>basis</code> and in the formulas of <span class="pkg">stan4bart</span> and <span class="pkg">bartCause</span>. Make the variable a column of the data.</p></li>
 </ul><p>Without <code>newdata</code> (or with <code>NULL</code>), <code>predict</code> returns each <code>type</code> at the training rows from the draws the fit stored, as <code>extract</code> with <code>sample = "train"</code> does, on every family's fit and without saved trees; an <code>offset</code> given then replaces the fit's own at the training rows (a category offset matrix on a multinomial fit). An unnamed matrix is read in the fit's column order, with no message, and a data frame by name, columns beyond the fit's predictors ignored, on a fit made from a matrix as on one made from a formula. A data-frame column for a predictor that was a factor in training must be a factor or character, matched to the training levels by label; a numeric or logical one is refused, naming it, as <code><a href="https://rdrr.io/r/stats/predict.lm.html" class="external-link">predict.lm</a></code> refuses it.</p></dd>
 
    <dt id="arg-type">type<a class="anchor" aria-label="anchor" href="#arg-type"></a></dt>
@@ -687,7 +687,7 @@ Vincent Dorie: <a href="mailto:vdorie@gmail.com">vdorie@gmail.com</a>.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Number of cutoffs: (var: number of possible c):</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> (1: 59) (2: 59) </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000777</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000745</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 2 2 2 2 3 2 2 1 3 3 3 2 1 2 2 3 2 3 </span>
@@ -724,7 +724,7 @@ Vincent Dorie: <a href="mailto:vdorie@gmail.com">vdorie@gmail.com</a>.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Number of cutoffs: (var: number of possible c):</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> (1: 59) (2: 59) </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000426</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000406</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1 2 2 1 1 2 3 1 3 1 1 1 1 1 1 2 1 1 </span>
@@ -759,7 +759,7 @@ Vincent Dorie: <a href="mailto:vdorie@gmail.com">vdorie@gmail.com</a>.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Number of cutoffs: (var: number of possible c):</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> (1: 59) (2: 59) </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000675</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000663</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 3 1 2 2 2 3 2 2 3 2 2 3 2 2 2 2 2 1 </span>
@@ -813,7 +813,7 @@ Vincent Dorie: <a href="mailto:vdorie@gmail.com">vdorie@gmail.com</a>.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   trees: 10, 50; 60 in all</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000974</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000906</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 2 2 2 2 2 3 3 2 4 3 </span>

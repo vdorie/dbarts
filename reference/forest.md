@@ -349,14 +349,15 @@ forest(
   [`SafePrediction`](https://rdrr.io/r/stats/makepredictcall.html). A
   variable outside `data` that holds one number, `k` in `I(dose * k)`,
   keeps its value from the fit, and so do a table that a column looks
-  up, `rate[g]`, and a function of your own. An option, and a variable
-  that your function finds outside itself, are read when `predict` is
-  called. Every column of `data` the basis names must be among the new
-  rows, and so must a variable that is not a column of `data` and had a
-  value for each fitted row. A factor's columns keep the order of the
-  fit's levels, and a level the fit did not have is refused. A basis
-  given as a value cannot be built again: give it at the new rows
-  through `predict`'s `bases` argument.
+  up, `rate[g]`, and a function of your own, which is run on the new
+  rows and what it returns is used. An option, and a variable that your
+  function finds outside itself, are read when `predict` is called.
+  Every column of `data` the basis names must be among the new rows, and
+  so must a variable that is not a column of `data` and had a value for
+  each fitted row. A factor's columns keep the order of the fit's
+  levels, and a level the fit did not have is refused. A basis given as
+  a value cannot be built again: give it at the new rows through
+  `predict`'s `bases` argument.
 
   **Where a name is found.** It depends on who wrote the code.
 
@@ -1008,7 +1009,7 @@ fit <- bart(y ~ forest(x1 + x3) +
 #>   2 scale(w): numeric basis, mean 0, sd 1, range -2.666 to 1.923; sd 1.139 per unit, 1.139 per sd (default)
 #>   trees: 10, 10; 20 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.000365
+#> total seconds in loop: 0.000350
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 2 2 2 3 2 2 3 3 2 

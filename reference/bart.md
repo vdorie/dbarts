@@ -1833,10 +1833,11 @@ nobs(object, ...)
   - a variable whose name is made by a function, `get(tolower("V"))`, or
     an option whose name is in a variable, `options(name)`;
 
-  - a variable that a function you wrote reads without being given it:
-    in `weights` always, and in a formula of stan4bart or bartCause
-    where the function uses it only on some rows. Make it an argument of
-    the function.
+  - a variable that a function you wrote is given, `f(x, v)`, or reads
+    by itself. The function is run on the new rows and what it returns
+    is used, as in [`lm`](https://rdrr.io/r/stats/lm.html), in
+    `weights`, in a forest's `basis` and in the formulas of stan4bart
+    and bartCause. Make the variable a column of the data.
 
   Without `newdata` (or with `NULL`), `predict` returns each `type` at
   the training rows from the draws the fit stored, as `extract` with
@@ -2842,7 +2843,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000777
+#> total seconds in loop: 0.000745
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 2 2 1 3 3 3 2 1 2 2 3 2 3 
@@ -2879,7 +2880,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000426
+#> total seconds in loop: 0.000406
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 1 1 2 3 1 3 1 1 1 1 1 1 2 1 1 
@@ -2914,7 +2915,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000675
+#> total seconds in loop: 0.000663
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 1 2 2 2 3 2 2 3 2 2 3 2 2 2 2 2 1 
@@ -2968,7 +2969,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.000974
+#> total seconds in loop: 0.000906
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 2 3 3 2 4 3 
