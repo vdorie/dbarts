@@ -38,6 +38,25 @@ expect_identical(needs(quote(stops(x1))), "x1")
 expect_identical(needs(quote(stops(x1) * v)), c("v", "x1"))
 expect_identical(needs(quote(stops(x1 / mean(v)) * v[id])), c("id", "x1"))
 expect_identical(needs(quote(stops(x1) * d$x1)), NA)
+# what it is given is believed with it, however it is called, but not what is
+# beside the call
+for (expr in expression(
+  stops(x1, v),
+  stops(x1, d$x1),
+  I(stops(x1, v) * k),
+  sapply(x1, stops, v),
+  mapply("stops", x1, v),
+  do.call(stops, list(x1, v)),
+  list(stops)[[1]](x1, v),
+  (function(x, y) x * y)(x1, v),
+  vapply(x1, function(x) stops(x) + v[1], 0)
+)) {
+  expect_identical(needs(expr), "x1", info = deparse1(expr))
+}
+expect_identical(needs(quote(sizes[[stops(g)]] * v)), c("g", "v"))
+expect_identical(needs(quote(I(sapply(x1, stops) * v))), c("v", "x1"))
+# a term of nothing else is of it
+expect_identical(needs(quote(stops(v))), "v")
 
 # the shape of the answer ------------------------------------------------------
 
@@ -92,6 +111,11 @@ x1 <- d$x1
 result <- newdataVars(y ~ x1 + I(v * k))
 expect_identical(result$columns, list(x1 = "x1", `I(v * k)` = "v"))
 expect_identical(result$outside, character())
+result <- newdataVars(~ stops(x1, v) + I(stops(x1) * v))
+expect_identical(
+  lapply(unname(result$columns), sort),
+  rep(list(c("v", "x1")), 2L)
+)
 rm(x1)
 # data may be a list or an environment, with a constant beside its columns
 for (data in list(c(as.list(d), k = 5), list2env(c(as.list(d), k = 5)))) {

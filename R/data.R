@@ -2310,19 +2310,19 @@ functionsOfUser <- function(expr, place, byString = TRUE) {
   Filter(isOwnFunction, found)
 }
 
+## Whether code has a function of the user's as its value, as kept$scale has.
+givesOwnFunction <- function(expr, place) {
+  isOwnFunction(tryCatch(
+    suppressMessages(suppressWarnings(eval(expr, new.env(parent = place)))),
+    error = function(e) NULL
+  ))
+}
+
 ## Whether an expression calls a function of the user's, one that another object
 ## has, kept$scale(x) and sapply(x, kept$scale), among them.
 callsUser <- function(expr, place, byString = TRUE) {
   if (length(functionsOfUser(expr, place, byString)) > 0L) {
     return(TRUE)
-  }
-  place <- new.env(parent = place)
-  isOne <- function(part) {
-    value <- tryCatch(
-      suppressMessages(suppressWarnings(eval(part, place))),
-      error = function(e) NULL
-    )
-    isOwnFunction(value)
   }
   hasOne <- function(part) {
     if (!is.call(part)) {
@@ -2331,10 +2331,34 @@ callsUser <- function(expr, place, byString = TRUE) {
     head <- part[[1L]]
     isPart <- is.symbol(head) && as.character(head) %in% c("$", "@", "[[")
     any(vapply(codeOf(part), hasOne, NA)) ||
-      (isPart && isOne(part)) ||
-      (is.call(head) && isOne(head))
+      (isPart && givesOwnFunction(part, place)) ||
+      (is.call(head) && givesOwnFunction(head, place))
   }
   hasOne(expr)
+}
+
+## Whether a call is of a function of the user's or hands one on, f(x) and
+## sapply(x, f), one that is written out in it among them, but not whether it has
+## such a call within, f(x) * v.
+isUserCall <- function(expr, place) {
+  isOne <- function(part) {
+    if (!is.call(part)) {
+      return(length(functionsOfUser(part, place)) > 0L)
+    }
+    # an index may call one, table[[f(x)]], and is not run to see
+    isPart <- all(functionsNamed(part) %in% c("$", "@", "[["))
+    identical(part[[1L]], quote(`function`)) ||
+      (isPart && givesOwnFunction(part, place))
+  }
+  head <- expr[[1L]]
+  if (is.call(head)) {
+    if (callsUser(head, place) || givesOwnFunction(head, place)) {
+      return(TRUE)
+    }
+  } else if (isOwnFunction(get0(head, envir = place, mode = "function"))) {
+    return(TRUE)
+  }
+  any(vapply(codeOf(expr)[-1L], isOne, NA))
 }
 
 ## A value of one row that has a value for each row of the data, t(v), as its
@@ -2424,8 +2448,8 @@ variablesReached <- function(expr, place, restoreSeed) {
 ##
 ## With `keepsFunctions` the calls are not qualified, for a caller that keeps the
 ## environment. An expression that calls a function of the user's is not judged
-## by its values (storeOwnCall), and without `takesValue`, for weights, whose
-## caller has no use for them, is not evaluated.
+## by its values (storeOwnCall), and with `once`, for weights, whose caller has
+## no use for them, is not evaluated.
 ## `place` is where the expression finds its variables, given to make it once for
 ## many.
 storeExpression <- function(
@@ -2435,7 +2459,7 @@ storeExpression <- function(
   columns = names(data),
   known = NULL,
   keepsFunctions = FALSE,
-  takesValue = TRUE,
+  once = FALSE,
   place = variablesPlace(data, env)
 ) {
   variables <- setdiff(expressionDataNames(expr), namesAssigned(expr))
@@ -2480,7 +2504,7 @@ storeExpression <- function(
       place,
       isLost = !keepsFunctions &&
         length(functionsOfUser(expr, place, FALSE)) > 0L,
-      takesValue
+      once
     ))
   }
 
@@ -2820,13 +2844,16 @@ storeExpressions <- function(exprs, data, env, ...) {
 }
 
 ## As storeExpression returns, for an expression that calls functions of the
-## user's: they are believed on other rows as they are, by lm() too, and only what
-## stands beside them is looked at. Other rows need its columns, `fixed`, and the
+## user's: they are believed on other rows with what they are given, by lm() too,
+## so that scale01(x, d$x) is by the training rows' `x`, and only what stands
+## beside them is looked at. Other rows need its columns, `fixed`, and the
 ## variables from outside the data with a value for each of the `n` rows, but not
-## one that a column looks up, v[id], or that is made a number, mean(v). It is
-## held where it has a part with a value for each row that is no variable, d$w,
-## where it reads none of these and has more than one value, or is not to be
-## evaluated, and where it `isLost`, calling what the fit does not keep.
+## one that a column looks up, v[id], or that is made a number, mean(v). Those
+## given to the functions are asked for where nothing else is, f(v), or where there
+## are no data, of which each may be a column. It is held where it has a part with
+## a value for each row that is no variable, d$w, where it reads none of these and
+## has more than one value, or with `once` is not to be evaluated, and where it
+## `isLost`, calling what the fit does not keep.
 storeOwnCall <- function(
   expr,
   values,
@@ -2835,7 +2862,7 @@ storeOwnCall <- function(
   columns,
   place,
   isLost,
-  takesValue
+  once
 ) {
   restoreSeed <- protectRandomSeed()
   on.exit(restoreSeed())
@@ -2847,20 +2874,24 @@ storeOwnCall <- function(
   }
   hasRows <- function(x) NROW(x) == n && (is.data.frame(x) || isColumn(x))
   own <- c(fixed, namesAssigned(expr))
+  isTable <- vapply(values, is.data.frame, NA)
+  ofRows <- names(values)[vapply(values, hasRows, NA)]
   reads <- fixed
   # whether a part is held; what it reads goes to `reads`
   look <- function(part) {
     names <- expressionDataNames(part)
-    ofRows <- Filter(hasRows, values[names(values) %in% names])
-    head <- if (is.call(part)) deparse1(part[[1L]])
-    if (is.null(head) || head == "function") {
-      isTable <- vapply(ofRows, is.data.frame, NA)
-      reads <<- union(reads, names(ofRows)[!isTable])
-      return(is.null(head) && any(isTable))
+    if (!is.call(part)) {
+      read <- intersect(names, ofRows)
+      reads <<- union(reads, read[!isTable[read]])
+      return(any(isTable[read]))
     }
+    if (isUserCall(part, place)) {
+      return(FALSE)
+    }
+    head <- deparse1(part[[1L]])
     if (!any(names %in% own) && !callsUser(part, place)) {
       isOfRows <- hasRows(valueOf(part))
-      if (!isOfRows || length(ofRows) == 0L) {
+      if (!isOfRows || !any(names %in% ofRows)) {
         return(isOfRows)
       }
     }
@@ -2879,7 +2910,10 @@ storeOwnCall <- function(
     any(vapply(parts, look, NA))
   }
   isHeld <- look(expr) || isLost
-  training <- if (takesValue && (isHeld || length(reads) == 0L)) valueOf(expr)
+  if (length(reads) == 0L || is.null(columns)) {
+    reads <- union(reads, ofRows[!isTable[ofRows]])
+  }
+  training <- if (!once && (isHeld || length(reads) == 0L)) valueOf(expr)
   isHeld <- isHeld || (length(reads) == 0L && length(training) != 1L)
   list(
     expr = expr,
@@ -3469,7 +3503,7 @@ weightsArgumentRecord <- function(expr, env, data) {
     env,
     data,
     keepsFunctions = callsUser(expr, variablesPlace(data, env)),
-    takesValue = FALSE
+    once = TRUE
   )
   record$training <- NULL
   if (length(record$needs$columns$weights) > 0L) record

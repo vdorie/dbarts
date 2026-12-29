@@ -613,11 +613,16 @@ units <- transform(d, id = n:1)
 perUnit <- seq_len(n) / 10
 sizes <- data.frame(id = units$id, r = perUnit)
 rows <- units[c(4, 9, 2), ]
+joined <- function(id, sizes) sizes$r[match(id, sizes$id)]
+lookUp <- function(id, values) values[id]
 for (weights in list(
   quote(twice(perUnit[id])),
   quote(twice(w) * sizes$r[match(id, sizes$id)]),
   quote(twice(w) * sizes[match(id, sizes$id), "r"]),
-  quote(twice(w) * (1 + id %in% perUnit))
+  quote(twice(w) * (1 + id %in% perUnit)),
+  # and given to a function of the user's it is believed
+  quote(joined(id, sizes)),
+  quote(lookUp(id, perUnit))
 )) {
   fit <- fitted(y ~ a + b, units, weights = weights, test = rows)
   wanted <- eval(weights, rows)
@@ -627,12 +632,8 @@ for (weights in list(
   expect_silent(extract(fit, "ppd", sample = "test"), info = info)
   expect_silent(predict(fit, rows, type = "ppd"), info = info)
 }
-# given whole to a function it could be the rows' own values
-joined <- function(id, sizes) sizes$r[match(id, sizes$id)]
-fit <- fitted(y ~ a + b, units, weights = quote(joined(id, sizes)))
-expect_warning(predict(fit, rows, type = "ppd"), "so give predict 'weights'")
-lookUp <- function(id, values) values[id]
-fit <- fitted(y ~ a + b, units, weights = quote(lookUp(id, perUnit)))
+# beside a function's call it is asked for
+fit <- fitted(y ~ a + b, units, weights = quote(twice(w) * perUnit))
 expect_warning(
   predict(fit, rows, type = "ppd"),
   "add the column 'perUnit' to 'newdata', or, for a lookup table, give predict"

@@ -11,12 +11,12 @@
 ##           and that a column could replace, which some new rows may need
 ##  env      where the variables are evaluated on new rows: the values kept from
 ##           the fit, within `env`
-## Without `takesValue`, for weights, no function of the user's is run.
+## With `once`, for weights, no function of the user's is run.
 newdataVars <- function(
   formula,
   data = NULL,
   env = environment(formula),
-  takesValue = TRUE
+  once = FALSE
 ) {
   isList <- is.list(formula) && !is.object(formula)
   if (!isList && !inherits(formula, "formula")) {
@@ -57,7 +57,7 @@ newdataVars <- function(
     data,
     env,
     keepsFunctions = TRUE,
-    takesValue = takesValue
+    once = once
   )$needs
   place <- storedValues(needs, env)
   if (identical(place, env)) {

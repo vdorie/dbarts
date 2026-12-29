@@ -919,6 +919,39 @@ for (written in expression(
     )
   }
 }
+# so is what it is given: the training rows' values to scale by, or a table with
+# a row for each training row
+standardize <- function(x, by) (x - mean(by)) / sd(by)
+rankAmong <- function(x, by) ecdf(by)(x)
+lookUp <- function(g, table) unname(table[as.character(g)])
+lookIn <- function(g, table) table$value[match(g, table$g)]
+hinges <- function(x, knots) vapply(x, function(u) sum(pmax(u - knots, 0)), 0)
+byName <- setNames(v, seq_len(n))
+byRow <- data.frame(g = n:1, value = v)
+knots <- sort(v)
+for (written in expression(
+  standardize(x1, d$x1),
+  rankAmong(x1, d$x1),
+  lookUp(g, byName),
+  lookIn(g, byRow),
+  hinges(x1, knots),
+  (function(x, by) x - mean(by))(x1, d$x1)
+)) {
+  outside <- fitTo(eval(bquote(
+    y ~ forest(x1) + forest(x1, basis = .(written))
+  )))
+  inside <- fitTo(
+    y ~ forest(x1) + forest(x1, basis = made),
+    cbind(d, made = eval(written, d))
+  )
+  for (rows in newRows) {
+    expect_equal(
+      predict(outside, without(rows)),
+      predict(inside, cbind(rows, made = eval(written, rows))),
+      info = deparse1(written)
+    )
+  }
+}
 # one that gives as many values as the fit had rows, whatever it is given
 always <- function(x) v
 outside <- fitTo(y ~ forest(x1) + forest(x1, basis = always(x1)))
