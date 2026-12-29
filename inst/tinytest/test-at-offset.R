@@ -194,7 +194,7 @@ expect_error(
 expect_identical(byAt$data, before)
 
 # settings whose number the new predictors change: the offset follows to the new
-# rows, and one that is theirs has no values for them, which stops the change
+# rows
 levelsSet <- at(z = as.list(sort(unique(z))))
 three <- rep(c(0, 1, 2), length.out = n)
 levelRows <- function(z) {
@@ -229,6 +229,42 @@ for (offset in list(NULL, d$o)) {
   moveBoth(byAt, byHand, moved, numeric(3L * n))
   expectSame(byAt, byHand)
 }
+# one that is theirs is used for the new settings where every setting has it: a
+# rate, the training rows' own as it was, and one for each base row
+expectUsed <- function(byAt, held) {
+  for (z in list(three, rep(0, n), d$z)) {
+    byAt$setPredictor(z, "z", forceUpdate = TRUE)
+    V <- length(unique(z))
+    expect_identical(byAt$data@offset.test, rep(held, V))
+    byHand <- byAt$copy()
+    byHand$setTestPredictorAndOffset(levelRows(z), rep(held, V))
+    a <- byAt$copy()$run()
+    expect_identical(as.vector(a$test), as.vector(byHand$run()$test))
+    expect_equal(dim(a$test)[1:2], c(n, V))
+  }
+}
+d$exposure <- exp(d$o)
+expectUsed(
+  sampler(
+    count ~ x + z,
+    levelsSet,
+    family = "nbinom",
+    offset = log(exposure),
+    offset.test = 0
+  ),
+  numeric(n)
+)
+byAt <- sampler(y ~ x + z, levelsSet, offset = o, offset.test = offset)
+expectUsed(byAt, d$o)
+# and is still known to have been the training rows'
+state <- dbarts:::onceWarnState
+state[["testOffsetKept"]] <- NULL
+expect_warning(
+  byAt$setOffset(moved),
+  "the test rows keep theirs",
+  class = "dbartsTestOffsetKeptWarning"
+)
+expectUsed(sampler(y ~ x + z, levelsSet, offset.test = moved), moved)
 # after a stop the sampler is as one that was not asked
 expectUnchanged <- function(make, pattern) {
   asked <- make()
@@ -238,9 +274,15 @@ expectUnchanged <- function(make, pattern) {
   expect_identical(asked$run(), make()$run())
 }
 expectUnchanged(
-  function() sampler(y ~ x + z, levelsSet, offset = o, offset.test = 2),
-  "make 72 test rows, and the test rows' offset is for 48"
+  function() sampler(y ~ x + z, levelsSet, offset.test = seq_len(2L * n)),
+  "settings from 2 to 3, and the test rows' offset is not the same in each"
 )
+# the order that the error names
+byAt <- sampler(y ~ x + z, levelsSet, offset.test = seq_len(2L * n))
+byAt$setTestPredictor(NULL)
+byAt$setPredictor(three, "z", forceUpdate = TRUE)
+byAt$setTestPredictorAndOffset(levelsSet, seq_len(3L * n))
+expect_identical(byAt$data@offset.test, as.double(seq_len(3L * n)))
 expectUnchanged(
   function() sampler(formula, at(z = if (any(z > 1)) stop("not two") else 1)),
   "not two"
@@ -356,6 +398,26 @@ if (requireNamespace("survival", quietly = TRUE)) {
   before <- byAt$data@offset.test
   expectKept(byAt$setOffset(dbarts:::dataOffset(byAt$data) + 1))
   expect_identical(byAt$data@offset.test, before)
+  # new settings have the subjects' offset at each period
+  byAt <- sampler(
+    survival::Surv(period, status) ~ x + z,
+    levelsSet,
+    offset = o,
+    family = "hazard"
+  )
+  held <- byAt$data@offset.test
+  K <- length(held) / (2L * n)
+  z <- model.frame(byAt$data)$z
+  byAt$setPredictor(
+    ifelse(z == 1 & model.frame(byAt$data)$x > 0, 2, z),
+    "z",
+    forceUpdate = TRUE
+  )
+  expect_identical(
+    byAt$data@offset.test,
+    as.vector(array(held, c(n, 2L, K))[, c(1L, 1L, 1L), ])
+  )
+  expect_false(anyNA(byAt$run()$test))
 }
 
 # --- an offset for each category ------------------------------------------------
@@ -405,10 +467,15 @@ byAt$setPredictor(three, "z", forceUpdate = TRUE)
 expect_identical(byAt$data@offset.category.test, rbind(shift, shift, shift))
 expect_equal(dim(byAt$run()$test)[1:2], c(n, 3L))
 byAt$setCategoryTestOffset(shift)
+byAt$setPredictor(d$z, "z", forceUpdate = TRUE)
+expect_identical(byAt$data@offset.category.test, rbind(shift, shift))
+expect_equal(dim(byAt$run()$test)[1:2], c(n, 2L))
+byAt$setCategoryTestOffset(rbind(shift, shift + 1))
 before <- byAt$data
 expect_error(
-  byAt$setPredictor(d$z, "z", forceUpdate = TRUE),
-  "make 48 test rows, and the test rows' offset is for 72"
+  byAt$setPredictor(three, "z", forceUpdate = TRUE),
+  "$setTestPredictor(at(...)) and $setCategoryTestOffset(offset)",
+  fixed = TRUE
 )
 expect_identical(byAt$data, before)
 byAt <- category(settings)

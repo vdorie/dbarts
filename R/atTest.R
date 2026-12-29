@@ -327,41 +327,38 @@ samplerAtSet <- function(
   set
 }
 
-## Puts a test set in a sampler, with its offset and weights or, where it 'keeps'
-## those, the ones the test rows have, but for an offset that follows the training
-## rows' own, which is the set's.
+## Puts a test set in a sampler, with its offset and its weights, or where it
+## 'keeps' them the weights that the test rows have, and what is recorded of how
+## their offset was given.
 putAtSet <- function(sampler, set, keeps = FALSE) {
   ptr <- samplerPointer(sampler)
-  record <- set$record
-  # the engine replaces no rows under an offset for each category
-  category <- heldData(sampler)@offset.category.test
-  keepsOffset <- keeps && !followsOffset(record)
-  offset <- if (keepsOffset) category else set$offset
+  offset <- set$offset
+  held <- heldData(sampler)
   holdInterrupts({
-    if (!is.null(category)) {
+    # the engine replaces no rows under an offset for each category
+    if (!is.null(held@offset.category.test)) {
       bartcoreSamplerSetCategoryTestOffset(sampler, NULL)
     }
     data <- currentData(sampler)
     if (!keeps && !is.null(data@weights.test)) {
       data <- putSlot(data, "weights.test", set$weights)
     }
-    arguments <- namedList(sampler, ptr, data, record)
-    arguments <- c(
-      arguments,
-      list(x.test = set$x.test, rowNames = record$names)
+    installTestSet(
+      sampler,
+      ptr,
+      data,
+      set$x.test,
+      set$record$names,
+      if (!is.matrix(offset)) offset,
+      set$record
     )
-    if (!keepsOffset) {
-      arguments["offset.test"] <- list(if (!is.matrix(offset)) offset)
-    }
-    do.call(installTestSet, arguments, quote = TRUE)
     if (is.matrix(offset)) {
       bartcoreSamplerSetCategoryTestOffset(sampler, offset)
     }
-    if (!keepsOffset && record$offset) {
-      # that none was given is not a statement that they have none
+    if (keeps) {
       fields <- samplerFields(sampler)
       dataWritten(fields$dataHeld, "offset.test") <-
-        if (!is.null(offset) && !is.matrix(offset)) "offset"
+        dataWritten(held, "offset.test")
     }
   })
   invisible(NULL)
@@ -389,6 +386,9 @@ installAtRows <- function(sampler, at, offset.test) {
   putAtSet(sampler, set)
   if (is.null(given)) {
     fields <- samplerFields(sampler)
+    # that none was given is not a statement that they have none
+    dataWritten(fields$dataHeld, "offset.test") <-
+      if (!is.null(set$offset) && !is.matrix(set$offset)) "offset"
     fields$testOffsetNoted <- !fields$testOffsetSaid
   }
   invisible(NULL)
@@ -431,7 +431,7 @@ refuseLostColumn <- function(sampler, before, x, column) {
 ## (withoutChangedValues); NULL where those are what they were. Only the
 ## expressions that read a variable changed since are evaluated, and the rows
 ## keep the weights they had, and the offset where it does not follow the
-## training rows', which stops a change of their number.
+## training rows' (keptAtOffset).
 followedSet <- function(sampler, before, data) {
   if (is.null(before) || sameHeldPredictors(NULL, before$data, data)) {
     return(NULL)
@@ -453,26 +453,51 @@ followedSet <- function(sampler, before, data) {
     changed = reads[!isSame(reads)]
   )
   set$record$offset <- record$offset
-  offset <- before$data@offset.test
-  if (is.null(offset)) {
-    offset <- before$data@offset.category.test
+  if (!followsOffset(record)) {
+    set$offset <- keptAtOffset(before$data, length(set$record$labels))
   }
-  if (
-    !followsOffset(record) &&
-      !is.null(offset) &&
-      NROW(offset) != nrow(set$x.test)
-  ) {
+  set
+}
+
+## The offset that the at() test rows of 'data' have of their own, for the same
+## rows at 'V' settings: where their number is another, what every setting has,
+## and an error where that differs.
+keptAtOffset <- function(data, V) {
+  offset <- data@offset.test
+  if (is.null(offset)) {
+    offset <- data@offset.category.test
+  }
+  record <- dataAt(data)
+  had <- length(record$labels)
+  if (is.null(offset) || V == had) {
+    return(offset)
+  }
+  rows <- array(
+    seq_len(NROW(offset)),
+    c(record$n, had, max(1L, record$periods))
+  )
+  firstAt <- function(V) {
+    rows <- as.vector(rows[, rep(1L, V), ])
+    if (is.matrix(offset)) offset[rows, , drop = FALSE] else offset[rows]
+  }
+  if (!identical(firstAt(had), offset)) {
     stop(
-      "the new predictors make ",
-      nrow(set$x.test),
-      " test rows, and the test rows' offset is for ",
-      NROW(offset),
-      "; give the test rows again first, as $setTestPredictor(at(...)), or ",
-      "$setTestPredictor(NULL) for none",
+      "the new predictors change the number of settings from ",
+      had,
+      " to ",
+      V,
+      ", and the test rows' offset is not the same in each; remove the test ",
+      "rows first, with $setTestPredictor(NULL), and give them again after, ",
+      "with ",
+      if (is.matrix(offset)) {
+        "$setTestPredictor(at(...)) and $setCategoryTestOffset(offset)"
+      } else {
+        "$setTestPredictorAndOffset(at(...), offset)"
+      },
       call. = FALSE
     )
   }
-  set
+  firstAt(V)
 }
 
 ## Whether two data objects of one sampler hold the same predictors, or the same
