@@ -30,10 +30,13 @@ copy(shallow = FALSE)
 # S4 method for class 'dbartsSampler'
 show()
 # S4 method for class 'dbartsSampler'
-predict(x.test, offset.test, n.threads = control@n.threads)
+predict(
+  x.test, offset.test, n.threads = control@n.threads, bases = NULL,
+  current = FALSE
+)
 # S4 method for class 'dbartsSampler'
 predictForests(
-  x.test, offset.test, n.threads = control@n.threads
+  x.test, offset.test, n.threads = control@n.threads, current = FALSE
 )
 # S4 method for class 'dbartsSampler'
 setControl(newControl)
@@ -635,7 +638,9 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   anything moves: the column is the expansion of each subject's time at
   risk, set with the response, and `setData` replaces it. `setPredictor`
   draws nothing: the next sweep draws the augmentation variables against
-  the accepted predictors.
+  the accepted predictors. The basis of a forest does not follow the
+  predictors: where it is made of a variable that changed, set it again
+  with `setForestBasis`.
 
 - x.test:
 
@@ -651,6 +656,17 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   a resident, whole-object replacement of the test set (see `column`),
   while `predict` and `predictForests` route its rows through the trees
   off that same storage, retaining nothing.
+
+  A sampler of several forests works out each forest's basis at its test
+  rows from the code in force, so they need the variables that code
+  reads. New test rows and one new column of them bring the basis there
+  up to date; new predictors do so at rows given as
+  [`at`](https://vdorie.github.io/dbarts/reference/at.md), once
+  `setForestBasis` is called, and at once for a basis that uses a
+  variable set by `at`, if the number of settings changes. A basis given
+  as values, one for each training row, has none at test rows, and the
+  call where the two meet stops and changes nothing: give the basis as a
+  formula, or keep no test rows and use `predict` with `bases`.
 
   `setTestPredictor`, `setTestPredictorAndOffset`, `predict` and
   `samplePriorPredictive` also take
@@ -879,6 +895,27 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
 
   `run` takes no thread count: a run uses the sampler's own, which
   `setControl` changes, and its draws are the same at every count.
+
+- bases:
+
+  For `predict` on a sampler of several forests, what multiplies each
+  forest at the rows of `x.test`: a list with an entry for each forest,
+  in order or named by the forests' labels, or the one value where one
+  forest has a basis, as `predict` of a fit takes them (see
+  [`bartBT`](https://vdorie.github.io/dbarts/reference/bartBT.md)). A
+  forest left out has the basis in force, worked out at those rows from
+  its code. A basis that was given as a value has no code and must be
+  given. With [`at`](https://vdorie.github.io/dbarts/reference/at.md),
+  each has one value for each training row, the same in every setting,
+  or one for each row and setting, the rows of the first setting first.
+
+- current:
+
+  For `predict` and `predictForests`, `TRUE` to use the current trees
+  where the sampler keeps saved ones, whose draws are otherwise what is
+  predicted from. A sampler that keeps none always uses the current
+  trees. For `getTrees`, `TRUE` to return the current trees where the
+  sampler keeps saved ones, which are otherwise what is returned.
 
 - sigma:
 
@@ -1132,24 +1169,31 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
 
   The data the named forest's amplitudes multiply, with as many rows as
   the sampler was created with and one amplitude per column. It is a
-  value, or a one-sided formula, which is read as the `basis` of a
-  [`forest`](https://vdorie.github.io/dbarts/reference/forest.md) is,
-  its names found where the formula was written. A single string is
-  refused, a basis being a column's values here and not its name: hand
-  over the column, or `~dose`. It must be of the class the forest was
-  created with, which decides what the forest multiplies and never
-  changes. A forest of levels, created with a factor, a character vector
-  or a logical vector, takes one of those three, matched to the forest's
-  levels by name and not by position: the replacement may list its
-  levels in another order or leave one out, a level of the forest that
-  no row has is a column of zeros, and a row at a level the forest does
-  not have, or at `NA`, is refused. Coefficient \\j\\ multiplies level
-  \\j\\'s rows after any swap, whatever the replacement declares.
-  Numbers are refused for such a forest, the level indicators the
-  sampler stores among them: to hand a basis back, hand back the factor.
-  A forest of numbers takes one numeric column, a vector or a matrix of
-  one column, a column of zeros among them, and refuses several columns,
-  a factor, a character vector and a logical vector;
+  value, or a one-sided formula, which is worked out at the call. A name
+  in the formula is looked for in the sampler's data, its predictors and
+  the other variables of the formula it was made from, and then where
+  the formula was written: `~ I(x2^k)` takes `x2` from the data and `k`
+  from the code around the call. A sampler made from a formula with no
+  `data` reads every name where the formula was written. A variable that
+  a loop draws and that is also in the data is given as a value,
+  `setForestBasis(2, z)`, since `~ z` is the data's `z` each time.
+  Values are the faster form in a loop, a formula being worked out again
+  at each call. A single string is refused, a basis being a column's
+  values here and not its name: hand over the column, or `~dose`. It
+  must be of the class the forest was created with, which decides what
+  the forest multiplies and never changes. A forest of levels, created
+  with a factor, a character vector or a logical vector, takes one of
+  those three, matched to the forest's levels by name and not by
+  position: the replacement may list its levels in another order or
+  leave one out, a level of the forest that no row has is a column of
+  zeros, and a row at a level the forest does not have, or at `NA`, is
+  refused. Coefficient \\j\\ multiplies level \\j\\'s rows after any
+  swap, whatever the replacement declares. Numbers are refused for such
+  a forest, the level indicators the sampler stores among them: to hand
+  a basis back, hand back the factor. A forest of numbers takes one
+  numeric column, a vector or a matrix of one column, a column of zeros
+  among them, and refuses several columns, a factor, a character vector
+  and a logical vector;
   [`as.numeric()`](https://rdrr.io/r/base/numeric.html) of a logical
   vector is its 0/1 column. A forest created with no basis takes none.
   The sampler keeps the forest's basis as the column `(basis.<label>)`
@@ -1169,30 +1213,35 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   zeros. `setForestBasis` is the *sole* route by which a basis changes
   after creation, and it applies only to a sampler whose forests carry
   amplitudes, built with `forests = ` (see
-  [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)).
-  Predictions of a fit at new rows, by `predict` or `pdbart`, stop once
-  its sampler's basis has other values than the fit's, unless `bases`
-  gives the basis at those rows. Putting the fit's values back ends that
-  once none of the draws the sampler keeps was made with other ones: at
-  once if it was not run in between, and otherwise after a run of as
-  many draws as it keeps. The amplitudes are preserved: an install
-  leaves every one of them bitwise. A swap moves the basis and nothing
-  else: no forest's prior moves, so a numeric forest keeps the `sd` per
-  unit its creation gave it, a default one the scale of the column it
-  was created on (`data@basis.scale`), unless `updateBasisScale = TRUE`
-  takes the default of the new column. A basis that is not one of the
-  canonical shapes (a dense all-ones column, or a complementary 0/1
-  pair) moves that forest onto the general amplitude conditional, which
-  is a model fact and not revertible by a later data swap. The matrix is
-  written to both the engine and the data's basis column, so
-  `getPointer`'s transparent re-creation after save/load carries the
-  current assignment rather than the one the sampler was created with;
-  because the bases ride creation, a swap applied after a state restore
-  preserves the *restored* amplitudes. A state records the levels of
-  each forest a factor multiplies, and `setState` puts each of its
-  coefficients on this sampler's level of the same name, refusing a
-  state whose names differ (see ‘Saving’). This draws nothing; the next
-  sweep draws the augmentation variables against the change.
+  [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)). The
+  basis is the sampler's own from then on, at new rows too: `predict`
+  works a formula out there, and asks for `bases` after a value. If the
+  sampler holds saved draws at the call, those draws cannot predict at
+  new rows any more, whatever the basis is set to later and with `bases`
+  given: `predict` of the sampler and of a fit it belongs to, `pdbart`
+  and survival curves stop, and `predict` of the sampler with
+  `current = TRUE` is the way that is left. At the sampler's own test
+  rows a formula is worked out too, and a value stops there (see
+  `x.test`). After `setPredictor` changes a column that a basis reads,
+  the basis is as it was until `setForestBasis` sets it again. The
+  amplitudes are preserved: an install leaves every one of them bitwise.
+  A swap moves the basis and nothing else: no forest's prior moves, so a
+  numeric forest keeps the `sd` per unit its creation gave it, a default
+  one the scale of the column it was created on (`data@basis.scale`),
+  unless `updateBasisScale = TRUE` takes the default of the new column.
+  A basis that is not one of the canonical shapes (a dense all-ones
+  column, or a complementary 0/1 pair) moves that forest onto the
+  general amplitude conditional, which is a model fact and not
+  revertible by a later data swap. The matrix is written to both the
+  engine and the data's basis column, so `getPointer`'s transparent
+  re-creation after save/load carries the current assignment rather than
+  the one the sampler was created with; because the bases ride creation,
+  a swap applied after a state restore preserves the *restored*
+  amplitudes. A state records the levels of each forest a factor
+  multiplies, and `setState` puts each of its coefficients on this
+  sampler's level of the same name, refusing a state whose names differ
+  (see ‘Saving’). This draws nothing; the next sweep draws the
+  augmentation variables against the change.
 
 - updateBasisScale:
 
@@ -1543,12 +1592,6 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   warning. Sample numbers address recorded DRAWS on the oldest-first
   axis `predict` reports - `1` to the number of draws recorded, at most
   `control@n.samples` - and not the store's internal slots.
-
-- current:
-
-  For `getTrees`, a logical; when `TRUE` the live working trees (the
-  current sampler position) are returned even if `keepTrees` is `TRUE`,
-  rather than the saved samples.
 
 - newdata:
 
@@ -2712,19 +2755,25 @@ counts ride. This is the RAW run shape; the packaged fit
 [`bart`](https://vdorie.github.io/dbarts/reference/bart.md) builds
 reshapes it draws-first with the forest names on the trailing margin, as
 it does for the multinomial channel. `$getForestVariableCounts` reads
-the same quantity for the CURRENT state, one forest at a time. A
-Bayesian causal forest adds two more: `forestFits`, an n.obs x n.forests
-x n.samples x n.chains array of each forest's fitted values on the
-internal scale (the forests in the model's order), and `glue`, a sum(q)
-x n.samples x n.chains array of the amplitudes each draw combines them
-through, stacked forest-major and as wide as each forest's own basis (a
-Bayesian causal forest's \\(a, b_0, b_1)\\, three rows), so both
-surfaces and their recombination come from a single call; `train`
-carries the combination \\a \mu(x_i) + b\_{z_i} \tau(x_i)\\ on the
-response scale, or on the latent scale when the sampler was built under
-`"probit"` or `"logistic"`, and `test` is filled with `NaN` (there is no
-test treatment vector to combine off-sample). No other model reports
-either element. A `"nbinom"` sampler adds one of its own: `shape`, the
+the same quantity for the CURRENT state, one forest at a time. A sampler
+of several forests, a Bayesian causal forest among them, adds three
+more: `forestFits`, an n.obs x n.forests x n.samples x n.chains array of
+each forest's fitted values on the internal scale (the forests in the
+model's order); `forestFits.test`, the same at the test rows, `NULL`
+without them (for test rows given as
+[`at`](https://vdorie.github.io/dbarts/reference/at.md), rows x settings
+x n.forests x n.samples x n.chains); and `glue`, a sum(q) x n.samples x
+n.chains array of the amplitudes each draw combines them through,
+stacked forest-major and as wide as each forest's own basis (a Bayesian
+causal forest's \\(a, b_0, b_1)\\, three rows), so both surfaces and
+their recombination come from a single call; `train` carries the
+combination \\a \mu(x_i) + b\_{z_i} \tau(x_i)\\ on the response scale,
+or on the latent scale when the sampler was built under `"probit"` or
+`"logistic"`, and `test` carries it at the test rows, with each basis
+there. `keepForestFits` of
+[`dbartsControl`](https://vdorie.github.io/dbarts/reference/dbartsControl.md)
+drops `forestFits` and `forestFits.test`. No other model reports these
+elements. A `"nbinom"` sampler adds one of its own: `shape`, the
 negative-binomial \\r\\ each draw is conditioned on, shaped exactly as
 `sigma` (a length n.samples vector at one chain, an n.samples x n.chains
 matrix otherwise) because it is the count analog of it - fixed at the
@@ -2880,19 +2929,23 @@ a proposed new set of covariates in a Metropolis-Hastings step in a
 full-Bayes sampler. This would typically be followed by a call to
 `setPredictor` if the step is accepted.
 
-Its return shape mirrors `run()`'s own `train`/`test` channel for a
-single-forest sampler, with two exceptions. An amplitude-coupled
-(multi-forest, including a Bayesian causal forest) sampler refuses
-`predict` outright rather than answering here - see
-`getFitsWithoutOffset` below, which already records the same refusal -
-so everything that follows describes a single-forest or multinomial
-sampler only. For a single-forest sampler: with saved trees to replay
-(`keepTrees` `TRUE` and at least one recorded draw), the result is an
-n.test x n.samples x n.chains array, the trailing chain dimension
-dropped to a plain n.test x n.samples matrix when `n.chains` is `1`;
-without saved trees to replay, the CURRENT (live) trees are replayed
-once per chain instead, with no samples axis at all - a plain vector of
-length n.test at one chain, an n.test x n.chains matrix otherwise. A
+On a sampler of several forests `predict` gives their sum: each forest
+times its amplitudes and its basis at the new rows, on the scale of
+`run()$train`. A loop that draws a basis can so score a proposed one,
+`predict(x, bases = )`, set the one it takes, `setForestBasis`, and
+predict at new rows with it (see ‘Examples’). A basis is the same in
+every chain, so such a loop runs one chain in each sampler.
+
+Its return shape mirrors `run()`'s own `train`/`test` channel but for a
+`family = "multinomial"` sampler's samples axis and a variance forest's
+list, both below. For a sampler of one forest, or of several that are
+summed: with saved trees to replay (`keepTrees` `TRUE` and at least one
+recorded draw), the result is an n.test x n.samples x n.chains array,
+the trailing chain dimension dropped to a plain n.test x n.samples
+matrix when `n.chains` is `1`; without saved trees to replay, or with
+`current = TRUE`, the CURRENT (live) trees are replayed once per chain
+instead, with no samples axis at all - a plain vector of length n.test
+at one chain, an n.test x n.chains matrix otherwise. A
 `family = "multinomial"` sampler's surface reports the K category
 probabilities instead: an n.test x K x n.samples (x n.chains) array, the
 K axis inserted between the rows and the samples. Unlike the
@@ -3048,14 +3101,12 @@ instead is BIASED: a location latent is on the offset-inclusive scale,
 as the training channel is, so that difference is the residual alone and
 carries none of the offset's signal. A block that owns the offset
 regresses `getLatents() - getFitsWithoutOffset()` on its covariate. On a
-multi-forest (`forests`) sampler this is the only route, short of
-running the sampler, from R to the combined fit - `getForestFits` gives
-one forest's internal-scale totals and `predict` is refused. It is
-refused, naming the reason, on a multinomial sampler, whose reported
-channels are per-category softmax probabilities rather than one additive
-location; `predict(x)` serves that read, but reports the SAVED samples
-rather than the current state when the sampler was built with
-`keepTrees`.
+multi-forest (`forests`) sampler it is the sum of the forests, of which
+`getForestFits` gives each one's internal-scale totals. It is refused,
+naming the reason, on a multinomial sampler, whose reported channels are
+per-category softmax probabilities rather than one additive location;
+`predict(x)` serves that read, but reports the SAVED samples rather than
+the current state when the sampler was built with `keepTrees`.
 
 For `getVariance`, a heteroscedastic (`variance` forest) sampler's
 current variance surface \\s^2(x_i)\\ on the original response scale, an
@@ -3101,24 +3152,19 @@ exactly as `predict` does. Nothing but the forests' own totals is in it:
 no amplitude glue, no response transform and no offset, the last refused
 rather than ignored. That is the point of the channel rather than an
 omission - an amplitude coupling's location is `response.shift` +
-\\\sum_f (B_f a_f) \times (\mathrm{response.scale} \times f_f)\\, and
-off the training rows only the caller knows the bases \\B_f\\, so the
-whole recombination is theirs, with `$getForestAmplitudes()` and
-`$getLeafPrior()` supplying the rest. At the fit level it is packaged:
-`predict` on a
-[`bart`](https://vdorie.github.io/dbarts/reference/bart.md) object with
-`type = "ev"`, `"ppd"` or `"bart"` performs the same recombination off
-this replay, taking the bases at the predicted rows through its own
-`bases` argument. Only a sampler that composes its forests through
-scalar amplitude glue reports per-forest fits; every other one is
-refused by name, a multinomial sampler included, whose raw per-category
-totals are perfectly well defined but whose reported quantity is a
-softmax probability that `predict` serves. The refusal is off-sample
-only: `getForestFits` is not gated the same way, so those same
-per-category totals stay readable AT the training rows, for the current
-trees and one draw, and it is the off-sample replay - which would have
-to hand back a level nothing identifies at rows the sampler never saw -
-that has no counterpart.
+\\\sum_f (B_f a_f) \times (\mathrm{response.scale} \times f_f)\\, which
+is what `predict` forms, \\B_f\\ being the basis at the new rows. By
+hand, the amplitudes \\a_f\\ are `$getForestAmplitudes()` and the scale
+and shift are in `$getLeafPrior()`. Only a sampler that composes its
+forests through scalar amplitude glue reports per-forest fits; every
+other one is refused by name, a multinomial sampler included, whose raw
+per-category totals are perfectly well defined but whose reported
+quantity is a softmax probability that `predict` serves. The refusal is
+off-sample only: `getForestFits` is not gated the same way, so those
+same per-category totals stay readable AT the training rows, for the
+current trees and one draw, and it is the off-sample replay - which
+would have to hand back a level nothing identifies at rows the sampler
+never saw - that has no counterpart.
 
 For `getLeafPrior`, the leaf prior a forest runs under, alone, as a
 named list: `leaf.prior`, the specification in the terms it was named
@@ -3452,6 +3498,34 @@ sampler$setResponse(newY)
 samples <- sampler$run()
 str(samples$train)
 #>  num [1:100, 1] 0.3233 0.4728 -0.2035 -0.2415 0.0653 ...
+
+## a loop that draws a basis: the second forest is multiplied by x2^k, and each
+## step proposes a k, scores it with the current trees, and sets the basis to
+## the one it takes
+d <- data.frame(x1 = rnorm(n), x2 = runif(n, 1, 2))
+d$y <- d$x1 * d$x2^2 + rnorm(n, 0, 0.2)
+newRows <- data.frame(x1 = c(-1, 1), x2 = 1.5)
+k <- 1
+s <- dbarts(
+  y ~ forest(x1) + forest(x1, basis = I(x2^k)),
+  d,
+  control = dbartsControl(n.chains = 1L, n.threads = 1L, n.samples = 1L)
+)
+draw <- s$run(50L, 1L)
+for (i in 1:20) {
+  proposed <- k + rnorm(1, 0, 0.06)
+  fitted <- s$predict(d, bases = list(NULL, d$x2^proposed))
+  logRatio <- sum(
+    dnorm(d$y, fitted, draw$sigma, log = TRUE) -
+      dnorm(d$y, draw$train, draw$sigma, log = TRUE)
+  )
+  if (log(runif(1)) < logRatio) k <- proposed
+  s$setForestBasis(2, ~ I(x2^k)) # x2 from the sampler's data, k from here
+  draw <- s$run(0L, 1L)
+  atNewRows <- s$predict(newRows) # with this k
+}
+atNewRows
+#> [1] -2.102324  2.386760
 
 ## draws from the prior of the average effect of a treatment z, to see what the
 ## prior says before any fitting. at() asks for every row with z = 0 and with

@@ -548,12 +548,13 @@ dbarts(
   not read - `monotone`, `variance`, a non-uniform `split.probs` (a
   vector or `dart()`), a linear leaf prior, a `k` hyperprior or
   non-default `k` where no forests share a total, Student-t residuals,
-  `storage = "single"`, per-column cut counts, and a `test` set - are
-  refused at creation rather than ignored, as is any declaration the
-  engine cannot honor. The constructors `forest`, `interactions` and
-  `blocks` resolve by bare name inside this argument, whatever the
-  caller has attached, and a bare name the caller has bound to a value
-  is that value; see
+  `storage = "single"`, per-column cut counts, and a `test` set beside a
+  `basis` given as values, which has none at the test rows - are refused
+  at creation rather than ignored, as is any declaration the engine
+  cannot honor. The constructors `forest`, `interactions` and `blocks`
+  resolve by bare name inside this argument, whatever the caller has
+  attached, and a bare name the caller has bound to a value is that
+  value; see
   [`dbartsForests`](https://vdorie.github.io/dbarts/reference/dbartsForests.md).
 
 - n.trees:

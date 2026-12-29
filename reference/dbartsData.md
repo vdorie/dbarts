@@ -266,7 +266,14 @@ and `frame.source` slots are described under ‘Data kept’. Its
 reads only in something computed, as `x` in `log(x)`, by which
 [`at`](https://vdorie.github.io/dbarts/reference/at.md) and
 [`pdbart`](https://vdorie.github.io/dbarts/reference/pdbart.md) can use
-them, and is `NULL` where there are none. Its `rowNames` slot records
+them, and is `NULL` where there are none. Its `read.values.test` slot,
+on an object that keeps its frame or has no formula, keeps the columns
+of `test` that are no predictors, by which the `basis` of a
+[`forest`](https://vdorie.github.io/dbarts/reference/forest.md) can be
+worked out there; the data of a sampler of several forests keep those
+that a basis or the formula reads, and every other sampler's none. Its
+`bases.test` slot, `NULL` as created, holds each forest's basis at the
+test rows of a sampler of several forests. Its `rowNames` slot records
 the names of the kept training and test rows, as `list(train, test)`, or
 `NULL` when neither is named; a fit carries them on its outputs as the
 row names paragraph of
@@ -414,6 +421,9 @@ data
 #> Slot "read.values":
 #> NULL
 #> 
+#> Slot "read.values.test":
+#> NULL
+#> 
 #> Slot "weights":
 #> NULL
 #> 
@@ -466,6 +476,9 @@ data
 #> NULL
 #> 
 #> Slot "bases":
+#> NULL
+#> 
+#> Slot "bases.test":
 #> NULL
 #> 
 #> Slot "basis.levels":
@@ -606,7 +619,7 @@ data
 #> Slot "build":
 #> $formula
 #> y ~ x + g
-#> <environment: 0x562408ccc910>
+#> <environment: 0x55cfb647fec0>
 #> 
 #> $weights
 #> NULL

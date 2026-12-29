@@ -567,7 +567,8 @@ family(object, ...)
   fit, a [`bart`](https://vdorie.github.io/dbarts/reference/bart.md)
   multinomial one included, whose K forests are per-category latents
   rather than additive components of one location.
-  `extract(type = "forest")` reads the stored in-sample channel, while
+  `extract(type = "forest")` reads the stored channel, of the training
+  rows or, with `sample = "test"`, of the test rows, while
   `predict(type = "forest")` replays each forest at `newdata`; both
   report the raw per-forest total, leaving the recombination to the
   caller, where the combined arms (`"ev"`, `"ppd"`, `"bart"`) perform it
@@ -650,13 +651,10 @@ family(object, ...)
 
 - sample:
 
-  Either `"train"` or `"test"`. `"test"` is refused, by name, when
-  `type` is `"forest"`: an amplitude-coupled fit has no test fits (see
-  [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)'s
-  `forests =`). It is `extract`'s and `fitted`'s own argument - `fitted`
-  is always the training rows - and is refused by name on `predict`,
-  whose stored train and test channels are `extract`'s `sample` instead;
-  also refused by name on
+  Either `"train"` or `"test"`. It is `extract`'s and `fitted`'s own
+  argument - `fitted` is always the training rows - and is refused by
+  name on `predict`, whose stored train and test channels are
+  `extract`'s `sample` instead; also refused by name on
   `extract(type = "sigma")`/`"k"`/`"leaf.prior.sd"`/`"varcount"`, none
   of them per-observation (`"sigma"` excepted on a heteroscedastic fit,
   where it is).
@@ -717,23 +715,23 @@ family(object, ...)
   the per-forest channels it stores (`forestFits`, `glue` and `bases`;
   see ‘Value’), with no saved trees, every `type` reading off the
   rebuilt total, and an `offset` given with them applies as well; a fit
-  kept without those channels (`keepFits = FALSE`) is refused, saying to
-  refit with `keepFits = TRUE`. A missing value is refused on a row the
-  prediction keeps and passed by on a row the `na.action` drops (see
+  kept without those channels (`keepFits`, `keepTrainingFits` or
+  `keepForestFits` `= FALSE`) is refused, saying which to set. A missing
+  value is refused on a row the prediction keeps and passed by on a row
+  the `na.action` drops (see
   [`na.keepPredictors`](https://vdorie.github.io/dbarts/reference/na.keepPredictors.md)).
   A named entry selects the forest whose label it is and an unnamed one
   the forest at its position, in any order and any subset; a forest no
-  entry names is left as it is, which at `newdata` is an error for a
-  forest that carries a basis, and two entries for one forest are
-  refused. When exactly one forest carries a basis the bare value may be
-  given on its own, without the list: for a Bayesian causal forest fit
-  with its arm as `factor(z)`,
-  `bases = factor(zstar, levels = levels(factor(z)))` is the
-  counterfactual arm being predicted under, and `bases = fit$bases` at
-  the training rows is the training fit, to rounding. With no `newdata`
-  a `NULL` entry for a forest that carries a basis is refused, as at
-  `newdata`, since it does not stand for the fit's own; the message
-  names the way to keep the fit's own bases and change others,
+  entry names has at `newdata` the basis its code gives there, as with
+  `bases` left out, and two entries for one forest are refused. When
+  exactly one forest carries a basis the bare value may be given on its
+  own, without the list: for a Bayesian causal forest fit with its arm
+  as `factor(z)`, `bases = factor(zstar, levels = levels(factor(z)))` is
+  the counterfactual arm being predicted under, and `bases = fit$bases`
+  at the training rows is the training fit, to rounding. With no
+  `newdata` a `NULL` entry for a forest that carries a basis is refused,
+  as at `newdata`, since it does not stand for the fit's own; the
+  message names the way to keep the fit's own bases and change others,
   `b <- fit$bases; b[[2]] <- z1; predict(fit, bases = b)`. Unlike at fit
   time, a column of all zeros on a forest of numbers and, on a forest of
   levels, a factor or a character vector with every row at one of the
@@ -751,16 +749,12 @@ family(object, ...)
   handed over as a value or needs a variable that had a value for every
   fitted row and is no column of `newdata`. Refused on a single-forest
   fit, and with `type = "forest"`, which reports each forest's total
-  before any basis. Leaving `bases` out is also an error once
-  `$setForestBasis` has given the forest's basis other values on the
-  fit's sampler, since the fit's code no longer says what the basis is:
-  give it here. Putting the fit's own values back ends that at once
-  where the sampler was not run in between. Where it was, some of the
-  draws it keeps were made with the other values, and the error stays
-  until they are gone: run the sampler again for as many draws as it
-  keeps, or fit again. What is given here is used for every draw the fit
-  keeps, so one set of `bases` cannot be right for draws made with
-  different ones.
+  before any basis. Once `$setForestBasis` was called on the fit's
+  sampler, `predict` at `newdata` is an error, with `bases` or without,
+  since the draws the sampler keeps were not all made with one basis;
+  the sampler's own `predict` with `current = TRUE` gives the
+  predictions of its current trees (see
+  [`dbartsSampler`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)).
 
 - contribution:
 
@@ -769,7 +763,8 @@ family(object, ...)
   `TRUE` instead returns each selected forest's per-observation
   CONTRIBUTION to the fit, \\(\mathrm{basis}\_k \\ \mathrm{glue}\_k)
   \times \mathrm{forestFits}\_k\\, computed on demand from the stored
-  `forestFits`, `glue`, and `bases` rather than stored itself.
+  `forestFits`, `glue`, and `bases`, or `forestFits.test` and
+  `bases.test`, rather than stored itself.
 
 - na.action:
 
@@ -1218,23 +1213,33 @@ returned. In the numeric \\y\\ case, the list has components:
   names) and `NULL` for a forest with no basis or with one given as a
   value; it is absent when no basis was written as code.
 
+- `forestFits.test`, `bases.test`:
+
+  Present only for an amplitude-coupled multi-forest fit with a test
+  set: `forestFits` and `bases` at the test rows, each forest's basis
+  worked out there from its code. For a test set given as
+  [`at`](https://vdorie.github.io/dbarts/reference/at.md) the last
+  margin of `forestFits.test` is the settings, and `bases.test` has the
+  rows of the first setting first.
+
 - `basis.summary`:
 
   Present only for an amplitude-coupled multi-forest fit made with
-  `keepFits = FALSE`, in place of `bases`, `basis.terms` and
-  `forestFits`, which that option drops; `glue` is kept. A list named by
-  the forests' labels holding, for each forest, `NULL` where it has no
-  basis, a factor of no rows with the basis's levels, or a list of a
-  numeric basis's `mean`, `sd`, `range` and `constant` (whether it is
-  constant over the rows in the likelihood), the numbers the printed
-  block and `summary` read. That is five values a forest, the range
-  being two, against one for each observation. Such a fit keeps
-  `"forest.labels"`, `"forest.trees"` and `"forest.unit"`, so `extract`
-  names and picks forests by label as on any fit of several forests, and
-  its sampler, so `predict` at new rows, every `type` included, gives
-  what the fit made with `keepFits = TRUE` gives. Only the training rows
-  are out of reach: `predict` without `newdata` and
-  `extract(type = "forest")` name `keepFits` in their error.
+  `keepFits`, `keepTrainingFits` or `keepForestFits` `= FALSE`, in place
+  of `bases`, `basis.terms` and `forestFits`, which each of those
+  options drops; `glue` is kept. A list named by the forests' labels
+  holding, for each forest, `NULL` where it has no basis, a factor of no
+  rows with the basis's levels, or a list of a numeric basis's `mean`,
+  `sd`, `range` and `constant` (whether it is constant over the rows in
+  the likelihood), the numbers the printed block and `summary` read.
+  That is five values a forest, the range being two, against one for
+  each observation. Such a fit keeps `"forest.labels"`, `"forest.trees"`
+  and `"forest.unit"`, so `extract` names and picks forests by label as
+  on any fit of several forests, and its sampler, so `predict` at new
+  rows, every `type` included, gives what the fit made with all three
+  `TRUE` gives. Only the training rows are out of reach: `predict`
+  without `newdata` and `extract(type = "forest")` name the options in
+  their error.
 
 - `n.forests`:
 
@@ -1515,9 +1520,9 @@ Prediction’ in
 **Bases.** A hazard fit of several forests takes `bases` in `predict`,
 one value per subject, which applies in every period; for the other
 types it is one value per row of `newdata`. The training subjects keep
-their own when it is left out. `extract` takes no `bases`: where the
-fit's basis was replaced with `$setForestBasis`, call `predict` with no
-`newdata`.
+their own when it is left out. `extract` takes no `bases`. The curves
+read the trees again, so they are an error once `$setForestBasis` was
+called on the fit's sampler.
 
 `weights`, `ci.level` and `forest` are refused with this type.
 
@@ -1617,7 +1622,7 @@ bartFit <- bartBT(x, y)
 #> iteration: 800 (of 1000)
 #> iteration: 900 (of 1000)
 #> iteration: 1000 (of 1000)
-#> total seconds in loop: 0.092599
+#> total seconds in loop: 0.165018
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 2 2 3 2 2 2 2 2 2 1 2 2 2 3 2 3 3 

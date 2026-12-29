@@ -143,12 +143,25 @@ of [`bart`](https://vdorie.github.io/dbarts/reference/bart.md) and of
 [`dbartsControl`](https://vdorie.github.io/dbarts/reference/dbartsControl.md),
 and `keeptrainfits` on
 [`bartBT`](https://vdorie.github.io/dbarts/reference/bartBT.md) - which
-drops the array and the fitted means taken from it;
+drops the array, the fitted means taken from it and, in a model of
+several forests, each forest's fits;
 [`predict`](https://vdorie.github.io/dbarts/reference/bartBT.md) on a
 `keepTrees` fit recovers them for whichever rows are wanted. `yhat.test`
 is likewise 8 bytes per test row per draw per chain, and
-`keepFits = FALSE` drops it along with `yhat.train`. A per-draw
-`callback` (see
+`keepFits = FALSE` drops it along with `yhat.train`. In a model of
+several forests, each forest's own fits, `forestFits` and
+`forestFits.test`, take as much again for each forest, and
+`keepForestFits = FALSE` drops them alone:
+
+|                        |                                                  |
+|------------------------|--------------------------------------------------|
+| **kept for each draw** | **dropped by `FALSE` for any of**                |
+| `yhat.train`           | `keepFits`, `keepTrainingFits`                   |
+| `forestFits`           | `keepFits`, `keepTrainingFits`, `keepForestFits` |
+| `yhat.test`            | `keepFits`                                       |
+| `forestFits.test`      | `keepFits`, `keepForestFits`                     |
+
+A per-draw `callback` (see
 [`bart`](https://vdorie.github.io/dbarts/reference/bart.md)) goes
 further alongside `keepFits = FALSE` by never allocating the array at
 all, taking the 100,000-observation four-chain fit above from about 1770

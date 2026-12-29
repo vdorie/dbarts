@@ -107,9 +107,7 @@ predictors, offset or weights, the response, or the `period` of a
 discrete-time hazard fit. A fit to a matrix whose columns have no names
 has no variable to set.
 
-These take rows but not `at`: `bartBT`, `bart` with a
-[`forest`](https://vdorie.github.io/dbarts/reference/forest.md) term
-(`predict` takes it there), the `newdata` of
+These take rows but not `at`: `bartBT`, the `newdata` of
 [`pdbart`](https://vdorie.github.io/dbarts/reference/pdbart.md) and
 `pd2bart`, and a sampler's `predictForests` and `getTrees`. Nor do
 [`xbart`](https://vdorie.github.io/dbarts/reference/xbart.md), the

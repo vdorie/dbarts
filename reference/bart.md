@@ -50,7 +50,8 @@ bart(
     na.action = dbarts::na.keepPredictors,
     leaf.prior = NULL,
     storage = c("double", "single"), updateState = TRUE,
-    keepFits = is.null(callback), callback = NULL,
+    keepFits = is.null(callback), keepForestFits = TRUE,
+    callback = NULL,
     n.callback.values = NULL, callback.channels = NULL,
     control = dbarts::dbartsControl(), ...)
 
@@ -273,13 +274,12 @@ nobs(object, ...)
   width), and an unnamed matrix against named predictors is read in the
   fit's column order, with no message. A variable of the formula that is
   not a column of `data` is looked for in `test` as in `newdata`
-  (below). Refused, by name, when `formula` writes a model of several
-  forests (‘Formula Terms’): an amplitude-coupled fit has no
-  per-observation test replay. A formula whose one
-  [`forest()`](https://vdorie.github.io/dbarts/reference/forest.md) has
-  no `basis` is a single-forest fit and takes `test`. For the fit's own
-  rows with some variables changed, write
-  [`at`](https://vdorie.github.io/dbarts/reference/at.md), as in
+  (below). In a model of several forests (‘Formula Terms’) each `basis`
+  written as code is worked out at these rows, so they need the
+  variables it reads; a basis given as values, one for each training
+  row, has none here and stops the fit, whose `predict` takes such
+  values as `bases`. For the fit's own rows with some variables changed,
+  write [`at`](https://vdorie.github.io/dbarts/reference/at.md), as in
   `test = at(z = 1 - z)`; the fit's test results then have one more
   dimension, the settings.
 
@@ -1666,6 +1666,15 @@ nobs(object, ...)
   require `keepFits = TRUE` (their packaging reads the training channel)
   and refuse an automatic or explicit `FALSE` by name.
 
+- keepForestFits:
+
+  Passed through to
+  [`dbartsControl`](https://vdorie.github.io/dbarts/reference/dbartsControl.md).
+  Whether a fit of several forests keeps each forest's own fits,
+  `forestFits` at the training rows and `forestFits.test` at the test
+  rows, beside their sum. Each takes as much memory as the sum does,
+  once for each forest.
+
 - callback:
 
   `NULL` (the default) or a compiled function called at every kept draw
@@ -2147,13 +2156,13 @@ multiplied or divided by a number,
 [`cbind()`](https://rdrr.io/r/base/cbind.html) and a factor beside other
 terms, each with what to write in its place; a forest with a `basis` and
 no forest beside it; a formula that names no predictors; `test` given
-together with a model of several forests (an amplitude-coupled fit has
-no per-observation test replay); and a model of several forests in a
-family the multiplier model does not support (`"aft"`, `"ordinal"`,
-`"nbinom"`, `"multinomial"`, and `"hurdle.lognormal"` - gaussian,
-probit, logistic and the hazard families are the only families a forest
-with a `basis` can join, a hazard fit's basis having one value per
-subject). [`xbart`](https://vdorie.github.io/dbarts/reference/xbart.md),
+together with a `basis` of values, one for each training row, which has
+none at other rows; and a model of several forests in a family the
+multiplier model does not support (`"aft"`, `"ordinal"`, `"nbinom"`,
+`"multinomial"`, and `"hurdle.lognormal"` - gaussian, probit, logistic
+and the hazard families are the only families a forest with a `basis`
+can join, a hazard fit's basis having one value per subject).
+[`xbart`](https://vdorie.github.io/dbarts/reference/xbart.md),
 [`bartBT`](https://vdorie.github.io/dbarts/reference/bartBT.md),
 [`rbart_vi`](https://vdorie.github.io/dbarts/reference/rbart.md),
 [`pdbart`](https://vdorie.github.io/dbarts/reference/pdbart.md),
@@ -2178,7 +2187,10 @@ variable of yours that the basis uses, see “New rows” in
 [`forest`](https://vdorie.github.io/dbarts/reference/forest.md). So
 `forest(x1 + x2, basis = scale(w))` standardizes a multiplier by the
 fitted rows' mean and sd. A factor level the fit did not have is refused
-at `predict`.
+at `predict`. A basis given to the fit's sampler with `$setForestBasis`
+ends the fit's predictions at new rows, and the sampler's own `predict`
+goes on from there (see
+[`dbartsSampler`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)).
 
 ## Reproducibility
 
@@ -2393,9 +2405,9 @@ full under
 [`bartBT`](https://vdorie.github.io/dbarts/reference/bartBT.md)'s
 ‘Value’ section - the same `yhat.train`/`sigma`/`varcount`/...
 components (but no `binaryOffset` on a binary fit, which only `bartBT`
-returns), including `forestFits`, `glue`, `bases`, `n.forests`, and
-`"forest.labels"` and `"forest.unit"` attributes when the formula
-carries a
+returns), including `forestFits`, `forestFits.test` with `test`, `glue`,
+`bases`, `n.forests`, and `"forest.labels"` and `"forest.unit"`
+attributes when the formula carries a
 [`forest()`](https://vdorie.github.io/dbarts/reference/forest.md) term
 (‘Formula Terms’ above), the second the unit the forests' sds are stated
 in, \\\mathrm{sd}(y)\\ as the `sd` argument of
@@ -2411,9 +2423,10 @@ argument above. A discrete-time hazard fit
 survival curves of `type = "survival"` are read on it. Under
 `keepFits = FALSE`,
 `yhat.train`/`yhat.train.mean`/`yhat.test`/`yhat.test.mean`,
-`s.train`/`s.test`, and `forestFits`/`bases`/`basis.terms` are all
-ABSENT (not `NULL` within the list) rather than present-but-empty, a fit
-of several forests keeping `glue`, its labels and `basis.summary` in
+`s.train`/`s.test`, and
+`forestFits`/`bases`/`basis.terms`/`forestFits.test`/`bases.test` are
+all ABSENT (not `NULL` within the list) rather than present-but-empty, a
+fit of several forests keeping `glue`, its labels and `basis.summary` in
 their place (see
 [`bartBT`](https://vdorie.github.io/dbarts/reference/bartBT.md)'s
 ‘Value’); `plot`, `extract`, `fitted`, `residuals` and `predict` at the
@@ -2843,7 +2856,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000745
+#> total seconds in loop: 0.001129
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 2 2 1 3 3 3 2 1 2 2 3 2 3 
@@ -2880,7 +2893,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000406
+#> total seconds in loop: 0.000652
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 1 1 2 3 1 3 1 1 1 1 1 1 2 1 1 
@@ -2915,7 +2928,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000663
+#> total seconds in loop: 0.001034
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 1 2 2 2 3 2 2 3 2 2 3 2 2 2 2 2 1 
@@ -2969,7 +2982,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.000906
+#> total seconds in loop: 0.001547
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 2 3 3 2 4 3 

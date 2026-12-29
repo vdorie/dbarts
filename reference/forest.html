@@ -480,8 +480,10 @@ The constructor is not exported: it resolves by bare name inside the
     first created, wherever it stands in the list (see <code>sd</code>); a basis
     given as a new value takes its scale from that value. After creation a
     basis is replaced by <code>$setForestBasis</code>, whose formula is read at
-    once, where it was made; see <code><a href="dbartsSampler-class.html">dbartsSampler</a></code>. New rows
-    then need that basis given, in <code>predict</code>'s <code>bases</code>.</p>
+    once, a name first in the sampler's data and then where the formula was
+    made. The sampler then predicts at new rows with the new basis, and the
+    draws it had saved predict there no longer; see
+    <code><a href="dbartsSampler-class.html">dbartsSampler</a></code>.</p>
 <p><strong>A hazard fit.</strong> Under <code>family = "hazard"</code> a basis has one
     value per subject, cut by <code>subset</code> and the <code>na.action</code> and
     repeated over the subject's periods, as weights and offsets are; a
@@ -653,7 +655,9 @@ The constructor is not exported: it resolves by bare name inside the
     the one it was taken from (the column replaced, the weights or the active
     rows changed, or, under <code>"gaussian"</code>, every observation read because
     those in the likelihood held fewer than two values of the response) says
-    so. A fit made with <code>keepFits = FALSE</code> keeps its labels, tree counts
+    so. A fit that kept no per-forest fits at its training rows (one of
+    <code>keepFits</code>, <code>keepTrainingFits</code> and <code>keepForestFits</code> was
+    <code>FALSE</code>) keeps its labels, tree counts
     and unit, and in place of each basis the few numbers the block reads (a
     numeric column's mean, sd, range and whether it is constant over the rows
     in the likelihood, a factor's levels), so it gives the same block.
@@ -973,7 +977,7 @@ The constructor is not exported: it resolves by bare name inside the
 <span class="r-out co"><span class="r-pr">#&gt;</span>   2 scale(w): numeric basis, mean 0, sd 1, range -2.666 to 1.923; sd 1.139 per unit, 1.139 per sd (default)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   trees: 10, 10; 20 in all</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000350</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000515</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 3 2 2 2 3 2 2 3 3 2 </span>

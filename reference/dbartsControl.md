@@ -16,6 +16,7 @@ since it too is coerced through this construction.
 ``` r
 dbartsControl(
     verbose = FALSE, keepTrainingFits = TRUE, keepFits = TRUE,
+    keepForestFits = TRUE,
     useQuantiles = NULL,
     treeShift = c("auto", "always", "never"),
     rescaleTrees = TRUE,
@@ -49,8 +50,9 @@ dbartsControl(
 - keepTrainingFits:
 
   Logical controlling whether or not training fits are returned when the
-  sampler runs. These are always computed as part of the fitting
-  procedure, so disabling will not substantially impact running time.
+  sampler runs, each forest's in a model of several forests included.
+  These are always computed as part of the fitting procedure, so
+  disabling will not substantially impact running time.
 
 - keepFits:
 
@@ -85,6 +87,17 @@ dbartsControl(
   per-draw `callback`'s draw struct counts person-period-EXPANDED rows,
   not subjects - the mapping back to (subject, period) is done in R and
   is not available to the callback.
+
+- keepForestFits:
+
+  Logical controlling whether a sampler of several forests returns each
+  forest's own fits when it runs, `forestFits` at the training rows and
+  `forestFits.test` at the test rows, beside their sum. Of these,
+  `keepTrainingFits = FALSE` still drops the first and
+  `keepFits = FALSE` both. It changes nothing on a sampler of one
+  forest. ‘Memory’ in
+  [`dbarts-package`](https://vdorie.github.io/dbarts/reference/dbarts-package.md)
+  has a table of what each switch drops.
 
 - useQuantiles:
 
@@ -586,6 +599,9 @@ control
 #> Slot "keepFits":
 #> [1] TRUE
 #> attr(,"dbarts.unwritten")
+#> [1] TRUE
+#> 
+#> Slot "keepForestFits":
 #> [1] TRUE
 #> 
 #> Slot "useQuantiles":
