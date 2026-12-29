@@ -459,8 +459,8 @@ jobs:
       - *install
 
       # Two lists, which exact-gates-weekly.yaml reads: it runs the latentArms of
-      # this file in a job of their own. On one x86 core the arms take 5.9
-      # minutes (probit), 2.4 (the fractional arms), 3.2 (counts-rule) and 3.0
+      # this file in a job of their own. On one x86 core the arms take 3.3
+      # minutes (probit), 0.8 (the fractional arms), 2.4 (counts-rule) and 3.9
       # (logistic-reference).
       - name: Run the long gates
         env:

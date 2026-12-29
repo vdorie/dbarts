@@ -34,9 +34,9 @@
 #               the latentArms lists of exact-gates.yaml, two jobs' there,
 #               in full mode, read from that file; each arm's
 #               limit 90 minutes. On one x86 core logistic-reference's
-#               arms took 29 minutes and the counts-rule arm 10; the mixed
+#               arms took 49 minutes and the counts-rule arm 10; the mixed
 #               and counts arms, about four times their quick 8.5 and 7.5,
-#               were not timed. The list, under 110 minutes there, leaves the
+#               were not timed. The list, under 130 minutes there, leaves the
 #               job's 240 room for a runner 1.6 times slower and the setup.
 #   polya-gamma-route-pure
 #               the rescaling gate's pure arm with the step forced, in quick
