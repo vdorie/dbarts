@@ -162,7 +162,8 @@ expansionPair <- function(response, ..., weights.type = "frequency") {
 # a weighted row and its copies can take different draws: from a shape of
 # 1,000 the row steps from its last value, and past log-odds of 2.25 a row is the
 # sum of rejection draws of its shape's pieces. The sum of unit draws, forced on
-# both fits of the nbinom and binomial arms, draws them the same way.
+# both fits of the nbinom, multinomial and binomial arms, draws them the same
+# way.
 forceSplit <- function(sampler) {
   dbarts:::setLatentMethod(sampler, "split")
   sampler
@@ -248,12 +249,12 @@ if ("multinomial" %in% arms) {
   categories <- factor(sample(c("p", "q", "r"), n, replace = TRUE))
   runExpansionArm(
     "multinomial",
-    expansionPair(
+    splitPair(expansionPair(
       categories,
       n.trees = 10L,
       family = "multinomial",
       weights.type = NULL
-    )
+    ))
   )
 }
 if ("binomial" %in% arms) {
