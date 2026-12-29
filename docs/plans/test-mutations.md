@@ -201,8 +201,9 @@ Resolution (R, one internal function every door calls):
    a constant setting of a variable held only through a transformed column (`log(x)`, `poly(x, 2)`, `ns(x, 4)`) is
    rebuilt from the stored terms' `predvars` with no raw data. An expression may also read a
    variable the fit has only through a transformed column, whose values the data object keeps
-   ([`withReadValues`](../../R/at.R), dec-B1112, which revises dec-B219); one the fit did not read is refused with
-   "give the rows as at(..., data = )". A sampler's are its current predictor columns (P10).
+   ([`withReadValues`](../../R/at.R)); one the fit did not read is refused with "give the rows as at(..., data = )".
+   pdbart and pd2bart start from the same rows, those the fit was made from, and do not read the data of the stored call
+   again (dec-B1112, which revises dec-B219). A sampler's are its current predictor columns (P10).
 2. Evaluation, argument by argument in order (dec-B909), in a mask holding the base rows' variables, over the values kept when at() was written (dec-B941). A value that is a list (not a data frame)
    is settings (P1): each element one setting, of length 1 or one per base row. Any other value is one setting, of
    length 1 or one per base row. A list argument multiplies the settings, the first list argument varying fastest.

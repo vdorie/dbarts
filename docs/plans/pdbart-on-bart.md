@@ -103,7 +103,8 @@ Ruled, and not restated here:
   message: dec-B213. Averaging weights: dec-B214. The scale recorded and
   labeled: dec-B215. The grid from `newdata`: dec-B216. Offsets on
   `newdata`: dec-B217. `n.average.rows`: dec-B218. A formula fit's rows from
-  its stored call: dec-B219. The hazard size check and `n.max.predictions`:
+  its stored call: dec-B219, revised by dec-B1112: they are the rows the fit
+  holds, and the call's data are not read again. The hazard size check and `n.max.predictions`:
   dec-B220. The default time: dec-B221. The survival result's shape:
   dec-B222. The survival scales: dec-B223. The plot views and `plot.type`:
   dec-B224. Subject rows on hazard: dec-B225. Aft's survival default:
