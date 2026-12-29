@@ -477,8 +477,8 @@ keptAtOffset <- function(data, V) {
     c(record$n, had, max(1L, record$periods))
   )
   firstAt <- function(V) {
-    rows <- as.vector(rows[, rep(1L, V), ])
-    if (is.matrix(offset)) offset[rows, , drop = FALSE] else offset[rows]
+    taken <- as.vector(rows[, rep(1L, V), ])
+    if (is.matrix(offset)) offset[taken, , drop = FALSE] else offset[taken]
   }
   if (!identical(firstAt(had), offset)) {
     setter <- if (is.matrix(offset)) {
