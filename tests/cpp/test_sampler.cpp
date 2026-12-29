@@ -18882,6 +18882,13 @@ static void testLinkedTestOffset() {
 
   linked.setTestPredictors(xTest.data(), numTest);
   holds("after new values of the test rows", shared, change.data());
+  // what a caller asks before it gives new rows alone, whose number an offset
+  // fixes: rows that follow have one though they hold no change
+  linked.linkTestOffset(nullptr);
+  bool counted = linked.data().hasTestOffset();
+  linked.setTestOffset(nullptr);
+  counted &= !linked.data().hasTestOffset();
+  check(counted, "linked test offset: rows that follow have an offset");
   linked.setTestOffset(given.data());
   setBoth(later.data());
   holds("not after a test offset is given", none, given.data());
