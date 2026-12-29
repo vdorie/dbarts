@@ -1741,7 +1741,7 @@ bart <- function(
           weightsPlace,
           data
         )
-        # the data object reads those of at()'s rows (atRecord)
+        # the data object reads those of at()'s rows (resolveAtTest)
         if (!is.null(matchedCall$test) && is.null(atTest)) {
           multinomialTestWeights <- readRowWeights(
             multinomialWeightsArgument,
@@ -2367,7 +2367,7 @@ countFitTrials <- function(formula, matchedCall, env, width, what) {
   result <- list(trials.response = response)
   if (!is.null(matchedCall$test)) {
     test <- eval(matchedCall$test, env)
-    # the data object has read those of at()'s rows (atRecord)
+    # the data object has read those of at()'s rows (resolveAtTest)
     if (!isAt(test)) {
       result$trials.test <- countTestTrials(
         response,
