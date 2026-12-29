@@ -6,7 +6,8 @@
 # coverage and the log score; the error and the coverage of the average rate
 # ratio where there is a treatment; and the mean log ratio of errors over the
 # nine settings of the grid. The intervals of all pairs of a study hold together
-# at 95 percent (Bonferroni). The real sets are in counts-report-real.R.
+# at 95 percent (Bonferroni). The real sets, in counts-report-real.R, are held
+# together apart from these.
 
 ## --------------------------------------------------------- the comparisons
 
@@ -61,6 +62,17 @@ sameInAll <- function(e, x, at, zero = 0) {
   e
 }
 
+# The log ratio of root mean square errors with its Monte Carlo error, that of a
+# ratio of means to first order. The interval is Fieller's, not made from it.
+rootRatioWithError <- function(error, reference, at) {
+  e <- rootRatioOver(error, reference, at = at)
+  relative <- error^2 / mean(error^2) - reference^2 / mean(reference^2)
+  if (!is.na(e[["lo"]]) && all(is.finite(relative))) {
+    e[["error"]] <- meanOver(relative)[["error"]] / 2
+  }
+  e
+}
+
 # The rows of two arms on the data sets that both have in the table, in one
 # order.
 pairedRows <- function(results, arm, against) {
@@ -103,7 +115,7 @@ comparePair <- function(results, arm, against, settings, at) {
         rbind(
           one(
             "ratioError",
-            rootRatioOver(x$ratio.error, y$ratio.error, at = at),
+            rootRatioWithError(x$ratio.error, y$ratio.error, at),
             rootMeanSquareOver,
             "ratio.error"
           ),
@@ -117,9 +129,11 @@ comparePair <- function(results, arm, against, settings, at) {
       }
     )
   })
-  if (all(gridSettings %in% settings)) {
-    on <- results$problem %in% gridSettings
-    both <- pairedRows(results[on, ], arm, against)
+  on <- results$problem %in% gridSettings
+  both <- pairedRows(results[on, ], arm, against)
+  # no mean over fewer than all nine: failed fits may leave one without a spread
+  sets <- table(factor(both$x$problem, gridSettings))
+  if (all(gridSettings %in% settings) && all(sets > 1L)) {
     x <- log(both$x$rmse)
     y <- log(both$y$rmse)
     of <- both$x$problem
@@ -141,17 +155,56 @@ compareCounts <- function(results, pairs, settings) {
     comparePair(results, pairs$arm[i], pairs$against[i], settings, at)
   })
   d <- do.call(rbind, d)
-  d$word <- vapply(seq_len(nrow(d)), function(i) wordOf(d[i, ]), "")
+  if (!is.null(d)) {
+    d$word <- vapply(seq_len(nrow(d)), function(i) wordOf(d[i, ]), "")
+  }
   d
+}
+
+# The words of `d`, in which a failed fit has the constant rate's scores, checked
+# against those of the same comparisons where both finished, `finished`; the arm
+# and its reference failed there or did not. A failed fit may make a version
+# worse, never better, so a word in favor of a version that failed is withheld
+# unless both comparisons have it. `first` keeps the word before that, and
+# `finished` is NA where nothing failed.
+confirmWords <- function(d, finished, armFailed, againstFailed) {
+  if (is.null(finished)) {
+    finished <- rep(NA, nrow(d))
+  }
+  finished[is.na(finished)] <- "unresolved"
+  d$first <- d$word
+  d$finished <- ifelse(armFailed | againstFailed, finished, NA)
+  favored <- (d$word == "better" & armFailed) |
+    (d$word == "worse" & againstFailed)
+  d$word[favored & finished != d$word] <- "withheld"
+  d
+}
+
+confirmCounts <- function(d, finished, results) {
+  failed <- function(names) {
+    vapply(
+      seq_len(nrow(d)),
+      function(i) {
+        grid <- d$measure[i] == "gridError"
+        of <- if (grid) gridSettings else d$setting[i]
+        r <- results[results$arm == names[i] & results$problem %in% of, ]
+        any(r$status != "ok")
+      },
+      NA
+    )
+  }
+  key <- function(d) paste(d$arm, d$against, d$measure, d$setting)
+  word <- finished$word[match(key(d), key(finished))]
+  confirmWords(d, word, failed(d$arm), failed(d$against))
 }
 
 # What may be written of one comparison: "better" or "worse", of the arm, where
 # the interval of the difference leaves out zero; else "none", for no difference
-# detected, or "unresolved", where the interval has no bound. Of two coverages
-# the one farther from nominal did worse if its own interval leaves nominal out
-# as well; if it holds nominal, the coverages are "apart" and neither did worse.
-# Where one so covers too little and the other too much it is "opposite", and
-# neither is better.
+# detected, or "unresolved", where the interval has no bound. Of two coverages on
+# one side of nominal the one farther from it did worse if its own interval
+# leaves nominal out as well; if it holds nominal, the coverages are "apart" and
+# neither did worse. On either side of nominal they are "opposite" and get no
+# word: which is farther is not what the interval of their difference tells.
 wordOf <- function(d) {
   if (is.na(d$lo)) {
     return("none")
@@ -163,18 +216,16 @@ wordOf <- function(d) {
     return("none")
   }
   if (d$measure %in% c("cover", "ratioCover")) {
-    side <- function(lo, hi) {
-      if (is.na(lo)) 0 else (lo > nominal) - (hi < nominal)
-    }
-    own <- side(d$ownLo, d$ownHi)
-    other <- side(d$otherLo, d$otherHi)
-    if (own * other < 0) {
+    # a mean of .95 in every set may be off by rounding
+    off <- round(c(d$own, d$other) - nominal, 8L)
+    if (prod(off) < 0) {
       return("opposite")
     }
-    if (abs(d$own - nominal) > abs(d$other - nominal)) {
-      return(if (own != 0) "worse" else "apart")
+    leavesOut <- function(lo, hi) !is.na(lo) && (lo > nominal || hi < nominal)
+    if (abs(off[1L]) > abs(off[2L])) {
+      return(if (leavesOut(d$ownLo, d$ownHi)) "worse" else "apart")
     }
-    return(if (other != 0) "better" else "apart")
+    return(if (leavesOut(d$otherLo, d$otherHi)) "better" else "apart")
   }
   higher <- d$lo > 0
   if (higher == (d$measure == "score")) "better" else "worse"
@@ -204,7 +255,8 @@ percent <- function(logRatio) 100 * (exp(logRatio) - 1)
 ## ----------------------------------------------------------- failed fits
 
 # A fit that failed has the scores of the constant rate on its data set, so that
-# leaving it out does not favor the version that failed.
+# leaving it out does not favor the version that failed. One that gave a count a
+# probability of 0 keeps its own, which the constant rate's would improve.
 countScores <- c(
   c("rmse", "cover", "cover90", "width", "bias", "count.rmse", "logScore"),
   c("divergence", "crps", "count.cover", "invShape.bias"),
@@ -229,8 +281,16 @@ standInRates <- function(results, rates) {
       " failed fits: give the same `run` once more"
     )
   }
-  columns <- intersect(countScores, names(results))
-  results[failed, columns] <- rates[at, columns]
+  zeros <- if (is.null(results$zeros)) 0 else results$zeros[failed]
+  own <- (zeros > 0) %in% TRUE
+  for (column in intersect(countScores, names(results))) {
+    v <- results[[column]][failed]
+    results[[column]][failed] <- ifelse(
+      own & is.finite(v),
+      v,
+      rates[[column]][at]
+    )
+  }
   results
 }
 
@@ -313,6 +373,10 @@ measureText <- function(d, each, begins, what, allows) {
     parts <- listed(eachRow(d[d$word == word, ], each))
     said <- c(said, paste0(begins[[word]], " ", parts, "."))
   }
+  held <- d[d$word == "withheld", ]
+  if (nrow(held) > 0L) {
+    said <- c(said, withheldText(what, listed(labelsOf(held$setting))))
+  }
   open <- d[d$word == "unresolved", ]
   if (nrow(open) > 0L) {
     said <- c(
@@ -348,6 +412,36 @@ measureText <- function(d, each, begins, what, allows) {
     said <- c(said, paste0(where, "; ", allowed, at, "."))
   }
   said
+}
+
+withheldText <- function(what, where) {
+  sprintf(
+    paste(
+      "No word is given on the difference in %s in %s, where failed fits would",
+      "have helped a version."
+    ),
+    what,
+    where
+  )
+}
+
+# Each comparison that has another word where both finished; `of` writes what it
+# is on. NULL where there is none.
+finishedText <- function(d, of) {
+  d <- d[!is.na(d$finished) & d$finished != d$first, ]
+  if (NROW(d) == 0L) {
+    return(NULL)
+  }
+  each <- eachRow(d, function(r) {
+    words <- c(wordText(r$first), wordText(r$finished))
+    sprintf("%s (%s; %s)", of(r), words[1L], words[2L])
+  })
+  paste0(
+    "With the constant rate for failed fits, and then where both finished, the",
+    " words differ on ",
+    listed(each),
+    "."
+  )
 }
 
 # The paragraph of one pair: the mean over the grid, then every setting that did
@@ -400,9 +494,23 @@ pairText <- function(d) {
       coverBegins(arm, "intervals of the average rate ratio"),
       "the coverage of the average rate ratio",
       farther
-    )
+    ),
+    finishedText(d, function(r) {
+      if (r$measure == "gridError") {
+        return("the error over the grid")
+      }
+      paste(measureNames[[r$measure]], "in", labelsOf(r$setting))
+    })
   )
 }
+
+measureNames <- c(
+  error = "the error of f",
+  cover = "the coverage of f",
+  score = "the log score",
+  ratioError = "the error of the average rate ratio",
+  ratioCover = "the coverage of the average rate ratio"
+)
 
 coverBegins <- function(arm, intervals) {
   c(
@@ -415,9 +523,10 @@ coverBegins <- function(arm, intervals) {
     ),
     opposite = sprintf(
       paste(
-        "Neither's %s did better where one covered too little and the other",
-        "too much:"
+        "No word is given on %s's %s where one version covered less than 95",
+        "percent and the other more:"
       ),
+      arm,
       intervals
     )
   )
@@ -436,6 +545,9 @@ coverText <- function(d) {
 gridText <- function(d, arm, other) {
   if (nrow(d) == 0L) {
     return(NULL)
+  }
+  if (d$word == "withheld") {
+    return(withheldText("error", "the mean over the grid"))
   }
   if (d$word %in% c("better", "worse")) {
     return(sprintf(
@@ -529,9 +641,6 @@ chainsText <- function(results, arm, against) {
         "The shape is held fixed under %s.",
         paste(vapply(fixed, nameOf, ""), collapse = " and ")
       )
-    },
-    if (any(shares > 0, na.rm = TRUE)) {
-      "So the chains, not only the model, may have shaped this."
     }
   )
 }
@@ -598,7 +707,8 @@ bestText <- function(d, candidates, among) {
     },
     ""
   )
-  alike <- which(!told)
+  held <- g$word == "withheld"
+  alike <- which(!told & !held)
   allowed <- vapply(
     alike,
     function(i) allowedText(turned[i, ], others[i]),
@@ -618,6 +728,12 @@ bestText <- function(d, candidates, among) {
         "Between it and %s no difference was detected (%s).",
         listed(others[alike]),
         paste(allowed, collapse = "; ")
+      )
+    },
+    if (any(held)) {
+      sprintf(
+        "No word is given between it and %s: failed fits would have helped one.",
+        listed(others[held])
       )
     }
   )
@@ -680,7 +796,8 @@ wordText <- function(word) {
     word,
     none = "no difference detected",
     unresolved = "not resolved",
-    opposite = "one too little, one too much",
+    withheld = "no word: failed fits",
+    opposite = "either side of 95, no word",
     apart = "coverage differs, neither did worse",
     word
   )
@@ -688,10 +805,13 @@ wordText <- function(word) {
 
 measureTitles <- c(
   error = "RMSE of f: difference in percent",
-  cover = "Coverage of f: difference in points",
+  cover = "Coverage of f, points from 95: difference in points",
   score = "Log score of new counts: difference a count",
   ratioError = "RMSE of the average log rate ratio: difference in percent",
-  ratioCover = "Coverage of the average log rate ratio: difference in points"
+  ratioCover = paste(
+    "Coverage of the average log rate ratio, points from 95: difference in",
+    "points"
+  )
 )
 
 measureTable <- function(d, measure) {
@@ -700,13 +820,18 @@ measureTable <- function(d, measure) {
     return(invisible())
   }
   cat("\n", measureTitles[[measure]], "\n", sep = "")
+  each <- if (measure %in% c("cover", "ratioCover")) {
+    function(v) sprintf("%+.1f", 100 * (v - nominal))
+  } else {
+    function(v) sprintf("%.4g", v)
+  }
   lines <- lapply(seq_len(nrow(d)), function(i) {
     r <- d[i, ]
     c(
       labelsOf(r$setting),
       format(r$sets),
-      sprintf("%.4g", r$own),
-      sprintf("%.4g", r$other),
+      each(r$own),
+      each(r$other),
       differenceCells(r),
       if (is.na(r$error)) {
         ""
@@ -785,44 +910,29 @@ failuresTable <- function(results, settings) {
   invisible(length(lines))
 }
 
-# Where a fit of either arm failed, the same comparisons on the data sets that
-# both finished.
-finishedTable <- function(results, d) {
-  failed <- results[results$status != "ok", ]
-  finished <- results[results$status == "ok", ]
-  lines <- list()
-  count <- comparisonCount(
-    unique(d$setting[d$measure == "error"]),
-    unique(d[c("arm", "against")])
-  )
-  for (i in which(d$measure != "gridError")) {
+# The comparisons of which a fit failed, as they are where both finished.
+finishedTable <- function(d, finished) {
+  d <- d[!is.na(d$finished), ]
+  lines <- lapply(seq_len(nrow(d)), function(i) {
     r <- d[i, ]
-    if (
-      !any(failed$problem == r$setting & failed$arm %in% c(r$arm, r$against))
-    ) {
-      next
-    }
-    both <- comparePair(
-      finished,
-      r$arm,
-      r$against,
-      r$setting,
-      togetherAt(count)
-    )
-    both <- both[both$measure == r$measure, ]
+    both <- finished[
+      finished$arm == r$arm &
+        finished$against == r$against &
+        finished$measure == r$measure &
+        finished$setting == r$setting,
+    ]
     cells <- if (NROW(both) == 0L) {
       c("0", "under two pairs", "", "")
     } else {
-      both$word <- wordOf(both)
       c(format(both$sets), differenceCells(both))
     }
-    lines[[length(lines) + 1L]] <- c(
-      labelsOf(r$setting),
+    c(
+      if (r$measure == "gridError") r$setting else labelsOf(r$setting),
       r$measure,
       paste(r$arm, "less", r$against),
       cells
     )
-  }
+  })
   if (length(lines) > 0L) {
     cat("\nWhere both finished, and nothing stands in for a failed fit\n")
     printLines(
@@ -1030,8 +1140,25 @@ reportCounts <- function(option, size) {
     protocol,
     path,
     setdiff(earlierReal(log), question),
-    lost
+    lost,
+    triedCounts(log)
   )
+}
+
+# Every version in the log that a study on the list set against the default, with
+# the studies that did, in their order.
+triedCounts <- function(log) {
+  log <- log[log$size %in% countSizes[c("quick", "full")], ]
+  if (nrow(log) == 0L) {
+    return(list())
+  }
+  size <- names(countSizes)[match(log$size, countSizes)]
+  names <- strsplit(log$arms, " ")
+  studies <- rep(paste0(log$question, " (", size, ")"), lengths(names))
+  names <- unlist(names)
+  usual <- c("default", "again", "rate", "linear", "additive")
+  new <- !names %in% usual
+  lapply(split(studies[new], factor(names[new], unique(names[new]))), unique)
 }
 
 # The studies in the log that compared versions on the real sets.
@@ -1042,7 +1169,7 @@ earlierReal <- function(log) {
 
 # `results` holds the fits of a whole question and `rates` the constant rates of
 # the data sets it was needed on; `lost` says, by problem, why real outcomes are
-# not among them.
+# not among them, and `tried` is what triedCounts() gives.
 countsReport <- function(
   results,
   rates,
@@ -1051,7 +1178,8 @@ countsReport <- function(
   protocol = NULL,
   path = NULL,
   earlier = character(),
-  lost = character()
+  lost = character(),
+  tried = NULL
 ) {
   settings <- intersect(names(countProblems), results$problem)
   real <- intersect(settings, realNames())
@@ -1085,6 +1213,19 @@ countsReport <- function(
     nrow(pairs),
     count
   ))
+  if (length(tried) > 0L) {
+    cat(sprintf(
+      "Tried on this list so far, quick runs included: %d (%s).\n",
+      length(tried),
+      toString(names(tried))
+    ))
+    for (name in intersect(candidates, names(tried))) {
+      before <- setdiff(tried[[name]], paste0(question, " (", which, ")"))
+      if (length(before) > 0L) {
+        cat("Studied before this:", name, "in", toString(before), "\n")
+      }
+    }
+  }
   if (!is.null(protocol)) {
     cat(sprintf(
       "Protocol: %s, %g core-hours expected.\n",
@@ -1105,6 +1246,11 @@ countsReport <- function(
       nrow(facts),
       "real outcomes were used in a study before this list.\n"
     )
+    cat(sprintf(
+      "Held together apart from these: means over sources, %d; real outcomes, %d.\n",
+      nrow(pairs),
+      nrow(pairs) * (length(real) + length(lost))
+    ))
   }
 
   cat("\nFailures\n")
@@ -1114,17 +1260,19 @@ countsReport <- function(
   both <- results
   results <- both[both$problem %in% settings, ]
   onReal <- both[both$problem %in% real, ]
+  finished <- compareCounts(results[results$status == "ok", ], pairs, settings)
   d <- compareCounts(scored, pairs, settings)
-  finishedTable(results, d)
+  d <- confirmCounts(d, finished, results)
+  finishedTable(d, finished)
   if (length(real) > 0L) {
     planned <- length(real) + length(lost)
-    onSources <- compareReal(
-      scored[scored$problem %in% real, ],
-      pairs,
-      facts,
-      planned
-    )
-    finishedReal(onReal, pairs, facts, planned)
+    comparedOf <- function(results) {
+      compareReal(results, pairs, facts, planned)
+    }
+    finished <- comparedOf(onReal[onReal$status == "ok", ])
+    onSources <- comparedOf(scored[scored$problem %in% real, ])
+    onSources <- confirmReal(onSources, finished, onReal)
+    finishedReal(finished, onReal)
   }
 
   cat("\nWhat was found\n")

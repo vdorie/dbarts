@@ -1,5 +1,5 @@
-# The scores of one fit to a set of counts: docs/plans/README.md, Studies,
-# Metrics and stopping rules, the lines on counts. run.R sources this file after
+# The scores of one fit to a set of counts, by the rules under "The count
+# problems" in the README beside this file. run.R sources this file after
 # scoring.R.
 #
 # f is the log of the expected count at exposure 1. Every score transforms each
@@ -48,6 +48,15 @@ logMeanExp <- function(x) {
   top <- apply(x, 2L, max)
   safe <- ifelse(is.finite(top), top, 0)
   top + log(colMeans(exp(x - rep(safe, each = nrow(x)))))
+}
+
+# The log scores with those of counts given a probability of 0 as the lowest the
+# forecast gave another count, and no higher than the least a double holds: as
+# bad as a mean can bear, where -Inf would leave nothing to compare.
+aboveZero <- function(logScore) {
+  zero <- logScore == -Inf
+  lowest <- min(log(.Machine$double.xmin), logScore[!zero], na.rm = TRUE)
+  ifelse(zero, lowest, logScore)
 }
 
 # The transform of y rises evenly from the forecast's probability below y to
@@ -130,6 +139,7 @@ scoreCounts <- function(d, fit, seed) {
   }
   shift <- if (is.null(d$offsetNew)) 0 else rep(d$offsetNew, each = nrow(Q))
   forecast <- scoreForecast(Q + shift, shape, d$yNew, seed)
+  logScore <- aboveZero(forecast$logScore)
   metrics <- c(
     if (!is.null(d$fNew)) {
       c(
@@ -137,10 +147,9 @@ scoreCounts <- function(d, fit, seed) {
         count.rmse = sqrt(mean((colMeans(exp(Q)) - exp(d$fNew))^2))
       )
     },
-    logScore = mean(forecast$logScore),
-    divergence = if (!is.null(d$logTrue)) {
-      mean(d$logTrue) - mean(forecast$logScore)
-    },
+    logScore = mean(logScore),
+    divergence = if (!is.null(d$logTrue)) mean(d$logTrue) - mean(logScore),
+    zeros = sum(forecast$logScore == -Inf),
     crps = mean(forecast$crps),
     count.cover = mean(forecast$counted),
     tested = if (is.null(d$fNew)) length(d$yNew)

@@ -27,8 +27,9 @@
 # DBARTS_EVALUATION_DIR (fits/<size>/<problem>/<arm>/<repetition>.rds: its row
 # and each scored row's mean and interval ends), written once and skipped when
 # there; `run` ends by merging the rows into results/<size>.csv.gz here. A fit
-# that fails, by an error, a process that ended, for want of memory too, or a
-# score that is not finite, is a row whose status says so. It is not run again.
+# that fails, by an error, a process that ended, for want of memory too, a score
+# that is not finite, or a count given a probability of 0, is a row whose status
+# says so. It is not run again.
 
 harnessDir <- local({
   file <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE))
@@ -198,6 +199,8 @@ runFit <- function(size, name, armName, rep, length = 1) {
     bad <- notFinite(scored$metrics)
     if (length(bad) > 0L) {
       status <- paste("score not finite:", toString(bad))
+    } else if (isTRUE(scored$metrics["zeros"] > 0)) {
+      status <- paste("counts given probability 0:", scored$metrics[["zeros"]])
     }
   }
   row <- data.frame(

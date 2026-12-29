@@ -386,6 +386,23 @@ filled <- standInRates(f, rates)
 near(filled$logScore[failed], rep(-5, 3))
 near(c(filled$n[failed], filled$tested[failed]), rep(c(800, 200), each = 3L))
 
+# but a constant rate that would make the failing version better does not: the
+# word of the mean, of the results beside it and of the outcome is withheld
+f <- whole
+failed <- f$arm == "again" & f$problem %in% outcomes & f$rep <= 9L
+f$status[failed] <- "it broke"
+rates <- whole[failed, ]
+rates$arm <- "rate"
+rates$logScore <- 5
+text <- report(f, rates, "quick", "made-up")
+holds(says(paste(
+  "No word is given on the difference in log score in the mean over the larger",
+  "real sources, where failed fits would have helped a version."
+)))
+holds(says("words differ on the mean (better; no difference detected)."))
+holds(!says("again did better on"))
+holds(says("apart from these: means over sources, 2; real outcomes, 16."))
+
 # what the list notes of an outcome stands under its table
 noted <- worse
 noted$outcomes$note[noted$outcomes$setting == "real-13"] <- "two chains"
