@@ -251,8 +251,8 @@ S <- 200000L
 s <- scoreForecast(matrix(log(3), S, 1L), Inf, 5, 1L)
 near(s$crps, sum((ppois(0:100, 3) - (0:100 >= 5))^2), 0.01)
 
-# a count given a probability of 0 has the least a double holds, or the lowest
-# the forecast gave another count if that is less
+# a count given a probability of 0 has the log of the smallest number held in
+# full, or the lowest the forecast gave another count if that is less
 least <- log(.Machine$double.xmin)
 near(aboveZero(c(-2, -Inf)), c(-2, least))
 near(aboveZero(c(-2, -9000, -Inf)), c(-2, -9000, -9000))
@@ -567,7 +567,10 @@ apart <- row(
 apart$word <- wordOf(apart)
 text <- paste(pairText(apart), collapse = " ")
 holds(grepl(
-  "For A's intervals coverage differs, neither did worse: in wide",
+  paste(
+    "For A's intervals coverage differs, but which is farther from 95 was not",
+    "told: in wide"
+  ),
   text
 ))
 holds(grepl(
@@ -576,7 +579,7 @@ holds(grepl(
   fixed = TRUE
 ))
 holds(!grepl("no difference", text, ignore.case = TRUE))
-holds(differenceCells(apart)[3L] == "coverage differs, neither did worse")
+holds(grepl("not told which is farther from 95$", differenceCells(apart)[3L]))
 text <- printed(measureTable(apart, "cover"))
 holds(grepl("Coverage of f, points from 95", text))
 holds(grepl(" -3.0 +[+]0.0 +-3.0 ", text))
@@ -990,8 +993,24 @@ rates[c("arm", "status", "logScore", "rmse")] <- list("rate", "ok", -2, 0.1)
 filled <- standInRates(zero, rates)
 near(filled$logScore[one], -9)
 near(filled$rmse[one], zero$rmse[one])
+# the paragraph says in how many data sets each version did so
+text <- report(zero, rates, "quick", "made-up")
+holds(says(
+  "worse gave a count a probability of 0 in 1 of 100 data sets, the default in 0 of 100."
+))
+holds(!says("again gave a count"))
 zero$rmse[one] <- Inf
 near(standInRates(zero, rates)$rmse[one], 0.1)
+# an average effect's coverage stands with Wilson's interval
+shares <- transform(full22, ratio.cover = 1, gap.cover = as.numeric(rep > 1L))
+text <- printed(ownTable(shares, "rates", c("ratio.cover", "gap.cover")))
+ends <- c(shareOver(rep(1, 25L))[["lo"]], shareOver(rep(0:1, c(1L, 24L)))[3:4])
+holds(says(sprintf(
+  "1 (0) [%.3g, 1] 0.96 (0.039) [%.3g, %.3g]",
+  ends[1L],
+  ends[2L],
+  ends[3L]
+)))
 
 # the versions tried, from the log, the quick runs' too
 log <- data.frame(

@@ -403,6 +403,15 @@ holds(says("words differ on the mean (better; no difference detected)."))
 holds(!says("again did better on"))
 holds(says("apart from these: means over sources, 2; real outcomes, 16."))
 
+# a split in which a version gave a count a probability of 0 is told of
+f <- whole
+f$zeros <- as.numeric(f$problem == "real-13" & f$arm == "default" & f$rep < 3L)
+text <- report(f, NULL, "quick", "made-up")
+holds(says(
+  "again gave a count a probability of 0 in 0 of 80 splits, the default in 2 of 80."
+))
+holds(!says("of 100 data sets, the default"))
+
 # what the list notes of an outcome stands under its table
 noted <- worse
 noted$outcomes$note[noted$outcomes$setting == "real-13"] <- "two chains"

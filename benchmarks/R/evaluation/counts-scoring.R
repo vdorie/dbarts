@@ -50,9 +50,10 @@ logMeanExp <- function(x) {
   top + log(colMeans(exp(x - rep(safe, each = nrow(x)))))
 }
 
-# The log scores with those of counts given a probability of 0 as the lowest the
-# forecast gave another count, and no higher than the least a double holds: as
-# bad as a mean can bear, where -Inf would leave nothing to compare.
+# The log scores with those of counts given a probability of 0 set to -708, about
+# the log of the smallest number a computer holds in full, or to the lowest the
+# forecast gave another count if that is less: as bad as a mean can bear, where
+# -Inf would leave nothing to compare.
 aboveZero <- function(logScore) {
   zero <- logScore == -Inf
   lowest <- min(log(.Machine$double.xmin), logScore[!zero], na.rm = TRUE)

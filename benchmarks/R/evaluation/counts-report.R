@@ -202,7 +202,7 @@ confirmCounts <- function(d, finished, results) {
 # differ, the farther from nominal did worse if the interval of the sum of their
 # signed distances leaves out zero too: with the difference it gives the sign of
 # the difference of the squared distances, on whichever sides they lie. Else they
-# are "apart" and neither did worse.
+# are "apart": which is farther was not told.
 wordOf <- function(d) {
   if (is.na(d$lo)) {
     return("none")
@@ -509,7 +509,7 @@ coverBegins <- function(arm, intervals) {
     better = sprintf("%s's %s did better", arm, intervals),
     worse = sprintf("%s's %s did worse", arm, intervals),
     apart = sprintf(
-      "For %s's %s coverage differs, neither did worse:",
+      "For %s's %s coverage differs, but which is farther from 95 was not told:",
       arm,
       intervals
     )
@@ -626,6 +626,30 @@ chainsText <- function(results, arm, against) {
         paste(vapply(fixed, nameOf, ""), collapse = " and ")
       )
     }
+  )
+}
+
+# In how many data sets each version gave a count a probability of 0, where
+# either did. A `set` of a real outcome is a split.
+zerosText <- function(results, arm, against, set = "data sets") {
+  countOf <- function(name) {
+    zeros <- results$zeros[results$arm == name]
+    c(sum(zeros > 0, na.rm = TRUE), sum(results$arm == name))
+  }
+  own <- countOf(arm)
+  other <- countOf(against)
+  if (own[1L] + other[1L] == 0L) {
+    return(NULL)
+  }
+  sprintf(
+    "%s gave a count a probability of 0 in %d of %d %s, %s in %d of %d.",
+    nameOf(arm),
+    own[1L],
+    own[2L],
+    set,
+    nameOf(against),
+    other[1L],
+    other[2L]
   )
 }
 
@@ -781,7 +805,7 @@ wordText <- function(word) {
     none = "no difference detected",
     unresolved = "not resolved",
     withheld = "no word: failed fits",
-    apart = "coverage differs, neither did worse",
+    apart = "coverage differs, not told which is farther from 95",
     word
   )
 }
@@ -834,7 +858,9 @@ measureTable <- function(d, measure) {
 
 # Every arm by itself in each setting, the yardsticks too: the means over data
 # sets with their Monte Carlo errors, those of an effect's error as the root
-# mean square. Splits of one real set overlap, so their means are without.
+# mean square and those of its coverage with Wilson's interval beside, since the
+# error is 0 at a coverage of 1. Splits of one real set overlap, so their means
+# are without.
 ownColumns <- list(
   leading = c(
     c("rmse", "cover", "width", "logScore", "divergence")
@@ -863,7 +889,8 @@ ownTable <- function(results, settings, columns, errors = TRUE) {
         } else if (column %in% c("ratio.error", "gap.error")) {
           withError(rootMeanSquareOver(v))
         } else if (column %in% c("ratio.cover", "gap.cover")) {
-          withError(shareOver(v))
+          s <- shareOver(v)
+          sprintf("%s [%.3g, %.3g]", withError(s), s[["lo"]], s[["hi"]])
         } else if (column == "invShape.cover") {
           paste0(withError(meanOver(v)), ", ", length(v), " fits")
         } else {
@@ -1264,12 +1291,14 @@ countsReport <- function(
     against <- pairs$against[i]
     paragraph(
       pairText(d[d$arm == arm & d$against == against, ]),
+      zerosText(results, arm, against),
       chainsText(results, arm, against),
       timeText(results, arm, against)
     )
     if (length(real) > 0L) {
       paragraph(
         realText(onSources[[i]], length(lost)),
+        zerosText(onReal, arm, against, "splits"),
         chainsText(onReal, arm, against),
         timeText(onReal, arm, against)
       )
@@ -1291,7 +1320,10 @@ countsReport <- function(
     plotCounts(d, path)
     cat("\nFigure:", path, "\n")
   }
-  cat("\nEach by itself: means over data sets (Monte Carlo error)\n")
+  cat(
+    "\nEach by itself: means over data sets (Monte Carlo error); the coverage of",
+    "an average effect with [Wilson's interval]\n"
+  )
   ownTable(scored, settings, ownColumns$leading)
   if ("linear" %in% yardsticks && any(startsWith(settings, "motor"))) {
     paragraph(

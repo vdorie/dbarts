@@ -281,8 +281,8 @@ Reported everywhere:
   real sets too. Predictive coverage is Czado's (2009, 2.1): the mean of the
   nonrandomized transform at .975 less that at .025. An average effect's interval
   is equal-tailed.
-- Every study that compares fits of the count model by estimates or forecasts has
-  a list and rules of its own:
+- Every study that chooses among versions of the count model by estimates or
+  forecasts has a list and rules of its own:
   [The count problems](../../benchmarks/R/evaluation/README.md#the-count-problems).
   They say what a failed fit gets, and replace here the plain 95 percent intervals
   between arms, the least number of data sets, the long runs, the extension and
@@ -339,12 +339,12 @@ How many repetitions a study runs:
   interval.
 
 Before the first run the plan fixes the analyses: one main comparison (for a study
-of the count model, its pairs), the problems, the numbers of data sets and what
+on the count list, its pairs), the problems, the numbers of data sets and what
 would be recommended for each outcome. Nothing is compared until every fit is
-done. The report takes each kind of problem by itself
-and argues for a default; the maintainer decides. A small study may stop an idea
-or call for a full one; it may not change a default or support a claim in NEWS.
-The full one uses new seeds and does not count the small one's runs.
+done. The report takes each kind of problem by itself and argues for a default;
+the maintainer decides. A small study may stop an idea or call for a full one; it
+may not change a default or support a claim in NEWS. The full one uses new seeds
+and does not count the small one's runs.
 
 ## Landing
 
