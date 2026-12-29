@@ -48,6 +48,19 @@ comparisonRow <- function(measure, setting, e, x, y, sets) {
   )
 }
 
+# The interval `e` of the mean of `x`. Where all of `x` are one value there is no
+# spread to make one of. A value other than `zero` is then its own interval if n
+# sets would lie on one side of zero with a chance, 2^-n, under 1 - at; else the
+# interval has no bound.
+sameInAll <- function(e, x, at, zero = 0) {
+  if (is.na(e[["lo"]]) && any(x != zero)) {
+    oneSide <- all(x > zero) || all(x < zero)
+    told <- oneSide && 0.5^length(x) < 1 - at
+    e[c("lo", "hi")] <- if (told) e[["estimate"]] else c(-Inf, Inf)
+  }
+  e
+}
+
 # The rows of two arms on the data sets that both have in the table, in one
 # order.
 pairedRows <- function(results, arm, against) {
@@ -73,12 +86,18 @@ comparePair <- function(results, arm, against, settings, at) {
       comparisonRow(measure, name, e, own[[1L]], own[[2L]], sets)
     }
     over <- function(v) meanOver(v, at = at)
-    paired <- function(metric) {
-      pairedOver(x[[metric]], y[[metric]], at = at)
+    paired <- function(metric, to = identity) {
+      d <- to(x[[metric]]) - to(y[[metric]])
+      sameInAll(over(d), d, at)
     }
     rbind(
-      one("error", pairedOver(log(x$rmse), log(y$rmse), at = at), over, "rmse"),
-      one("cover", paired("cover"), over, "cover"),
+      one("error", paired("rmse", function(v) log(v)), over, "rmse"),
+      one(
+        "cover",
+        paired("cover"),
+        function(v) sameInAll(over(v), v, at, nominal),
+        "cover"
+      ),
       one("score", paired("logScore"), over, "logScore"),
       if (hasEffects(name)) {
         rbind(
@@ -104,7 +123,7 @@ comparePair <- function(results, arm, against, settings, at) {
     x <- log(both$x$rmse)
     y <- log(both$y$rmse)
     of <- both$x$problem
-    e <- pairedOver(x, y, of, at)
+    e <- sameInAll(pairedOver(x, y, of, at), x - y, at)
     own <- meanOver(x, of)
     other <- meanOver(y, of)
     grid <- comparisonRow("gridError", "the grid", e, own, other, length(x))
@@ -249,6 +268,9 @@ labelsOf <- function(settings) {
 
 # The ends of an interval in the direction its estimate has, the smaller first.
 spanOf <- function(d, to = identity) {
+  if (d$lo == d$hi) {
+    return("the same in every set")
+  }
   ends <- sort(abs(to(c(d$lo, d$hi))))
   paste(two(ends[1L]), "to", two(ends[2L]))
 }
@@ -257,6 +279,9 @@ spanOf <- function(d, to = identity) {
 differenceText <- function(d, unit = "", scale = 1) {
   v <- scale * c(d$estimate, d$lo, d$hi)
   v <- paste0(ifelse(v < 0, "-", ""), two(v))
+  if (d$lo == d$hi) {
+    return(sprintf("difference %s%s in every set", v[1L], unit))
+  }
   sprintf("difference %s%s, %s to %s", v[1L], unit, v[2L], v[3L])
 }
 
@@ -440,6 +465,9 @@ gridText <- function(d, arm, other) {
 allowedText <- function(d, arm) {
   if (is.na(d$lo)) {
     return("the two were alike in every data set")
+  }
+  if (is.infinite(d$lo)) {
+    return("the interval has no bound")
   }
   sprintf(
     "%s from %s percent better to %s worse",
@@ -638,7 +666,11 @@ differenceCells <- function(d) {
   digits <- if (d$measure == "score") "%+.4f" else "%+.1f"
   c(
     sprintf(digits, scale(d$estimate)),
-    sprintf(paste0("[", digits, ", ", digits, "]"), scale(d$lo), scale(d$hi)),
+    if (d$lo == d$hi) {
+      "the same in every set"
+    } else {
+      sprintf(paste0("[", digits, ", ", digits, "]"), scale(d$lo), scale(d$hi))
+    },
     wordText(d$word)
   )
 }
@@ -808,6 +840,22 @@ timeTable <- function(results, settings) {
     c(labelsOf(name), sprintf("%.1f", means))
   })
   printLines(lines, c("setting", names))
+}
+
+# A setting of an arm that does not reach its fit is dropped with a warning.
+warnedTable <- function(results, settings) {
+  lines <- linesBy(results, settings, function(s, label, arm) {
+    warned <- sum(s$warnings > 0, na.rm = TRUE)
+    if (warned > 0L) {
+      list(c(label, arm, sprintf("%d of %d", warned, nrow(s))))
+    }
+  })
+  if (length(lines) == 0L) {
+    cat("No fit warned.\n")
+  } else {
+    cat("\nFits that warned: look at one of each version\n")
+    printLines(lines, c("setting", "arm", "warned"))
+  }
 }
 
 # For each kind of quantity: the median and the worst over fits, and the share
@@ -1039,6 +1087,7 @@ countsReport <- function(
 
   cat("\nFailures\n")
   failuresTable(results, c(settings, real))
+  warnedTable(results, c(settings, real))
   scored <- standInRates(results, rates)
   both <- results
   results <- both[both$problem %in% settings, ]

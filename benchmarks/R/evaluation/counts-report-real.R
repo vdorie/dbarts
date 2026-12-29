@@ -33,7 +33,7 @@ realFacts <- function(names) {
 ## --------------------------------------------------------- the comparisons
 
 # A difference in log score with its interval. Under two values say nothing of a
-# spread, so that the interval has no bound; where all are equal there is none.
+# spread, so that the interval has no bound; where all are 0 there is none.
 scoreRow <- function(setting, e, count) {
   if (count < 2L) {
     e[c("error", "lo", "hi")] <- c(NA_real_, -Inf, Inf)
@@ -62,7 +62,9 @@ compareOutcomes <- function(results, arm, against, facts, at) {
       return(NULL)
     }
     testToTrain <- mean(x$tested) / mean(x$n)
-    e <- splitsOver(x$logScore - y$logScore, testToTrain, at)
+    difference <- x$logScore - y$logScore
+    e <- splitsOver(difference, testToTrain, at)
+    e <- sameInAll(e, difference, at)
     data.frame(
       scoreRow(name, e, nrow(x)),
       own = mean(x$logScore),
@@ -107,7 +109,7 @@ compareSources <- function(d, at) {
     if (length(x) < 2L) {
       f <- function(x, at) c(estimate = x, error = NA, lo = NA, hi = NA)
     }
-    scoreRow(name, f(x, at), length(x))
+    scoreRow(name, sameInAll(f(x, at), x, at), length(x))
   })
   do.call(rbind, rows)
 }
