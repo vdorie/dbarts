@@ -917,7 +917,9 @@ A landing of its own (E2) on S4, and before S7b and S7f. On main 2026-12-23 (6e4
 
 ### S13. One way to run threads, then the cutoffs
 
-A landing of its own (E3) on S4: dec-B765's option (a), then dec-A624's first call.
+A landing of its own (E3) on S4: dec-B765's option (a), then dec-A624's first call. Run, grow-from-root and predict
+already share one worker loop, [`runWorkers`](../../src/bartcore/sampler.hpp); the C thread manager that splits test
+rows and the cutoffs remain.
 
 - **States once:** how a set of workers runs and how the first error returns: `runOnWorkers(n, body)`, at the three sites
   that start threads (run, grow-from-root, predict); and a persistent C++ pool the chain owns, for the routing of test
