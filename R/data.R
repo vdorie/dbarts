@@ -3183,17 +3183,23 @@ evaluableTerms <- function(terms, parent = baseenv()) {
 ## The columns new rows need for the variables of a terms record, or for those
 ## at `positions` (storeTerms).
 columnsRead <- function(terms, positions = NULL) {
+  columns <- columnsByVariable(terms)
+  if (!is.null(positions)) {
+    columns <- columns[positions]
+  }
+  unique(unlist(columns, use.names = FALSE))
+}
+
+## The same as a list, an element for each of the variables. It works out the
+## names of them all, so it is not for a call at each one.
+columnsByVariable <- function(terms) {
   needs <- attr(terms, "needs")
-  columns <- if (is.null(needs)) {
+  if (is.null(needs)) {
     lapply(as.list(attr(terms, "predvars"))[-1L], expressionDataNames)
   } else {
     # which has a variable that `terms` has no more (dropOffsetTerms)
     needs$columns[modelFrameNames(terms)]
   }
-  if (!is.null(positions)) {
-    columns <- columns[positions]
-  }
-  unique(unlist(columns, use.names = FALSE))
 }
 
 ## Stops where `data`, new rows, lack a variable of a terms record that the fit
@@ -3268,8 +3274,8 @@ termNames <- function(terms) {
   labels <- attr(terms, "term.labels")
   single <- which(attr(terms, "order") == 1L)
   if (length(single) > 0L) {
-    factors <- attr(terms, "factors")
-    variables <- vapply(single, function(j) which(factors[, j] > 0L)[1L], 0L)
+    # the label of such a term is its variable as the rows of "factors" have it
+    variables <- match(labels[single], rownames(attr(terms, "factors")))
     labels[single] <- modelFrameNames(terms)[variables]
   }
   labels

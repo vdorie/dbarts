@@ -544,10 +544,11 @@ atPieces <- function(data, forests, trials.response) {
     names <- modelFrameNames(terms)
     kinds <- rep("predictor", length(names))
     kinds[attr(terms, "offset")] <- "offset"
+    reads <- columnsByVariable(terms)
     pieces <- lapply(seq_along(names), function(i) {
       list(
         text = names[i],
-        reads = setdiff(columnsRead(terms, i), attr(terms, "needs")$held),
+        reads = setdiff(reads[[i]], attr(terms, "needs")$held),
         kind = kinds[i]
       )
     })
