@@ -196,6 +196,22 @@ expect_error(
 curve <- function(fit, ...) {
   pdbart(fit, xind = "z", levs = list(c(0, 1)), pl = FALSE, ...)$fd
 }
+# what is made of all the data's rows, before 'subset' cuts them, is not changed
+fit <- fitTo(
+  y ~ log(x) + I(v - mean(v)) + z,
+  subset = quote(x > 0.5),
+  offset = quote(o - mean(o)),
+  weights = quote(w / mean(w)),
+  data = quote(d)
+)
+kept <- sum(d$x > 0.5)
+expect_true(kept < n)
+expect_identical(dim(predict(fit, at(x = 2 * x))), c(5L, kept, 1L))
+expect_silent(curve(fit))
+d$v[1L] <- d$v[1L] + 1
+expect_error(predict(fit, at(x = 2 * x)), changed)
+expect_error(curve(fit), changed)
+d <- original
 fit <- fitTo(y ~ log(x) + z, data = quote(d))
 before <- curve(fit)
 d$x <- d$x * 100

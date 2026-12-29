@@ -1064,20 +1064,30 @@ storedPartRows <- function(part, fit, source, env, all) {
   if (is.data.frame(source) && (length(index) != n || anyNA(index))) {
     return(list(why = "changed", differs = "they lack some of its rows"))
   }
-  column <- function(name, kept = NULL) {
-    if (name %in% names(kept)) {
-      return(atKeptRows(kept[[name]], data, n))
-    }
-    if (is.data.frame(source)) {
-      value <- if (name %in% names(source)) source[[name]]
-      return(if (!is.null(value)) stackColumn(value, index))
-    }
+  # a variable at every row of the data, and such a value at the fit's rows
+  whole <- function(name) {
     value <- if (is.list(source)) {
       .subset2(source, name)
     } else {
       get0(name, envir = if (is.null(source)) env else source)
     }
-    if (!is.null(value) && !is.function(value)) atKeptRows(value, data, n)
+    if (!is.function(value)) value
+  }
+  take <- function(value) {
+    if (is.null(value)) {
+      NULL
+    } else if (!is.null(index) && NROW(value) == nrow(source)) {
+      stackColumn(value, index)
+    } else {
+      atKeptRows(value, data, n)
+    }
+  }
+  column <- function(name, kept = NULL) {
+    if (name %in% names(kept)) {
+      atKeptRows(kept[[name]], data, n)
+    } else {
+      take(whole(name))
+    }
   }
   rows <- data.frame(row.names = if (length(names) == n) names else seq_len(n))
   # the variables 'read' that the rows lack put in, or what has none
@@ -1096,6 +1106,32 @@ storedPartRows <- function(part, fit, source, env, all) {
   }
   differs <- function(what) {
     list(why = "changed", differs = paste0("they give ", what, " other values"))
+  }
+  # The names in 'held' of what 'make', a function of rows, does not give again.
+  # A fit makes it of all the data, before 'subset' and na.action leave rows
+  # out, and that is tried where the rows alone give something else, as they do
+  # for x - mean(x).
+  changed <- function(held, make, rows) {
+    differ <- function(given) {
+      given <- tryCatch(given, error = function(e) NULL)
+      same <- vapply(
+        names(held),
+        function(name) {
+          !is.null(given[[name]]) && sameStored(given[[name]], held[[name]])
+        },
+        NA
+      )
+      names(held)[!same]
+    }
+    names <- differ(make(rows))
+    if (length(names) > 0L) {
+      held <- held[names]
+      names <- differ({
+        columns <- lapply(setNames(nm = names(rows)), whole)
+        lapply(make(as.data.frame(columns, optional = TRUE))[names], take)
+      })
+    }
+    names
   }
 
   terms <- predictorAttr(data, "terms")
@@ -1124,12 +1160,12 @@ storedPartRows <- function(part, fit, source, env, all) {
   if (is.character(rows)) {
     return(if (is.null(source)) list(why = "gone") else lacks(rows))
   }
-  again <- tryCatch(computeTermVariables(rows, terms), error = function(e) NULL)
   offsets <- modelFrameNames(terms)[attr(terms, "offset")]
-  for (name in setdiff(modelFrameNames(terms), offsets)) {
-    if (name %in% names(held) && !sameStored(again[[name]], held[[name]])) {
-      return(differs(paste0("'", name, "'")))
-    }
+  names <- setdiff(intersect(modelFrameNames(terms), names(held)), offsets)
+  ofTerms <- function(rows) computeTermVariables(rows, terms)
+  other <- changed(unclass(held)[names], ofTerms, rows)
+  if (length(other) > 0L) {
+    return(differs(paste0("'", other[1L], "'")))
   }
   # the terms leave out the sparse columns, which a data frame alone can hold
   sparse <- if (is.data.frame(source)) sparsePredictorNames(data)
@@ -1178,25 +1214,19 @@ storedPartRows <- function(part, fit, source, env, all) {
     if (!is.null(first)) {
       basis <- cutBasisRows(basis, first)
     }
-    again <- tryCatch(basisAsStored(term, rows, k, basis), error = identity)
-    if (inherits(again, "error") || !sameStored(again, basis)) {
+    ofBasis <- function(rows) list(basis = basisAsStored(term, rows, k, basis))
+    if (length(changed(list(basis = basis), ofBasis, rows)) > 0L) {
       return(differs(paste0("the basis ", term$label)))
     }
   }
 
-  # an argument's value at the rows, NULL where the data have not all it reads
-  argumentAt <- function(argument) {
+  # the rows with what an argument reads, NULL where the data have not all of it
+  rowsFor <- function(argument) {
     reads <- c(names(argument$training), argument$needs$columns[[1L]])
     if (all) {
       rows <- add(rows, reads, argument$training)
     }
-    if (is.character(rows) || !all(reads %in% names(rows))) {
-      return(NULL)
-    }
-    tryCatch(
-      evaluateArgument(argument, rows, training = TRUE),
-      error = function(e) NULL
-    )
+    if (is.data.frame(rows) && all(reads %in% names(rows))) rows
   }
   # one for each of the rows of what the fit has of all of its own
   atRows <- function(value) {
@@ -1208,15 +1238,24 @@ storedPartRows <- function(part, fit, source, env, all) {
   isCategory <- !is.null(dataCategoryOffset(data))
   argument <- if (!isCategory) dataWritten(data, "offset")
   if (!is.null(argument) || length(offsets) > 0L) {
-    share <- if (is.null(argument)) 0 else argumentAt(argument)
+    withReads <- if (is.null(argument)) rows else rowsFor(argument)
     total <- part[["offset"]]
     total <- atRows(if (is.null(total)) dataOffset(data) else total)
-    if (!is.null(share) && !is.null(total) && !isCategory) {
-      ofTerms <- formulaTermOffset(dataPredictors(data), rows, "rows")
-      share <- as.double(share) + (if (is.null(ofTerms)) 0 else ofTerms)
-      if (!sameStored(rep_len(share, n), total)) {
-        return(differs("the offset"))
+    ofOffset <- function(rows) {
+      share <- if (!is.null(argument)) {
+        evaluateArgument(argument, rows, training = TRUE)
       }
+      ofTerms <- formulaTermOffset(dataPredictors(data), rows, "rows")
+      total <- addOffsetShares(share, ofTerms, "offset", "rows")
+      list(offset = rep_len(as.double(total), nrow(rows)))
+    }
+    if (
+      !is.null(withReads) &&
+        !is.null(total) &&
+        !isCategory &&
+        length(changed(list(offset = total), ofOffset, withReads)) > 0L
+    ) {
+      return(differs("the offset"))
     }
   }
   if (!all) {
@@ -1226,9 +1265,17 @@ storedPartRows <- function(part, fit, source, env, all) {
   if (is.null(argument)) {
     argument <- fit[["weights.argument"]]
   }
-  weights <- if (!is.null(argument)) argumentAt(argument)
+  withReads <- if (!is.null(argument)) rowsFor(argument)
   total <- atRows(fitRowWeights(fit))
-  if (!is.null(weights) && !is.null(total) && !sameStored(weights, total)) {
+  ofWeights <- function(rows) {
+    value <- evaluateArgument(argument, rows, training = TRUE)
+    list(weights = rep_len(as.double(value), nrow(rows)))
+  }
+  if (
+    !is.null(withReads) &&
+      !is.null(total) &&
+      length(changed(list(weights = total), ofWeights, withReads)) > 0L
+  ) {
     return(differs("the weights"))
   }
   response <- fit[["trials.response"]]
