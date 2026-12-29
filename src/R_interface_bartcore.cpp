@@ -7155,8 +7155,7 @@ SEXP bartcore_keptDraws(SEXP ptrExpr) {
   SET_VECTOR_ELT(dimNamesExpr, 0, namesExpr);
   const std::pair<const char*, size_t> rows[] = {
     {"sigma", 1}, {"resid.df", 1}, {"shape", 1},
-    {"thresholds", kept.numThresholds()}, {"glue", kept.numAmplitudes()},
-    {"replaced", kept.numForests()}};
+    {"thresholds", kept.numThresholds()}, {"glue", kept.numAmplitudes()}};
   R_xlen_t row = 0;
   for (const auto& [name, count] : rows)
     for (size_t i = 0; i < count; ++i)
@@ -7190,19 +7189,6 @@ SEXP bartcore_setKeptDraws(SEXP ptrExpr, SEXP drawsExpr) {
     else
       std::fill_n(values, size, R_NaN);
   }
-  return R_NilValue;
-}
-
-// Tells the sampler which forests now multiply another basis than their
-// model's own, 1 for each that does and 0 for each other, which its draws from
-// here on are kept with (bartcore_keptDraws).
-SEXP bartcore_markReplacedBases(SEXP ptrExpr, SEXP replacedExpr) {
-  BartcoreHolder& holder(holderFromExpression(ptrExpr));
-  if (TYPEOF(replacedExpr) != REALSXP)
-    Rf_error("internal error: the replaced bases are not doubles");
-  const double* replaced = REAL(replacedExpr);
-  holder.keptDraws.markBases(
-    std::vector<double>(replaced, replaced + Rf_xlength(replacedExpr)));
   return R_NilValue;
 }
 

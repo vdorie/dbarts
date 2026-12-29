@@ -386,7 +386,7 @@ valueFit <- fitFromPredictBlend(list(
 ))
 expect_error(
   predict(valueFit, xNew, type = "bart"),
-  pattern = "carries a basis, so the blend needs its 2 columns"
+  pattern = "carries a basis, so its 2 columns at"
 )
 # 'bases' does not reach the pre-basis arm
 expect_error(
@@ -657,7 +657,7 @@ expect_identical(
 # not a request to keep the fit's own
 expect_error(
   predict(fit, bases = list(NULL, NULL)),
-  pattern = "forest \"factor(z)\" carries a basis, so the blend needs its 2 columns at the training rows",
+  pattern = "forest \"factor(z)\" carries a basis, so its 2 columns at the training rows are needed",
   fixed = TRUE
 )
 # and the message names the way to keep the fit's own bases and change the
@@ -666,9 +666,11 @@ nullHint <- function(index, refused, width, label = refused) {
   paste0(
     "forest ",
     label,
-    " carries a basis, so the blend needs its ",
+    " carries a basis, so its ",
     if (width == 1L) "1 column" else paste(width, "columns"),
-    " at the training rows, and NULL does not stand for the fit's own: start ",
+    " at the training rows ",
+    if (width == 1L) "is" else "are",
+    " needed, and NULL does not stand for the fit's own: start ",
     "from them, b <- fit$bases; b[[",
     index,
     "]] <- <the new values of forest ",

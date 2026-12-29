@@ -1555,21 +1555,26 @@ cutBasisFrame <- function(frame, rows) {
 ## factor's, which levels have a row and whether a value is missing are all
 ## decided on the rows kept, at either door, while what scale() and poly()
 ## compute comes from every row, as in lm(). Returns list(basis = ,
-## record = ), the record being what builds the same columns at new rows: R's
-## terms with their environment, the levels of the frame's factors, the levels
-## kept, the basis's text, the `values` the fit read of what else it names,
-## constants, tables and functions of the user's, and, where it reads variables
-## outside the data, their values at the training rows.
+## record = ) (basisRecord).
 buildCodeBasis <- function(read, rows = NULL, allowEmptyColumns = FALSE) {
   frame <- read$frame
-  terms <- attr(frame, "terms")
-  kept <- if (is.null(rows)) frame else cutBasisFrame(frame, rows)
   built <- basisColumns(
-    terms,
-    kept,
+    attr(frame, "terms"),
+    if (is.null(rows)) frame else cutBasisFrame(frame, rows),
     read$label,
     allowEmptyColumns = allowEmptyColumns
   )
+  list(basis = built$basis, record = basisRecord(read, built$levels))
+}
+
+## What builds the columns of a basis written as code at new rows, `read` its
+## reading (readForestBasis): R's terms with their environment, the `levels` it
+## has columns for, NULL for a numeric one, the basis's text, the `values` the
+## fit read of what else it names, constants, tables and functions of the
+## user's, and, where it reads variables outside the data, their values at the
+## training rows.
+basisRecord <- function(read, levels) {
+  terms <- attr(read$frame, "terms")
   # code that names no column was evaluated once, where it was written, and is
   # not again before its record is asked what other rows need (basisTerms). That
   # is told by the variables as they were, a table as long as the data among them
@@ -1583,7 +1588,7 @@ buildCodeBasis <- function(read, rows = NULL, allowEmptyColumns = FALSE) {
     }
     named <- named[vapply(named, exists, NA, envir = place)]
     values <- mget(named, envir = place, inherits = TRUE)
-    perRow <- vapply(values, function(x) NROW(x) == nrow(frame), NA)
+    perRow <- vapply(values, function(x) NROW(x) == nrow(read$frame), NA)
     environment(terms) <- list2env(values[perRow], parent = place)
     stored <- structure(terms, training = values[perRow])
     own <- functionsOfUser(code, place)
@@ -1594,18 +1599,15 @@ buildCodeBasis <- function(read, rows = NULL, allowEmptyColumns = FALSE) {
     attr(stored, "needs")$values <- list()
   }
   training <- attr(stored, "training")
-  list(
-    basis = built$basis,
-    record = c(
-      list(
-        terms = structure(stored, training = NULL),
-        levels = built$levels,
-        label = read$label,
-        # as a list, so that the records of equal fits are identical()
-        values = values
-      ),
-      if (!is.null(training)) list(training = training)
-    )
+  c(
+    list(
+      terms = structure(stored, training = NULL),
+      levels = levels,
+      label = read$label,
+      # as a list, so that the records of equal fits are identical()
+      values = values
+    ),
+    if (!is.null(training)) list(training = training)
   )
 }
 
@@ -1883,14 +1885,17 @@ objectBasisSource <- function(object, forests) {
       identical(object@frame.source, "environment"),
     subset = rowsBySubset(object, total)
   )
-  # beside an object built from a formula with no data, a name is read where
-  # forest() was called, as beside that formula
-  if (
-    !is.null(object@frame.columns) || is.null(predictorAttr(object, "terms"))
-  ) {
+  if (isBuiltFromData(object)) {
     source$held <- heldDataColumns(object, declaredBasisNames(forests))
   }
   source
+}
+
+## Whether a data object was built from data that the user gave, a frame or a
+## matrix. One built from a formula alone took its variables from where that was
+## written, and a name in a basis beside it is read there too.
+isBuiltFromData <- function(object) {
+  !is.null(object@frame.columns) || is.null(predictorAttr(object, "terms"))
 }
 
 ## Whether 'subset', rather than the na.action alone, dropped rows of the
@@ -2378,95 +2383,116 @@ installFitBases <- function(data, built) {
   data
 }
 
-## Records on a forest whose basis was written as code that $setForestBasis put
-## other values in the place of `before`, those it held (heldBasis): the values
-## the code gave are kept as the record's "own" until they are put back. The code
-## says nothing of a basis that replaced its own (refuseReplacedBasis).
-recordReplacedBasis <- function(sampler, index, before) {
+## Whether a forest's basis is one of values, with no code to say what it was
+## made of.
+hasBasisOfValues <- function(data, forests) {
+  columns <- data@layout$bases$columns
+  isWritten <- vapply(
+    forests,
+    function(forest) !is.null(forest@basis.term$terms),
+    NA
+  )
+  any(!is.na(columns) & !isWritten[seq_along(columns)])
+}
+
+## A forest's record of its basis once $setForestBasis has given it another:
+## 'term' that of the code now in force (basisRecord), NULL where values were
+## given, with the text of the basis the forest was created with as 'created'.
+basisTermInForce <- function(term, before) {
+  created <- basisAsCreated(before)
+  if (is.null(term) && is.null(created)) {
+    return(NULL)
+  }
+  c(term, list(created = created))
+}
+
+## The text of the basis a forest was created with, of its record 'term'; NULL
+## for one with none or given as values.
+basisAsCreated <- function(term) {
+  if ("created" %in% names(term)) term$created else term$label
+}
+
+## Stops where new rows are asked of the saved draws of a sampler that had the
+## basis of a forest changed while it kept draws: which draw had which basis is
+## not kept. 'instead' is the call that asks the current trees.
+refuseChangedBasis <- function(sampler, instead) {
   fields <- samplerFields(sampler)
-  model <- fields$modelHeld
-  term <- model@forests[[index]]@basis.term
-  if (is.null(term)) {
+  changed <- fields$basisChanged
+  if (length(changed) == 0L) {
     return(invisible(NULL))
   }
-  own <- if (is.null(term$own)) before else term$own
-  if (identical(own, heldBasis(heldData(sampler), index))) {
-    own <- NULL
-  }
-  if (!identical(own, term$own)) {
-    model@forests[[index]]@basis.term$own <- own
-    markReplacedBases(model, samplerPointer(sampler))
-    fields$modelHeld <- model
-  }
-  invisible(NULL)
-}
-
-## Has the engine keep, with its draws from here on, which forests multiply
-## another basis than their own (keptDraws). An engine just created has none.
-markReplacedBases <- function(model, ptr) {
-  replaced <- vapply(model@forests, isBasisReplaced, NA)
-  .Call(C_dbarts_bartcore_markReplacedBases, ptr, as.double(replaced))
-  invisible(NULL)
-}
-
-isBasisReplaced <- function(record) !is.null(record@basis.term$own)
-
-## Refuses to work out the bases of a fit's sampler at other rows while one is
-## not what its code gave (recordReplacedBasis), or once it is again and draws
-## made with other values are among those the sampler keeps. `where` names the
-## rows and `instead` says what to do.
-refuseReplacedBasis <- function(sampler, where, instead) {
-  records <- sampler$model@forests
-  labels <- vapply(records, methods::slot, "", "label")
-  basesOf <- function(forests) {
-    paste(
-      if (length(forests) == 1L) "the basis of" else "the bases of",
-      paste(vapply(forests, forestName, "", labels), collapse = " and ")
-    )
-  }
-  replaced <- which(vapply(records, isBasisReplaced, NA))
-  if (length(replaced) == 0L) {
-    # put back, but not before draws were made with other values
-    kept <- keptDraws(sampler)
-    drawn <- kept[rownames(kept) == "replaced", 1L, , drop = FALSE]
-    # a sampler that keeps no draws has none to ask of
-    if (any(drawn > 0, na.rm = TRUE)) {
-      drawn <- which(rowSums(drawn, na.rm = TRUE) > 0)
-      stop(
-        "some of the draws that the fit's sampler keeps were made with other ",
-        "values of ",
-        basesOf(drawn),
-        ", from $setForestBasis: run the sampler again for as many draws as ",
-        "it keeps, with $run(0, ",
-        sampler$control@n.samples,
-        "), or fit again",
-        call. = FALSE
-      )
-    }
-    return(invisible(NULL))
-  }
-  isOne <- length(replaced) == 1L
+  labels <- vapply(fields$modelHeld@forests, methods::slot, "", "label")
+  isOne <- length(changed) == 1L
   stop(
-    basesOf(replaced),
+    if (isOne) "the basis of " else "the bases of ",
+    paste(vapply(sort(changed), forestName, "", labels), collapse = " and "),
     if (isOne) " was" else " were",
-    " replaced with $setForestBasis, and ",
-    if (isOne) "its" else "their",
-    " values at ",
-    where,
-    " are not known: ",
+    " changed with $setForestBasis while the sampler kept draws, so its saved ",
+    "draws cannot predict at new rows; for the current trees use ",
     instead,
     call. = FALSE
   )
 }
 
-## The basis $setForestBasis is given, as the value conformBasis holds to
-## the kind its forest was created with, over the sampler's `numRows`
-## observations. A one-sided formula is read as the basis of a forest() is,
-## with no data, so its names are found where it was written, and gives what
-## a value would: the factor, character vector or logical vector of its model
-## frame, or its numeric columns, named as code's are, a column of all zeros
-## among them (dec-B346). Anything else is a value, returned as it is.
-replacementForestBasis <- function(basis, numRows) {
+## The columns of a sampler's data that code given to it reads, 'names' the
+## variables that it may name: the predictors and the variables kept beside them
+## (withReadValues). NULL for none of them, and where the data were made from a
+## formula with no 'data': its variables are all read where the code was written.
+samplerBasisColumns <- function(sampler, names) {
+  data <- heldData(sampler)
+  if (!isBuiltFromData(data)) {
+    return(NULL)
+  }
+  columns <- recordedSlot(data, "read.values")
+  columns <- columns[names(columns) %in% names]
+  names <- setdiff(names, names(columns))
+  isMatrix <- identical(data@layout$kind, "matrix")
+  predictors <- if (isMatrix) {
+    colnames(predictorShape(data))
+  } else if (is.null(predictorAttr(data, "terms"))) {
+    predictorDataNames(predictorShape(data))
+  } else {
+    plainPredictors(data)
+  }
+  names <- intersect(names, predictors)
+  if (length(names) > 0L) {
+    frame <- decodeHeldFrame(currentData(sampler), as.given = TRUE)
+    columns <- c(
+      columns,
+      if (isMatrix) namedBlockColumns(frame$x, names) else unclass(frame)[names]
+    )
+  }
+  if (length(columns) > 0L) lapply(columns, denseColumn)
+}
+
+## The variables that a basis's code may name, through the formula or the string
+## that a name of it stands for in 'env'.
+namesInBasis <- function(expr, env, depth = BASIS_HELD_DEPTH) {
+  names <- basisVariables(expr)
+  if (depth == 0L) {
+    return(names)
+  }
+  held <- lapply(names, function(name) {
+    value <- get0(name, envir = env)
+    if (inherits(value, "formula")) {
+      place <- environment(value)
+      namesInBasis(value, if (is.null(place)) env else place, depth - 1L)
+    } else {
+      singleBasisString(value)
+    }
+  })
+  unique(c(names, unlist(held)))
+}
+
+## The basis $setForestBasis is given: 'value', which conformBasis holds to the
+## kind its forest was created with, over the sampler's `numRows` observations,
+## and 'term', the record of its code (basisRecord), with `levels` those the
+## forest was created with. A one-sided formula is read as the basis of a
+## forest() is, in the sampler's data and then where it was written, and gives
+## what a value would: the factor, character vector or logical vector of its
+## model frame, or its numeric columns, named as code's are, a column of all
+## zeros among them (dec-B346). Anything else is a value and has no term.
+replacementForestBasis <- function(basis, numRows, sampler, levels) {
   named <- singleBasisString(basis)
   if (!is.null(named)) {
     stop(
@@ -2480,11 +2506,12 @@ replacementForestBasis <- function(basis, numRows) {
   }
   if (!inherits(basis, "formula")) {
     refuseSingleBasisValue(basis)
-    return(basis)
+    return(list(value = basis, term = NULL))
   }
+  code <- basisCode(basis, environment(basis))
   read <- readForestBasis(
-    basisCode(basis, environment(basis)),
-    NULL,
+    code,
+    samplerBasisColumns(sampler, namesInBasis(code$expr, code$env)),
     numRows,
     place = "where the formula was made"
   )
@@ -2493,7 +2520,8 @@ replacementForestBasis <- function(basis, numRows) {
   }
   frame <- read$frame
   if (length(frame) == 1L && !is.null(basisClass(frame[[1L]])$factor)) {
-    return(frame[[1L]])
+    return(list(value = frame[[1L]], term = basisRecord(read, levels)))
   }
-  buildCodeBasis(read, allowEmptyColumns = TRUE)$basis
+  built <- buildCodeBasis(read, allowEmptyColumns = TRUE)
+  list(value = built$basis, term = built$record)
 }

@@ -97,16 +97,18 @@ bcSampler$setForestBasis(2L, ~ factor(z))
 # out-of-range forest index errors
 expect_error(bcSampler$getForestFits(3L), "out of range")
 
-# the single-forest test-fit and prediction surface is undefined here (no
-# combined fit at other rows): setTestPredictor and predict are refused,
-# pointing at the per-forest channels
+# test rows are refused, and new rows need the basis there
 expect_error(
   bcSampler$setTestPredictor(x[1:5, , drop = FALSE]),
   "has no combined fit at rows other than its own"
 )
 expect_error(
   bcSampler$predict(x[1:5, , drop = FALSE]),
-  "has no combined fit at rows other than its own"
+  "'x.test' is missing variable 'z', required by forest 2's basis"
+)
+expect_equal(
+  bcSampler$predict(x[1:5, , drop = FALSE], bases = factor(z)[1:5]),
+  bcSampler$predict(x, bases = factor(z))[1:5]
 )
 
 # state round-trip: store, restore into a fresh BCF sampler, continue

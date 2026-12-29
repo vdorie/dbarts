@@ -18,10 +18,8 @@ namespace bartcore_bridge {
 /// The values of each draw whose trees a sampler keeps, one array of numValues()
 /// a chain and the chains one after another, in the slot that holds the draw's
 /// trees. In order: sigma, the residual degrees of freedom and the shape; the
-/// thresholds; the forests' amplitudes; and, of a model with amplitudes, 1 for
-/// each forest that then multiplied another basis than its model's own and 0
-/// for each other. Sigma is 1 where the family fixes it; another value the model
-/// does not have, or one not known, is NaN.
+/// thresholds; and the forests' amplitudes. Sigma is 1 where the family fixes
+/// it; another value the model does not have, or one not known, is NaN.
 /// Slots move with the engine's, so a run that stops, a store that starts over
 /// and one that wraps need nothing here: a slot is read only while the engine
 /// counts its draw as kept (SamplerBase::savedSlotForDraw).
@@ -31,21 +29,13 @@ public:
 
   std::size_t numThresholds() const { return numThresholds_; }
   std::size_t numAmplitudes() const { return numAmplitudes_; }
-  /// The forests of a model with amplitudes, 0 for every other.
-  std::size_t numForests() const { return numForests_; }
   std::size_t numValues() const {
-    return numScalars + numThresholds_ + numAmplitudes_ + numForests_;
+    return numScalars + numThresholds_ + numAmplitudes_;
   }
 
   /// Every chain's values of the draw in \p slot.
   double* draw(std::size_t slot) {
     return values_.data() + slot * numChains_ * numValues();
-  }
-
-  /// Marks the forests whose basis is now another than the model's own, for
-  /// the draws made from here on. None are marked until this is called.
-  void markBases(std::vector<double> replaced) {
-    replaced_ = std::move(replaced);
   }
 
   /// Sizes the store for a sampler of \p shape, forgetting what it held where
@@ -57,16 +47,13 @@ public:
     sized.numChains_ = shape.numChains;
     sized.numThresholds_ = shape.numOrdinalThresholds;
     sized.numAmplitudes_ = shape.numAmplitudes;
-    sized.numForests_ = shape.numAmplitudes > 0 ? shape.numForests : 0;
     if (capacity_ == sized.capacity_ && numChains_ == sized.numChains_ &&
         numThresholds_ == sized.numThresholds_ &&
-        numAmplitudes_ == sized.numAmplitudes_ &&
-        numForests_ == sized.numForests_)
+        numAmplitudes_ == sized.numAmplitudes_)
       return;
     sized.values_.assign(
       sized.capacity_ * sized.numChains_ * sized.numValues(),
       std::numeric_limits<double>::quiet_NaN());
-    sized.replaced_ = std::move(replaced_);
     *this = std::move(sized);
   }
 
@@ -109,14 +96,11 @@ private:
       std::copy_n(info.ordinalThresholds, numThresholds_, values);
     values += numThresholds_;
     if (info.glue != nullptr) std::copy_n(info.glue, numAmplitudes_, values);
-    values += numAmplitudes_;
-    for (std::size_t f = 0; f < numForests_; ++f)
-      values[f] = f < replaced_.size() ? replaced_[f] : 0.0;
   }
 
   std::size_t capacity_ = 0, numChains_ = 0, numThresholds_ = 0,
-              numAmplitudes_ = 0, numForests_ = 0;
-  std::vector<double> values_, replaced_;
+              numAmplitudes_ = 0;
+  std::vector<double> values_;
   // the run in flight
   std::size_t firstSlot_ = 0;
   bartcore::DrawHook observer_;

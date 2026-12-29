@@ -1221,8 +1221,6 @@ const std::map<std::string, std::pair<Entry, const char*>>& entryTable() {
     {"dbarts_bartcore_keptDraws", {E::reads, ""}},
     {"dbarts_bartcore_setKeptDraws",
      {E::reads, "the bridge's record of the kept draws, not the sampler"}},
-    {"dbarts_bartcore_markReplacedBases",
-     {E::reads, "the bridge's record of the kept draws, not the sampler"}},
     {"dbarts_bartcore_clearFlatSets",
      {E::reads, "the bridge's record of the C API's sets, not the sampler"}},
     {"dbarts_bartcore_clearFlatSigma",

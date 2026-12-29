@@ -34,11 +34,12 @@ bc$run(20L, 0L)
 expect_error(bc$setData(host$data), "carries forest amplitudes")
 expect_error(bc$setModel(host$model), "cannot change the number of forests")
 
-# --- refuses: the test surface is undefined off the sampler's own rows
+# --- a basis made of a variable of the caller's has no values at new rows
 expect_error(
   bc$predict(x[1:5, , drop = FALSE]),
-  "has no combined fit at rows other than its own"
+  "'x.test' is missing variable 'z', required by forest 2's basis"
 )
+# --- refuses: test rows in the sampler
 expect_error(
   bc$setTestPredictor(x[1:5, , drop = FALSE]),
   "has no combined fit at rows other than its own"

@@ -1375,8 +1375,15 @@ atRowArguments <- function(arguments, base, settings, env) {
     if (type == "ppd" && is.null(arguments$weights)) {
       rows[c("weights", "trials")] <- atFitWeights(object, base, settings)
     }
-    if (fitIsCoupled(object) && type != "forest" && is.null(arguments$bases)) {
-      arguments$bases <- atFitBases(object, base, settings, rows$rows)
+    if (fitIsCoupled(object) && type != "forest") {
+      refuseChangedBasis(object$fit, currentTreesCall)
+      arguments$bases <- atForestBases(
+        fitForests(object),
+        base,
+        settings,
+        rows$rows,
+        arguments$bases
+      )
     }
   }
   if (inherits(object, "rbart") && is.null(arguments$group.by)) {
@@ -1549,27 +1556,61 @@ fitRowWeights <- function(object) {
   }
 }
 
-## The bases of a several-forest fit at the stacked rows: each forest's own at
-## the base rows, or, where it reads a variable set, made again.
-atFitBases <- function(object, base, settings, rows) {
-  stored <- fitForestBases(object)
-  refuseReplacedBasis(
-    object$fit,
-    "the settings of at()",
-    paste("give them through", basesArgument(length(stored)))
-  )
+## The bases of 'forests' (fitForests) at the stacked rows: those of 'given', and
+## of each other forest its own at the base rows, or, where it reads a variable
+## set, made again. 'asCreated' says that every basis is the one its forest was
+## created with, which was written as code if it reads a variable of the rows.
+atForestBases <- function(
+  forests,
+  base,
+  settings,
+  rows,
+  given = NULL,
+  asCreated = TRUE
+) {
+  given <- placeBases(given, forests)
   index <- atStackIndex(base, settings)
-  forests <- object$fit$model@forests
-  lapply(seq_along(stored), function(k) {
+  lapply(seq_along(given), function(k) {
+    stored <- forests$stored[[k]]
+    if (!is.null(given[[k]]) || is.null(stored)) {
+      return(given[[k]])
+    }
+    term <- forests$terms[[k]]
     if (isTouched(base, settings, paste0("(basis ", k, ")"))) {
-      return(basisAsStored(forests[[k]]@basis.term, rows, k, stored[[k]]))
+      rows <- withTermValues(rows, term, settings, index)
+      return(basisAsStored(term, rows, k, stored))
     }
-    basis <- stored[[k]]
+    if (!asCreated && is.null(term$terms)) {
+      stop(
+        "the basis of ",
+        forestName(k, forests$labels),
+        " was given as values, so nothing says what at() changes in it; give ",
+        "it at these rows with 'bases', one value for each training row or one ",
+        "for each row and setting",
+        call. = FALSE
+      )
+    }
     if (!is.null(base$rows)) {
-      basis <- cutBasisRows(basis, base$rows)
+      stored <- cutBasisRows(stored, base$rows)
     }
-    cutBasisRows(basis, index)
+    cutBasisRows(stored, index)
   })
+}
+
+## The stacked rows with the values that a basis given to a live sampler read of
+## variables outside its data, which can have been others under the same names
+## when the sampler was made.
+withTermValues <- function(rows, term, settings, index) {
+  values <- term$training
+  values <- values[!names(values) %in% names(settings$slots)]
+  values <- values[vapply(values, NROW, 0L) == max(index)]
+  if (length(values) > 0L) {
+    if (!is.data.frame(rows)) {
+      rows <- readColumns(rows, colnames(rows))
+    }
+    rows[names(values)] <- lapply(values, stackColumn, index)
+  }
+  rows
 }
 
 ## A forest's basis made at other rows, in the form of 'stored', the fit's.

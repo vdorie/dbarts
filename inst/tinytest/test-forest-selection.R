@@ -653,16 +653,15 @@ expect_identical(
   predict(fitted, newRows, bases = mixedOrder, n.threads = 1L),
   plain
 )
-# a forest no entry names is left as it is: with newdata it needs its basis
-expect_error(
+# a forest no entry names has its own basis, worked out at the rows
+expect_identical(
   predict(
     fitted,
     newRows,
-    bases = list(`scale(age)` = newRows$age),
+    bases = list(`scale(age)` = exchanged[["scale(age)"]]),
     n.threads = 1L
   ),
-  "forest \"dose\" carries a basis",
-  fixed = TRUE
+  plain
 )
 unknown <- atRows
 names(unknown) <- c("dose", "age", "other")

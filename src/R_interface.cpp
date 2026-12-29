@@ -429,8 +429,6 @@ static R_CallMethodDef R_callMethods[] = {
   DEF_FUNC("dbarts_bartcore_flatSigma", bartcore_flatSigma, 1),
   DEF_FUNC("dbarts_bartcore_keptDraws", bartcore_keptDraws, 1),
   DEF_FUNC("dbarts_bartcore_setKeptDraws", bartcore_setKeptDraws, 2),
-  DEF_FUNC("dbarts_bartcore_markReplacedBases",
-           bartcore_markReplacedBases, 2),
   DEF_FUNC("dbarts_bartcore_clearFlatSigma", bartcore_clearFlatSigma, 1),
   DEF_FUNC("dbarts_bartcore_getLatents", bartcore_getLatents, 2),
   DEF_FUNC("dbarts_bartcore_drawLatents", bartcore_drawLatents, 10),

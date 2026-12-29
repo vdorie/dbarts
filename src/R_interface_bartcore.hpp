@@ -97,7 +97,6 @@ SEXP bartcore_clearFlatSets(SEXP ptr);
 SEXP bartcore_flatSigma(SEXP ptr);
 SEXP bartcore_keptDraws(SEXP ptr);
 SEXP bartcore_setKeptDraws(SEXP ptr, SEXP draws);
-SEXP bartcore_markReplacedBases(SEXP ptr, SEXP replaced);
 SEXP bartcore_clearFlatSigma(SEXP ptr);
 SEXP bartcore_getLatents(SEXP ptr, SEXP result);
 SEXP bartcore_drawLatents(SEXP family, SEXP fit, SEXP y, SEXP weights,

@@ -72,15 +72,15 @@ also a column of the data is given as numbers, `$setForestBasis(2, z)`: `~ z` is
 - **Replay.** [`predictColumns`](../../src/bartcore/sampler.hpp) picks saved or current trees by one local,
   `savedTreeCapacity() > 0`.
 - **Bases at new rows** exist in R for a fit: [`replayForestBasis`](../../R/model.R),
-  [`resolveForestBases`](../../R/generics.R), [`atFitBases`](../../R/at.R) and the sum in
+  retired: [`resolveForestBases`](../../R/generics.R), retired: [`atFitBases`](../../R/at.R) and the sum in
   [`predictBlend`](../../R/generics.R). [`buildCodeBasis`](../../R/forestBasis.R) keeps the value of `k` with the term,
   so moving `k` in the workspace moves no prediction [ran, p3].
 - **What the sampler keeps of its data.** The predictors, and in the slot `read.values` the variables that a formula
   read and no predictor column holds ([`withReadValues`](../../R/at.R)): `x2` here. For test rows nothing keeps them.
   A term's own `training` values are the creation's copy of variables from outside the data.
-- **The record that goes.** [`recordReplacedBasis`](../../R/forestBasis.R), `markReplacedBases`, `isBasisReplaced`,
+- **The record that goes.** retired: [`recordReplacedBasis`](../../R/forestBasis.R), `markReplacedBases`, `isBasisReplaced`,
   the forests' flags of [`KeptDraws`](../../src/kept_draws.hpp) and
-  [`bartcore_markReplacedBases`](../../src/R_interface_bartcore.cpp). The sigmas, amplitudes, thresholds and shapes
+  retired: [`bartcore_markReplacedBases`](../../src/R_interface_bartcore.cpp). The sigmas, amplitudes, thresholds and shapes
   that KeptDraws keeps beside the trees stay: `predict()` pairs each draw with its own.
 - **`keepTrainingFits = FALSE`** still leaves `forestFits` on the fit [ran, p5]; dec-B988 has it go.
 

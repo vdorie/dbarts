@@ -690,8 +690,8 @@ movedStructureRefusal <- function(newModel, model) {
           row(paste0(forest, "'blocks'"), own@blocks, given@blocks, FALSE),
           row(
             paste0(forest, "'basis'"),
-            own@basis.term$label,
-            given@basis.term$label
+            basisAsCreated(own@basis.term),
+            basisAsCreated(given@basis.term)
           ),
           row(paste0(forest, "label"), own@label, given@label)
         )

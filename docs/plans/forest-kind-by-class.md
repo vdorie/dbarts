@@ -69,7 +69,7 @@ can be respelled and the respelling proved bit for bit. Serial with any other wo
 [`expandForestBasis`](../../R/model.R), [`basisColumns`](../../R/forestBasis.R),
 [`buildFitBases`](../../R/forestBasis.R), [`replacementForestBasis`](../../R/forestBasis.R),
 [`validateForestBases`](../../R/data.R), [`setForestBasis`](../../R/dbarts.R),
-[`resolveForestBases`](../../R/generics.R), [`extractForest`](../../R/generics.R),
+retired: [`resolveForestBases`](../../R/generics.R), [`extractForest`](../../R/generics.R),
 [`packageBartResults`](../../R/bart.R), [`bartcoreSamplerSetData`](../../R/bartcore.R) or the
 multi-forest block of [`resolveSamplerSpec`](../../R/spec.R). No engine, bridge or header file
 changes. bartCause's edit lands between the two pushes, after the sd unit's own edit to the same files
@@ -222,7 +222,7 @@ handed over as an object, `do.call(forest, list(basis = B))`.
   `basisTerms`, whose entry holds the levels kept. A fit carries `bases` and `basis.terms`
   ([`packageBartResults`](../../R/bart.R), [`replayForestBasis`](../../R/model.R)); its `bases` is the
   data object's list of blocks, read in R by [`predict.bart`](../../R/generics.R),
-  [`extractForest`](../../R/generics.R) and [`resolveForestBases`](../../R/generics.R). A sampler has no
+  [`extractForest`](../../R/generics.R) and retired: [`resolveForestBases`](../../R/generics.R). A sampler has no
   method that returns a forest's basis or its levels. A sampler made again from its own control, model
   and data, a copy and a reload carry the same blocks, also after a swap that left a level or a numeric
   column with no row.
@@ -680,7 +680,7 @@ at `predict`: a name written in a call of `forest()` is code.
       (`storedBasisBlock`) gives the block of an entry back, a factor expanded on its own levels, and
       the three readers of R/generics.R go through it: [`predict.bart`](../../R/generics.R) for the row
       it hands on when no row of `newdata` is left, [`extractForest`](../../R/generics.R) for a
-      forest's contribution, [`resolveForestBases`](../../R/generics.R) for a forest's kind, levels
+      forest's contribution, retired: [`resolveForestBases`](../../R/generics.R) for a forest's kind, levels
       and width. A fit saved before holds blocks and reads as numbers.
     - Tests, the slot: at each of the seven doors for a factor, a character and a logical vector, a
       number and no basis; for a code basis `identical()` to the levels of the control's record; the
@@ -730,7 +730,7 @@ at `predict`: a name written in a call of `forest()` is code.
     missing value's rows are step 1.1's.
 1.4 After creation. One function (`conformBasis`: a value, the forest's kind, its levels, its width,
     its label) returns the block for the engine or refuses by "The rule";
-    [`setForestBasis`](../../R/dbarts.R) and [`resolveForestBases`](../../R/generics.R) both call it,
+    [`setForestBasis`](../../R/dbarts.R) and retired: [`resolveForestBases`](../../R/generics.R) both call it,
     the sampler reading kind and levels from its data object and a fit from its stored entry. In
     `$setForestBasis` nothing is stored before it returns, and the recorded levels are never written.
     A one-sided formula is read first, as today, and what it gives is conformed as a value is: the
@@ -1613,7 +1613,7 @@ held, with the details at the end. What changed, by finding:
 
 What a fit's `bases` changing touches, by search of 37b59ea0: [`packageBartResults`](../../R/bart.R),
 which writes it; [`predict.bart`](../../R/generics.R), [`extractForest`](../../R/generics.R) and
-[`resolveForestBases`](../../R/generics.R), which read it; 21 lines of 8 test files and
+retired: [`resolveForestBases`](../../R/generics.R), which read it; 21 lines of 8 test files and
 [`recombine`](../../inst/common/recombine.R); the Value of man/bartBT.Rd. No benchmark, vignette,
 help example or consumer (bartCause on dbarts-1.0, stan4bart on bartcore) reads one.
 

@@ -1082,8 +1082,8 @@ withTrainingBases <- function(object, bases) {
   yhat <- object$yhat.train
   nObs <- numTrainingRows(object)
   n.chains <- fitNChains(object)
-  given <- resolveForestBases(
-    object,
+  given <- basesAtRows(
+    fitForests(object),
     bases,
     NULL,
     nObs,
@@ -1787,10 +1787,10 @@ predict.bart <- function(
     ))
   }
 
-  # an amplitude-coupled fit has no combined test surface in the engine - the
-  # sampler holds no basis at the caller's rows - so the combination is done
-  # here, from the per-forest replay and the fit's own glue
+  # the engine sums forests with amplitudes at the rows of a run alone, so at
+  # others the sum is made here, of each forest's replay and the fit's own glue
   if (fitIsCoupled(object)) {
+    refuseChangedBasis(object$fit, currentTreesCall)
     bases <- subsetPredictBases(
       bases,
       rows,
@@ -1805,7 +1805,7 @@ predict.bart <- function(
         type,
         combineChains,
         ci.level,
-        resolveForestBases(object, bases, rows$newdata, NROW(rows$x)),
+        basesAtRows(fitForests(object), bases, rows$newdata, NROW(rows$x)),
         n.threads,
         rows$keptNames,
         held
@@ -2813,16 +2813,38 @@ placeBasesByLabel <- function(bases, labels, numForests) {
   placed
 }
 
-# The per-forest bases at the PREDICTED rows. A caller's own 'bases' wins
-# everywhere; failing that, a forest() term's stored formula is re-evaluated
-# against newdata, and a fit whose bases arrived as raw values has nothing to
-# re-evaluate and must be given them by name. A bare (non-list) value positions
-# itself when exactly one forest carries a basis - the Bayesian causal forest
-# call, bases = <arm at the new rows> - and is refused as ambiguous otherwise.
-# Each value is held to its forest's kind and width (conformBasis), so its
-# columns are the fit's own.
-resolveForestBases <- function(
-  object,
+## What the bases of several forests are read by at any rows (basesAtRows):
+## 'stored', each forest's own at the training rows (storedForestBases); 'terms',
+## the record of each written as code, NULL for one given as values; and
+## 'labels', the forests'.
+fitForests <- function(object) {
+  stored <- fitForestBases(object)
+  terms <- fitBasisTerms(object)
+  if (is.null(terms)) {
+    terms <- vector("list", length(stored))
+  }
+  labels <- attr(object, "forest.labels", exact = TRUE)
+  namedList(stored, terms, labels)
+}
+
+samplerForests <- function(sampler) {
+  records <- samplerFields(sampler)$modelHeld@forests
+  list(
+    stored = storedForestBases(heldData(sampler)),
+    terms = lapply(records, methods::slot, "basis.term"),
+    labels = vapply(records, methods::slot, "", "label")
+  )
+}
+
+# The per-forest bases at the PREDICTED rows of 'forests', as blocks. A caller's
+# own 'bases' wins; a forest given none has its term evaluated at the rows, and
+# one with no term must be given one. A bare (non-list) value positions itself
+# when exactly one forest carries a basis - the Bayesian causal forest call,
+# bases = <arm at the new rows> - and is refused as ambiguous otherwise. Each
+# value is held to its forest's kind and width (conformBasis), so its columns
+# are the fit's own.
+basesAtRows <- function(
+  forests,
   bases,
   newdata,
   n.new,
@@ -2830,71 +2852,26 @@ resolveForestBases <- function(
   where = "the new rows",
   training = FALSE
 ) {
-  storedBases <- fitForestBases(object)
-  numForests <- length(storedBases)
-  carriers <- which(!vapply(storedBases, is.null, logical(1L)))
-  if (is.null(bases)) {
-    refuseReplacedBasis(
-      object$fit,
-      where,
-      paste("give them through", basesArgument(numForests))
-    )
-    terms <- fitBasisTerms(object)
-    bases <- if (is.null(terms)) {
-      vector("list", numForests)
-    } else {
-      lapply(seq_len(numForests), function(k) {
-        if (is.null(terms[[k]])) {
-          NULL
-        } else {
-          replayForestBasis(terms[[k]], newdata, k)
-        }
-      })
-    }
-  } else {
-    if (!is.list(bases) || is.data.frame(bases)) {
-      if (length(carriers) != 1L) {
-        stop(
-          "'bases' takes a bare value only when exactly one forest carries a ",
-          "basis; ",
-          length(carriers),
-          " of this fit's ",
-          numForests,
-          " forests do - give a length-",
-          numForests,
-          " list instead"
-        )
+  stored <- forests$stored
+  labels <- forests$labels
+  numForests <- length(stored)
+  bases <- placeBases(bases, forests)
+  bases <- lapply(seq_len(numForests), function(k) {
+    if (is.null(bases[[k]])) {
+      # at the training rows a forest left out is refused below
+      if (!is.null(forests$terms[[k]]$terms) && !training) {
+        return(replayForestBasis(forests$terms[[k]], newdata, k, rows))
       }
-      value <- bases
-      bases <- vector("list", numForests)
-      bases[[carriers]] <- value
+      return(NULL)
     }
-    bases <- placeBasesByLabel(
-      bases,
-      attr(object, "forest.labels", exact = TRUE),
-      numForests
+    conformBasis(
+      predictBasisByName(bases[[k]], newdata, forestName(k, labels)),
+      forestBasisKind(stored[[k]]),
+      levels(stored[[k]]),
+      "bases",
+      forestName(k, labels)
     )
-    # a list's entry and a bare value alike: each forest takes the kind it
-    # was created with, read from the fit's own entry for it
-    labels <- attr(object, "forest.labels", exact = TRUE)
-    bases <- lapply(seq_len(numForests), function(k) {
-      if (is.null(bases[[k]])) {
-        return(NULL)
-      }
-      bases[[k]] <- predictBasisByName(
-        bases[[k]],
-        newdata,
-        forestName(k, labels)
-      )
-      conformBasis(
-        bases[[k]],
-        forestBasisKind(storedBases[[k]]),
-        levels(storedBases[[k]]),
-        "bases",
-        forestName(k, labels)
-      )
-    })
-  }
+  })
   bases <- validateForestBases(
     bases,
     n.new,
@@ -2902,22 +2879,25 @@ resolveForestBases <- function(
     rows = rows
   )
   for (k in seq_len(numForests)) {
-    width <- NCOL(storedBasisBlock(storedBases[[k]]))
-    if (is.null(storedBases[[k]])) {
+    if (is.null(stored[[k]]) || !is.null(bases[[k]])) {
       next
     }
-    if (is.null(bases[[k]]) && training) {
+    width <- NCOL(storedBasisBlock(stored[[k]]))
+    carries <- paste0(
+      forestKnobLabel(labels, k),
+      " carries a basis, so its ",
+      width,
+      if (width == 1L) " column at " else " columns at ",
+      where,
+      if (width == 1L) " is needed" else " are needed"
+    )
+    if (training) {
       # at the training rows the fit has bases of its own, which NULL does not
       # stand for: the way to keep them and change others starts from them
       given <- which(!vapply(bases, is.null, logical(1L)))
       change <- if (length(given) > 0L) given[[1L]] else k
       stop(
-        forestKnobLabel(attr(object, "forest.labels", exact = TRUE), k),
-        " carries a basis, so the blend needs its ",
-        width,
-        if (width == 1L) " column" else " columns",
-        " at ",
-        where,
+        carries,
         ", and NULL does not stand for the fit's own: start from them, ",
         "b <- fit$bases; b[[",
         change,
@@ -2927,20 +2907,73 @@ resolveForestBases <- function(
         call. = FALSE
       )
     }
-    if (is.null(bases[[k]])) {
-      stop(
-        forestKnobLabel(attr(object, "forest.labels", exact = TRUE), k),
-        " carries a basis, so the blend needs its ",
-        width,
-        if (width == 1L) " column" else " columns",
-        " at ",
-        where,
-        ": give them through ",
-        basesArgument(numForests)
-      )
-    }
+    stop(
+      carries,
+      ": give them through ",
+      basesArgument(numForests),
+      call. = FALSE
+    )
   }
   bases
+}
+
+## How the current trees of a fit's sampler are asked (refuseChangedBasis).
+currentTreesCall <- "fit$fit$predict(rows, current = TRUE)"
+
+## 'bases' as a user gives them, a list or a bare value, as one entry for each
+## of 'forests', NULL where none is given.
+placeBases <- function(bases, forests) {
+  numForests <- length(forests$stored)
+  if (is.null(bases)) {
+    return(vector("list", numForests))
+  }
+  if (is.list(bases) && !is.data.frame(bases)) {
+    return(placeBasesByLabel(bases, forests$labels, numForests))
+  }
+  carriers <- which(!vapply(forests$stored, is.null, logical(1L)))
+  if (length(carriers) != 1L) {
+    stop(
+      "'bases' takes a bare value only when exactly one forest carries a ",
+      "basis; ",
+      length(carriers),
+      " of the ",
+      numForests,
+      " forests do - give a length-",
+      numForests,
+      " list instead"
+    )
+  }
+  placed <- vector("list", numForests)
+  placed[[carriers]] <- bases
+  placed
+}
+
+## The bases in force of a sampler of several forests at 'rows', new rows of
+## which 'n' are asked for, or those of 'bases'.
+basesInForce <- function(sampler, rows, bases, n) {
+  basesAtRows(samplerForests(sampler), bases, rows, n, rows = "'x.test'")
+}
+
+## The location of each of several forests summed over them, rows x draws,
+## before any offset: shift plus, forest by forest, its basis times its
+## amplitudes times its fits. 'perForest' has the forests' fits as
+## $predictForests() gives them, rows x forests x draws, the chains one after
+## another; 'amplitudes' a column for each of those draws, and in the forests'
+## order a row for each column of 'bases', where one with none is NULL and has
+## one row.
+blendForests <- function(perForest, amplitudes, bases, scale, shift) {
+  n <- dim(perForest)[1L]
+  dim(perForest) <- c(n, length(bases), ncol(amplitudes))
+  result <- matrix(shift, n, ncol(amplitudes))
+  before <- 0L
+  for (k in seq_along(bases)) {
+    basis <- if (is.null(bases[[k]])) matrix(1, n, 1L) else bases[[k]]
+    own <- before + seq_len(ncol(basis))
+    multiplier <- basis %*% amplitudes[own, , drop = FALSE]
+    result <- result + multiplier * (scale * perForest[, k, ])
+    before <- before + ncol(basis)
+  }
+  result
 }
 
 # How a stop says to give 'bases'.
@@ -2993,16 +3026,12 @@ refuseBasesWithoutBlend <- function(object) {
   )
 }
 
-# predict(type = "ev"/"ppd"/"bart") on an amplitude-coupled fit: the
-# recombination predict(type = "forest") deliberately leaves out, performed
-# here because at THIS level the bases at the predicted rows are available -
-# the caller's own, or a forest() term's formula re-evaluated against newdata -
-# where the sampler holds none. eta = response.shift +
-# sum_k (glue_k %*% t(basis_k)) * forest_k + offset, the identity the packaged
-# yhat.train satisfies in sample, with the family's link applied after (so
-# "bart" is eta itself, as it is for a single forest) and "ppd" feeding the
-# unchanged sampleFromPPD. The glue and the replay pair draw for draw only in
-# the combined, chain-major layout both are stated in, so the whole
+# predict(type = "ev"/"ppd"/"bart") on an amplitude-coupled fit: the sum of its
+# forests (blendForests) that predict(type = "forest") leaves out, at 'bases',
+# theirs at the predicted rows, plus the offset, with the family's link applied
+# after (so "bart" is the sum itself, as it is for a single forest) and "ppd"
+# feeding the unchanged sampleFromPPD. The glue and the replay pair draw for
+# draw only in the combined, chain-major layout both are stated in, so the whole
 # accumulation runs there and the result is split at the end.
 predictBlend <- function(
   object,
@@ -3018,9 +3047,7 @@ predictBlend <- function(
   held = NULL
 ) {
   n.chains <- object$fit$control@n.chains
-  perForest <- predictForest(object, newdata, NULL, TRUE, NULL, n.threads)
-  n.new <- dim(perForest)[2L]
-  forestNames <- dimnames(perForest)[[3L]]
+  n.new <- nrow(newdata)
 
   # the caller's own offset and weights at those rows, read as the sampler's
   # own predict reads them: numeric, length-1 recycled or one per row
@@ -3044,27 +3071,18 @@ predictBlend <- function(
   }
 
   object <- withKeptDraws(object, c("glue", if (type == "ppd") "sigma"))
-  glue <- reshapeChainedChannel(object$glue, n.chains, TRUE, 1L)
-  # the ragged margin's forest key rides the STORED channel, which the reshape
-  # above does not carry forward
-  glueForest <- attr(object$glue, "forest")
-  result <- matrix(
-    object$fit$getLeafPrior(1L)$response.shift,
-    nrow(glue),
-    n.new
+  unit <- object$fit$getLeafPrior(1L)
+  result <- blendForests(
+    predictForestsCodedTest(object$fit, newdata, NULL, n.threads),
+    t(reshapeChainedChannel(object$glue, n.chains, TRUE, 1L)),
+    bases,
+    unit$response.scale,
+    unit$response.shift
   )
-  for (k in seq_along(forestNames)) {
-    basis <- bases[[k]]
-    if (is.null(basis)) {
-      basis <- matrix(1, n.new, 1L)
-    }
-    g <- glue[, glueForest == forestNames[k], drop = FALSE]
-    result <- result + (g %*% t(basis)) * perForest[,, k]
-  }
   if (!is.null(offset)) {
-    result <- result + rep(offset, each = nrow(result))
+    result <- result + offset
   }
-  result <- nameObservationMargin(result, rowNames)
+  result <- nameObservationMargin(t(result), rowNames)
   result <- combineOrUncombineChains(result, n.chains, combineChains)
 
   if (type != "bart") {

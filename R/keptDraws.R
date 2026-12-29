@@ -6,12 +6,10 @@
 ## carries them, as its "keptDraws" attribute.
 
 ## An array, values x chains x draws, the oldest draw first, NULL for a sampler
-## that keeps no draws. Its rows are named: sigma, resid.df and shape; thresholds
-## and glue, a row for each; and for several forests replaced, a row for each
-## forest, 1 where it then multiplied other values of its basis than the fit's
-## (recordReplacedBasis). Sigma is 1 where the family fixes it; another value the
-## model does not have is NaN, and so is every value where a state that does not
-## say them was installed.
+## that keeps no draws. Its rows are named: sigma, resid.df and shape; and
+## thresholds and glue, a row for each. Sigma is 1 where the family fixes it;
+## another value the model does not have is NaN, and so is every value where a
+## state that does not say them was installed.
 keptDraws <- function(sampler) {
   .Call(C_dbarts_bartcore_keptDraws, samplerPointer(sampler))
 }

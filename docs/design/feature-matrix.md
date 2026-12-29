@@ -404,8 +404,8 @@ through `$setResponse(y, status = )`.
 [f14] Nbinom and multinomial weights are counts, a row of count w drawn as its w copies and a count of 0 a row out
 ([frequency-weights.md](../plans/frequency-weights.md)); any other value than a whole number is refused.
 
-[f15] A sampler of several forests has no combined fit at rows other than its own, its bases not being carried
-there: `test =`, `$setTestPredictor` and `$predict` are refused, and each forest is replayed with `$predictForests`
-([`refuseForestsAtNewRows`](../../R/bartcore.R), [`extractForest`](../../R/generics.R)). `predict` on
-a `bart()` fit gives the combined fit at new rows. The test rows are ruled in and not built (dec-B988).
+[f15] A sampler of several forests sums them at new rows by `$predict`, from its saved or its current trees
+([`predictForestsSum`](../../R/dbarts.R)), as `predict` of a `bart()` fit does, and takes no test rows yet:
+`test =` and `$setTestPredictor` are refused ([`refuseForestsAtNewRows`](../../R/bartcore.R),
+[`extractForest`](../../R/generics.R)). They are ruled in (dec-B988).
 

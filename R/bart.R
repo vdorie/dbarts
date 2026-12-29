@@ -309,9 +309,11 @@ fitWeightsRecord <- function(sampler) {
 samplerBasisTerms <- function(sampler) {
   records <- sampler$model@forests
   terms <- lapply(records, function(record) {
-    # the training rows' values are the sampler's, for its own rows
     term <- record@basis.term
-    term[!names(term) %in% c("training", "own")]
+    if (!is.null(term$terms)) {
+      # the training rows' values are the sampler's, for its own rows
+      term[!names(term) %in% c("training", "created")]
+    }
   })
   if (all(vapply(terms, is.null, NA))) {
     return(NULL)
@@ -4977,10 +4979,10 @@ refusePeriodRows <- function(object, newdata) {
 
 # The per-(subject, period) hazard draws at n subjects' coded person-period
 # rows (period-major), uncombined with the chain margin a one-chain fit keeps.
-# A single-forest fit replays its trees at the rows; a several-forest fit has
-# no combined test surface in the engine, so the forests replay separately and
-# recombine with the fit's glue at the bases of the subjects, repeated over
-# their periods as the offset is (predictBlend, which predict runs).
+# A single-forest fit replays its trees at the rows; the forests of a
+# several-forest one replay separately and are summed with the fit's glue at the
+# bases of the subjects, repeated over their periods as the offset is
+# (predictBlend, which predict runs).
 hazardHazards <- function(object, x, offset, subjectBases, n, K, n.threads) {
   if (!fitIsCoupled(object)) {
     haz <- codedRowDraws(object, x, "ev", n.threads, NULL, offset)
@@ -5014,27 +5016,15 @@ hazardSubjectBases <- function(
   if (!fitIsCoupled(object)) {
     return(NULL)
   }
+  refuseChangedBasis(object$fit, currentTreesCall)
   if (!is.null(trainingRows) && is.null(bases)) {
-    # the curves replay the trees, those of a run on another basis among them
-    refuseReplacedBasis(
-      object$fit,
-      "the training subjects",
-      # extract(), which comes here too, takes no 'bases'
-      paste(
-        "give them through",
-        basesArgument(
-          length(fitForestBases(object)),
-          "predict(fit, type = \"survival\", bases = )"
-        )
-      )
-    )
     return(lapply(
       fitForestBases(object),
       function(entry) cutBasisRows(storedBasisBlock(entry), trainingRows)
     ))
   }
-  resolveForestBases(
-    object,
+  basesAtRows(
+    fitForests(object),
     bases,
     newdata,
     n,

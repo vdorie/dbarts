@@ -2301,12 +2301,17 @@ addCheck(
 )
 addCheck(
   "prose",
-  "test rows bcf predict",
-  "M",
-  function(s, seed) s$predict(mkXY(seed)$x[1:5, ]),
+  "new rows bcf predict",
+  "S",
+  function(s, seed) {
+    d <- mkXY(seed)
+    fits <- s$run(0L, 1L)$train
+    fits <- matrix(fits, length(d$z))[1:5, ]
+    atRows <- s$predict(d$x[1:5, ], bases = factor(d$z)[1:5], current = TRUE)
+    effect(isTRUE(all.equal(c(atRows), c(fits))), "the run's own fits there")
+  },
   setup = function(seed) buildBase("bcf", seed),
-  anchor = "`$setTestPredictor` and `$predict` are refused",
-  msg = noCombinedFitText
+  anchor = "sums them at new rows by `$predict`"
 )
 leafExtra <- function(leaf) {
   if (leaf != "constant") list(leaf.prior = leafPriors[[leaf]]())

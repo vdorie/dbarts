@@ -1597,11 +1597,7 @@ pdbart.setup <- function(
     stop("'newdata' has no rows to average over", call. = FALSE)
   }
   if (!isSampler) {
-    refuseReplacedBasis(
-      sampler,
-      "the rows of the grid",
-      paste0("'", caller, "' cannot take them; use predict() with 'bases ='")
-    )
+    refuseChangedBasis(sampler, currentTreesCall)
   }
   hazard <- !isSampler && fitIsHazard(prologue$fit)
   formulaFit <- !isSampler && pdbart.isFormulaFit(sampler)

@@ -502,7 +502,7 @@ z, and "the table" is each forest's count from the engine and its base and power
     identical for each, margins named `forest<i>` as today; a vector of labels in another order returns
     that order; the suite's five uses of a `forest<i>` string keep their results; the arms that refuse
     `forest` keep their texts.
-2.4 Lists by position. [`resolveForestBases`](../../R/generics.R) refuses a named `bases` entry whose name
+2.4 Lists by position. retired: [`resolveForestBases`](../../R/generics.R) refuses a named `bases` entry whose name
     is neither its position's label nor `forest<i>` (fails today: read by position). Test: named in order
     accepted and identical to unnamed; two names exchanged refused; `$setLeafPrior(forests = )` with a
     list in label order accepted and in another order refused, as today.

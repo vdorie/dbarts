@@ -450,8 +450,10 @@ forest(
     first created, wherever it stands in the list (see \code{sd}); a basis
     given as a new value takes its scale from that value. After creation a
     basis is replaced by \code{$setForestBasis}, whose formula is read at
-    once, where it was made; see \code{\linkS4class{dbartsSampler}}. New rows
-    then need that basis given, in \code{predict}'s \code{bases}.
+    once, a name first in the sampler's data and then where the formula was
+    made. The sampler then predicts at new rows with the new basis, and the
+    draws it had saved predict there no longer; see
+    \code{\linkS4class{dbartsSampler}}.
 
     \strong{A hazard fit.} Under \code{family = "hazard"} a basis has one
     value per subject, cut by \code{subset} and the \code{na.action} and

@@ -314,6 +314,10 @@ samplerAtSet <- function(
     subjects = !is.null(periods),
     what = "this sampler"
   )
+  if (hasBasisOfValues(data, forests)) {
+    # which any variable of the data may be what it was made of
+    base$uses <- union(base$uses, c(base$others, base$unread))
+  }
   if (follows) {
     base$instead <- paste0(
       ", so it cannot make the test rows from the new predictors; give them ",
@@ -623,10 +627,25 @@ atOffsetGiven <- function(data) {
 }
 
 ## $predict at an at() object.
-predictAtSampler <- function(sampler, at, offset.test, n.threads) {
+predictAtSampler <- function(
+  sampler,
+  at,
+  offset.test,
+  n.threads,
+  bases,
+  current
+) {
   given <- if (!missing(offset.test)) list(offset.test)
   set <- samplerAtSet(sampler, currentData(sampler), at, given)
-  result <- predictCodedTest(sampler, set$x.test, set$offset, n.threads)
+  result <- predictSampler(
+    sampler,
+    set$x.test,
+    set$offset,
+    n.threads,
+    current,
+    set$rows$rows,
+    atSamplerBases(sampler, set, bases)
+  )
   if (is.null(given) && !set$base$own) {
     warnPredictOffsetMissing(sampler)
   }
@@ -635,6 +654,24 @@ predictAtSampler <- function(sampler, at, offset.test, n.threads) {
   } else {
     atSettingsMargin(result, set$record, first = TRUE, last = FALSE)
   }
+}
+
+## The bases that 'bases' gives a sampler's forests at the rows of a test set
+## (samplerAtSet), one value for each base row or one for each row, and where the
+## rows are the training rows those in force of the forests it leaves out.
+atSamplerBases <- function(sampler, set, bases) {
+  bases <- atPerRow(bases, set$base$n, length(set$settings$labels))
+  if (!set$base$own || !samplerIsCoupled(sampler)) {
+    return(bases)
+  }
+  atForestBases(
+    samplerForests(sampler),
+    set$base,
+    set$settings,
+    set$rows$rows,
+    bases,
+    asCreated = FALSE
+  )
 }
 
 ## $samplePriorPredictive at an at() object, the settings the last margin.

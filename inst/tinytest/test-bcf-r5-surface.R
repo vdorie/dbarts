@@ -158,7 +158,8 @@ expect_error(refused$setForestBasis(3L, factor(z)), "out of range")
 # new rows, whose basis the sampler does not have
 expect_error(
   refused$predict(x[1:5, , drop = FALSE]),
-  "has no combined fit at rows other than its own"
+  "forest \"factor(z)\" carries a basis, so its 2 columns at the new rows are",
+  fixed = TRUE
 )
 expect_error(
   refused$setTestPredictor(x[1:5, , drop = FALSE]),

@@ -1607,9 +1607,12 @@ basisTerms <- function(term) {
 ## are built as at the fit (basisColumns). A variable the new rows lack would be
 ## found in the terms' own environment, so what they need (columnsRead) is
 ## looked for first. Anything else, a number written beside a column among it,
-## has the value the fit read.
-replayForestBasis <- function(term, newdata, index) {
+## has the value the fit read. 'rows' is what a message calls the new rows.
+replayForestBasis <- function(term, newdata, index, rows = "'newdata'") {
   terms <- basisTerms(term)
+  if (!is.data.frame(newdata)) {
+    newdata <- readColumns(newdata, columnsRead(terms))
+  }
   missingVars <- setdiff(columnsRead(terms), names(newdata))
   if (any(attr(terms, "needs")$held %in% missingVars)) {
     stop(
@@ -1624,7 +1627,8 @@ replayForestBasis <- function(term, newdata, index) {
   }
   if (length(missingVars) > 0L) {
     stop(
-      "'newdata' is missing ",
+      rows,
+      " is missing ",
       if (length(missingVars) > 1L) "variables" else "variable",
       " '",
       toString(missingVars),
