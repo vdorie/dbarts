@@ -6770,7 +6770,7 @@ Under [dec-B1096]. On main (dbarts pull request 222, at 512d4c190; stan4bart's t
 9. [Builder] A rare term that reads a value by a name it does not show, as `eval()`, `do.call("get", )` or `get()` in a user's function can, stops where it read the training rows' values with no message; `cumsum(x) * get(nm)` in a basis stops too. The alternative was to stop on four such forms alone. The help names two that stay silent.
 10. [Builder] `options("k")[[1]]` is read by its name, as `getOption("k")` is, where it stopped. The alternative was the stop.
 Review: LAND after fixes, then LAND: 4,635 answers against fits with a longer burn-in, none differing (1,379 on main); 1,726 checks of random sequences; twelve planted faults, all caught.
-Record: scratch/replaced-basis-stop/ledger.md (29 calls); scratch/replaced-basis-stop-review/report.md. Marked: call 1 changed by the maintainer, 2026-12-28 (dec-B1115). [dec-A739]
+Record: scratch/replaced-basis-stop/ledger.md (29 calls); scratch/replaced-basis-stop-review/report.md. Marked: call 1 changed by the maintainer, 2026-12-28 (dec-B1115). See also: [dec-B1096]. [dec-A739]
 
 **Each group term of stan4bart has its own values of decov(concentration = ): the calls made**
 Under no ruling. On stan4bart's main (pull request 67, at 3f510ca). With two or more group terms of several columns every term was given the first values, in every release since the code came from rstanarm in 2020, and in rstanarm 2.32.2; the help, the checks and the printed prior said otherwise. Draws move for a fit with two or more such terms whose values differ, and for no other. Each with its alternative:
