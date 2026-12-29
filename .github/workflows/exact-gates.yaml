@@ -220,7 +220,7 @@ jobs:
           # minutes: bcf-latent-exact about 4.4 and forest-prior-exact 4.0 (on
           # two cores, as forests-blocks-equivalence), both scaled from a laptop,
           # outer-step-exact 4.1, change-balance 2.5, mask-redraw-exact 2.0;
-          # dart-exact takes 1.6 on a laptop
+          # dart-exact takes 2.1 on a laptop
           gates="
             forest-prior-exact.R bcf-latent-exact.R outer-step-exact.R
             change-balance.R dart-exact.R mask-redraw-exact.R

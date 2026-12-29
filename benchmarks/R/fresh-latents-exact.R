@@ -295,6 +295,10 @@ runDart <- function(d, lazy, seed) {
     dbarts:::setLatentTestSettings(sampler, stepKeep = 0.9)
   }
   run <- sampler$run(500L, numSweeps)
+  # else this would be a second run on fresh latents
+  if (lazy && any(sampler$getLatentStepCounts()[, "steps"] == 0)) {
+    stop("a chain of the lazy run stepped no latent")
+  }
   chainMeans <- function(x) t(apply(x, c(1L, 3L), mean))
   cbind(
     chainMeans(run$train),

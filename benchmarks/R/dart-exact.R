@@ -43,14 +43,14 @@
 # draw of alpha, weights, trees and leaves, where a right sampler keeps it, and the
 # standard errors are the spread of the chains' means.
 #
-# Quick mode runs 1,000 chains of 1,000 sweeps a design, about 10 seconds each on
+# Quick mode runs 1,000 chains of 1,000 sweeps a design, about 15 seconds each on
 # an arm64 core, and 50,000 prior draws, 10 seconds; full mode four times as many, with
 # `check`. The bound is |z| <= 4.5 on 133 reads, which a right sampler fails on
 # about one fresh seed in 1,000. The seeds are fixed, so a given build passes or
 # does not. A sampler that draws s from Dirichlet(alpha / q + splits), as if every
 # column could split at every node, that splits on constant columns and refuses
 # those splits, and whose grid for alpha is the 1,000 points above misses, in quick
-# mode, by a largest |z| of 146, 171 and 512 on the designs of `rule`, 116, 12 and
+# mode, by a largest |z| of 146, 171 and 512 on the designs of `rule`, 136, 12 and
 # 300 on those of `constraint` and 37 on `prior`.
 #
 # `check` first holds each exact answer to a finer quadrature and to weighted draws
@@ -70,8 +70,9 @@ if (length(armNames) == 0L) {
   armNames <- c("rule", "constraint", "prior")
 }
 numChains <- if (quick) 1000L else 4000L
-numRounds <- 10L
-sweepsPerRound <- 100L
+# lambda is read once a round, and the reads of lambda w^2 need many
+numRounds <- 100L
+sweepsPerRound <- 10L
 numPriorDraws <- if (quick) 50000L else 200000L
 numCheckDraws <- 100000L
 engineSeed <- 20261229L

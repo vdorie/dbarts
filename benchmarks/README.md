@@ -648,7 +648,7 @@ order of 2 and of 1; two blocks) and `prior` (the sampler's own prior draw, five
 trees). Each of 1,000 short chains starts at its own exact draw, and the spread of
 the chains gives the standard errors, bounded at |z| 4.5 on 133 reads. A sampler
 that draws the weights as if every column could split at every node misses in all
-seven designs, by 12 to 512 standard errors. Quick mode is about 1.6 minutes;
+seven designs, by 12 to 512 standard errors. Quick mode is about 2 minutes;
 `check` also holds each exact answer to a finer quadrature and to weighted draws
 of the prior, as full mode always does. fresh-latents-exact.R has a `dart()` part
 too: one logistic tree against its exact posterior, with latents drawn afresh and
