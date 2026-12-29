@@ -4,11 +4,13 @@
 // places and their gauge, the rows an enumerated cut candidate's likelihood
 // covers on a column with missing values, the distribution the categorical
 // root draw realizes in both enumeration branches and the closed-form mass
-// invariant behind it, the 1 + A coins a categorical rule assembly spends, and
-// grow-then-MH continuation through a live sampler.
+// invariant behind it, the 1 + A coins a categorical rule assembly spends, the
+// column taken by unequal weights where one is used up, and grow-then-MH
+// continuation through a live sampler.
 #include "common.hpp"
 
 #include <ctime>
+#include <numeric>
 
 namespace {
 
@@ -1735,6 +1737,132 @@ void testWeightedGrowDistribution() {
          vsExact, vsUniform);
 }
 
+// Unequal column weights, dart()'s or a stated vector: a node takes column j
+// with probability w_j over the sum of the weights of the columns that can
+// still split there. At the root that is every column and the sum is 1; at the
+// root's left child column 0, which has one cut, is used up, and the sum is
+// that of the other two. The realized rules follow the exact distribution at
+// both, and at the child neither the one whose sum is over every column nor the
+// one that takes the two alike.
+void testColumnWeightsDistribution() {
+  const size_t n = 512, numDraws = 60000, numPredictors = 3;
+  const double k = 2.0, sigma = 0.9, alpha = 1e-3;
+  const std::vector<double> weights{0.6, 0.3, 0.1};
+  const size_t numValues[numPredictors] = {2, 4, 4};
+
+  std::vector<double> x(n * numPredictors), y(n);
+  std::uint64_t generator = 20261229u;
+  for (size_t i = 0; i < n; ++i) {
+    x[i] = static_cast<double>(i % 2);
+    x[i + n] = static_cast<double>((i / 2) % 4);
+    x[i + 2 * n] = static_cast<double>((i / 8) % 4);
+    y[i] = 0.35 * (2.0 * fixtureUniform(generator) - 1.0);  // no signal
+  }
+  ColumnStore store;
+  built(store.build(x.data(), n, numPredictors, 3));
+  for (size_t j = 0; j < numPredictors; ++j)
+    check(store.numCuts[j] == numValues[j] - 1,
+          "the weighted columns' fixture has every cut between its values");
+
+  CGMTreePrior prior;
+  prior.splitProbabilities = weights.data();
+  ConstantGaussianLeaf leaf{0.5};
+  auto marginal = [&](const ConstantLeafScanBin& bin) {
+    return leaf.logIntegratedLikelihood(k, sigma * sigma, bin.sumWeights,
+                                        bin.sumWeightedResponse);
+  };
+  Rule rootRule;
+  rootRule.variableIndex = 0;
+  rootRule.setSplitIndex(0);
+  RowedTree tree;
+  auto nodeAtDepth = [&](size_t depth) {
+    tree.initialize(n);
+    tree.sumLeavesUnder(0, y.data(), nullptr);
+    if (depth == 0) return static_cast<int32_t>(0);
+    tree.birth(store, 0, rootRule, y.data(), nullptr);
+    return tree.at(0).leftChild;
+  };
+
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
+  ext_rng_setSeed(rng, 20261229u);
+  GrowScratch scratch;
+  for (size_t depth = 0; depth < 2; ++depth) {
+    // one distribution for each way to weigh the columns from firstColumn on
+    const size_t firstColumn = depth;
+    const double growth = 0.95 / static_cast<double>((1 + depth) * (1 + depth));
+    const double sumAvailable =
+      std::accumulate(weights.begin() + firstColumn, weights.end(), 0.0);
+    auto distribution = [&](auto columnProbability) {
+      std::vector<double> logWeights(1);
+      for (size_t j = firstColumn; j < numPredictors; ++j) {
+        std::vector<ConstantLeafScanBin> bins(numValues[j]);
+        ConstantLeafScanBin total, left;
+        for (size_t i = 0; i < n; ++i) {
+          if (depth == 1 && store.codeAt(0, i) > 0) continue;
+          bins[store.codeAt(j, i)].addObservation(1.0, y[i]);
+          total.addObservation(1.0, y[i]);
+        }
+        logWeights[0] = std::log(1.0 - growth) + marginal(total);
+        for (size_t cut = 0; cut + 1 < numValues[j]; ++cut) {
+          left.addBin(bins[cut]);
+          ConstantLeafScanBin right;
+          right.count = total.count - left.count;
+          right.sumWeights = total.sumWeights - left.sumWeights;
+          right.sumWeightedResponse =
+            total.sumWeightedResponse - left.sumWeightedResponse;
+          logWeights.push_back(std::log(growth * columnProbability(j) /
+                                        static_cast<double>(store.numCuts[j])) +
+                               marginal(left) + marginal(right));
+        }
+      }
+      return normalizedFromLogWeights(logWeights);
+    };
+    std::vector<double> exact(
+      distribution([&](size_t j) { return weights[j] / sumAvailable; }));
+
+    std::vector<double> realized(exact.size(), 0.0);
+    for (size_t draw = 0; draw < numDraws; ++draw) {
+      int32_t node = nodeAtDepth(depth);
+      std::vector<index_t> members = tree.rowsUnder(node);
+      growTreeFromRoot(store, prior, leaf, rng, tree, node, members.data(),
+                       rowScratch(n).spare(), y.data(), nullptr, k, sigma,
+                       scratch);
+      size_t cell = 0;
+      if (!tree.at(node).isBottom()) {
+        const Rule& rule(tree.at(node).rule);
+        size_t column = static_cast<size_t>(rule.variableIndex);
+        check(column >= firstColumn, "a used-up column is not split on");
+        cell = 1 + static_cast<size_t>(rule.splitIndex());
+        for (size_t j = firstColumn; j < column; ++j) cell += store.numCuts[j];
+      }
+      realized[cell] += 1.0;
+    }
+
+    auto pValue = [&](const std::vector<double>& expected) {
+      return chiSquareUpperTail(
+        chiSquareStatistic(realized, expected, static_cast<double>(numDraws)),
+        static_cast<double>(expected.size() - 1));
+    };
+    double vsExact = pValue(exact);
+    check(vsExact >= alpha,
+          "grown rules take a column by its weight among those available");
+    printf("  column weights at depth %zu: p %.3g exact", depth, vsExact);
+    if (depth == 1) {
+      double vsEvery =
+        pValue(distribution([&](size_t j) { return weights[j]; }));
+      double vsAlike = pValue(distribution([](size_t) { return 0.5; }));
+      check(vsEvery < alpha && vsAlike < alpha,
+            "the draw below the root tells the sum over every column and equal "
+            "weights apart");
+      printf(", %.3g summed over every column, %.3g equal weights", vsEvery,
+             vsAlike);
+    }
+    printf("\n");
+  }
+  ext_rng_destroy(rng);
+  printf("ok: grow with column weights\n");
+}
+
 }  // namespace
 
 void runGrowTests(ext_rng* rng) {
@@ -1754,4 +1882,5 @@ void runGrowTests(ext_rng* rng) {
   testCategoricalGrowHonorsInteraction();
   testConditionalDistributionBelowRoot();
   testWeightedGrowDistribution();
+  testColumnWeightsDistribution();
 }

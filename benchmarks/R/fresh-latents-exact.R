@@ -43,6 +43,18 @@
 # mean, 1.513, by 0.025, each |z| near 9 at 1,000,000 sweeps, the length here in
 # either mode, a few seconds.
 #
+# A third part covers dart(), where a latent that is kept is right only if the
+# split weights' update is: the sweep's updates must share one joint distribution.
+# One logistic tree over three 0/1 columns, 4 trials in each of their 8 cells,
+# alpha held at 3 so that the weights' prior is flat. Its trees are few enough for
+# an exact answer: the leaves by a sum over a grid, the weights in closed form.
+# Two runs, one drawing every latent afresh and one with the step forced and lazy,
+# are each held to it by the means of the log-odds and of their squares in each
+# cell and of the weights, to the same bound, the standard errors the spread of
+# 250 chains. A build that draws the weights as if every column could split at
+# every node misses the weights by a largest |z| of 86 and 95 in quick mode, 1,000
+# sweeps a chain and 15 seconds (8,000 in full mode).
+#
 # Usage: Rscript fresh-latents-exact.R [quick | smoke]
 
 suppressPackageStartupMessages(library(dbarts))
@@ -167,6 +179,130 @@ runWeighted <- function(lazy, seed) {
   means
 }
 
+# One tree over three 0/1 columns under dart(), alpha held at 3 kappa
+dartDesign <- list(
+  cells = as.matrix(expand.grid(x1 = 0:1, x2 = 0:1, x3 = 0:1)),
+  successes = c(0, 3, 1, 4, 1, 2, 0, 4),
+  trials = 4,
+  kappa = 1,
+  base = 0.95,
+  power = 0.5,
+  k = 1.5
+)
+
+# The exact means of the log-odds and of their squares in each cell and of the
+# weights. A set of trees below a node is summed up as its prior times its
+# likelihood, then that times the log-odds, and their squares, in each cell, 0 in
+# the cells of other nodes
+exactDart <- function(d) {
+  leafSd <- pi * sqrt(3) / d$k
+  growth <- function(depth) d$base / (1 + depth)^d$power
+  psi <- seq(-12, 12, length.out = 4001L) * leafSd
+  prior <- dnorm(psi, 0, leafSd) * (psi[2L] - psi[1L])
+  likelihood <- vapply(
+    d$successes,
+    function(count) dbinom(count, d$trials, plogis(psi)),
+    psi
+  )
+  leaf <- function(cells) {
+    density <- prior * apply(likelihood[, cells, drop = FALSE], 1L, prod)
+    c(sum(density), sum(density * psi) * cells, sum(density * psi^2) * cells)
+  }
+  join <- function(a, b) c(a[1L] * b[1L], a[-1L] * b[1L] + a[1L] * b[-1L])
+  split <- function(cells, column, below) {
+    right <- d$cells[, column] == 1
+    join(below(cells & !right), below(cells & right))
+  }
+  # below two splits one column is left, taken whatever its weight
+  belowTwo <- function(last) {
+    function(cells) {
+      (1 - growth(2)) * leaf(cells) + growth(2) * split(cells, last, leaf)
+    }
+  }
+  everyCell <- rep(TRUE, nrow(d$cells))
+  alone <- (1 - growth(0)) * leaf(everyCell)
+  total <- c(alone, alone[1L] * rep(1 / 3, 3L))
+  for (root in 1:3) {
+    others <- setdiff(1:3, root)
+    # a side of the root is a leaf or splits on one or the other column left
+    side <- function(right) {
+      cells <- d$cells[, root] == right
+      list(
+        (1 - growth(1)) * leaf(cells),
+        growth(1) * split(cells, others[1L], belowTwo(others[2L])),
+        growth(1) * split(cells, others[2L], belowTwo(others[1L]))
+      )
+    }
+    left <- side(0)
+    right <- side(1)
+    for (i in 1:3) {
+      for (j in 1:3) {
+        # The root's column is taken with its weight, of mean 1 / 3, and a side
+        # splits by the others' weights over their sum, which are independent of
+        # the root's and Beta(kappa, kappa)
+        counts <- c((i == 2L) + (j == 2L), (i == 3L) + (j == 3L))
+        shape <- d$kappa + counts
+        chance <- beta(shape[1L], shape[2L]) / beta(d$kappa, d$kappa) / 3
+        weights <- numeric(3L)
+        weights[root] <- (d$kappa + 1) / (3 * d$kappa + 1)
+        weights[others] <- (1 - weights[root]) * shape / sum(shape)
+        trees <- growth(0) * chance * join(left[[i]], right[[j]])
+        total <- total + c(trees, trees[1L] * weights)
+      }
+    }
+  }
+  total[-1L] / total[1L]
+}
+
+# the same means over each of 250 chains, a row a chain
+runDart <- function(d, lazy, seed) {
+  numSweeps <- if (smoke) {
+    10L
+  } else if (quick) {
+    1000L
+  } else {
+    8000L
+  }
+  sampler <- dbarts(
+    cbind(d$successes, d$trials - d$successes) ~ d$cells,
+    family = "logistic",
+    n.trees = 1L,
+    power = d$power,
+    base = d$base,
+    split.probs = dart(
+      alpha = 3 * d$kappa,
+      update.alpha = FALSE,
+      update.delay = 0L
+    ),
+    leaf.prior = normal(d$k),
+    control = dbartsControl(
+      n.chains = 250L,
+      n.threads = 1L,
+      n.burn = 0L,
+      updateState = FALSE,
+      # swap, without which one tree seldom changes its root's column
+      proposal.probs = c(
+        birth_death = 0.4,
+        swap = 0.2,
+        change = 0.4,
+        birth = 0.5
+      ),
+      seed = seed
+    )
+  )
+  if (lazy) {
+    dbarts:::setLatentMethod(sampler, "step")
+    dbarts:::setLatentTestSettings(sampler, stepKeep = 0.9)
+  }
+  run <- sampler$run(500L, numSweeps)
+  chainMeans <- function(x) t(apply(x, c(1L, 3L), mean))
+  cbind(
+    chainMeans(run$train),
+    chainMeans(run$train^2),
+    chainMeans(run$varprobs)
+  )
+}
+
 arms <- c(reference = 20261218L, on = 20261219L, off = 20261220L)
 results <- lapply(names(arms), function(arm) runChain(arm, arms[[arm]]))
 names(results) <- names(arms)
@@ -221,14 +357,35 @@ cat(
 cat(sprintf("  largest |z| %.1f over 4 statistics\n", max(abs(zWeighted))))
 weightedPasses <- all(abs(zWeighted) <= bound)
 
+dartAnswer <- exactDart(dartDesign)
+zDart <- vapply(
+  c(fresh = FALSE, lazy = TRUE),
+  function(lazy) {
+    found <- summarize(runDart(dartDesign, lazy, 20261229L + lazy))
+    (found$mean - dartAnswer) / found$se
+  },
+  dartAnswer
+)
+isWeight <- seq_along(dartAnswer) > 2L * nrow(dartDesign$cells)
+cat(
+  sprintf(
+    "dart(), %s latents against the exact answer: largest |z| %.1f over the log-odds, %.1f over the weights\n",
+    colnames(zDart),
+    apply(abs(zDart[!isWeight, ]), 2L, max),
+    apply(abs(zDart[isWeight, ]), 2L, max)
+  ),
+  sep = ""
+)
+dartPasses <- all(abs(zDart) <= bound)
+
 onPasses <- all(abs(zOn) <= bound)
 offDetected <- abs(zOff[n + 1L]) > bound
 if (smoke) {
   cat("smoke: the script runs; the verdict is meaningless at this size\n")
-} else if (onPasses && offDetected && weightedPasses) {
+} else if (onPasses && offDetected && weightedPasses && dartPasses) {
   cat(
-    "OK: the setting on matches the reference, off is told apart, and no",
-    "forest weight leaves a step that shows\n"
+    "OK: the setting on matches the reference, off is told apart, no forest",
+    "weight leaves a step that shows, and dart() matches the exact answer\n"
   )
 } else {
   if (!onPasses) {
@@ -239,6 +396,9 @@ if (smoke) {
   }
   if (!weightedPasses) {
     cat("FAIL: rows step where a forest weight is not 1\n")
+  }
+  if (!dartPasses) {
+    cat("FAIL: dart() deviates from the exact answer\n")
   }
   quit(status = 1L)
 }
