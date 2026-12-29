@@ -835,6 +835,17 @@ build goes to a private library, so the ordinary one is untouched.
     Rscript benchmarks/R/move-census.R                 # run, then summarize
     Rscript benchmarks/R/move-census.R summarize DIR   # existing files
 
+## R/log-gamma-mixture.R - the mixtures behind the rows of large totals (a generator)
+
+Writes src/bartcore/log_gamma_mixture.hpp, the mixtures of normals close to the
+density of the log of a gamma variable, and prints how far off they are. For
+each shape a it gives, under the density f, the sd of log(f / g) and the
+greatest |log(f / g)| the script looks at, and the mixture's mean precision
+over that of f. Rerun it only to change the table; a new one moves the draws of
+the rows that use it and no posterior.
+
+    Rscript benchmarks/R/log-gamma-mixture.R           # under a minute
+
 ## The x86 leg
 
 The development machine is arm64 macOS, which masks Linux and x86 bugs:
