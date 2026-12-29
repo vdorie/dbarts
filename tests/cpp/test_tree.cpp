@@ -799,7 +799,7 @@ static void testMappedSourceReplay() {
     countFlatRows(FlatTree{nodes, masks}, source, numRows, out.counts.data());
     replayConstantLeaves(FlatTree{nodes, masks}, source, numRows,
                          Add{out.scalar.data()});
-    replayLinearLeaves(FlatTree{nodes, masks, slopes}, source, u.data(),
+    replayLinearLeaves(FlatTree{nodes, masks, slopes}, source, u,
                        std::size_t(2), numRows, Add{out.linear.data()});
     return out;
   };

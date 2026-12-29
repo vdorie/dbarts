@@ -7588,8 +7588,8 @@ private:
       forest.leaf.standardizeRows(columns, numRows, scratch.covariates);
       forest.leaf.withCovariateCount([&](auto count) {
         forEachTree(self, source, forest, scratch, [&](const FlatTree& tree) {
-          replayLinearLeaves(tree, columns, scratch.covariates.data(), count,
-                             numRows, add);
+          replayLinearLeaves(tree, columns, scratch.covariates, count, numRows,
+                             add);
         });
       });
     }

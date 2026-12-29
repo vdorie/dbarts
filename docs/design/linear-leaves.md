@@ -177,8 +177,10 @@ Stage-3 deltas:
   m-record tree.
 - Prediction replays flat trees through replayLinearLeaves,
   standardizing designated columns on the fly with the training
-  constants - bit-identical to the engine's own uTest math, so saved-
-  tree predictions match recorded test fits.
+  constants and adding a row's terms as its test fit does
+  ([`linearRowFit`](../../src/bartcore/linear_sums.hpp)), so saved-tree
+  predictions match recorded test fits, to the bit where the compiler rounds
+  the two loops alike and to rounding elsewhere.
 - Mutation semantics: in-place predictor changes (setPredictor,
   updatePredictor, per-observation sweeps, setCutPoints) regather the
   covariates under the EXISTING standardization constants (calibration

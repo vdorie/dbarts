@@ -343,7 +343,7 @@ for (q in c(9L, 12L)) {
   )
 }
 
-# a test row's fit and its prediction are one, whatever the number of
+# a test row's fit and its prediction agree to rounding, whatever the number of
 # covariates: up to 4 have loops of their own. An ordered factor is among them,
 # whose cells a data frame's predictors hold as codes, and values are missing.
 set.seed(43)
@@ -367,9 +367,10 @@ for (q in 1:6) {
     seed = 11L
   )
   manySamples <- manySampler$run(20L, 5L)
-  expect_identical(
+  expect_equal(
     manySampler$predict(dfMany[1:80, ]),
     manySamples$test,
+    tolerance = 1e-12,
     info = paste(q, "covariates")
   )
 }

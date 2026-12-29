@@ -189,46 +189,43 @@ struct AddToSlots {
   }
 };
 
-/// A row's fit in a tree of linear leaves, leafOf(i) being its node: the
-/// intercept and then each slope's term added in order. Count is as AddToSlots
-/// has it.
+/// A row's fit in its linear leaf: the leaf's \p intercept and then each of its
+/// \p slopes' terms added in order, the row's covariates being those of
+/// \p covariates from element \p first on. Count is as AddToSlots has it.
 ///
-/// The covariates are read as elements of their vector and not through a
-/// pointer. Where multiply-adds may be contracted within an expression, GCC
-/// contracts the one below for a covariate read through a pointer and not for
-/// one read from the vector, so a pointer would round the fits another way and
-/// move the draws of the reference build.
+/// GCC contracts the multiply-add below for a covariate read through a pointer
+/// and not for a vector's element: a pointer would move the reference build's
+/// draws. Clang contracts both, but not in a loop it vectorizes, so there the
+/// same row's fits by two loops can differ in the last digits.
+template <typename Count>
+BARTCORE_ALWAYS_INLINE double linearRowFit(
+  double intercept, const double* slopes, const std::vector<double>& covariates,
+  std::size_t first, Count numCovariates) {
+  const std::size_t q = numCovariates;
+  double result = intercept;
+  for (std::size_t j = 0; j < q; ++j)
+    result += slopes[j] * covariates[first + j];
+  return result;
+}
+
+/// The fits of rows in a tree of linear leaves, leafOf(i) being row i's node
+/// and \c covariates holding those of row i as its row firstRow + i. Count is
+/// as AddToSlots has it.
 template <typename Count, typename LeafOf>
 struct LinearFit {
   const double* paramsByNode;  // an intercept and a slope a covariate, a node
   LeafOf leafOf;
   const std::vector<double>& covariates;
+  std::size_t firstRow;
   [[no_unique_address]] Count numCovariates;
 
   BARTCORE_ALWAYS_INLINE double operator()(std::size_t i) const {
     const std::size_t q = numCovariates;
     const double* const params = paramsByNode + leafOf(i) * (q + 1);
-    double result = params[0];
-    for (std::size_t j = 0; j < q; ++j)
-      result += params[j + 1] * covariates[i * q + j];
-    return result;
+    return linearRowFit(params[0], params + 1, covariates, (firstRow + i) * q,
+                        numCovariates);
   }
 };
-
-/// The fit of a row no draw reads, one of the test rows or of a prediction's,
-/// from its leaf's \p intercept and \p slopes and its own \p covariates. Its
-/// terms are added in order by addProduct(), so a row has one fit whichever
-/// loop forms it. Count is as AddToSlots has it.
-template <typename Count>
-BARTCORE_ALWAYS_INLINE double newRowFit(double intercept, const double* slopes,
-                                        const double* covariates,
-                                        Count numCovariates) {
-  const std::size_t q = numCovariates;
-  double result = intercept;
-  for (std::size_t j = 0; j < q; ++j)
-    result = addProduct(result, slopes[j], covariates[j]);
-  return result;
-}
 
 }  // namespace bartcore
 

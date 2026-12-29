@@ -3067,7 +3067,7 @@ struct LinearGaussianLeaf {
     withCovariateCount([&](auto count) {
       forEachRow<double>(
         numObservations_,
-        LinearFit<decltype(count), LeafOf>{paramsByNode, leafOf, u_, count},
+        LinearFit<decltype(count), LeafOf>{paramsByNode, leafOf, u_, 0, count},
         StoreRow{fits});
     });
   }
@@ -3078,13 +3078,9 @@ struct LinearGaussianLeaf {
   template <typename Use>
   void withTestFits(std::size_t begin, const Use& use) const {
     withCovariateCount([&](auto count) {
-      const double* const covariates = uTest_.data() + begin * numCovariates_;
-      use([=](const double* paramsByNode, auto leafOf) {
-        return [=](std::size_t i) BARTCORE_ALWAYS_INLINE {
-          const std::size_t q = count;
-          const double* const params = paramsByNode + leafOf(i) * (q + 1);
-          return newRowFit(params[0], params + 1, covariates + i * q, count);
-        };
+      use([=, this](const double* paramsByNode, auto leafOf) {
+        return LinearFit<decltype(count), decltype(leafOf)>{
+          paramsByNode, leafOf, uTest_, begin, count};
       });
     });
   }

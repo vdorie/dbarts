@@ -2181,16 +2181,17 @@ void replayConstantLeaves(const FlatTree& tree, const Columns& x,
 /// which are standardized and row after row. Count is as AddToSlots has it.
 template <typename Columns, typename Count, typename Combine>
 void replayLinearLeaves(const FlatTree& tree, const Columns& x,
-                        const double* covariates, Count numCovariates,
-                        size_t numRows, const Combine& combine) {
+                        const std::vector<double>& covariates,
+                        Count numCovariates, size_t numRows,
+                        const Combine& combine) {
   routeFlatRows(tree, x, numRows,
                 [&](FlatPlace leaf, const index_t* rows, size_t count) {
     const double intercept = tree.nodes[leaf.node].value;
     const double* const slopes =
       tree.sideChannel.data() + leaf.leaf * numCovariates;
-    combine([=](size_t row) {
-      return newRowFit(intercept, slopes, covariates + row * numCovariates,
-                       numCovariates);
+    combine([=, &covariates](size_t row) {
+      return linearRowFit(intercept, slopes, covariates, row * numCovariates,
+                          numCovariates);
     }, rows, count);
   });
 }

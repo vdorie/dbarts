@@ -289,8 +289,9 @@ struct TestPeer {
   }
   /// Whether each forest's test total is exactly its trees' fits at each
   /// test row, added in tree order: the leaf the row reaches by itself and
-  /// that leaf's value there. For a chain that has recorded a sweep and moves no
-  /// leaf value once its forests are drawn.
+  /// that leaf's value there, a linear leaf's to rounding (linearRowFit). For a
+  /// chain that has recorded a sweep and moves no leaf value once its forests
+  /// are drawn.
   template <IntegrableLeafModel L, typename R>
   static bool testTotalsAreTheLeaves(Chain<L, R>& chain) {
     const auto routed = routedTestLeaves(chain);
@@ -303,12 +304,16 @@ struct TestPeer {
           if constexpr (L::hasVectorParams) {
             const std::size_t q = forest.leaf.numCovariates_;
             const double* params = forest.paramsByTree[t].data() + leaf * (q + 1);
-            total[i] += newRowFit(params[0], params + 1,
-                                  forest.leaf.uTest_.data() + i * q, q);
+            total[i] +=
+              linearRowFit(params[0], params + 1, forest.leaf.uTest_, i * q, q);
           } else if constexpr (Chain<L, R>::leafIsConstant)
             total[i] += forest.muByTree[t][leaf];
         }
-      if (total != forest.totalTestFits) return false;
+      const double tolerance = L::hasVectorParams ? 1e-12 : 0.0;
+      for (std::size_t i = 0; i < total.size(); ++i)
+        if (!(std::fabs(total[i] - forest.totalTestFits[i]) <=
+              tolerance * (1.0 + std::fabs(total[i]))))
+          return false;
     }
     return true;
   }
