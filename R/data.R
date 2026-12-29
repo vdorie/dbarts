@@ -6109,25 +6109,16 @@ callNaAction <- function(
 
 ## The rows of those named 'given' that an 'na.action' returned with these
 ## 'names', numbers where they were set anew; NULL where nothing tells. The names
-## say which, unless they are a new count of the rows. Then, or where they name
-## no rows, or one twice, it is the rows whose values were kept: 'place', those
-## that its own record leaves, or all where as many came back, or else the named.
-## 'agrees' says of each row returned whether it kept the values.
+## say which. Where they are numbers, or name no rows, or one twice, it is the
+## rows whose values were kept: 'place', those that its own record leaves, or all
+## where as many came back. 'agrees' says of each row returned whether it kept
+## the values.
 rowsReturned <- function(names, given, place, agrees) {
-  count <- length(names)
   told <- match(names, if (is.character(names)) given)
-  isNamed <- !anyNA(told) && !anyDuplicated(told)
-  isCount <- identical(names, as.character(seq_len(count))) &&
-    !identical(names, given) &&
-    !(count < length(given) && setequal(told, place))
-  if (isNamed && !isCount) {
-    return(told)
-  }
-  holds <- function(at) !is.null(at) && all(agrees(at))
-  if (holds(place)) {
-    place
-  } else if (isNamed && holds(told)) {
+  if (!anyNA(told) && !anyDuplicated(told)) {
     told
+  } else if (!is.null(place) && all(agrees(place))) {
+    place
   }
 }
 

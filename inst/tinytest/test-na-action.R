@@ -727,8 +727,8 @@ expect_inherits(recordOf(complete), "omit")
 expect_null(recordOf(returns[["changed, unnamed"]]))
 expect_null(recordOf(returns$repeated))
 
-# the rows are those of the names, unless they are a new count of the rows; then
-# those whose values were kept, and where neither says, they are not told.
+# the rows are those of the names, a new count of them as text too; where the
+# names say nothing, those whose values were kept, or else they are not told.
 # stan4bart and bartCause test the same functions
 asText <- function(object) {
   rownames(object) <- as.character(seq_len(nrow(object)))
@@ -746,7 +746,7 @@ placed <- list(
   ),
   "recorded, as text" = list(
     function(object) asText(na.omit(object)),
-    completeRows
+    seq_along(completeRows)
   ),
   "own record, unnamed" = list(
     function(object) recorded(renamed(complete(object)), rev(outRows)),
@@ -768,10 +768,13 @@ placed <- list(
     function(object) standard(na.omit(object)),
     completeRows
   ),
-  "as text" = list(function(object) asText(complete(object)), NULL),
+  "as text" = list(
+    function(object) asText(complete(object)),
+    seq_along(completeRows)
+  ),
   "recorded, backwards, as text" = list(
     function(object) asText(backwards(na.omit(object))),
-    NULL
+    seq_along(completeRows)
   ),
   "recorded, backwards, unnamed" = list(
     function(object) renamed(backwards(na.omit(object))),
@@ -783,7 +786,7 @@ placed <- list(
   ),
   "sorted, as text" = list(
     function(object) asText(object[order(object$x2)[-(1:3)], ]),
-    NULL
+    seq_len(n - 3L)
   )
 )
 for (name in names(placed)) {
@@ -844,7 +847,7 @@ for (i in seq_along(doors)) {
   told(rebuiltFill, seq_len(n))
   told(returns$sorted, order(holed$x2))
   told(function(object) object[c(9:2, 30:60), ], c(9:2, 30:60))
-  told(placed[["recorded, as text"]][[1L]], completeRows)
+  told(placed[["as text"]][[1L]], seq_along(completeRows))
   # with na.omit's record of more rows than are left
   told(
     function(object) head(stats::na.omit(object), 30L),
@@ -852,8 +855,7 @@ for (i in seq_along(doors)) {
   )
   for (change in list(
     returns[["sorted, unnamed"]],
-    returns$repeated,
-    placed[["as text"]][[1L]]
+    returns$repeated
   )) {
     expect_error(
       doors[[i]](asAction(change)),
@@ -863,9 +865,8 @@ for (i in seq_along(doors)) {
     )
   }
 }
-# names that run from 1 can be a new count, so a function that changes values
-# and leaves out the last rows stops, although it kept the names; what the
-# message says to do works, na.omit()'s record saying which rows are out
+# a function that changes values and leaves out the last rows keeps names that
+# run from 1, and is believed as any other is
 lastGone <- transform(
   holed,
   x1 = replace(filled$x1, n - 0:4, NA),
@@ -877,15 +878,12 @@ for (door in list(
     basisOf(lastGone[c("x1", "x2")], lastGone$y, na.action = action)
   }
 )) {
-  expect_error(
-    door(function(object) standard(complete(object))),
-    paste0(cannotTell, ", leave rows out with na.omit(), and not repeat rows"),
-    fixed = TRUE
-  )
-  expect_equal(
-    door(function(object) standard(na.omit(object))),
-    dose[seq_len(n - 5L)]
-  )
+  for (drops in list(complete, na.omit)) {
+    expect_equal(
+      door(function(object) standard(drops(object))),
+      dose[seq_len(n - 5L)]
+    )
+  }
 }
 # a basis on a predictor the function returned needs no rows; on anything else
 # beside it, it does, and beside a data object as well
