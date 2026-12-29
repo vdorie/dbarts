@@ -179,8 +179,11 @@ whose fallback orders are the contract:
   CSC-backed column's `slice`.
 - `rawTestColumn(j, scratch)` ([`rawTestColumn`](../../src/bartcore/data.hpp)): the same of the test
   rows, a view's gathered copy being `gatheredRawTestValues`.
+- `forEachRawValue(j, set)` ([`forEachRawValue`](../../src/bartcore/data.hpp)): the values of `rawColumn`,
+  handed to `set(i, value)` with nothing allocated, for the regather of a
+  rollback, which cannot fail.
 
-The latter two hold for a column that `servesRawColumn`: the factory that
+The latter three hold for a column that `servesRawColumn`: the factory that
 admits a leaf covariate refuses a designation the store cannot serve raw
 for, so a correctly wired leaf model never meets one.
 
@@ -440,7 +443,8 @@ predictor alive on its own.
 You MAY read raw covariates through the store's raw accessors and nothing
 else. `rawColumn(j, scratch)` gives a covariate's training raw and
 `rawTestColumn(j, scratch)` the test rows', each good until the column or the
-scratch changes; the constants are your own,
+scratch changes; `forEachRawValue(j, set)` gives the training raw where
+nothing may be allocated; the constants are your own,
 from [`standardizationMomentsForColumn`](../../src/bartcore/data.hpp) over the rows the sampler hands you, or
 the ones a host supplies. That function returns a reading beside the center and scale (spread, one value, no
 value, or spread within rounding of the center), and a derivation that does not read spread is refused or

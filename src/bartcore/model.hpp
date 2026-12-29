@@ -3000,13 +3000,14 @@ struct LinearGaussianLeaf {
   /// which restores the old raw values): the prior's calibration is sticky
   /// across in-place value changes. Whole-data replacement re-initializes
   /// instead, refreshing the constants the way setData rebuilds the cut grid.
-  void regatherTrainingCovariates(const ColumnStore& data) {
+  /// Allocates nothing, since a rollback cannot fail.
+  void regatherTrainingCovariates(const ColumnStore& data) noexcept {
     heldSums_.clear();
-    std::vector<double> scratch;
     for (std::size_t j = 0; j < numCovariates_; ++j)
-      standardizeColumn(DenseColumnReader{data.rawColumn(columns_[j], scratch)},
-                        numObservations_, means_[j], sds_[j], numCovariates_,
-                        u_.data() + j);
+      data.forEachRawValue(columns_[j], [&](std::size_t i, double value) {
+        u_[i * numCovariates_ + j] =
+          standardized(value, isNA(value), means_[j], sds_[j]);
+      });
   }
 
   /// Drops the held sums when U'WU's other inputs change: the case

@@ -1345,11 +1345,9 @@ struct ColumnStore {
   /// from the column's stored entries or its level codes. Good until the column
   /// or \p scratch changes.
   const double* rawColumn(size_t j, std::vector<double>& scratch) const {
-    std::int32_t slot = gatheredSlotForColumn(j);
-    if (slot >= 0)
-      return gatheredRawValues.data() +
-             static_cast<size_t>(slot) * numObservations;
-    return rawValuesOf(train, numObservations, j, scratch);
+    const double* held = heldRawColumn(j);
+    return held != nullptr ? held
+                           : layOutRaw(train, numObservations, j, scratch);
   }
 
   /// The same of the test rows, of which there is at least one.
@@ -1359,37 +1357,71 @@ struct ColumnStore {
     if (slot >= 0)
       return gatheredRawTestValues.data() +
              static_cast<size_t>(slot) * numTestObservations;
-    return rawValuesOf(test, numTestObservations, j, scratch);
+    const ColumnSource& source = test.sources[j];
+    return source.kind == ColumnSourceKind::denseResident
+      ? source.residentRaw
+      : layOutRaw(test, numTestObservations, j, scratch);
   }
 
-  /// What rawColumn reads of \p block, whose rows number \p numRows.
-  const double* rawValuesOf(const CodeBlock& block, size_t numRows, size_t j,
-                            std::vector<double>& scratch) const {
-    const ColumnSource& source = block.sources[j];
-    if (source.kind == ColumnSourceKind::denseResident)
-      return source.residentRaw;
+  /// Calls set(i, value) for the training values rawColumn reads of column j,
+  /// allocating nothing. Every row is set, a row of a CSC column that has an
+  /// entry twice, the entry last.
+  template <typename Set>
+  void forEachRawValue(size_t j, const Set& set) const {
+    const double* held = heldRawColumn(j);
+    if (held == nullptr) {
+      forEachUnheldValue(train, numObservations, j, set);
+      return;
+    }
+    for (size_t i = 0; i < numObservations; ++i) set(i, held[i]);
+  }
+
+  /// The store's own copy of column j's training values, or null where it
+  /// keeps their CSC entries or their level codes instead.
+  const double* heldRawColumn(size_t j) const {
+    std::int32_t slot = gatheredSlotForColumn(j);
+    if (slot >= 0)
+      return gatheredRawValues.data() +
+             static_cast<size_t>(slot) * numObservations;
+    const ColumnSource& source = train.sources[j];
+    return source.kind == ColumnSourceKind::denseResident ? source.residentRaw
+                                                          : nullptr;
+  }
+
+  /// forEachRawValue for a column \p block, whose rows number \p numRows, holds
+  /// as CSC entries or level codes.
+  template <typename Set>
+  void forEachUnheldValue(const CodeBlock& block, size_t numRows, size_t j,
+                          const Set& set) const {
     if (!isFactor(j)) {
-      assert(source.isCscBacked());
-      return layOutCsc(source.slice, 0.0, numRows, scratch);
+      assert(block.columnIsCscBacked(j));
+      forEachCscValue(block.sources[j].slice, 0.0, numRows, set);
+      return;
     }
     const double missing = std::numeric_limits<double>::quiet_NaN();
     const xint_t missingCode = codeFor(j, missing);
-    scratch.resize(numRows);
     for (size_t i = 0; i < numRows; ++i) {
       xint_t code = block.codeAt(j, i);
-      scratch[i] = code == missingCode ? missing : static_cast<double>(code);
+      set(i, code == missingCode ? missing : static_cast<double>(code));
     }
-    return scratch.data();
   }
 
-  /// \p scratch as the \p numRows values of a CSC column: \p slice's entries,
-  /// and \p implicitValue at every row that has none.
-  static const double* layOutCsc(const CscColumnSlice& slice,
-                                 double implicitValue, size_t numRows,
-                                 std::vector<double>& scratch) {
-    scratch.assign(numRows, implicitValue);
+  /// Calls set(i, value) for the \p numRows values of a CSC column: with
+  /// \p implicitValue at every row, then with each of \p slice's entries.
+  template <typename Set>
+  static void forEachCscValue(const CscColumnSlice& slice, double implicitValue,
+                              size_t numRows, const Set& set) {
+    for (size_t i = 0; i < numRows; ++i) set(i, implicitValue);
     for (size_t k = 0; k < slice.numNonzero; ++k)
-      scratch[static_cast<size_t>(slice.rows[k])] = slice.values[k];
+      set(static_cast<size_t>(slice.rows[k]), slice.values[k]);
+  }
+
+  /// \p scratch as the values forEachUnheldValue reads.
+  const double* layOutRaw(const CodeBlock& block, size_t numRows, size_t j,
+                          std::vector<double>& scratch) const {
+    scratch.resize(numRows);
+    forEachUnheldValue(block, numRows, j,
+                       [&](size_t i, double value) { scratch[i] = value; });
     return scratch.data();
   }
 
@@ -2823,11 +2855,13 @@ struct ColumnStore {
     }
     size_t c = static_cast<size_t>(~which);
     int begin = source.cscColumnPointers[c];
-    return layOutCsc({ source.cscValues + begin, source.cscRowIndices + begin,
-                       static_cast<size_t>(source.cscColumnPointers[c + 1] -
-                                           begin) },
-                     sourceImplicitValue(j, source, k), source.numRows,
-                     scratch);
+    scratch.resize(source.numRows);
+    forEachCscValue({ source.cscValues + begin, source.cscRowIndices + begin,
+                      static_cast<size_t>(source.cscColumnPointers[c + 1] -
+                                          begin) },
+                    sourceImplicitValue(j, source, k), source.numRows,
+                    [&](size_t i, double value) { scratch[i] = value; });
+    return scratch.data();
   }
 
   /// cutsWouldRemainValid for view column k filling store column j, read in

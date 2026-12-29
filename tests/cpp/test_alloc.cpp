@@ -1963,12 +1963,17 @@ void runKeptDrawsArm(const MissingData& data, const SamplerOptions& options,
     "a run keeping its draw, " + name, MadeAgain::goesOn);
 }
 
-/// A rank-stored column's forced update made again after a failure: the
-/// column is one a caller can write, whatever the failure left, and its
-/// entries are those its codes were read from, which a new grid reads again.
-void runSparseColumnArm(const MissingData& data) {
+/// A rank-stored column's updates, which a linear \p L takes as its covariate,
+/// failed at each allocation as \p failing has it. One not forced leaves the
+/// sampler as it was. A forced one is made again after a failure: the column is
+/// one a caller can write, whatever the failure left, its entries are those its
+/// codes were read from, which a new grid reads again, and a leaf's covariates
+/// are those entries standardized.
+template <typename L>
+void runSparseColumnArm(const MissingData& data, Failing failing,
+                        const std::string& name) {
   constexpr std::size_t n = MissingData::n;
-  using S = Sampler<ConstantGaussianLeaf>;
+  using S = Sampler<L>;
   struct Column {
     std::vector<int> rows;
     std::vector<double> values;
@@ -2002,6 +2007,11 @@ void runSparseColumnArm(const MissingData& data) {
   options.numTrees = 6;
   options.predictors = before.source();
   options.sparseDensityThreshold = 1.0;
+  const std::size_t covariate[] = {0};
+  if constexpr (VectorLeafModel<L>) {
+    options.leafCovariateColumns = covariate;
+    options.numLeafCovariates = 1;
+  }
   auto make = [&]() {
     auto sampler = std::make_unique<S>(
       nullptr, data.y.data(), n, std::size_t{1}, nullptr, nullptr,
@@ -2011,16 +2021,21 @@ void runSparseColumnArm(const MissingData& data) {
     sampler->run(10, 0, none);
     return sampler;
   };
+  checkFailuresLeaveTheTwin(
+    make, [&](S& s) { (void) s.setPredictor(after.source(), false, true); },
+    "a sparse column's update, " + name, failing);
   auto update = [&](S& s) { (void) s.setPredictor(after.source(), true, true); };
   auto numEntries = [](S& s) {
     return s.data().train.sources[0].slice.numNonzero;
   };
+  const std::string label =
+    "allocation failure, sparse column, " + name + ": ";
   std::vector<double> held, updated;
   long allocations = 0;
   {
     auto sampler = make();
     check(sampler->data().columnIsSparse(0),
-          "allocation failure, sparse column: it is stored by rank");
+          (label + "it is stored by rank").c_str());
     held = storeValues(sampler->data());
     allocations = countAllocations([&]() { update(*sampler); });
     updated = storeValues(sampler->data());
@@ -2030,12 +2045,14 @@ void runSparseColumnArm(const MissingData& data) {
   for (long k = 1; k <= allocations; ++k) {
     auto sampler = make();
     bool reached = false;
-    if (!failsAt(k, [&]() { update(*sampler); }, otherException, reached))
+    if (!failsAt(k, [&]() { update(*sampler); }, otherException, reached,
+                 nullptr, failing))
       continue;
     ++failed;
     const std::vector<double> left = storeValues(sampler->data());
-    if ((left == held && numEntries(*sampler) == before.rows.size()) ||
-        (left == updated && numEntries(*sampler) == after.rows.size()))
+    if (((left == held && numEntries(*sampler) == before.rows.size()) ||
+         (left == updated && numEntries(*sampler) == after.rows.size())) &&
+        TestPeer::leafCovariatesAreStandardized(sampler->chain(0)))
       ++matched;
     update(*sampler);
     Results none;
@@ -2045,13 +2062,13 @@ void runSparseColumnArm(const MissingData& data) {
       ++completed;
   }
   check(failed > 0 && matched == failed,
-        "allocation failure, sparse column: after each failure its entries "
-        "are those its codes were read from");
+        (label + "after each failure its entries are those its codes, and a "
+                 "leaf's covariates, were read from").c_str());
   check(completed == failed && !otherException,
-        "allocation failure, sparse column: the forced update made again "
-        "completes after each failure");
-  printf("ok: a sparse column's forced update made again (%ld failures)\n",
-         failed);
+        (label + "the forced update made again completes after each failure")
+          .c_str());
+  printf("ok: a sparse column's forced update made again, %s (%ld failures)\n",
+         name.c_str(), failed);
 }
 
 /// The setters every chain takes in turn, over two chains: an allocation
@@ -3033,7 +3050,11 @@ void runAllocTests() {
   kept.leafCovariateColumns = covariates;
   kept.numLeafCovariates = 1;
   runKeptDrawsArm<LinearGaussianLeaf>(missing, kept, "a linear leaf");
-  runSparseColumnArm(missing);
+  runSparseColumnArm<ConstantGaussianLeaf>(missing, Failing::one,
+                                           "constant leaf");
+  runSparseColumnArm<LinearGaussianLeaf>(missing, Failing::one, "linear leaf");
+  runSparseColumnArm<LinearGaussianLeaf>(
+    missing, Failing::everyLater, "linear leaf, every later one failed too");
   runSetterArms(missing);
   runSavedRingArm(data);
   runPredictArm(data);
