@@ -2239,7 +2239,7 @@ warmStartState <- function(donor) {
   if (!inherits(sampler, "dbartsSampler")) {
     stop(
       "'warm.start' must be a dbarts sampler, a fit made with ",
-      "keepSampler = TRUE, or a bartcore state"
+      "keepSampler = TRUE, or a sampler's stored state"
     )
   }
   sampler$storeState()

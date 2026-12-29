@@ -9618,7 +9618,7 @@ struct StateAttributes {
 static StateAttributes openState(SEXP stateExpr, const char* argument,
                                  const char* source) {
   if (!Rf_inherits(stateExpr, "bartcoreState") || TYPEOF(stateExpr) != VECSXP)
-    refuse(DBARTS_INVALID_ARGUMENT, "%s must be a bartcore state object",
+    refuse(DBARTS_INVALID_ARGUMENT, "%s must be a sampler's stored state",
            argument);
   SEXP versionExpr =
     PROTECT(Rf_getAttrib(stateExpr, Rf_install("formatVersion")));
@@ -9873,7 +9873,7 @@ bool setState(bartcore::SamplerBase& sampler, SEXP stateExpr,
               const double* currentPredictors, bool adoptStoreCapacity,
               bool force, bool* gridDiffers, SEXP levelOrderExpr) {
   *gridDiffers = false;
-  static const char* const source = "bartcore state";
+  static const char* const source = "sampler state";
   bartcore::SamplerShape shape = sampler.shape();
   const StateAttributes attributes = openState(stateExpr, "'state'", source);
   if (static_cast<size_t>(Rf_xlength(stateExpr)) != shape.numChains)

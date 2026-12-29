@@ -484,7 +484,7 @@ for (case in names(restoreCases)) {
 # ---- a grid that repeats a point is refused -----------------------------
 
 stateRefusal <- paste(
-  "cut points of column 2 in bartcore state repeat a value",
+  "cut points of column 2 in sampler state repeat a value",
   "(0.5): a cut grid holds each point once"
 )
 donorRefusal <- paste(
@@ -577,7 +577,7 @@ for (grid in list(
   expect_error(
     sampler$setState(repeated),
     pattern = paste0(
-      "cut points of column 2 in bartcore state repeat a value (",
+      "cut points of column 2 in sampler state repeat a value (",
       value,
       ")"
     ),
@@ -1109,7 +1109,7 @@ attr(malformed, "cutMass")[[2L]] <- c(0, 1, 1, 9, 16, 25)
 expect_error(
   sampler$setState(malformed),
   pattern = paste(
-    "cut weights of column 2 in bartcore state are not 6 finite values",
+    "cut weights of column 2 in sampler state are not 6 finite values",
     "strictly increasing"
   ),
   fixed = TRUE

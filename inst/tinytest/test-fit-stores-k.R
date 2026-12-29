@@ -553,7 +553,14 @@ hurdleFixed <- fitOf(
 )
 expect_identical(panelsDrawn(hurdleFixed), 3L)
 expect_stdout(print(nbinomFixedFit), "shape (r): fixed at 3", fixed = TRUE)
-expect_stdout(print(nbinomDrawnFit), "posterior mean shape (r)", fixed = TRUE)
+expect_stdout(
+  print(nbinomDrawnFit),
+  paste(
+    "posterior median shape (r):",
+    format(median(nbinomDrawnFit$shape), digits = 4L)
+  ),
+  fixed = TRUE
+)
 
 # --- a warm start from a donor that drew sigma and k seeds a recipient that
 # holds both fixed with its trees alone: the fixed values stay the recipient's,

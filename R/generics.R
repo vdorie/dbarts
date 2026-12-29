@@ -4787,8 +4787,8 @@ print.bartNegbin <- function(x, ...) {
   cat("family: negative binomial (log link)\n")
   if (is.null(x[["fixed"]][["shape"]])) {
     cat(
-      "posterior mean shape (r): ",
-      format(mean(x$shape), digits = 4L),
+      "posterior median shape (r): ",
+      format(stats::median(x$shape), digits = 4L),
       "\n",
       sep = ""
     )

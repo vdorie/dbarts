@@ -192,7 +192,7 @@ for (kind in names(kinds)) {
     malformed <- paste0("block '", name, "' is malformed")
     expect_identical(
       answer(sampler, restore(damaged), info),
-      paste("bartcore state", malformed),
+      paste("sampler state", malformed),
       info = info
     )
     if (startable) {
@@ -211,7 +211,7 @@ for (kind in names(kinds)) {
       absent <- paste0("is missing required block '", name, "'")
       expect_identical(
         answer(sampler, restore(missing), info),
-        paste("bartcore state", absent),
+        paste("sampler state", absent),
         info = info
       )
       if (startable) {
@@ -234,7 +234,7 @@ refusedBy <- function(kind, damage, block, warm = TRUE) {
   info <- paste(kind, block)
   expect_identical(
     answer(sampler, restore(damaged), info),
-    paste("bartcore state", malformed),
+    paste("sampler state", malformed),
     info = info
   )
   if (warm) {
@@ -353,8 +353,8 @@ said <- list(
 )
 sampler <- make("gaussian")
 for (i in seq_along(said)) {
-  for (form in c("bartcore state", "warm-start donor")) {
-    install <- if (form == "bartcore state") restore else start
+  for (form in c("sampler state", "warm-start donor")) {
+    install <- if (form == "sampler state") restore else start
     expect_identical(
       answer(sampler, install(said[[i]]), names(said)[i]),
       sprintf(names(said)[i], form)
@@ -366,7 +366,7 @@ notLists <- state
 notLists[[2L]] <- c(forests = 1)
 expect_identical(
   answer(sampler, restore(notLists), "chain"),
-  "bartcore state is missing required block 'forests'"
+  "sampler state is missing required block 'forests'"
 )
 # an old encoding, as which no version or a damaged one reads, and an object of
 # the class that is no list
@@ -383,7 +383,7 @@ for (install in list(restore, start)) {
     )
   }
   expect_true(grepl(
-    "must be a bartcore state object",
+    "must be a sampler's stored state",
     answer(sampler, install(structure(1, class = "bartcoreState")), "class"),
     fixed = TRUE
   ))
@@ -393,7 +393,7 @@ unweighted <- withAttribute("cutMass", list(1))
 expect_true(is.list(attr(state, "cutMass")))
 expect_identical(
   answer(sampler, restore(unweighted), "weights"),
-  "malformed cut weights in bartcore state"
+  "malformed cut weights in sampler state"
 )
 expect_identical(
   answer(sampler, start(unweighted), "weights"),

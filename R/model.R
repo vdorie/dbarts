@@ -2052,9 +2052,9 @@ plainForestArgNames <- list(
 ## "noForestRemedy" attribute, which the not-used warning reads. Neither fits
 ## a model whose every forest has a basis, so the refusal of a count with no
 ## forest to go to is never theirs. bart(), bartBT() and rbart_vi() hand theirs
-## to dbarts() on a dbartsHandedControl: the control they build always names a
-## tree count and bartBT() always gives a power and a base, so dbarts() cannot
-## read either from what it is given.
+## to dbarts() on a dbartsHandedControl, beside the control they build: that one
+## always names a tree count and bartBT() always gives a power and a base, so
+## dbarts() cannot read either from what it is given.
 plainForestStated <- function(
   control,
   written,

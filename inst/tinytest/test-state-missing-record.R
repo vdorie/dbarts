@@ -124,7 +124,7 @@ for (path in names(paths)) {
 expect_identical(recorded(reloadOf(sampler$state)), c(TRUE, FALSE, FALSE))
 # a record of another length is another sampler's; of another type, or
 # holding NA, it is malformed: an error with and without force
-malformed <- "malformed missing-value columns in bartcore state"
+malformed <- "malformed missing-value columns in sampler state"
 for (bad in list(c(TRUE, FALSE), c(1, 0, 0), c(TRUE, NA, FALSE), "x1")) {
   state <- before
   attr(state, "missing.columns") <- bad
