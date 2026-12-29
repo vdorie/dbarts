@@ -265,8 +265,8 @@ expect_equal(
   pdOffset$fd[[1L]][, 1L],
   as.vector(colMeans(offsetFit$fit$predict(cbind(a = 2, b = df$b)))) + log(2)
 )
-# a fit passed in has its rows; without its call it cannot look up a variable
-# that it holds only in what is computed of it
+# a fit passed in has its rows, and with them a variable that it computes
+# something of, with its call or without
 expect_identical(pdTerms$fd, dbarts::pdbart(termFit, xind = "a", pl = FALSE)$fd)
 noCallFit <- fitSmall(y ~ a + b, df, keepCall = FALSE)
 expect_equal(
@@ -274,13 +274,9 @@ expect_equal(
   dbarts::pdbart(fitSmall(y ~ a + b, df), xind = "a", pl = FALSE)$fd
 )
 noCallFit <- fitSmall(y ~ exp(a) + b, df, keepCall = FALSE)
-expect_error(
-  dbarts::pdbart(noCallFit, xind = "a", pl = FALSE),
-  "give the rows as 'newdata'"
-)
 expect_equal(
-  dim(dbarts::pdbart(noCallFit, xind = "a", newdata = df, pl = FALSE)$fd[[1L]]),
-  c(20L, 11L)
+  dbarts::pdbart(noCallFit, xind = "a", pl = FALSE)$fd,
+  dbarts::pdbart(noCallFit, xind = "a", newdata = df, pl = FALSE)$fd
 )
 # rows dropped for a missing response are not averaged
 dfMissing <- df[1:50, ]

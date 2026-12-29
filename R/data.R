@@ -3132,7 +3132,7 @@ valuesNotKept <- function(values, kept) {
 
 ## Those of the terms, for the rows the fit's data had before 'subset' and
 ## na.action; NULL where the fit has none, and stops where new predictors have
-## replaced the rows they were for (dropOutsideValues).
+## replaced the rows they were for (putNewPredictors).
 outsideValues <- function(data) {
   needs <- attr(predictorAttr(data, "terms"), "needs")
   values <- predictorAttr(data, "outside.values")
@@ -3146,23 +3146,31 @@ outsideValues <- function(data) {
   values
 }
 
-## Takes those values, and those the bases keep (fitBasisRecords), off a sampler
-## whose predictors were replaced: its rows are no longer theirs.
-dropOutsideValues <- function(sampler) {
-  data <- heldData(sampler)
-  if (!is.null(data@layout$coding$outside.values)) {
-    layout <- data@layout
-    layout$coding$outside.values <- NULL
-    putHeldData(sampler, putSlot(data, "layout", layout))
-  }
+## Puts in a sampler the data 'data', whose predictors replaced its own, with
+## those values, and those the bases keep (fitBasisRecords), for at() alone where
+## they are still the rows' (withoutChangedValues). 'columns' are the engine's
+## that were replaced, NULL for all.
+putNewPredictors <- function(sampler, data, columns = NULL) {
   fields <- samplerFields(sampler)
   model <- fields$modelHeld
-  for (index in seq_along(model@forests)) {
-    if (length(model@forests[[index]]@basis.term$training) > 0L) {
-      model@forests[[index]]@basis.term$training <- list()
-      fields$modelHeld <- model
-    }
+  putHeldData(
+    sampler,
+    withoutChangedValues(data, heldData(sampler), model@forests, columns)
+  )
+  forests <- withoutTraining(model@forests)
+  if (!identical(forests, model@forests)) {
+    model@forests <- forests
+    fields$modelHeld <- model
   }
+}
+
+withoutTraining <- function(forests) {
+  lapply(forests, function(forest) {
+    if (length(forest@basis.term$training) > 0L) {
+      forest@basis.term$training <- list()
+    }
+    forest
+  })
 }
 
 ## A terms record as model.frame() takes it, with the values it was stored with
@@ -6947,6 +6955,7 @@ dbartsData <- function(
       termTemplates <- columnTemplates(x)
       x <- makeModelMatrix(x)
       x <- takeTerms(x, attr(formula, "dbartsTerms"))
+      frameColumns <- attr(formula, "dbartsColumns")
     } else if (!isS4(x) && !inherits(x, "dbartsMixedMatrix")) {
       for (attributeName in names(attributes(formula))) {
         # the cut has already left a vector's names those of its rows
@@ -6976,6 +6985,20 @@ dbartsData <- function(
 
   x.test <- NULL
   testRowNames <- NULL
+  # what the data are made from and the formula's response of counts, by which
+  # a variable is kept that is read only in what is computed of it
+  source <- if (!is.formula(formula)) {
+    attr(formula, "dbartsRead")
+  } else if (is.null(frameData)) {
+    environment(formula)
+  } else {
+    frameData
+  }
+  trials <- if (!is.formula(formula)) {
+    attr(formula, "dbartsTrials")
+  } else if (!is.null(formulaCounts)) {
+    responseFormula(formula)
+  }
   # at() is evaluated in the rows kept, and its rows are then a test set as any
   # other is, whose offset and weights are the training rows' own where those
   # are its rows
@@ -6998,19 +7021,13 @@ dbartsData <- function(
       written = list(offset = offsetArgument, weights = weightsArgument),
       offset.test = if (!testOffsetIsMissing) list(matchedCall$offset.test),
       counts = counts,
-      trials.response = if (!is.null(formulaCounts)) responseFormula(formula),
+      trials.response = trials,
       family = if (is.null(counts) || binomialResponse) {
         "gaussian"
       } else {
         "multinomial"
       },
-      source = if (!is.formula(formula)) {
-        formula
-      } else if (is.null(frameData)) {
-        environment(formula)
-      } else {
-        frameData
-      }
+      source = source
     )
     test <- atTest$rows
   }
@@ -7403,6 +7420,7 @@ dbartsData <- function(
     # a fit's own call says it, where it was not given to this function
     dataWritten(result, "na.action") <- droppingRuleName(na.action)
   }
+  result <- withReadValues(result, variablesRead(result, trials), source)
   if (!is.null(trainRowNames) || !is.null(testRowNames)) {
     result@rowNames <- list(train = trainRowNames, test = testRowNames)
   }

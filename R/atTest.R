@@ -9,8 +9,6 @@
 ##  labels    the settings' labels
 ##  settings  evaluateAt()'s value, whose expressions are not evaluated again
 ##            until a variable they read changes
-##  found     the values of the variables that the settings needed and the data do
-##            not hold, at the base rows
 ##  follows   whether the base rows are the training rows, and not at()'s own
 ##  offset    whether the rows' offset is the base rows' own, and not one given
 ##  periods   the number of periods a hazard fit's test rows repeat over, NULL
@@ -93,7 +91,6 @@ atTestSet <- function(
     names = base$names,
     labels = settings$labels,
     settings = settings,
-    found = if (base$own) Filter(Negate(is.null), base$found),
     follows = base$own,
     offset = is.null(offset.test),
     periods = periods
@@ -127,19 +124,16 @@ callsAt <- function(expr, env) {
 
 ## An at() object with what a door has read of the fit that the data object,
 ## given the response and the weights as values, cannot see: the 'weights'
-## argument as written (weightsArgumentRecord), the response of counts as the
-## formula wrote it, the data the formula was read in, for rbart_vi 'group', its
-## groups as a fit has them (withAtGroups) and where to read them, and for a
-## hurdle 'reads', the variables that its zero part's offset may read.
+## argument as written (weightsArgumentRecord), for rbart_vi 'group', its groups
+## as a fit has them (withAtGroups) and where to read them, and for a hurdle
+## 'reads', the variables that its zero part's offset may read.
 atWithFit <- function(
   at,
   weights = NULL,
-  trials = NULL,
-  source = NULL,
   group = NULL,
   reads = NULL
 ) {
-  at$fit <- namedList(weights, trials, source, group, reads)
+  at$fit <- namedList(weights, group, reads)
   at
 }
 
@@ -147,8 +141,8 @@ atWithFit <- function(
 ## training rows it is making a data object of. 'parts' are the response, the
 ## predictors, the weights and the offset, 'kept' and 'written' what the object
 ## records beside them, 'offset.test' the argument as written in a list, NULL
-## where it was left out, and 'source' the data as given. Those a fit to counts
-## has are 'counts', of a response written as 'trials.response'.
+## where it was left out, and 'source' the data as given (withReadValues). Those
+## a fit to counts has are 'counts', of a response written as 'trials.response'.
 resolveAtTest <- function(
   at,
   parts,
@@ -166,15 +160,6 @@ resolveAtTest <- function(
   if (!is.null(fit$weights)) {
     written$weights <- fit$weights
   }
-  if (!is.null(fit$trials)) {
-    trials.response <- fit$trials
-  }
-  if (!is.null(fit$source)) {
-    source <- fit$source
-    if (is.data.frame(source)) {
-      kept$frame.columns <- names(source)
-    }
-  }
   parts[c("x.test", "weights.test", "offset.test", "counts")] <- list(NULL)
   parts[c("offset.category", "offset.category.test")] <- list(NULL)
   # what there is to say of the training rows is said of the object itself
@@ -191,21 +176,22 @@ resolveAtTest <- function(
   for (name in names(written)) {
     dataWritten(data, name) <- written[[name]]
   }
-  data <- samplerFrameData(setDataRowNames(data, "train", kept$row.names))
-  base <- atBaseOfData(
-    data,
-    trials.response = if (!is.null(counts)) trials.response,
-    read = atSourceReader(source, data)
-  )
+  data <- setDataRowNames(data, "train", kept$row.names)
+  if (is.null(counts)) {
+    trials.response <- NULL
+  }
+  given <- offset.test[[1L]]
+  given <- if (is.language(given)) all.vars(given)
+  reads <- c(variablesRead(data, trials.response), fit$reads, fit$group$reads)
+  reads <- c(reads, intersect(given, kept$frame.columns))
+  data <- samplerFrameData(withReadValues(data, reads, source))
+  base <- atBaseOfData(data, trials.response = trials.response)
   base$uses <- union(base$uses, fit$reads)
   read <- character()
   if (!is.null(offset.test)) {
     # read of the rows, to which the offset() terms are added
     isTerm <- vapply(base$pieces, `[[`, "", "kind") == "offset"
-    read <- intersect(
-      if (is.language(offset.test[[1L]])) all.vars(offset.test[[1L]]),
-      c(atBaseNames(base), base$others)
-    )
+    read <- intersect(given, c(atBaseNames(base), base$others))
     read <- c(read, unlist(lapply(base$pieces[isTerm], `[[`, "reads")))
     offset.test <- list(NULL)
   }
@@ -235,7 +221,7 @@ resolveAtTest <- function(
       fit$group$env
     )
   }
-  if (!is.null(counts) && !is.null(trials.response)) {
+  if (!is.null(trials.response)) {
     test$record$trials <- if (
       base$own && !isTouched(base, settings, "(trials)")
     ) {
@@ -272,25 +258,24 @@ atPeriodRows <- function(rows, periods) {
 
 ## The test set of an at() object at the rows of 'data', which a sampler holds or
 ## is about to, with 'x.test', its rows as the engine reads them. '...' are
-## atTestSet()'s. 'found' has, where the predictors are being changed, the values
-## of the variables not held that are still their rows'.
+## atTestSet()'s, and 'forests' the model's. 'follows' says that the predictors
+## are being changed.
 samplerAtSet <- function(
   sampler,
   data,
   at,
   ...,
   periods = NULL,
-  found = NULL
+  forests = samplerFields(sampler)$modelHeld@forests,
+  follows = FALSE
 ) {
   base <- atBaseOfData(
     data,
-    samplerFields(sampler)$modelHeld@forests,
+    forests,
     subjects = !is.null(periods),
     what = "this sampler"
   )
-  if (!is.null(found)) {
-    base$recover <- function(name) found[[name]]
-    base$unread <- names(found)
+  if (follows) {
     base$instead <- paste0(
       ", so it cannot make the test rows from the new predictors; give them ",
       "first as $setTestPredictor(at(..., data = )), or $setTestPredictor(NULL) ",
@@ -368,22 +353,26 @@ installAtRows <- function(sampler, at, offset.test) {
 }
 
 ## What a sampler needs to make its test rows again after its predictors change:
-## the record and the data before it, or NULL where its test rows are not at()
-## settings of the training rows.
+## the record, the data before it and the model's forests, or NULL where its test
+## rows are not at() settings of the training rows.
 followedAt <- function(sampler) {
   record <- dataAt(heldData(sampler))
   if (is.null(record) || !record$follows) {
     return(NULL)
   }
   takeFlatSets(sampler, samplerPointer(sampler))
-  list(record = record, data = currentData(sampler))
+  data <- currentData(sampler)
+  forests <- samplerFields(sampler)$modelHeld@forests
+  list(record = record, data = data, forests = forests)
 }
 
 ## Stops where the test rows need a variable that a change of one column, row by
 ## row, would lose: they are made after it, when it is too late to refuse. 'x' has
 ## the column's values where every row takes them.
 refuseLostColumn <- function(sampler, before, x, column) {
-  if (length(before$record$found) > 0L) {
+  if (
+    !is.null(before) && length(keptValues(before$data, before$forests)) > 0L
+  ) {
     predictors <- dataPredictors(before$data)
     predictors <- installPredictorColumns(predictors, NULL, column, x)
     data <- absorbPredictors(before$data, predictors, column)
@@ -394,8 +383,8 @@ refuseLostColumn <- function(sampler, before, x, column) {
 
 ## The test set that a sampler's at() rows, followedAt()'s 'before', are at the
 ## training rows of 'data'; NULL where those are what they were. Only the
-## expressions that read a variable changed since are
-## evaluated, and the rows keep the offset and the weights they had.
+## expressions that read a variable changed since are evaluated, and the rows
+## keep the offset and the weights they had.
 followedSet <- function(sampler, before, data) {
   if (is.null(before) || sameHeldPredictors(NULL, before$data, data)) {
     return(NULL)
@@ -405,18 +394,17 @@ followedSet <- function(sampler, before, data) {
     vapply(names, sameHeldPredictors, NA, before$data, data)
   }
   reads <- unique(as.character(unlist(record$settings$reads)))
-  found <- record$found[isSame(as.character(names(record$found)))]
   set <- samplerAtSet(
     sampler,
-    data,
+    withoutChangedValues(data, before$data, before$forests),
     record$at,
     offset.test = list(NULL),
     periods = record$periods,
+    forests = withoutTraining(before$forests),
+    follows = TRUE,
     last = record$settings,
-    changed = reads[!isSame(reads)],
-    found = as.list(found)
+    changed = reads[!isSame(reads)]
   )
-  set$record$found <- found
   set$record$offset <- record$offset
   set
 }
@@ -425,9 +413,13 @@ followedSet <- function(sampler, before, data) {
 ## values of the one named 'name'. One that they do not hold has the values it had
 ## unless a column that is computed of it changed.
 sameHeldPredictors <- function(name, before, after) {
-  held <- c(names(before@model.frame), sparsePredictorNames(before))
   isMatrix <- identical(before@layout$kind, "matrix")
-  if (!is.null(name) && !isMatrix && name %not_in% held) {
+  held <- if (isMatrix) {
+    colnames(before@model.frame[[before@layout$column]])
+  } else {
+    c(names(before@model.frame), sparsePredictorNames(before))
+  }
+  if (!is.null(name) && name %not_in% held) {
     pieces <- atPieces(before, list(), NULL)
     reads <- function(p) p$kind == "predictor" && name %in% p$reads
     made <- names(Filter(reads, pieces))
@@ -490,71 +482,6 @@ followAtRows <- function(sampler, before) {
 
 ## The data without the record: its test rows, if any, are rows like any other.
 dropAt <- function(data) putSlot(data, "test.at", NULL)
-
-## The data about to replace a sampler's, with the settings of their rows as
-## test rows where the sampler's are those of the rows it has and the new data
-## bring none. 'given' is the data object as it was handed over, which may keep
-## the frame it was made from. An offset that was given for the test rows stays
-## while there are as many.
-withFollowedRows <- function(sampler, data, given) {
-  old <- heldData(sampler)
-  record <- dataAt(old)
-  isData <- inherits(data, "dbartsData")
-  if (is.null(record) || !record$follows || !isData || dataHasTestRows(data)) {
-    return(data)
-  }
-  model <- samplerFields(sampler)$modelHeld
-  isHazard <- !is.null(model@hazard.periods)
-  # rows that are subjects are spread over the periods with the training rows
-  isSpread <- isHazard && is.null(data@survival)
-  numColumns <- ncol(dataPredictors(data)) + (isHazard && !isSpread)
-  if (numColumns != ncol(dataPredictors(old))) {
-    # refused below, in the setter's own words
-    return(data)
-  }
-  held <- data
-  held@survival <- NULL
-  held <- samplerFrameData(held, isSpread)
-  periods <- if (isSpread) record$periods
-  base <- atBaseOfData(
-    held,
-    model@forests,
-    subjects = !is.null(periods),
-    read = if (dataKeepsFrame(given)) atSourceReader(given@frame, held),
-    what = "the new data object"
-  )
-  counts <- dataCounts(data)
-  set <- atTestSet(
-    record$at,
-    held,
-    base,
-    if (!record$offset) list(NULL),
-    if (is.null(counts) || ncol(counts) == 2L) dataWeights(data),
-    periods = periods
-  )
-  x.test <- codeTestRows(data, atPeriodRows(set$rows, periods))
-  data@weights.test <- set$weights
-  written <- NULL
-  if (record$offset) {
-    if (is.matrix(set$offset)) {
-      data@offset.category.test <- set$offset
-    } else {
-      data@offset.test <- set$offset
-      written <- if (!is.null(set$offset)) "offset"
-    }
-  } else {
-    if (nrow(x.test) == dataNumTestRows(old)) {
-      data@offset.test <- old@offset.test
-      data@offset.category.test <- old@offset.category.test
-    }
-    if (identical(dataWritten(old, "offset.test"), "none")) {
-      written <- "none"
-    }
-  }
-  dataWritten(data, "offset.test") <- written
-  data <- putAtRows(data, x.test, set$record)
-  setDataRowNames(data, "test", set$record$names)
-}
 
 ## 'data' with the test rows of 'subjects', data of a hazard fit's subjects,
 ## before the one's periods are put to them (expandHazardTest).
@@ -744,11 +671,7 @@ atTestRead <- function(method, frame, first = FALSE, ..., offset = NULL) {
   if (
     isSurvival && !identical(d[if (first) 1L else length(d) - trailing], rows)
   ) {
-    stop(
-      "'na.action' leaves out test rows, and those of at() are ",
-      "kept for every setting; use na.action = na.pass",
-      call. = FALSE
-    )
+    refuseLeftOutRows()
   }
   atSettingsMargin(result, layout, first, trailing)
 }

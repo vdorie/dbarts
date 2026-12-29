@@ -301,7 +301,6 @@ pdbart.prologue <- function(
       keepSampler = keepSampler,
       isSampler = FALSE,
       getData = function() data,
-      callingEnv = callingEnv,
       dataCall = TRUE
     ))
   }
@@ -391,33 +390,8 @@ pdbart.prologue <- function(
     sampler = pdbart.rowSampler(fit),
     fit = fit,
     keepSampler = keepSampler,
-    isSampler = FALSE,
-    callingEnv = callingEnv
+    isSampler = FALSE
   )
-}
-
-# The data a fit's stored call names, re-evaluated where pdbart was called,
-# as list(value); NULL when the call names none, and FALSE when there is no
-# call or it cannot be evaluated.
-pdbart.storedData <- function(fit, callingEnv) {
-  function() {
-    call <- fit$call
-    if (
-      !is.call(call) ||
-        identical(call, call("NA")) ||
-        identical(call, call("NULL"))
-    ) {
-      return(FALSE)
-    }
-    name <- if ("x.train" %in% names(call)) "y.train" else "data"
-    if (is.null(call[[name]])) {
-      return(NULL)
-    }
-    tryCatch(
-      list(eval(call[[name]], callingEnv)),
-      error = function(e) FALSE
-    )
-  }
 }
 
 # The value of an argument given under its own name or its BayesTree
@@ -1138,11 +1112,9 @@ pdbart.refuseNewdataOffset <- function(sampler, newdata) {
   }
 }
 
-# A formula fit's rows as at() has them (atBaseOfFit): what the fit holds, and a
-# variable that it holds only in what is computed of it looked up when it is
-# asked for.
-pdbart.base <- function(fit, subjects, callingEnv, caller) {
-  base <- atBaseOfFit(fit, subjects, callingEnv)
+# A formula fit's rows as at() has them (atBaseOfFit).
+pdbart.base <- function(fit, subjects, caller) {
+  base <- atBaseOfFit(fit, subjects)
   base$by <- paste0("'", caller, "'")
   base$instead <- "; give the rows as 'newdata'"
   base
@@ -1155,7 +1127,6 @@ pdbart.base <- function(fit, subjects, callingEnv, caller) {
 pdbart.frame <- function(
   sampler,
   formulaFit,
-  callingEnv,
   newdata,
   n.average.rows,
   average.weights,
@@ -1186,7 +1157,7 @@ pdbart.frame <- function(
   }
 
   all <- if (formulaFit) {
-    pdbart.base(fit, FALSE, callingEnv, caller)
+    pdbart.base(fit, FALSE, caller)
   } else {
     dataPredictorMatrix(sampler$data)
   }
@@ -1260,7 +1231,6 @@ pdbart.hazardFrame <- function(
   fit,
   sampler,
   formulaFit,
-  callingEnv,
   newdata,
   n.average.rows,
   average.weights,
@@ -1286,7 +1256,7 @@ pdbart.hazardFrame <- function(
   }
   first <- x[, periodColumn] == 1
   all <- if (formulaFit) {
-    pdbart.base(fit, TRUE, callingEnv, caller)
+    pdbart.base(fit, TRUE, caller)
   } else {
     x[first, -periodColumn, drop = FALSE]
   }
@@ -1680,7 +1650,6 @@ pdbart.setup <- function(
         prologue$fit,
         sampler,
         formulaFit,
-        prologue$callingEnv,
         newdata,
         n.average.rows,
         average.weights,
@@ -1690,7 +1659,6 @@ pdbart.setup <- function(
       pdbart.frame(
         sampler,
         formulaFit,
-        prologue$callingEnv,
         newdata,
         n.average.rows,
         average.weights,
