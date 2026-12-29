@@ -10,7 +10,7 @@
 #   marked      "yes" where the rows in the file depend on the count, "open"
 #               where that is not known, which counts as yes
 #   earlier     whether a study before the list used it
-#   notRun      why a line that is in is not run
+#   note        what the report says beside its results
 #   rows, predictors, checksum  what the preparation leaves
 #   also        other names it goes by
 #
@@ -19,27 +19,30 @@
 realLines <- function() {
   lines <- utils::read.csv(
     file.path(harnessDir(), "counts-real.csv"),
-    colClasses = c(also = "character", notRun = "character"),
+    colClasses = c(also = "character", note = "character"),
     na.strings = ""
   )
-  lines$run <- lines$verdict == "in" & is.na(lines$notRun)
   lines$marked <- lines$marked %in% c("yes", "open")
   lines
 }
 
 # The sets of sources.csv that hold them.
 realSources <- c(
-  c("rdatasets", "cran", "casdatasets", "tidytuesday", "inla"),
-  c("openml-41021", "geoda", "uci", "cms", "meps", "msha", "airbnb"),
+  c("rdatasets", "cran", "casdatasets", "tidytuesday"),
+  c("openml-41021", "geoda", "uci", "cms", "meps", "airbnb"),
   c("countyhealth", "collisions", "nyc-bicycles", "nys-inspections"),
   "openalex"
 )
 
 # Of these, the ones whose address gives another file after a while.
 changingSources <- c(
-  c("cms", "msha", "nyc-bicycles", "nys-inspections", "openalex", "collisions"),
+  c("cms", "nyc-bicycles", "nys-inspections", "openalex", "collisions"),
   c("airbnb", "countyhealth")
 )
+
+# Where the copies of 2026-12-28 of those files are to be had, as
+# <address>/<set>/<file>; "" while they are nowhere but with the suite's owner.
+datedCopies <- ""
 
 ## ------------------------------------------------------------ the readers
 
@@ -216,16 +219,15 @@ mepsSet <- function(outcome) {
   }
 }
 
-# The first year of the RAND experiment. The file names no family; its numbers
-# of persons run on within one, so persons who follow each other under one plan
-# are kept together.
+# The first year of the RAND experiment. The file names no family, so persons of
+# one plan, site, family income and family size are kept together. Two families
+# alike in all four then count as one, which divides neither.
 randSet <- function(outcome) {
   force(outcome)
   function() {
     d <- readRdatasets("camerondata/randhealth")
     d <- d[d$year == 1L, ]
-    d <- d[order(d$zper), ]
-    family <- cumsum(c(TRUE, diff(d$zper) != 1 | diff(d$plan) != 0))
+    family <- do.call(paste, d[words("plan site income num")])
     x <- paste(
       "plan site coins idp black income xage female educdec num mhi disea",
       "physlm ghindx"
@@ -239,9 +241,8 @@ realRecipes <- list(
   `3` = function() {
     d <- utils::read.csv(sourceFile("airbnb", "listings.csv.gz"))
     x <- paste(
-      "host_is_superhost host_listings_count neighbourhood_cleansed latitude",
-      "longitude room_type property_type accommodates bathrooms_text bedrooms",
-      "minimum_nights"
+      "host_listings_count neighbourhood_cleansed latitude longitude room_type",
+      "property_type accommodates bathrooms_text bedrooms minimum_nights"
     )
     realSet(d[words(x)], d$number_of_reviews_ltm, unit = d$host_id)
   },
@@ -266,7 +267,7 @@ realRecipes <- list(
   `11` = plainSet(
     "COUNT/medpar",
     "los",
-    "hmo white died age80 type",
+    "hmo white age80 type",
     unit = "provnum"
   ),
   `12` = plainSet(
@@ -292,14 +293,14 @@ realRecipes <- list(
     "ISLR/Hitters",
     "Runs",
     paste(
-      "AtBat Hits HmRun RBI Walks Years CAtBat CHits CHmRun CRuns CRBI CWalks",
-      "League Division PutOuts Assists Errors Salary NewLeague"
+      "AtBat Hits Walks Years CAtBat CHits CWalks League Division PutOuts",
+      "Assists Errors"
     )
   ),
   `16` = function() {
     d <- readArff(sourceFile("openml-41021", "data.arff"))
     realSet(
-      d[setdiff(names(d), c("RS", "Team", "G"))],
+      d[words("League Year RA OBP SLG BA OOBP OSLG")],
       d$RS,
       as.numeric(as.character(d$G)),
       d$Team
@@ -314,7 +315,7 @@ realRecipes <- list(
     # the numbers are quoted, which a class of number does not allow
     d <- utils::read.csv(
       sourceFile("nyc-bicycles", "counts.csv"),
-      colClasses = c("NULL", rep("character", 4L))
+      colClasses = c("NULL", rep("character", 3L), "NULL")
     )
     d[-2L] <- lapply(d[-2L], as.integer)
     at <- utils::read.csv(sourceFile("nyc-bicycles", "counters.csv"))
@@ -327,8 +328,7 @@ realRecipes <- list(
       hour = as.integer(substr(d$date, 12L, 13L)) +
         as.integer(substr(d$date, 15L, 16L)) / 60,
       latitude = at$latitude,
-      longitude = at$longitude,
-      status = d$status
+      longitude = at$longitude
     )
     realSet(x, d$counts, unit = d$id)
   },
@@ -340,7 +340,7 @@ realRecipes <- list(
   `21` = plainSet(
     "openintro/ncbirths",
     "visits",
-    "fage mage weeks marital gained weight gender habit whitemom"
+    "fage mage weeks marital gained gender habit whitemom"
   ),
   `22` = function() {
     d <- utils::read.csv(sourceFile("tidytuesday", "board_games.csv"))
@@ -493,8 +493,7 @@ realRecipes <- list(
   `66` = plainSet("lme4/grouseticks", "TICKS", "YEAR HEIGHT", unit = "BROOD"),
   `68` = function() {
     d <- utils::read.csv(sourceFile("tidytuesday", "expeditions.csv"))
-    x <- c("year", "season", "highpoint_metres", "oxygen_used")
-    realSet(d[x], d$members, unit = d$peak_id)
+    realSet(d[c("year", "season")], d$members, unit = d$peak_id)
   },
   `69` = function() {
     d <- utils::read.csv(
@@ -538,8 +537,12 @@ realRecipes <- list(
       "metformin.pioglitazone",
       names(d)
     )
-    other <- c("encounter_id", "patient_nbr", "num_medications")
-    realSet(d[setdiff(names(d), c(names(d)[drugs], other))], d$num_medications)
+    out <- paste(
+      "encounter_id patient_nbr num_medications change diabetesMed",
+      "discharge_disposition_id readmitted"
+    )
+    out <- c(names(d)[drugs], words(out))
+    realSet(d[setdiff(names(d), out)], d$num_medications)
   },
   `73` = function() {
     d <- utils::read.csv(sourceFile("tidytuesday", "hotels.csv"))
@@ -556,12 +559,8 @@ realRecipes <- list(
   `74` = plainSet(
     "AER/RecreationDemand",
     "trips",
-    "ski income userfee costC costS costH"
+    "ski income costC costS costH"
   ),
-  `75` = function() {
-    d <- readRda("inla", "Germany.rda")
-    realSet(d[c("region", "x")], d$Y, d$E)
-  },
   `76` = function() {
     d <- readRdatasets("openintro/loans_full_schema")
     out <- paste(
@@ -569,7 +568,9 @@ realRecipes <- list(
       "current_installment_accounts num_satisfactory_accounts",
       "num_active_debit_accounts num_total_cc_accounts num_open_cc_accounts",
       "num_cc_carrying_balance num_mort_accounts loan_status balance paid_total",
-      "paid_principal paid_interest paid_late_fees"
+      "paid_principal paid_interest paid_late_fees loan_purpose",
+      "application_type loan_amount term interest_rate installment grade",
+      "sub_grade issue_month initial_listing_status disbursement_method"
     )
     realSet(d[setdiff(names(d), words(out))], d$accounts_opened_24m)
   },
@@ -595,47 +596,9 @@ realRecipes <- list(
   `83` = plainSet(
     "stevedata/mmb_war",
     "sumevents",
-    "year dyfatmin dyfatmax mmb",
+    "year mmb",
     unit = "ccode1 ccode2"
   ),
-  `84` = function() {
-    read <- function(name) {
-      fromZip(
-        "msha",
-        paste0(name, ".zip"),
-        paste0(name, ".txt"),
-        function(path) {
-          # quotes stand inside quoted text, and no field holds the separator
-          lines <- readLines(path, encoding = "latin1", warn = FALSE)
-          lines <- iconv(lines, "latin1", "ASCII", sub = " ")
-          parts <- strsplit(paste0(lines, "|."), "|", fixed = TRUE)
-          names <- gsub("\"", "", parts[[1L]], fixed = TRUE)
-          parts <- parts[lengths(parts) == length(names)]
-          d <- as.data.frame(do.call(rbind, parts[-1L]))
-          d[] <- lapply(d, function(v) gsub("^\"|\"$", "", v))
-          stats::setNames(d, names)
-        }
-      )
-    }
-    worked <- read("MinesProdYearly")
-    worked <- worked[worked$CALENDAR_YR == "2024", ]
-    hours <- tapply(asNumber(worked$ANNUAL_HRS), worked$MINE_ID, sum)
-    hurt <- read("Accidents")
-    hurt <- hurt[hurt$CAL_YR == "2024" & hurt$CONTRACTOR_ID == "", ]
-    injuries <- tapply(asNumber(hurt$NO_INJURIES), hurt$MINE_ID, sum)
-    y <- injuries[names(hours)]
-    y[is.na(y)] <- 0
-    mines <- read("Mines")
-    x <- words(paste(
-      "COAL_METAL_IND CURRENT_MINE_TYPE STATE COMPANY_TYPE DISTRICT",
-      "PRIMARY_CANVASS PRIMARY_SIC PORTABLE_OPERATION DAYS_PER_WEEK",
-      "HOURS_PER_SHIFT PROD_SHIFTS_PER_DAY PART48_TRAINING"
-    ))
-    x <- mines[match(names(hours), mines$MINE_ID), x]
-    numbers <- c("DAYS_PER_WEEK", "HOURS_PER_SHIFT", "PROD_SHIFTS_PER_DAY")
-    x[numbers] <- lapply(x[numbers], asNumber)
-    realSet(x, as.vector(y), as.vector(hours))
-  },
   `85` = function() {
     d <- fromZip("geoda", "natregimes.zip", "natregimes.csv", utils::read.csv)
     x <- "UE90 DV90 MA90 POL90 DNL90 MFIL89 FP89 BLK90 GI89 FH90"
@@ -771,7 +734,7 @@ realRecipes <- list(
       file <- utils::unzip(path, "student-por.csv", exdir = dirname(path))
       utils::read.csv2(file)
     })
-    realSet(d[setdiff(names(d), "absences")], d$absences)
+    realSet(d[setdiff(names(d), c("absences", "G3"))], d$absences)
   },
   `107` = function() {
     d <- readRda("casdatasets", "swmotorcycle.rda")
@@ -793,7 +756,7 @@ realRecipes <- list(
   `112` = plainSet(
     "ggplot2/txhousing",
     "sales",
-    "year month volume median listings inventory date",
+    "year month median listings date",
     unit = "city"
   ),
   `118` = plainSet("AER/NMES1988", "novisits", elderly),
@@ -938,12 +901,24 @@ preparedAs <- function(set) {
 }
 
 # The lines a run needs, read once, so that the processes of its fits share them.
+# Gives, by problem, why some cannot be read: the file at an address that changes
+# is another one now, or gone.
 realHeld <- new.env()
 holdReal <- function(names) {
+  lost <- character()
   for (name in intersect(names, realNames())) {
     line <- as.character(countProblems[[name]]$line)
-    realHeld[[line]] <- preparedReal(line)
+    tryCatch(
+      realHeld[[line]] <- preparedReal(line),
+      otherFile = function(e) {
+        if (!e$changed) {
+          stop(e)
+        }
+        lost[[name]] <<- conditionMessage(e)
+      }
+    )
   }
+  invisible(lost)
 }
 
 ## -------------------------------------------------------------- the splits
@@ -1054,13 +1029,13 @@ realCountProblem <- function(line, most = realTraining) {
     rows / 50,
     timing = as.integer(most == realTraining)
   )
-  facts <- c("line", "source", "marked", "earlier")
+  facts <- c("line", "source", "marked", "earlier", "note")
   c(p, as.list(line[facts]), list(most = most, rows = rows))
 }
 
 realCountProblems <- function() {
   lines <- realLines()
-  lines <- lines[lines$run, ]
+  lines <- lines[lines$verdict == "in", ]
   made <- lapply(seq_len(nrow(lines)), function(i) realCountProblem(lines[i, ]))
   names(made) <- paste0("real-", lines$line)
   large <- which(trainingRows(lines$rows) > cutTraining)

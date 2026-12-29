@@ -798,7 +798,8 @@ runAction <- function(option) {
 # A run of the count list. A question's data sets are its own: its block is its
 # number among those of the size in the log, and is not chosen. A full one runs
 # its protocol, which must be committed: the simulated fits start first and then
-# the real sets. Every data set that a fit failed on then gets the constant rate,
+# the real sets. A real outcome whose file has changed at its address is left out
+# and named. Every data set that a fit failed on then gets the constant rate,
 # which stands in for it in the report. `problems` may say `real` or `simulated`
 # for all of a part.
 runCounts <- function(option, size) {
@@ -849,8 +850,19 @@ runCounts <- function(option, size) {
   if (dry) {
     return(planReport(size, jobs, done))
   }
+  lost <- holdReal(unique(jobs$problem[!done]))
+  if (length(lost) > 0L) {
+    kept <- done | !jobs$problem %in% names(lost)
+    jobs <- jobs[kept, ]
+    done <- done[kept]
+    cat("Left out, since a file is not the suite's copy:\n")
+    cat(lostLines(lost), sep = "\n")
+    if (nrow(jobs) == 0L) {
+      stop("no fit is left to run")
+    }
+  }
   checkPackages(size, jobs)
-  checkSplits(size, jobs)
+  checkSplits(size, jobs[!done, ])
   entry <- log[NA_integer_, ][1L, ]
   entry[] <- ""
   entry[c("date", "size", "question")] <- c(format(Sys.Date()), size, question)

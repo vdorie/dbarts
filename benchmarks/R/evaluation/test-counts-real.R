@@ -6,11 +6,11 @@
 ## --------------------------------------------------------------- the list
 
 lines <- realLines()
-near(c(nrow(lines), sum(lines$verdict == "in")), c(128, 98))
+near(c(nrow(lines), sum(lines$verdict == "in")), c(128, 95))
 holds(all(nzchar(lines$clause[lines$verdict == "out"])))
 holds(!anyNA(lines$source[lines$verdict == "in"]))
-near(length(unique(lines$source[lines$verdict == "in"])), 76)
-ran <- lines[lines$run, ]
+near(length(unique(lines$source[lines$verdict == "in"])), 73)
+ran <- lines[lines$verdict == "in", ]
 holds(setequal(ran$line, names(realRecipes)))
 holds(!anyNA(ran[c("rows", "predictors", "checksum", "also")]))
 holds(all(ran$source %in% ran$line) && anyDuplicated(ran$name) == 0L)
@@ -33,6 +33,48 @@ holds(all(facts$rows[match(realSettings()[changed], facts$setting)] > 5000))
 sources <- sourceTable()
 holds(all(realSources %in% sources$set))
 holds(all(changingSources %in% realSources))
+# a fetch goes on past a file that is another one now and one that is gone, and
+# names both at the end
+dir <- tempfile("fetched")
+dir.create(dir)
+writeLines("right", file.path(dir, "right.csv"))
+writeLines("other", file.path(dir, "other.csv"))
+keepSuite <- Sys.getenv("DBARTS_EVALUATION_DIR")
+keepTable <- sourceTable
+keepPackage <- acicPackage
+Sys.setenv(DBARTS_EVALUATION_DIR = file.path(dir, "suite"))
+files <- c("other.csv", "gone.csv", "right.csv")
+sourceTable <- function() {
+  data.frame(
+    set = c("cms", "cms", "uci"),
+    file = files,
+    url = paste0("file://", file.path(dir, files)),
+    sha256 = sha256Of(file.path(dir, "right.csv"))
+  )
+}
+acicPackage <- function() NULL
+text <- printed(refused(fetchSources(TRUE), "^2 files are not the suite's"))
+holds(says("1 of 3 files are the suite's"))
+holds(says("sha256 mismatch for data/cms/other.csv"))
+holds(says("the suite needs the copy of 2026-12-28"))
+holds(says("no cms/gone.csv"))
+# a file that could not be had is no sign that it changed
+changed <- function(set, file) {
+  tryCatch(sourceFile(set, file), otherFile = function(e) e$changed)
+}
+holds(changed("cms", "other.csv") && !changed("cms", "gone.csv"))
+# once the dated copies are published, the changing files come from there
+datedCopies <- paste0("file://", file.path(dir, "copies"))
+dir.create(file.path(dir, "copies", "cms"), recursive = TRUE)
+holds(file.copy(
+  file.path(dir, "right.csv"),
+  file.path(dir, "copies", "cms", "gone.csv")
+))
+holds(basename(sourceFile("cms", "gone.csv")) == "gone.csv")
+datedCopies <- ""
+sourceTable <- keepTable
+acicPackage <- keepPackage
+Sys.setenv(DBARTS_EVALUATION_DIR = keepSuite)
 
 ## -------------------------------------------------------- the preparation
 
@@ -338,6 +380,13 @@ filled <- standInRates(f, rates)
 near(filled$logScore[failed], rep(-5, 3))
 near(c(filled$n[failed], filled$tested[failed]), rep(c(800, 200), each = 3L))
 
+# what the list notes of an outcome stands under its table
+noted <- worse
+noted$outcomes$note[noted$outcomes$setting == "real-13"] <- "two chains"
+text <- printed(realTables(list(noted)))
+holds(says(paste0(countProblems$`real-13`$label, ": two chains.")))
+holds(grepl("74 percent of the rows", countProblems$`real-42`$note))
+
 ## -------------------------------------------------------------- the runner
 
 # two splits of the made-up set, by the runner, beside a simulated setting: the
@@ -373,6 +422,36 @@ text <- printed(reportCounts(option(question = "real"), quick))
 holds(says("Earlier studies that used the real sets: none"))
 holds(says("No real source has 500 training rows or more."))
 holds(says("Over the grid") || says("few (0.2, 0.3)"))
+# an outcome whose file has changed at its address is left out by the run, which
+# says so, and the report is of the others under a heading that says so
+countProblems$`real-3`$reps[quick] <- 2L
+asked <- option(question = "lost", processes = "1", problems = "real")
+changed <- file.path(suiteDir(), "data", "airbnb", "listings.csv.gz")
+dir.create(dirname(changed), recursive = TRUE)
+writeLines("another day's", changed)
+text <- printed(runCounts(asked, quick))
+holds(says("Left out, since a file is not the suite's copy:"))
+holds(says(paste0(countProblems$`real-3`$label, ": sha256 mismatch for data/")))
+holds(says("4 fits, 0 already there"))
+refused(
+  reportCounts(option(question = "lost"), quick),
+  "8 of 12 are missing, of few-0[.]2-0[.]3 [(]4[)], real-3 [(]4[)]$"
+)
+runCounts(option(question = "lost", processes = "1"), quick)
+text <- printed(reportCounts(option(question = "lost"), quick))
+holds(says("WITHOUT 1 OF THE STUDY'S 2 REAL OUTCOMES"))
+holds(says("sha256 mismatch for data/airbnb/listings.csv.gz"))
+holds(says("1 of the study's 2 real outcomes are not in this"))
+holds(!says("airbnb Chicago: reviews in a year  "))
+# one whose address never changes stops both
+countProblems$`real-2`$reps[quick] <- 2L
+changed <- file.path(suiteDir(), "data/rdatasets/vcdExtra/AirCrash.csv")
+dir.create(dirname(changed), recursive = TRUE)
+writeLines("broken", changed)
+refused(runCounts(asked, quick), "sha256 mismatch for data/rdatasets")
+countProblems$`real-2`$reps[quick] <- 0L
+countProblems$`real-3`$reps[quick] <- 0L
+
 # a second run of a question whose split has no count stops before its log line
 realHeld[["97"]] <- list(x = held$x, y = numeric(200L))
 refused(

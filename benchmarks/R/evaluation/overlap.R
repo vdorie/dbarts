@@ -50,7 +50,7 @@ sets <- utils::read.csv(file.path(dir, "tabarena.csv"))
 groups <- as.list(sets$name[sets$listed])
 if (length(asked) > 0L) {
   lines <- utils::read.csv(file.path(dir, "counts-real.csv"), na.strings = "")
-  lines <- lines[lines$verdict == "in" & is.na(lines$notRun), ]
+  lines <- lines[lines$verdict == "in", ]
   # the names that say what was counted are ours, so no list would hold them
   others <- strsplit(lines$also, ";", fixed = TRUE)
   names(others) <- lines$line
