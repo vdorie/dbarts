@@ -986,6 +986,11 @@ reportCounts <- function(option, size) {
     if (NROW(stored) == 0L) {
       stop("no fit is in: give the same `run` once more")
     }
+    lacking <- names(which(usualSets(size) > 0L))
+    lacking <- setdiff(lacking, stored$problem)
+    if (length(lacking) > 0L) {
+      paragraph(paste0("No fit is in of ", listed(labelsOf(lacking)), "."))
+    }
     return(timingOfCounts(stored))
   }
   protocol <- if (which == "full") protocolOf(question)
@@ -995,16 +1000,21 @@ reportCounts <- function(option, size) {
     asked <- unique(c("default", unlist(strsplit(own$arms, " "))))
     jobsOf(size, pairsOf(size, asked), NULL, block, FALSE)
   }
-  missing <- sum(missingFrom(jobs, stored))
-  if (missing > 0L) {
+  missing <- jobs$problem[missingFrom(jobs, stored)]
+  # with the rest in, a real outcome whose file has changed cannot hold it up
+  lost <- if (all(missing %in% realNames())) holdReal(unique(missing))
+  missing <- table(missing[!missing %in% names(lost)])
+  if (length(missing) > 0L) {
     stop(
       "nothing is compared before every fit is in: ",
-      missing,
+      sum(missing),
       " of ",
       nrow(jobs),
-      " are missing"
+      " are missing, of ",
+      toString(sprintf("%s (%d)", names(missing), missing))
     )
   }
+  jobs <- jobs[!jobs$problem %in% names(lost), ]
   results <- stored[!missingFrom(stored, jobs), ]
   rates <- stored[stored$arm == "rate", ]
   for (reason in own$force[nzchar(own$force)]) {
@@ -1019,7 +1029,8 @@ reportCounts <- function(option, size) {
     question,
     protocol,
     path,
-    setdiff(earlierReal(log), question)
+    setdiff(earlierReal(log), question),
+    lost
   )
 }
 
@@ -1030,7 +1041,8 @@ earlierReal <- function(log) {
 }
 
 # `results` holds the fits of a whole question and `rates` the constant rates of
-# the data sets it was needed on.
+# the data sets it was needed on; `lost` says, by problem, why real outcomes are
+# not among them.
 countsReport <- function(
   results,
   rates,
@@ -1038,7 +1050,8 @@ countsReport <- function(
   question,
   protocol = NULL,
   path = NULL,
-  earlier = character()
+  earlier = character(),
+  lost = character()
 ) {
   settings <- intersect(names(countProblems), results$problem)
   real <- intersect(settings, realNames())
@@ -1055,6 +1068,15 @@ countsReport <- function(
   sameData(results)
   count <- comparisonCount(settings, pairs)
   cat(countList, ", ", which, ": ", question, "\n", sep = "")
+  if (length(lost) > 0L) {
+    cat(sprintf(
+      "\nWITHOUT %d OF THE STUDY'S %d REAL OUTCOMES: a file is not the suite's copy\n",
+      length(lost),
+      length(lost) + length(real)
+    ))
+    cat(lostLines(lost), sep = "\n")
+    cat("All below is of the others, their intervals as wide as with all.\n\n")
+  }
   cat(mayDecideCounts[[which]], "\n")
   cat(sprintf(
     "Candidates tried: %d (%s). Pairs: %d. Comparisons held together: %d.\n",
@@ -1095,8 +1117,14 @@ countsReport <- function(
   d <- compareCounts(scored, pairs, settings)
   finishedTable(results, d)
   if (length(real) > 0L) {
-    onSources <- compareReal(scored[scored$problem %in% real, ], pairs, facts)
-    finishedReal(onReal, pairs, facts)
+    planned <- length(real) + length(lost)
+    onSources <- compareReal(
+      scored[scored$problem %in% real, ],
+      pairs,
+      facts,
+      planned
+    )
+    finishedReal(onReal, pairs, facts, planned)
   }
 
   cat("\nWhat was found\n")
@@ -1110,7 +1138,7 @@ countsReport <- function(
     )
     if (length(real) > 0L) {
       paragraph(
-        realText(onSources[[i]]),
+        realText(onSources[[i]], length(lost)),
         chainsText(onReal, arm, against),
         timeText(onReal, arm, against)
       )
