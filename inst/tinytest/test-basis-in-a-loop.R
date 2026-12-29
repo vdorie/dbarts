@@ -153,6 +153,7 @@ expect_equal(three$predict(d[c("x1", "x2")], current = TRUE), r$train)
 # anew at each call, in a function's frame too
 k <- 1.5
 s <- samplerOf(y ~ forest(x1) + forest(x1, basis = I(x2^k)), d)
+invisible(s$run(5L, 1L))
 x2 <- rep(1, n)
 basisOf <- function(s) model.frame(s$data)[["(basis.I(x2^k))"]]
 s$setForestBasis(2L, ~ I(x2^k))
@@ -178,6 +179,7 @@ expect_error(
   "object 'nowhere' not found in 'data' or where the formula was made"
 )
 byLevels <- samplerOf(y ~ forest(x1) + forest(x1, basis = g), d)
+invisible(byLevels$run(5L, 1L))
 g <- factor(rep("a", n))
 byLevels$setForestBasis(2L, ~g)
 expect_equal(
@@ -198,6 +200,16 @@ expect_equal(basisOf(s), w)
 w <- w + 1
 s$setForestBasis(2L, ~w)
 expect_equal(basisOf(s), w)
+# nor is a predictor or an offset that reads the workspace's
+for (formula in c(
+  y ~ forest(x1 + log(w)) + forest(x1, basis = w),
+  y ~ forest(x1) + forest(x1, basis = w) + offset(log(w))
+)) {
+  s <- samplerOf(formula, d)
+  w <- w + 1
+  s$setForestBasis(2L, ~w)
+  expect_equal(model.frame(s$data)[["(basis.w)"]], w)
+}
 # and with no 'data' everything is the workspace's, the offset's w too
 x1 <- d$x1
 y <- d$y
@@ -206,6 +218,7 @@ bare <- samplerOf(
   y ~ forest(x1 + z) + forest(x1, basis = I(z * w)),
   offset = log(w)
 )
+invisible(bare$run(5L, 1L))
 w <- w + 1
 bare$setForestBasis(2L, ~ I(z * w))
 held <- function() model.frame(bare$data)[["(basis.I(z * w))"]]
@@ -248,6 +261,7 @@ expect_equal(
 )
 # a basis that no setting changes is the rows' own
 s <- samplerOf(y ~ forest(x1 + z) + forest(x1, basis = g), d)
+invisible(s$run(5L, 1L))
 expect_equal(
   as.vector(s$predict(at(z = 1))),
   as.vector(s$predict(transform(d, z = 1)))
@@ -276,6 +290,7 @@ for (other in list(s$copy(), reloadOf(s))) {
 # the model that made the sampler goes on fitting it
 model <- samplerOf(y ~ forest(x1) + forest(x1, basis = I(x2^k)), d)$model
 s <- samplerOf(y ~ forest(x1) + forest(x1, basis = I(x2^k)), d)
+invisible(s$run(5L, 1L))
 s$setForestBasis(2L, ~x1)
 expect_silent(s$setModel(model))
 expect_equal(s$predict(d[some, ]), s$predict(d[some, ], bases = d$x1[some]))

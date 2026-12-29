@@ -1595,8 +1595,9 @@ dbarts_status dbarts_sampler_setOffset(dbarts_sampler* sampler,
 ///
 /// DBARTS_UNSUPPORTED on a multinomial sampler, whatever testOffset is: its
 /// fits are probabilities, one for each category, and take no single value. A
-/// sampler of several forests that add up takes one, for their sum. A NaN is DBARTS_INVALID_ARGUMENT, and so is any value for a
-/// sampler with no test rows, where null is DBARTS_OK and does nothing.
+/// sampler of several forests that add up takes one, for their sum. A NaN is
+/// DBARTS_INVALID_ARGUMENT, and so is any value for a sampler with no test rows,
+/// where null is DBARTS_OK and does nothing.
 dbarts_status dbarts_sampler_setTestOffset(dbarts_sampler* sampler,
                                            const double* testOffset);
 /// Holds the residual standard deviation at sigma (original response scale)

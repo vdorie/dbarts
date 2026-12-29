@@ -2182,6 +2182,31 @@ withoutPackage <- function(x) {
   if (is.call(x) && identical(x[[1L]], quote(`::`))) x[[3L]] else x
 }
 
+## The calls that give one value for each that they are given.
+arithmeticCalls <- c(
+  c("(", "+", "-", "*", "/", "^", "%%", "%/%"),
+  c("==", "!=", "<", "<=", ">", ">=", "!", "&", "|"),
+  c("pmin", "pmax", "sqrt", "exp", "log", "abs")
+)
+
+## Whether an expression is no more than those, of single numbers and of the
+## `values` of its variables, numbers alone or for each of `n` rows.
+isArithmetic <- function(expr, values, n, place) {
+  if (is.call(expr)) {
+    name <- deparse1(expr[[1L]])
+    return(
+      name %in%
+        c(arithmeticCalls, "I") &&
+        identical(get(name, place, mode = "function"), get(name, baseenv())) &&
+        all(vapply(expr[-1L], isArithmetic, NA, values, n, place))
+    )
+  }
+  x <- if (is.symbol(expr)) values[[as.character(expr)]] else expr
+  is.numeric(x) &&
+    is.null(attributes(x)) &&
+    length(x) %in% c(1L, if (is.symbol(expr)) n)
+}
+
 ## A bound on how many values an expression makes by the numbers written in it,
 ## 60 or more for 1:60 and rep(0:1, each = 30). A number that is an operand
 ## alone, x * 100, or is compared with or chosen, ifelse(x > 100, 2, 1), makes
@@ -2197,11 +2222,7 @@ valuesMade <- function(expr, inCall = FALSE) {
       }
     )
   }
-  elementwise <- c(
-    c("(", "{", "+", "-", "*", "/", "^", "%%", "%/%"),
-    c("==", "!=", "<", "<=", ">", ">=", "!", "&", "|", "&&", "||"),
-    c("if", "ifelse", "pmin", "pmax", "sqrt", "exp", "log", "abs", "round")
-  )
+  elementwise <- c(arithmeticCalls, "{", "&&", "||", "if", "ifelse", "round")
   head <- expr[[1L]]
   inCall <- inCall ||
     !(is.symbol(head) && as.character(head) %in% elementwise)
@@ -2601,6 +2622,19 @@ storeExpression <- function(
     # there is no more to ask, and it is not evaluated a second time
     held <- NROW(known) > 1L
     return(list(expr = written(), reads = NULL, held = held, values = values))
+  }
+  # in arithmetic every column has to go along, and what is found needs no trial
+  n <- max(lengths(values), 0L)
+  if (!isFrame && isPlain && n > 1L && isArithmetic(expr, values, n, place)) {
+    cut <- ofRows(values, n)
+    return(list(
+      expr = written(),
+      reads = cut,
+      outside = if (!is.null(columns)) setdiff(cut, columns),
+      held = FALSE,
+      values = values,
+      isColumn = structure(logical(), names = character())
+    ))
   }
 
   seen <- character()

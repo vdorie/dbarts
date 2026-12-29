@@ -1380,7 +1380,6 @@ atRowArguments <- function(arguments, base, settings, env) {
       rows[c("weights", "trials")] <- atFitWeights(object, base, settings)
     }
     if (fitIsCoupled(object) && type != "forest") {
-      refuseChangedBasis(object$fit, currentTreesCall)
       arguments$bases <- atForestBases(
         fitForests(object),
         base,

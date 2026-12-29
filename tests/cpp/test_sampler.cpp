@@ -6369,8 +6369,25 @@ static void testAmplitudeTestFits() {
     sampler.run(0, numSamples, onlyForests);
     check(worstGap(forestTest, forestTrain, draws * numForests) < 1.0e-12,
           (name + ": each forest's are recorded without the sum").c_str());
+
+    // an observer has them where no array is given
+    bool observed = false;
+    const DrawHook hook{[](void* context, const DrawInfo* draw) {
+                          *static_cast<bool*>(context) =
+                            draw->forestTestFits != nullptr;
+                          return 0;
+                        },
+                        &observed, drawForestTestFits};
+    Results none;
+    sampler.run(0, 1, none, {}, {}, hook);
+    check(observed, (name + ": an observer sees each forest's").c_str());
     destroyDrawRngs(rngs);
   }
+  // the bases are of the test rows, and go with them
+  ColumnStore store;
+  store.testBases.resize(2);
+  store.resetTestStorage();
+  check(store.testBases.empty(), "test rows that go take their bases along");
   rngState = savedRngState;
   printf("ok: several forests' fits at test rows\n");
 }

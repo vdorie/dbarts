@@ -4562,13 +4562,13 @@ SEXP bartcore_setTestBases(SEXP ptrExpr, SEXP basesExpr) {
 }
 
 // Installs a forest's basis, and with testBasisExpr not NULL its values at the
-// test rows; a refusal leaves both as they were. At updateBasisScaleExpr FALSE the swap moves no
-// prior and returns NULL. At TRUE the engine also takes a numeric forest's
-// default scale again from the column, over the rows in the likelihood
-// (Sampler::setForestBasisRescaled), and the answer is an integer: 1 where the
-// scale in force was kept because fewer than two rows are in, 2 where it was
-// kept because the column has no scale over them, 3 where it was kept because
-// their frequency counts total at most 1, each on the holder's first
+// test rows; a refusal leaves both as they were. At updateBasisScaleExpr FALSE
+// the swap moves no prior and returns NULL. At TRUE the engine also takes a
+// numeric forest's default scale again from the column, over the rows in the
+// likelihood (Sampler::setForestBasisRescaled), and the answer is an integer: 1
+// where the scale in force was kept because fewer than two rows are in, 2 where
+// it was kept because the column has no scale over them, 3 where it was kept
+// because their frequency counts total at most 1, each on the holder's first
 // keep of any kind only (firstKeep), and 0 otherwise. R names the refusals it
 // can reach before the call; the engine's own refusal is the generic one.
 SEXP bartcore_setForestBasis(SEXP ptrExpr, SEXP forestExpr, SEXP basisExpr,

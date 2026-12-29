@@ -125,6 +125,14 @@ expect_equal(s$predict(d), draws)
 expect_equal(s$copy()$predict(d), draws)
 s$setForestBasis(2L, ~ I(x2^3))
 stops(s$predict(d), "given again", "current = TRUE")
+# a sampler that keeps no draws any more has none to stop
+s$setControl(dbartsControl(
+  n.chains = 1L,
+  n.threads = 1L,
+  n.samples = 3L,
+  keepTrees = FALSE
+))
+expect_equal(s$predict(d), s$predict(d, current = TRUE))
 
 # two forests at once, and a bare value that the doors ask for by name
 fit <- fitTo(
@@ -153,6 +161,14 @@ if (requireNamespace("survival", quietly = TRUE)) {
     family = "hazard"
   )
   hazards <- extract(fit)
+  # x2 is no predictor: the data keep one value of it for each subject
+  copied <- fit$fit$copy()
+  copied$setForestBasis(2L, ~ I(x2^3))
+  periods <- model.frame(copied$data)
+  expect_equal(
+    periods[["(basis.I(x2^k))"]],
+    subjects$x2[cumsum(periods$period == 1)]^3
+  )
   invisible(predict(fit, rows, type = "survival"))
   held <- model.frame(fit$fit$data)[["(basis.I(x2^k))"]]
   fit$fit$setForestBasis(2L, held * 3)

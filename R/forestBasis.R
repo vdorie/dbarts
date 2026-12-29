@@ -2420,12 +2420,12 @@ basisAsCreated <- function(term) {
 }
 
 ## Stops where new rows are asked of the saved draws of a sampler that had the
-## basis of a forest changed while it kept draws: which draw had which basis is
-## not kept. 'instead' is the call that asks the current trees.
+## basis of a forest changed while it kept draws, and has any: which draw had
+## which basis is not kept. 'instead' is the call that asks the current trees.
 refuseChangedBasis <- function(sampler, instead) {
   fields <- samplerFields(sampler)
   changed <- fields$basisChanged
-  if (length(changed) == 0L) {
+  if (length(changed) == 0L || is.null(keptDraws(sampler))) {
     return(invisible(NULL))
   }
   labels <- vapply(fields$modelHeld@forests, methods::slot, "", "label")
@@ -2453,6 +2453,11 @@ samplerBasisColumns <- function(sampler, names) {
   columns <- recordedSlot(data, "read.values")
   columns <- columns[names(columns) %in% names]
   names <- setdiff(names, names(columns))
+  # a hazard fit's are its subjects'
+  subjects <- hazardRowSubjects(samplerFields(sampler)$modelHeld, data)
+  if (!is.null(subjects)) {
+    columns <- lapply(columns, rowsOf, subjects)
+  }
   isMatrix <- identical(data@layout$kind, "matrix")
   predictors <- if (isMatrix) {
     colnames(predictorShape(data))
@@ -2463,11 +2468,18 @@ samplerBasisColumns <- function(sampler, names) {
   }
   names <- intersect(names, predictors)
   if (length(names) > 0L) {
-    frame <- decodeHeldFrame(currentData(sampler), as.given = TRUE)
-    columns <- c(
-      columns,
-      if (isMatrix) namedBlockColumns(frame$x, names) else unclass(frame)[names]
-    )
+    data <- currentData(sampler)
+    x <- dataPredictors(data)
+    values <- if (isMatrix) {
+      namedBlockColumns(x, names)
+    } else {
+      decodedVariables(x, data)
+    }
+    if (!all(names %in% names(values))) {
+      # a matrix is held as its columns, which the frame puts together
+      values <- unclass(decodeHeldFrame(data, as.given = TRUE))
+    }
+    columns <- c(columns, values[names])
   }
   if (length(columns) > 0L) lapply(columns, denseColumn)
 }

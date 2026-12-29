@@ -1922,3 +1922,23 @@ inData <- termsSize(y ~ x1 + v, cbind(wide(5000L), v = u))
 expect_equal(inData, termsSize(y ~ x1 + v, cbind(wide(50L), v = 1:50 / 50)))
 # nor the values of one that is not
 expect_true(termsSize(y ~ x1 + u, wide(5000L)) < inData + 1000)
+# arithmetic is not tried on other rows: what is kept of it is what is kept of
+# the same code in a call that is
+rows <- 6L
+place <- list2env(list(w = runif(rows), k = 2, one = rep(1, rows)))
+columns <- list(x1 = rnorm(rows), x2 = 1:rows)
+for (code in expression(
+  I(x1^k),
+  (x1 + w) * k,
+  one * log(x2, k),
+  pmin(x2, w) > 1,
+  x2 %/% 2 - one
+)) {
+  tried <- bquote(identity(.(code)))
+  kept <- lapply(list(code, tried), function(expr) {
+    exprs <- list(value = expr)
+    dbarts:::storeExpressions(exprs, columns, place, keepsFunctions = TRUE)
+  })
+  info <- deparse(code)
+  expect_identical(kept[[1L]]$needs, kept[[2L]]$needs, info = info)
+}
