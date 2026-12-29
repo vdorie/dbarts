@@ -309,6 +309,13 @@ expect_error(
 expect_null(testRows(fragile))
 expect_null(fragile$run()$test)
 
+# weights made of a variable that is set stay with the rows too
+byAt <- sampler(y ~ x + z, at(z = list(0, 1)), weights = w * (1 + z))
+expect_equal(byAt$data@weights.test, both$w * (1 + both$z))
+byAt$setPredictor(rev(d$x), "x", forceUpdate = TRUE)
+expect_equal(byAt$data@weights.test, both$w * (1 + both$z))
+expect_identical(testRows(byAt)[, "x"], rep(rev(d$x), 2L))
+
 # --- the setters --------------------------------------------------------------
 expect_error(
   sampler(formula, NULL)$setTestPredictor(at(z = 1)),

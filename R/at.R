@@ -707,46 +707,19 @@ evaluateAtOne <- function(x, j, base, slots, lists, earlier, keys) {
     refuseAt(value, "at() cannot hold another at(); it is in '", name, "'")
     value
   })
-  # the earlier settings a message speaks of, "z = 0, w = 3"
-  where <- function(k) {
-    labels <- lapply(seq_along(earlier), function(i) {
-      label <- lists[[earlier[i]]][keys[k, i]]
-      if (is.null(label)) "(its new value)" else label
-    })
-    paste(names(slots)[earlier], "=", unlist(labels), collapse = ", ")
-  }
   isList <- vapply(values, function(v) is.list(v) && !is.data.frame(v), NA)
-  if (any(isList) && !all(isList)) {
+  counts <- ifelse(isList, lengths(values), NA)
+  if (length(unique(counts)) > 1L) {
     stop(
       "'",
       name,
-      "' gives settings where ",
-      where(which(isList)[1L]),
-      " and one value where ",
-      where(which(!isList)[1L]),
+      "' in at() must give as many settings at each value of ",
+      quotedNameList(names(slots)[earlier]),
       call. = FALSE
     )
   }
   if (!isList[1L]) {
     return(list(slots = lapply(values, conformAtValue, name, base)))
-  }
-  counts <- lengths(values)
-  if (any(counts != counts[1L])) {
-    other <- which(counts != counts[1L])[1L]
-    stop(
-      "'",
-      name,
-      "' gives ",
-      settingCount(counts[1L]),
-      " where ",
-      where(1L),
-      " and ",
-      counts[other],
-      " where ",
-      where(other),
-      "; it must give as many in each",
-      call. = FALSE
-    )
   }
   if (counts[1L] == 0L) {
     stop("'", name, "' in at() is an empty list", call. = FALSE)
@@ -952,17 +925,7 @@ conformAtValue <- function(value, name, base) {
       name,
       "' to ",
       quotedLevelList(unseen),
-      ", not a level it had in ",
-      if (
-        base$own ||
-          !is.null(base$tables[[name]]) ||
-          !is.null(columnLevels(atColumnLike(base$fitted, name)))
-      ) {
-        "the training data"
-      } else {
-        "'data'"
-      },
-      ": ",
+      ", which is not one of its levels: ",
       quotedLevelList(table),
       call. = FALSE
     )

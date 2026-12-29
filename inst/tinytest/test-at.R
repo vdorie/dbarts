@@ -327,12 +327,12 @@ expect_identical(lengths(grid$slots), c(x = 20L, z = 20L))
 expect_identical(dim(grid$table), c(400L, 2L))
 expect_error(
   predict(fit, at(z = list(0, 1), x = as.list(seq_len(3 + z[1L])))),
-  "'x' gives 3 settings where z = 0 and 4 where z = 1",
+  "'x' in at() must give as many settings at each value of 'z'",
   fixed = TRUE
 )
 expect_error(
   predict(fit, at(z = list(0, 1), x = if (z[1L] == 0) list(0, 1) else 0)),
-  "'x' gives settings where z = 0 and one value where z = 1",
+  "'x' in at() must give as many settings at each value of 'z'",
   fixed = TRUE
 )
 
