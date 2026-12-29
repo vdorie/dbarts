@@ -63,9 +63,9 @@ dbarts(
   replacement's nonzeros, and a replacement's sparse columns are never
   expanded. A sparse column cannot be replaced a few rows at a time;
   replace the whole column. `setData` takes sparse and dense predictors
-  alike. Sparse inputs are not supported by the `leaf.prior = linear()`
-  leaf model (a sparse-backed test column cannot serve a designated leaf
-  covariate either). A sparse or data-frame test set stays resident
+  alike. A `leaf.prior = linear()` leaf takes a sparse column as its
+  covariate, in training and in test rows, with the fit of the same
+  values stored dense. A sparse or data-frame test set stays resident
   (rank-bitmap or dense per column, the same rule as training) rather
   than densifying at ingestion - a test set of any other sparse `Matrix`
   class, such as a `dgTMatrix`, as the `dgCMatrix` it holds - and
@@ -76,8 +76,8 @@ dbarts(
   or `dgCMatrix` columns (assign them into the frame; they do not
   survive `data.frame(...)` or
   [`I()`](https://rdrr.io/r/base/AsIs.html)): sparse columns behave as
-  in an all-sparse design, while dense columns keep categorical splits
-  and linear-leaf designation. A
+  in an all-sparse design, while dense columns keep categorical splits.
+  A
   [`sparseFactor`](https://vdorie.github.io/dbarts/reference/sparseFactor.md)
   column is accepted here (the x/y, data-frame path) exactly as the
   other sparse columns are; a `formula` object accepts one too, named

@@ -123,10 +123,12 @@ A list of functions:
   models smoothly-varying coefficients. `columns` names model matrix
   columns (character) or indexes them (numeric) and is matched to the
   data when a sampler is built; unordered factor columns cannot be
-  designated. The covariates are standardized internally and every
-  coefficient shares the `normal(k)` prior. Reported leaf values keep
-  the intercept; `getTrees` adds one `beta.<column>` column per
-  covariate.
+  designated. A column of a sparse matrix can be, and gives the fit of
+  the same column in a plain matrix; each chain keeps the values of a
+  covariate for every row, 8 bytes each, however it was stored. The
+  covariates are standardized internally and every coefficient shares
+  the `normal(k)` prior. Reported leaf values keep the intercept;
+  `getTrees` adds one `beta.<column>` column per covariate.
   [`xbart`](https://vdorie.github.io/dbarts/reference/xbart.md) accepts
   the same specification through its own `leaf.prior` argument. `k` and
   `sd` name the spread as they do for `normal`, `sd` per standardized
