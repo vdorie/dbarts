@@ -450,25 +450,6 @@ result.mix.dense <- sampler.mix.dense$run(10L, 20L)
 
 expect_identical(result.mix.dense$test, result.mix.sparse$test)
 
-# LEAF-COVARIATE REFUSAL: a linear leaf covariate that would land on a sparse
-# test column is refused - sparse storage serves no dense raw test covariate
-expect_error(
-  dbarts(
-    train.mix,
-    y.mix,
-    test = test.mix.sparse,
-    leaf.prior = linear("s"),
-    control = dbartsControl(
-      n.chains = 1L,
-      n.threads = 1L,
-      updateState = FALSE
-    ),
-    sigest = 1,
-    n.trees = 5L
-  ),
-  pattern = "leaf covariate"
-)
-
 # SET-TEST MUTATION: setTestPredictor with a mixed/sparse container replaces the
 # whole test store and fits identically to the dense-equivalent replacement
 sampler.set.sparse <- makeMixedSampler(test.mix.dense, 88L)
@@ -586,30 +567,6 @@ expect_error(
   sampler.pao.sparse$setTestPredictorAndOffset(test.mix.sparse, off.mtest[-1L]),
   pattern = "'offset.test' must have the same number of rows as 'x.test'"
 )
-
-# LEAF-COVARIATE REFUSAL ON MUTATION: swapping in a container whose leaf
-# covariate would be CSC-backed is refused, the prior dense test store stays
-# intact, and the sampler still fits
-sampler.leaf.mut <- dbarts(
-  train.mix,
-  y.mix,
-  sigest = 1.0,
-  test = test.mix.dense,
-  leaf.prior = linear("s"),
-  control = dbartsControl(
-    n.chains = 1L,
-    n.threads = 1L,
-    updateState = FALSE
-  ),
-  n.trees = 10L
-)
-expect_error(
-  sampler.leaf.mut$setTestPredictor(test.mix.sparse),
-  pattern = "leaf covariate"
-)
-expect_true(is.matrix(sampler.leaf.mut$data@x.test))
-result.leaf.mut <- sampler.leaf.mut$run(10L, 20L)
-expect_false(anyNA(result.leaf.mut$test))
 
 # CODE BOUNDS: every categorical ingestion entrance bounds codes against the
 # TRAINING-side category count - the K its host declares whatever backs it,

@@ -118,8 +118,10 @@
       models smoothly-varying coefficients. \code{columns} names model
       matrix columns (character) or indexes them (numeric) and is matched
       to the data when a sampler is built; unordered factor columns cannot
-      be designated. The covariates are standardized internally and every
-      coefficient shares the \code{normal(k)} prior. Reported leaf values
+      be designated. A column of a sparse matrix can be, and gives the fit
+      of the same column in a plain matrix; each chain keeps the values of a
+      covariate for every row, 8 bytes each, however it was stored. The
+      covariates are standardized internally and every coefficient shares the \code{normal(k)} prior. Reported leaf values
       keep the intercept; \code{getTrees} adds one \code{beta.<column>}
       column per covariate. \code{\link{xbart}} accepts the same
       specification through its own \code{leaf.prior} argument.

@@ -214,9 +214,9 @@ struct TestPeer {
         const auto& leaf = forest.leaf;
         std::size_t p = leaf.numCovariates_;
         if (leaf.numObservations_ != n) return false;
+        std::vector<double> scratch;
         for (std::size_t j = 0; j < p; ++j) {
-          const double* raw = data.rawColumn(leaf.columns_[j]);
-          if (raw == nullptr) return false;
+          const double* raw = data.rawColumn(leaf.columns_[j], scratch);
           for (std::size_t i = 0; i < n; ++i) {
             double expected = std::isnan(raw[i])
               ? 0.0

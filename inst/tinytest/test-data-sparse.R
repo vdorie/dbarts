@@ -181,10 +181,6 @@ expect_error(
 )
 expect_silent(sampler$setData(dbartsData(x.sparse, y)))
 expect_inherits(dbarts:::dataPredictors(sampler$data), "dgCMatrix")
-expect_error(
-  dbarts(x.sparse, y, leaf.prior = linear(c("x1", "x2")), sigest = 1),
-  pattern = "sparse"
-)
 # save/load: sampler re-creation from the stored dgCMatrix restores state
 control.state <- dbartsControl(
   n.samples = 10L,

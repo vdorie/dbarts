@@ -40,14 +40,12 @@ inline bool monotoneConstraintIsActive(const SamplerOptions& options,
   return false;
 }
 
-/// Whether column \p j of the predictors a factory is handed serves the
-/// contiguous raw values a leaf covariate is read from, which a CSC-backed
-/// column does not, nor one a view did not gather.
-inline bool holdsRawValues(const PredictorSource& predictors, std::size_t j) {
-  return predictors.sourceOf(j) >= 0;
-}
+/// Whether a leaf covariate can be read from column \p j of the predictors a
+/// factory is handed: any column of a source, whose build keeps the covariates,
+/// and of a built store one whose values it kept.
+inline bool holdsRawValues(const PredictorSource&, std::size_t) { return true; }
 inline bool holdsRawValues(const ColumnStore& store, std::size_t j) {
-  return store.rawColumn(j) != nullptr;
+  return store.servesRawColumn(j);
 }
 
 /// Whether each designated leaf covariate is a column in range that holds raw

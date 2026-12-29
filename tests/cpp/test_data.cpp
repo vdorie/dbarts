@@ -247,9 +247,10 @@ static void testColumnStoreColumnSubset() {
   gatherView.buildFromParent(parent, rows.data(), rows.size(), testRows.data(),
                              testRows.size(), gatherLocal, 1,
                              gatherSubset.data(), gatherSubset.size());
-  const double* raw = gatherView.rawColumn(0);
+  std::vector<double> scratch;
+  const double* raw = gatherView.rawColumn(0, scratch);
   bool gatherMatches = gatherView.gatheredRawColumns.size() == 1 &&
-    gatherView.gatheredRawColumns[0] == 0 && raw != nullptr;
+    gatherView.gatheredRawColumns[0] == 0;
   for (size_t i = 0; i < rows.size() && gatherMatches; ++i)
     gatherMatches = raw[i] == x[rows[i] + n];
   // the view carries the subset's values and no constants: a leaf over it
@@ -273,26 +274,24 @@ static void testColumnStoreLeafGather() {
   ColumnStore store;
   built(store.build(x.data(), n, p, 100, false, nullptr, gather, 2));
 
-  bool gatheredMatch = true;
-  const double* c1 = store.rawColumn(1);
-  const double* c3 = store.rawColumn(3);
-  if (c1 == nullptr || c3 == nullptr) {
-    gatheredMatch = false;
-  } else {
-    for (size_t i = 0; i < n; ++i) {
-      gatheredMatch &= c1[i] == x[i + 1 * n];
-      gatheredMatch &= c3[i] == x[i + 3 * n];
-    }
+  bool gatheredMatch = store.servesRawColumn(1) && store.servesRawColumn(3);
+  std::vector<double> unused;
+  const double* c1 = store.rawColumn(1, unused);
+  const double* c3 = store.rawColumn(3, unused);
+  for (size_t i = 0; i < n; ++i) {
+    gatheredMatch &= c1[i] == x[i + 1 * n];
+    gatheredMatch &= c3[i] == x[i + 3 * n];
   }
   check(gatheredMatch, "leaf gather owns bitwise copies of designated columns");
-  check(store.rawColumn(0) == nullptr && store.rawColumn(2) == nullptr,
+  check(!store.servesRawColumn(0) && !store.servesRawColumn(2),
         "undesignated columns own no raw");
-  check(c1 != x.data() + n, "gathered raw is owned, not the source borrow");
+  check(c1 != x.data() + n && unused.empty(),
+        "gathered raw is owned, not the source borrow");
 
   // the source going away must not disturb the owned copy
   std::fill(x.begin(), x.end(), -99.0);
   bool survives = true;
-  for (size_t i = 0; i < n; ++i) survives &= store.rawColumn(3)[i] != -99.0;
+  for (size_t i = 0; i < n; ++i) survives &= c3[i] != -99.0;
   check(survives, "gathered raw survives the source borrow releasing");
 
   // a re-quantize refreshes the gathered copy from the new values
@@ -301,7 +300,7 @@ static void testColumnStoreLeafGather() {
   size_t col1 = 1;
   store.setColumns(newCol1.data(), &col1, 1, false);
   bool refreshed = true;
-  const double* g = store.rawColumn(1);
+  const double* g = store.rawColumn(1, unused);
   for (size_t i = 0; i < n; ++i) refreshed &= g[i] == newCol1[i];
   check(refreshed, "the gathered copy refreshes on re-quantize");
 
@@ -310,8 +309,8 @@ static void testColumnStoreLeafGather() {
   std::vector<double> xTest(numTest * p);
   for (double& v : xTest) v = runif01();
   built(store.buildTest(xTest.data(), numTest));
-  bool testOwned = store.rawTestColumn(1) != nullptr;
-  const double* t1 = store.rawTestColumn(1);
+  const double* t1 = store.rawTestColumn(1, unused);
+  bool testOwned = unused.empty();
   for (size_t i = 0; i < numTest && testOwned; ++i)
     testOwned &= t1[i] == xTest[i + 1 * numTest];
   check(testOwned, "buildTest owns test values for rawTestColumn");
@@ -1839,9 +1838,17 @@ static void testSparseTestColumnStore() {
       codesMatch = store.test.codeAt(j, i) == denseCodes[j * numTest + i];
   check(codesMatch, "mixed test codes match the dense test matrix at every cell");
 
-  check(store.rawTestColumn(0) != nullptr && store.rawTestColumn(3) != nullptr &&
-        store.rawTestColumn(1) == nullptr && store.rawTestColumn(2) == nullptr,
-        "dense-backed test columns serve raw; CSC-backed refuse it");
+  bool rawMatches = true;
+  std::vector<double> scratch;
+  for (size_t j = 0; j < p; ++j) {
+    const double* raw = store.rawTestColumn(j, scratch);
+    // a dense-backed column is the store's own slice, a CSC-backed one is laid
+    // out for the caller
+    rawMatches &= (raw == scratch.data()) == store.test.columnIsCscBacked(j);
+    for (size_t i = 0; i < numTest; ++i)
+      rawMatches &= raw[i] == denseTest[j * numTest + i];
+  }
+  check(rawMatches, "every test column serves its raw, however it is stored");
 
   route(leaf, fit);
   check(leaf == denseLeaf,
@@ -1915,6 +1922,9 @@ static void testSparseCategoricalTestColumnStore() {
   for (size_t i = 0; i < numTest && codesMatch; ++i)
     codesMatch = store.test.codeAt(0, i) == denseCodes[i];
   check(codesMatch, "sparse categorical test codes match the densified factor");
+  std::vector<double> scratch;
+  store.rawTestColumn(0, scratch);
+  check(scratch == denseTest, "and read back as the factor's level codes");
 
   rngState = savedRngState;
   printf("ok: sparse categorical test column store\n");
@@ -2002,10 +2012,12 @@ static void testPredictorViewEquivalence() {
           "an identity-mapped view bins exactly as the dense build");
     // the block holds the three real-valued columns, packed over them, so
     // column 1 sits at its own slot and the categorical column 2 at none
+    std::vector<double> unused;
     check(viaMap.ownedDenseValues.size() == n * 3 &&
-          viaMap.rawColumn(1) == viaMap.ownedDenseValues.data() + n &&
-          viaMap.rawColumn(3) == viaMap.ownedDenseValues.data() + 2 * n &&
-          viaMap.rawColumn(2) == nullptr,
+          viaMap.rawColumn(1, unused) == viaMap.ownedDenseValues.data() + n &&
+          viaMap.rawColumn(3, unused) ==
+            viaMap.ownedDenseValues.data() + 2 * n &&
+          unused.empty(),
           "an identity-mapped build owns its real-valued dense columns");
 
     built(dense.buildTest(xTest.data(), numTest));
@@ -2019,20 +2031,19 @@ static void testPredictorViewEquivalence() {
     built(denseTestViaMap.buildTest(testMap));
     check(testCodesAgree(dense, denseTestViaMap),
           "an identity-mapped test view bins exactly as the dense test build");
-    // the real-valued columns serve the same owned raw either way; the
-    // categorical one serves none on either, its cells being level codes the
-    // test codes already carry
-    bool rawAgrees = dense.rawTestColumn(2) == nullptr &&
-      denseTestViaMap.rawTestColumn(2) == nullptr;
-    for (size_t j = 0; j < p && rawAgrees; ++j) {
-      if (j == 2) continue;
+    // every column serves the same raw either way, the categorical one read
+    // back from the test codes
+    bool rawAgrees = true;
+    for (size_t j = 0; j < p; ++j) {
+      std::vector<double> viaDense, viaMapped;
+      const double* a = dense.rawTestColumn(j, viaDense);
+      const double* b = denseTestViaMap.rawTestColumn(j, viaMapped);
+      rawAgrees &= viaDense.empty() == (j != 2) &&
+        viaMapped.empty() == (j != 2);
       for (size_t i = 0; i < numTest; ++i)
-        rawAgrees &= dense.rawTestColumn(j)[i] ==
-                     denseTestViaMap.rawTestColumn(j)[i];
+        rawAgrees &= a[i] == xTest[j * numTest + i] && b[i] == a[i];
     }
-    check(rawAgrees,
-          "both test spellings serve the same owned raw, and a factor column "
-          "none");
+    check(rawAgrees, "both test spellings serve the same raw");
   }
 
   // the all-negative map: two CSC columns, one per storage tier, the densified
@@ -2892,10 +2903,11 @@ static void testCodeChannelIngestion() {
   const size_t gather[1] = { 1 };
   ColumnStore gathered;
   built(gathered.build(coded, nullptr, 100u, false, gather, 1));
-  const double* raw = gathered.rawColumn(1);
-  check(raw != nullptr, "a coded leaf-covariate column is gathered");
-  bool widened = raw != nullptr && std::isnan(raw[0]);
-  for (size_t i = 1; raw != nullptr && i < n; ++i)
+  std::vector<double> unused;
+  const double* raw = gathered.rawColumn(1, unused);
+  check(unused.empty(), "a coded leaf-covariate column is gathered");
+  bool widened = std::isnan(raw[0]);
+  for (size_t i = 1; i < n; ++i)
     if (i % 23 != 0) widened &= raw[i] == values[n + i];
   check(widened, "the gathered copy widens the codes, missing included");
 
@@ -2906,8 +2918,8 @@ static void testCodeChannelIngestion() {
 // too. A mixed build copies the host's dense block, and that copy now holds
 // the REAL-VALUED columns alone, packed over them: a factor column's cells are
 // level codes the codes already carry, and its grid follows the level table,
-// fixed at build, so it never re-quantizes. A DESIGNATED factor column is
-// gathered instead, since a leaf model reads raw doubles.
+// fixed at build, so it never re-quantizes. A leaf model reads raw doubles,
+// which rawColumn makes of the codes, and of a CSC-backed column's entries.
 //
 // The same store must come out of either spelling - a dense block of doubles,
 // or a split-channel source whose factor columns cross as int32 level codes -
@@ -2925,7 +2937,6 @@ static void testMixedStoreRetention() {
                                 ColumnKind::categorical,
                                 ColumnKind::numeric };
   const std::int32_t sources[p] = { 0, 1, 2, ~0 };
-  const size_t gather[1] = { 1 };
   double nan = std::numeric_limits<double>::quiet_NaN();
 
   std::vector<double> denseBlock(3 * n);
@@ -2959,22 +2970,28 @@ static void testMixedStoreRetention() {
   mixed.columnSources = sources;
   mixed.columnTypes = kinds;
   ColumnStore store;
-  built(store.build(mixed, nullptr, 20u, false, gather, 1));
+  built(store.build(mixed, nullptr, 20u, false));
 
-  check(store.ownedDenseValues.size() == n,
+  check(store.ownedDenseValues.size() == n && store.gatheredRawValues.empty(),
         "the mixed block holds the real-valued dense column alone");
-  bool served = store.rawColumn(0) == store.ownedDenseValues.data();
-  for (size_t i = 0; i < n && served; ++i)
-    served = store.rawColumn(0)[i] == denseBlock[i];
-  check(served, "the real-valued dense column serves the block's own slice");
-  check(store.rawColumn(2) == nullptr && store.rawColumn(3) == nullptr,
-        "an undesignated factor column and a CSC-backed one serve no raw");
-  const double* covariate = store.rawColumn(1);
-  bool gathered = covariate != nullptr;
-  for (size_t i = 0; i < n && gathered; ++i)
-    gathered = i % 13 == 0 ? isNA(covariate[i])
-                           : covariate[i] == levelValues[i];
-  check(gathered, "a designated factor column of a mixed store is gathered");
+  std::vector<double> sparseValues(n, 0.0);
+  for (size_t k = 0; k < cscRows.size(); ++k)
+    sparseValues[static_cast<size_t>(cscRows[k])] = cscValues[k];
+  const double* expected[p] = { denseBlock.data(), levelValues.data(),
+                                categoryValues.data(), sparseValues.data() };
+  auto servesEveryColumn = [&](const ColumnStore& of) {
+    std::vector<double> scratch;
+    bool served = of.rawColumn(0, scratch) == of.ownedDenseValues.data();
+    for (size_t j = 0; j < p; ++j) {
+      const double* raw = of.rawColumn(j, scratch);
+      served &= of.servesRawColumn(j);
+      for (size_t i = 0; i < n; ++i)
+        served &= isNA(expected[j][i]) ? isNA(raw[i])
+                                       : raw[i] == expected[j][i];
+    }
+    return served;
+  };
+  check(servesEveryColumn(store), "every column of a mixed store serves its raw");
   // it never re-quantizes, so nothing serves it a re-quantize source either
   check(store.rawColumnForRequantize(1, nullptr) == nullptr &&
           store.rawColumnForRequantize(2, nullptr) == nullptr &&
@@ -3003,7 +3020,7 @@ static void testMixedStoreRetention() {
   // map is read, so its entry is never used
   coded.denseChannels = channels;
   ColumnStore codedStore;
-  built(codedStore.build(coded, nullptr, 20u, false, gather, 1));
+  built(codedStore.build(coded, nullptr, 20u, false));
 
   bool agrees = codedStore.categoryCounts == store.categoryCounts &&
     codedStore.numCuts == store.numCuts &&
@@ -3018,30 +3035,25 @@ static void testMixedStoreRetention() {
           codedStore.codeAt(2, 0) ==
             missingCategoryCode(codedStore.categoryCounts[2]),
         "a coded missing cell takes the reserved code its kind spends");
-  bool codedGathered = codedStore.rawColumn(1) != nullptr &&
-    codedStore.rawColumn(2) == nullptr;
-  for (size_t i = 0; i < n && codedGathered; ++i)
-    codedGathered = i % 13 == 0
-      ? isNA(codedStore.rawColumn(1)[i])
-      : codedStore.rawColumn(1)[i] == levelValues[i];
-  check(codedGathered, "the gather widens a coded covariate of a mixed store");
+  check(servesEveryColumn(codedStore), "a coded mixed store serves the same raw");
 
-  // a mutation of a column that keeps no raw still reaches its codes, and the
-  // gathered copy follows: the write-through has nothing to write, and says so
-  // rather than leaving the codes stale
+  // a mutation of a column that keeps no raw still reaches its codes, and what
+  // is read back from them follows
   std::vector<double> newLevels(n);
   for (size_t i = 0; i < n; ++i)
     newLevels[i] = static_cast<double>((i + 2) % numLevels);
   size_t column1[] = { 1 };
   store.setColumns(newLevels.data(), column1, 1, false);
+  std::vector<double> scratch;
+  const double* levels = store.rawColumn(1, scratch);
   bool mutated = true;
   for (size_t i = 0; i < n && mutated; ++i)
     mutated = store.codeAt(1, i) == store.codeFor(1, newLevels[i]) &&
-      store.rawColumn(1)[i] == newLevels[i];
+      levels[i] == newLevels[i];
   check(mutated, "a mutation reaches the codes of a raw-less factor column");
   store.setCell(3, 1, 0.0);
   check(store.codeAt(1, 3) == store.codeFor(1, 0.0) &&
-          store.rawColumn(1)[3] == 0.0,
+          store.rawColumn(1, scratch)[3] == 0.0,
         "a single-cell mutation does too");
 
   // an externally chosen grid does not reach a factor column: its own follows
@@ -3066,9 +3078,8 @@ static void testMixedStoreRetention() {
 // The test store keeps only what a test column's values ARE. A factor test
 // column's cells are level codes, its grid is the training level table, fixed
 // at build, so it never re-quantizes and retains no double: the block holds
-// the real-valued columns alone, packed over the columns it serves, and a
-// DESIGNATED factor column is gathered instead so a leaf model still reads
-// owned raw. The same store must come out of either spelling of the same
+// the real-valued columns alone, packed over the columns it serves, and a leaf
+// model reads a factor column back from its codes. The same store must come out of either spelling of the same
 // values - a plain double matrix, or a split-channel view whose factor
 // columns cross as int32 level codes - which is what makes the code channel a
 // consuming path rather than a refused one.
@@ -3107,20 +3118,22 @@ static void testTestStoreRetention() {
   // the block holds columns 0 and 3 and nothing else
   check(store.ownedTestValues.size() == 2 * numTest,
         "the test block holds the real-valued columns alone");
-  bool served = store.rawTestColumn(0) == store.ownedTestValues.data() &&
-    store.rawTestColumn(3) == store.ownedTestValues.data() + numTest;
-  for (size_t i = 0; i < numTest && served; ++i)
-    served = store.rawTestColumn(0)[i] == xTest[i] &&
-      store.rawTestColumn(3)[i] == xTest[3 * numTest + i];
-  check(served, "a real-valued test column serves its own slice of the block");
-  check(store.rawTestColumn(2) == nullptr,
-        "an undesignated factor test column serves no raw");
-  const double* covariate = store.rawTestColumn(1);
-  bool gathered = covariate != nullptr;
-  for (size_t i = 0; i < numTest && gathered; ++i)
-    gathered = i % 11 == 0 ? isNA(covariate[i])
-                           : covariate[i] == xTest[numTest + i];
-  check(gathered, "a designated factor test column is gathered instead");
+  auto servesEveryColumn = [&]() {
+    std::vector<double> scratch;
+    bool served =
+      store.rawTestColumn(0, scratch) == store.ownedTestValues.data() &&
+      store.rawTestColumn(3, scratch) ==
+        store.ownedTestValues.data() + numTest;
+    for (size_t j = 0; j < p; ++j) {
+      const double* raw = store.rawTestColumn(j, scratch);
+      for (size_t i = 0; i < numTest; ++i) {
+        double value = xTest[j * numTest + i];
+        served &= isNA(value) ? isNA(raw[i]) : raw[i] == value;
+      }
+    }
+    return served;
+  };
+  check(servesEveryColumn(), "every test column serves its raw");
 
   std::vector<xint_t> denseTestCodes(p * numTest);
   for (size_t j = 0; j < p; ++j)
@@ -3155,14 +3168,7 @@ static void testTestStoreRetention() {
       codesAgree = store.test.codeAt(j, i) == denseTestCodes[j * numTest + i];
   check(codesAgree,
         "a coded test view bins exactly as the double one, cell for cell");
-  const double* codedCovariate = store.rawTestColumn(1);
-  bool codedGathered = codedCovariate != nullptr &&
-    store.rawTestColumn(2) == nullptr;
-  for (size_t i = 0; i < numTest && codedGathered; ++i)
-    codedGathered = i % 11 == 0 ? isNA(codedCovariate[i])
-                                : codedCovariate[i] == xTest[numTest + i];
-  check(codedGathered,
-        "the gather widens a coded covariate, its missing cells included");
+  check(servesEveryColumn(), "a coded test view serves the same raw");
 
   // the refusal still precedes every write: a level code outside the training
   // table leaves the test store the earlier call built
@@ -3228,9 +3234,10 @@ static void testViewOverCodedAndMixedParent() {
   };
 
   auto gatheredRawAgrees = [&](const ColumnStore& view, const char* what) {
-    const double* raw = view.rawColumn(1);
-    const double* rawTest = view.rawTestColumn(1);
-    bool ok = raw != nullptr && rawTest != nullptr;
+    std::vector<double> unused;
+    const double* raw = view.rawColumn(1, unused);
+    const double* rawTest = view.rawTestColumn(1, unused);
+    bool ok = unused.empty();
     for (size_t i = 0; i < rows.size() && ok; ++i)
       ok = raw[i] == values[n + rows[i]];
     for (size_t i = 0; i < testRows.size() && ok; ++i)

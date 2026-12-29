@@ -831,15 +831,6 @@ void refuseBadLevelIndices(const double* y, size_t numLevels,
              advice);
 }
 
-void refuseSparseLeafCovariate(const bartcore::SamplerShape& shape,
-                               const bartcore::PredictorSource& source) {
-  for (size_t k = 0; k < shape.numLeafCovariates; ++k)
-    if (source.sourceOf(shape.leafCovariateColumns[k]) < 0)
-      refuse(DBARTS_INVALID_ARGUMENT,
-             "a leaf covariate column cannot be a sparse test column; "
-             "supply it as a dense test column");
-}
-
 void validateTestContainerAgainstStore(
     const bartcore::ColumnStore& store,
     const bartcore::PredictorSource& view) {

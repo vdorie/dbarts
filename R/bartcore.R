@@ -2626,11 +2626,6 @@ bartcoreSamplerSetData <- function(
   }
   newData <- restateCount(newData, !is.null(sampler$model@hazard.periods))
   newData <- alignDataFactorLevels(newData, sampler$data)
-  refuseSparseLeafCovariates(
-    dataPredictors(newData),
-    leafCovariateColumns(sampler$model),
-    "$setData: "
-  )
   # the columns are the sampler's once aligned, by name or else by position,
   # so a standardization is matched to its leaf covariates by the sampler's
   # names
@@ -3655,10 +3650,11 @@ warnPredictOffsetMissing <- function(sampler) {
 # A built predictor store (cuts + codes) shared across row-subset samplers;
 # internal and unserializable. control contributes the sparse layout's
 # density threshold; data contributes x, the column types, n.cuts, the
-# quantile rule and any grid it records. leafCovariateColumns names (1-based) the columns whose raw values
-# a view's leaf model will read; the handle owns raw only for those, so a
-# constant-leaf caller passes none. A view designating an undeclared column
-# is refused when it is built.
+# quantile rule and any grid it records. leafCovariateColumns names (1-based)
+# the columns whose raw values a view's leaf model will read, which a handle on
+# dense predictors keeps for those alone, so a constant-leaf caller passes none.
+# A view designating a column the handle does not keep is refused when it is
+# built.
 bartcoreDataHandle <- function(control, data, leafCovariateColumns = NULL) {
   result <- new.env(parent = emptyenv())
   result$ptr <- .Call(

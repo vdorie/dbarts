@@ -645,7 +645,10 @@ refuseLeafCovariateInfinite <- function(data, leafPrior) {
   }
   x <- dataPredictors(data)
   for (column in leafPrior@columns) {
-    values <- predictorSourceColumn(x, column, ncol(x), nrow(x))
+    values <- materializeSourceColumn(
+      predictorSourceColumn(x, column, ncol(x), nrow(x)),
+      nrow(x)
+    )
     row <- which(is.infinite(values))[1L]
     if (!is.na(row)) {
       stop(

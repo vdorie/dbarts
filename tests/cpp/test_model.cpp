@@ -4365,15 +4365,16 @@ static void testLinearLeafViews() {
     view.buildFromParent(parent, rows.data(), rows.size(), testRows.data(),
                          testRows.size(), covariates, 1);
 
-    const double* raw = view.rawColumn(1);
-    const double* rawTest = view.rawTestColumn(1);
-    bool valuesMatch = raw != nullptr && rawTest != nullptr;
+    std::vector<double> unused;
+    const double* raw = view.rawColumn(1, unused);
+    const double* rawTest = view.rawTestColumn(1, unused);
+    bool valuesMatch = unused.empty();
     for (size_t i = 0; i < rows.size() && valuesMatch; ++i)
       valuesMatch = raw[i] == x[rows[i] + n];
     for (size_t i = 0; i < testRows.size() && valuesMatch; ++i)
       valuesMatch = rawTest[i] == x[testRows[i] + n];
     check(valuesMatch, "view gathers raw leaf covariates by row");
-    check(view.rawColumn(0) == nullptr && view.rawTestColumn(0) == nullptr,
+    check(!view.servesRawColumn(0),
           "undesignated columns stay unserved on views");
 
     // the subset's own moments, not the parent's every-row ones
@@ -6074,18 +6075,21 @@ static void testMixedColumnStore() {
           mixed.columnIsSparse(4),
           "the density threshold tiers the CSC-backed columns");
     // the store OWNS its dense block, so the served raw equals the host's by
-    // value rather than by address - and the block holds the REAL-VALUED
-    // columns alone, so dense-backed column 2, a categorical one here, serves
-    // none where an undesignated CSC-backed column serves none
-    bool rawServed = mixed.rawColumn(0) != nullptr &&
-      mixed.rawColumn(0) != fixture.denseSource.data() &&
+    // value rather than by address, and the block holds the REAL-VALUED
+    // columns alone: the categorical column 2 is read back from its codes and
+    // the CSC-backed ones from their entries
+    std::vector<double> scratch;
+    bool rawServed =
+      mixed.rawColumn(0, scratch) == mixed.ownedDenseValues.data() &&
       mixed.ownedDenseValues.size() == n;
-    for (size_t i = 0; i < n && rawServed; ++i)
-      rawServed = mixed.rawColumn(0)[i] == fixture.denseSource[i];
-    check(rawServed && mixed.rawColumn(1) == nullptr &&
-          mixed.rawColumn(2) == nullptr && mixed.rawColumn(3) == nullptr,
-          "raw values are served exactly for the real-valued dense-backed "
-          "columns");
+    for (size_t j = 0; j < fixture.p; ++j) {
+      const double* raw = mixed.rawColumn(j, scratch);
+      for (size_t i = 0; i < n; ++i) {
+        double value = fixture.full[i + j * n];
+        rawServed &= isNA(value) ? isNA(raw[i]) : raw[i] == value;
+      }
+    }
+    check(rawServed, "raw values are served however a column is stored");
     check(mixed.hasMissing[0] == 0 && mixed.hasMissing[1] == 0 &&
           mixed.hasMissing[2] == 0 && mixed.hasMissing[3] == 0 &&
           mixed.hasMissing[4] == 1,
@@ -6112,8 +6116,8 @@ static void testMixedColumnStore() {
     check(mixed.sparseColumn(1).zeroCode == reference.codeFor(1, 0.0),
           "rank zero code is the quantized zero");
 
-    // a view over the mixed parent densifies its codes and gathers raw
-    // values only for columns the parent serves raw
+    // a view over the mixed parent densifies its codes and gathers the raw
+    // values of the columns named, however the parent stores them
     std::vector<size_t> viewRows;
     for (size_t i = 0; i < n; i += 3) viewRows.push_back(i);
     size_t rawColumnsToGather[] = { 0, 1 };
@@ -6128,14 +6132,14 @@ static void testMixedColumnStore() {
         viewMatches &= view.train.codes[i + j * viewRows.size()] ==
           mixed.codeAt(j, viewRows[i]);
     check(viewMatches, "view gathers parent codes through the mixed layout");
-    const double* gathered = view.rawColumn(0);
-    bool gatherMatches = gathered != nullptr;
-    if (gathered != nullptr)
+    bool gatherMatches = true;
+    for (size_t j : rawColumnsToGather) {
+      const double* gathered = view.rawColumn(j, scratch);
       for (size_t i = 0; i < viewRows.size(); ++i)
-        gatherMatches &= gathered[i] == fixture.denseSource[viewRows[i]];
-    check(gatherMatches, "view gathers raw values of a dense-backed column");
-    check(view.rawColumn(1) == nullptr,
-          "view leaves a CSC-backed column ungathered");
+        gatherMatches &= gathered[i] == fixture.full[viewRows[i] + j * n];
+    }
+    check(gatherMatches,
+          "view gathers raw values of a dense-backed and a CSC-backed column");
     // the view carries the values alone; a leaf over it derives from them
     std::vector<double> subset(viewRows.size());
     for (size_t i = 0; i < viewRows.size(); ++i)
@@ -6221,9 +6225,10 @@ static void testMixedLinearLeaves() {
   SamplerOptions mixedOptions;
   mixedOptions.numTrees = 25;
   fixture.applyOptions(mixedOptions);
-  size_t covariates[] = { 2 };
+  // one dense-backed, one CSC-backed
+  size_t covariates[] = { 2, 3 };
   mixedOptions.leafCovariateColumns = covariates;
-  mixedOptions.numLeafCovariates = 1;
+  mixedOptions.numLeafCovariates = 2;
 
   ext_rng* rngA = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
   ext_rng* rngB = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
@@ -6233,21 +6238,11 @@ static void testMixedLinearLeaves() {
     return;
   }
 
-  {
-    SamplerOptions bad = mixedOptions;
-    size_t cscBacked[] = { 3 };
-    bad.leafCovariateColumns = cscBacked;
-    check(createSampler(nullptr, y.data(), n, fixture.p, nullptr, nullptr,
-                        ResponseFamily::gaussian, 1.0, 3.0,
-                        0.37804942330213542, bad, &rngA) == nullptr,
-          "CSC-backed leaf covariate refused");
-  }
-
   std::unique_ptr<SamplerBase> mixed = createSampler(
     nullptr, y.data(), n, fixture.p, nullptr, nullptr,
     ResponseFamily::gaussian, 1.0, 3.0, 0.37804942330213542, mixedOptions,
     &rngB);
-  check(mixed != nullptr, "dense-backed leaf covariate creates");
+  check(mixed != nullptr, "leaf covariates of either storage create");
   if (mixed == nullptr) {
     ext_rng_destroy(rngB);
     ext_rng_destroy(rngA);
@@ -6257,7 +6252,7 @@ static void testMixedLinearLeaves() {
   SamplerOptions denseOptions;
   denseOptions.numTrees = 25;
   denseOptions.leafCovariateColumns = covariates;
-  denseOptions.numLeafCovariates = 1;
+  denseOptions.numLeafCovariates = 2;
   std::unique_ptr<SamplerBase> dense = createSampler(
     fixture.full.data(), y.data(), n, fixture.p, nullptr, nullptr,
     ResponseFamily::gaussian, 1.0, 3.0, 0.37804942330213542, denseOptions,
@@ -6314,9 +6309,10 @@ static void testMixedDenseOwnership() {
     size_t columns[] = { 0 };
     mixed.setColumns(newColumn.data(), columns, 1, true);
 
+    std::vector<double> unused;
+    const double* raw = mixed.rawColumn(0, unused);
     bool rawIsLive = true;
-    for (size_t i = 0; i < n; ++i)
-      rawIsLive &= mixed.rawColumn(0)[i] == newColumn[i];
+    for (size_t i = 0; i < n; ++i) rawIsLive &= raw[i] == newColumn[i];
     check(rawIsLive, "a mutation writes the owned dense block");
 
     std::vector<xint_t> codesBefore(n);
@@ -6437,7 +6433,8 @@ static void testMixedDenseOwnership() {
           "forced dense-backed update accepts");
 
     auto rawSnapshot = [&](size_t j) {
-      const double* raw = mixed.data().rawColumn(j);
+      std::vector<double> scratch;
+      const double* raw = mixed.data().rawColumn(j, scratch);
       return std::vector<double>(raw, raw + n);
     };
     std::vector<double> raw0(rawSnapshot(0)), raw2(rawSnapshot(2));
@@ -9852,51 +9849,47 @@ static void testSparseTestDataEndToEnd() {
   check(testA == testB,
         "resident-sparse test fits bitwise-match the dense test matrix");
 
-  // the refusal seam: a linear leaf over a dense-backed test column builds; the
-  // same covariate landing on a CSC-backed test column refuses, store untouched
-  ext_rng* rngC = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-  if (rngC != NULL && ext_rng_setSeed(rngC, 41) == 0) {
+  // linear leaves on a dense-backed and a CSC-backed test column, over a
+  // training store that is dense and then over one held as the test rows are
+  {
     SamplerOptions linearOptions;
     linearOptions.numTrees = 10;
-    size_t covariate[] = {0};
-    linearOptions.leafCovariateColumns = covariate;
-    linearOptions.numLeafCovariates = 1;
-    std::unique_ptr<SamplerBase> linear = createSampler(
-      xTrain.data(), y.data(), nTrain, p, nullptr, nullptr,
-      ResponseFamily::gaussian, 1.0, 3.0, 0.37804942330213542, linearOptions,
-      &rngC);
-    check(linear != nullptr, "dense-backed leaf covariate sampler creates");
-    if (linear != nullptr) {
-      check(linear->setTestData(mixedPredictorSource(
-              numTest, p, denseBlock.data(), pointers.data(), rows.data(),
-              values.data(), columnSources.data())),
-            "a dense-backed leaf covariate accepts the test container");
-      std::vector<std::int32_t> refuse = {~0, 0, ~1, 1};  // column 0 now CSC
-      check(!linear->setTestData(mixedPredictorSource(
-              numTest, p, denseBlock.data(), pointers.data(), rows.data(),
-              values.data(), refuse.data())),
-            "a CSC-backed leaf covariate refuses the test container");
-      // and a data replacement on either side, which moves nothing
-      const PredictorSource served = mixedPredictorSource(
-        numTest, p, denseBlock.data(), pointers.data(), rows.data(),
-        values.data(), columnSources.data());
-      const PredictorSource refused = mixedPredictorSource(
-        numTest, p, denseBlock.data(), pointers.data(), rows.data(),
-        values.data(), refuse.data());
-      check(!linear->setData(refused, y.data(), nullptr, nullptr, {}, nullptr,
-                             {}) &&
-              !linear->setData(served, y.data(), nullptr, nullptr, refused,
-                               nullptr, {}) &&
-              linear->data().numObservations == nTrain &&
-              linear->data().numTestObservations == numTest,
-            "a CSC-backed leaf covariate refuses a data replacement");
-      check(linear->setData(served, y.data(), nullptr, nullptr, served,
+    size_t covariates[] = {0, 1};
+    linearOptions.leafCovariateColumns = covariates;
+    linearOptions.numLeafCovariates = 2;
+    const PredictorSource container = mixedPredictorSource(
+      numTest, p, denseBlock.data(), pointers.data(), rows.data(),
+      values.data(), columnSources.data());
+    const PredictorSource matrix =
+      densePredictorSource(denseTest.data(), numTest, p);
+    std::vector<double> draws[2], replaced[2];
+    for (size_t k = 0; k < 2; ++k) {
+      const PredictorSource& source = k == 0 ? matrix : container;
+      ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+      ext_rng_setSeed(rng, 41);
+      std::unique_ptr<SamplerBase> linear = createSampler(
+        xTrain.data(), y.data(), nTrain, p, nullptr, nullptr,
+        ResponseFamily::gaussian, 1.0, 3.0, 0.37804942330213542, linearOptions,
+        &rng);
+      Results results;
+      draws[k].resize(numTest * 5);
+      results.testFits = draws[k].data();
+      check(linear->setTestData(source), "a linear leaf takes the test rows");
+      linear->run(10, 5, results);
+      check(linear->setData(source, y.data(), nullptr, nullptr, source,
                             nullptr, {}) &&
-              linear->data().numObservations == numTest &&
-              linear->data().columnIsCscBacked(1),
-            "which is taken where the leaf covariate is dense");
+              linear->data().columnIsCscBacked(1) == (k == 1),
+            "a linear leaf takes a data replacement");
+      replaced[k].resize(numTest * 5);
+      results.testFits = replaced[k].data();
+      linear->run(10, 5, results);
+      linear.reset();
+      ext_rng_destroy(rng);
     }
-    ext_rng_destroy(rngC);
+    check(draws[0] == draws[1],
+          "a CSC-backed test covariate gives the dense one's test fits");
+    check(replaced[0] == replaced[1],
+          "and so on both sides of a data replacement");
   }
 
   ext_rng_destroy(rngB);

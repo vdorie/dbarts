@@ -146,14 +146,13 @@ Stage-5 (views/xbart) notes:
   constants that do not standardize to a finite number on every row are
   refused at every install (standardizationBreak, data.hpp).
 - The leaf model reads raw values through ColumnStore::rawColumn /
-  rawTestColumn (the borrowed matrix normally, the gathered copies on
-  views; a borrowed x_test installed by setTestPredictors supersedes the
-  gathered fold values) and takes supplied constants via
+  rawTestColumn, however a column is stored (data-store.md, "Codes vs
+  raw"), and takes supplied constants via
   suppliedStandardization. Non-view paths compile the same arithmetic
   (gates: equivalence identical draws, suite green).
 - createSamplerOverStore dispatches on the designation exactly as
   createSampler, plus requires the store to serve raw values for every
-  designated column; a view built without the gather returns null. The
+  designated column, which a view built without the gather does not. The
   bridge's refusal is gone; views still refuse the raw-x mutation surface
   (setPredictor and friends, setData, setCutPoints, setState).
 - xbart gained node.prior (default NULL = normal(k), today's behavior):

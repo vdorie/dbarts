@@ -985,14 +985,6 @@ void refuseBadLevelIndices(const double* y, std::size_t numLevels,
                            std::size_t numObservations, const char* caller,
                            const char* advice);
 
-/// Errors when a designated leaf covariate column arrives CSC-backed in a test
-/// view: a leaf covariate reads contiguous raw values, which CSC storage does
-/// not serve. The store entrances answer this with setTestData's false return;
-/// a read-only replay builds no store, so it checks the view itself and raises
-/// the same text.
-void refuseSparseLeafCovariate(const bartcore::SamplerShape& shape,
-                               const bartcore::PredictorSource& source);
-
 /// Errors on a test view's categorical code outside the STORE's fixed
 /// category counts - the training-side bound the view's author cannot see,
 /// since its own declared K is the caller's, not the sampler's. Covers a

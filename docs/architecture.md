@@ -471,9 +471,9 @@ document:
 - A column is `numeric`, `categorical` or `orderedFactor`, but rules, scans,
   masks and the flat replay branch on the derived predicate
   `splitsBySubset(j)` rather than on the kind.
-- A factor column of either kind keeps no doubles on either side; what a leaf
-  model reads instead is gathered into store-owned copies
-  (`gatheredRawValues`).
+- A factor column of either kind keeps no doubles on either side. A leaf model
+  reads its covariates through `rawColumn`, which serves a column however it is
+  stored; a dense build keeps copies of them (`gatheredRawValues`).
 - A CSC-built column at or below 20% nonzero density
   (`sparseDensityThreshold`) takes a rank-bitmap representation; a denser one
   densifies into `codes`. A dense build never takes rank-bitmap storage,

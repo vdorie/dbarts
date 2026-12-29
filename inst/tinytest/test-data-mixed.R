@@ -203,7 +203,7 @@ fit.test <- bart(
 )
 expect_equal(length(fit.test$yhat.test.mean), 20L)
 
-# linear leaves designate dense-backed columns; sparse-backed ones refuse
+# a linear leaf on a dense column beside sparse ones
 control <- dbartsControl(
   n.samples = 10L,
   n.burn = 0L,
@@ -219,10 +219,6 @@ sampler.linear <- dbarts(
 )
 run.linear <- sampler.linear$run()
 expect_true(all(is.finite(run.linear$sigma)))
-expect_error(
-  dbarts(x.frame, y, leaf.prior = linear("sv"), sigest = 1),
-  pattern = "plain numeric columns, not sparse ones: 'sv'"
-)
 
 # a mixed dense/sparse container takes column-granular AND whole-matrix
 # mutation, maintained R-side, and whole-data replacement

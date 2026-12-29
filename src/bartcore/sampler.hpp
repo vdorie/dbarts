@@ -438,13 +438,10 @@ public:
   /// caller guarantees the row count still matches them, or gives new ones
   /// after (setTestOffset, setTestBasis). The test store shares the training
   /// cut grid and owns its raw, so the view need not outlive the call. Refuses
-  /// (returns false, test store untouched) a designated leaf covariate that
-  /// would be CSC-backed, since leaf models gather dense raw test covariates
-  /// that sparse storage does not serve, and a factor cell that is not a level
+  /// (returns false, test store untouched) a factor cell that is not a level
   /// code of the training table. A throw part way leaves the sampler with no
   /// test rows.
   bool setTestData(const PredictorSource& source) override {
-    if (!servesLeafCovariates(source)) return false;
     const double* testOffset = data_.testOffset;
     const bool follows = data_.testOffsetFollows;
     try {
@@ -2475,10 +2472,9 @@ public:
   ///
   /// False REFUSES the replacement and the sampler is UNTOUCHED: a coupling
   /// carries amplitudes; trials or counts are given to a sampler whose
-  /// response holds none, or missing on one whose response holds them; a leaf
-  /// covariate is CSC-backed on one side or the other
-  /// (servesLeafCovariates); or a factor cell there is not a level code of its
-  /// column's table.
+  /// response holds none, or missing on one whose response holds them; or a
+  /// factor cell on one side or the other is not a level code of its column's
+  /// table.
   /// Everything either build can refuse is decided here, before either is
   /// installed - the level table is fixed at creation and a replacement does
   /// not move it, so the answer does not depend on the order they run in.
@@ -2529,8 +2525,7 @@ public:
       return false;
     if (totalAmplitudes() > 0) return false;
     for (const PredictorSource* source : {&x, &xTest})
-      if (!servesLeafCovariates(*source) || !data_.levelCodesAreValid(*source))
-        return false;
+      if (!data_.levelCodesAreValid(*source)) return false;
     std::vector<std::uint8_t> leafRowStorage, beforeRowStorage;
     // a binomial row is read at its trials times its weight, a row of no
     // trials out, as at creation; leafRows borrows them for the call
@@ -2679,11 +2674,13 @@ public:
       LeafRows rows = leafRowsNow(false, storage, countStorage);
       keptCovariates.assign(leaf.numCovariates(), 0);
       bool anyKept = false;
+      std::vector<double> scratch;
       for (size_t j = 0; j < leaf.numCovariates(); ++j) {
         size_t column = leaf.covariateColumns()[j];
         if (replaced != nullptr && replaced[column] == 0) continue;
         if (tooFewUnitsIn ||
-            rederivedConstants(data_.rawColumn(column), j, rows).kept) {
+            rederivedConstants(data_.rawColumn(column, scratch), j, rows)
+              .kept) {
           keptCovariates[j] = 1;
           anyKept = true;
         }
@@ -3653,16 +3650,8 @@ private:
     return LeafRows{nullptr, true};
   }
 
-  /// Whether every leaf covariate is dense-backed in \p source: a leaf gathers
-  /// it as contiguous raw values, which CSC storage does not serve.
-  bool servesLeafCovariates(const PredictorSource& source) const {
-    const size_t* columns = leafCovariateColumns();
-    return std::all_of(columns, columns + numLeafCovariates(),
-                       [&](size_t j) { return source.sourceOf(j) >= 0; });
-  }
-
   /// Refuses, before anything moves, leaf covariate constants the new values
-  /// in \p x, which serves them, cannot take, as the leaf's own
+  /// in \p x cannot take, as the leaf's own
   /// reinitialize would refuse them: those \p supplied gives, the constants
   /// in force where the replacement keeps them among them, where their values
   /// do not gather to a finite value on every row under them

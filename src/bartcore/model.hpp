@@ -2911,9 +2911,8 @@ inline void convertLinearCoefficients(double& intercept, double* slopes,
 ///
 /// Missing covariate values enter at the standardized mean (zero); rules on
 /// the same column still route the missingness itself. Linear leaves read
-/// raw predictor values through ColumnStore::rawColumn: the borrowed matrix
-/// normally, gathered copies on a view built with the designation; a view
-/// without them is refused upstream.
+/// raw predictor values through ColumnStore::rawColumn, however the store holds
+/// them; one that kept none of a covariate's is refused upstream.
 struct LinearGaussianLeaf {
   static constexpr bool hasVectorParams = true;
   double scale = 1.0;  // nodeScale / sqrt(numTrees)
@@ -2982,8 +2981,9 @@ struct LinearGaussianLeaf {
     sds_.assign(numColumns, 1.0);
     fromAllRows_.assign(numColumns, 0);
     u_.resize(numObservations_ * numColumns);
+    std::vector<double> scratch;
     for (std::size_t j = 0; j < numColumns; ++j) {
-      const double* column = data.rawColumn(columns_[j]);
+      const double* column = data.rawColumn(columns_[j], scratch);
       InstalledLeafMoments moments = installedLeafMoments(
         column, numObservations_, j, columns_[j], supplied, rows);
       means_[j] = moments.center;
@@ -3003,8 +3003,9 @@ struct LinearGaussianLeaf {
   /// instead, refreshing the constants the way setData rebuilds the cut grid.
   void regatherTrainingCovariates(const ColumnStore& data) {
     heldSums_.clear();
+    std::vector<double> scratch;
     for (std::size_t j = 0; j < numCovariates_; ++j) {
-      const double* column = data.rawColumn(columns_[j]);
+      const double* column = data.rawColumn(columns_[j], scratch);
       for (std::size_t i = 0; i < numObservations_; ++i)
         u_[i * numCovariates_ + j] =
           isNA(column[i]) ? 0.0 : (column[i] - means_[j]) / sds_[j];
@@ -3024,13 +3025,9 @@ struct LinearGaussianLeaf {
     numTestObservations_ = data.numTestObservations;
     uTest_.assign(numTestObservations_ * numCovariates_, 0.0);
     if (numTestObservations_ == 0) return;
+    std::vector<double> scratch;
     for (std::size_t j = 0; j < numCovariates_; ++j) {
-      const double* column = data.rawTestColumn(columns_[j]);
-      // a designated column always serves test raw - dense-backed by the
-      // factory's own refusal, and gathered by buildTest where the test store
-      // keeps no slice of its own - so this is unreachable for a correctly
-      // wired leaf rather than a covariate silently entering at zero
-      if (column == nullptr) continue;
+      const double* column = data.rawTestColumn(columns_[j], scratch);
       double* u = uTest_.data() + j * numTestObservations_;
       for (std::size_t i = 0; i < numTestObservations_; ++i)
         u[i] = isNA(column[i]) ? 0.0 : (column[i] - means_[j]) / sds_[j];
