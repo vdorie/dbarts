@@ -30,8 +30,9 @@ togetherAt <- function(count) 1 - 0.025 / count
 
 # One comparison: the arm less its reference in `estimate`, its Monte Carlo
 # error and interval; each one's own value with, for a coverage, its own
-# interval at the same level.
-comparisonRow <- function(measure, setting, e, x, y, sets) {
+# interval at the same level and in `far` that of the sum of both distances from
+# nominal, signed: above 0 the higher coverage is the farther.
+comparisonRow <- function(measure, setting, e, x, y, sets, far = NULL) {
   data.frame(
     measure = measure,
     setting = setting,
@@ -45,7 +46,9 @@ comparisonRow <- function(measure, setting, e, x, y, sets) {
     ownHi = x[["hi"]],
     other = y[["estimate"]],
     otherLo = y[["lo"]],
-    otherHi = y[["hi"]]
+    otherHi = y[["hi"]],
+    farLo = if (is.null(far)) NA_real_ else far[["lo"]],
+    farHi = if (is.null(far)) NA_real_ else far[["hi"]]
   )
 }
 
@@ -93,11 +96,16 @@ comparePair <- function(results, arm, against, settings, at) {
     if (sets < 2L) {
       return(NULL)
     }
-    one <- function(measure, e, over, metric) {
+    one <- function(measure, e, over, metric, far = NULL) {
       own <- lapply(list(x, y), function(s) over(s[[metric]]))
-      comparisonRow(measure, name, e, own[[1L]], own[[2L]], sets)
+      comparisonRow(measure, name, e, own[[1L]], own[[2L]], sets, far)
     }
     over <- function(v) meanOver(v, at = at)
+    farther <- function(metric) {
+      # rounded, since 0 in every set may be off by rounding
+      d <- round(x[[metric]] + y[[metric]] - 2 * nominal, 8L)
+      sameInAll(over(d), d, at)
+    }
     paired <- function(metric, to = identity) {
       d <- to(x[[metric]]) - to(y[[metric]])
       sameInAll(over(d), d, at)
@@ -108,7 +116,8 @@ comparePair <- function(results, arm, against, settings, at) {
         "cover",
         paired("cover"),
         function(v) sameInAll(over(v), v, at, nominal),
-        "cover"
+        "cover",
+        farther("cover")
       ),
       one("score", paired("logScore"), over, "logScore"),
       if (hasEffects(name)) {
@@ -123,7 +132,8 @@ comparePair <- function(results, arm, against, settings, at) {
             "ratioCover",
             paired("ratio.cover"),
             function(v) shareOver(v, at),
-            "ratio.cover"
+            "ratio.cover",
+            farther("ratio.cover")
           )
         )
       }
@@ -203,8 +213,10 @@ confirmCounts <- function(d, finished, results) {
 # detected, or "unresolved", where the interval has no bound. Of two coverages on
 # one side of nominal the one farther from it did worse if its own interval
 # leaves nominal out as well; if it holds nominal, the coverages are "apart" and
-# neither did worse. On either side of nominal they are "opposite" and get no
-# word: which is farther is not what the interval of their difference tells.
+# neither did worse. On either side of nominal the interval of their difference
+# does not tell which is farther. That of the sum of their signed distances does:
+# the farther did worse, and where it holds zero the coverages are "opposite" and
+# neither did.
 wordOf <- function(d) {
   if (is.na(d$lo)) {
     return("none")
@@ -219,7 +231,12 @@ wordOf <- function(d) {
     # a mean of .95 in every set may be off by rounding
     off <- round(c(d$own, d$other) - nominal, 8L)
     if (prod(off) < 0) {
-      return("opposite")
+      higher <- (d$farLo > 0) %in% TRUE
+      lower <- (d$farHi < 0) %in% TRUE
+      if (!higher && !lower) {
+        return("opposite")
+      }
+      return(if (higher == (off[1L] > 0)) "worse" else "better")
     }
     leavesOut <- function(lo, hi) !is.na(lo) && (lo > nominal || hi < nominal)
     if (abs(off[1L]) > abs(off[2L])) {
@@ -523,8 +540,8 @@ coverBegins <- function(arm, intervals) {
     ),
     opposite = sprintf(
       paste(
-        "No word is given on %s's %s where one version covered less than 95",
-        "percent and the other more:"
+        "For %s's %s coverage differs on either side of 95 percent, neither did",
+        "worse:"
       ),
       arm,
       intervals
@@ -797,7 +814,7 @@ wordText <- function(word) {
     none = "no difference detected",
     unresolved = "not resolved",
     withheld = "no word: failed fits",
-    opposite = "either side of 95, no word",
+    opposite = "either side of 95, neither did worse",
     apart = "coverage differs, neither did worse",
     word
   )

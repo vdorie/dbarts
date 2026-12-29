@@ -501,7 +501,8 @@ row <- function(
   other = NA,
   ownEnds = c(NA, NA),
   otherEnds = c(NA, NA),
-  setting = "poisson"
+  setting = "poisson",
+  far = c(NA, NA)
 ) {
   data.frame(
     arm = "A",
@@ -518,7 +519,9 @@ row <- function(
     ownHi = ownEnds[2L],
     other = other,
     otherLo = otherEnds[1L],
-    otherHi = otherEnds[2L]
+    otherHi = otherEnds[2L],
+    farLo = far[1L],
+    farHi = far[2L]
   )
 }
 word <- function(...) wordOf(row(...))
@@ -534,7 +537,18 @@ holds(word("cover", 0, NA, NA, 0.95, 0.95) == "none")
 cover <- function(own, ownEnds, other, otherEnds) {
   gap <- own - other
   ends <- gap + c(-0.01, 0.01)
-  word("cover", gap, ends[1L], ends[2L], own, other, ownEnds, otherEnds)
+  far <- own + other - 1.9 + c(-0.01, 0.01)
+  word(
+    "cover",
+    gap,
+    ends[1L],
+    ends[2L],
+    own,
+    other,
+    ownEnds,
+    otherEnds,
+    far = far
+  )
 }
 low <- c(0.88, 0.92)
 near95 <- c(0.93, 0.97)
@@ -545,17 +559,31 @@ holds(cover(0.95, near95, 0.92, c(0.88, 0.96)) == "apart")
 # both too low, or both too high: the farther
 holds(cover(0.85, c(0.82, 0.88), 0.90, low) == "worse")
 holds(cover(1, c(0.99, 1), 0.97, c(0.96, 0.98)) == "worse")
-# on either side of 95, however far, and whatever their own intervals hold
-holds(cover(0.90, low, 0.98, c(0.97, 0.99)) == "opposite")
-holds(cover(0.99, c(0.98, 1), 0.93, c(0.92, 0.94)) == "opposite")
-holds(cover(0.94, near95, 0.98, c(0.97, 0.99)) == "opposite")
-holds(cover(0.90, low, 0.96, near95) == "opposite")
-sides <- row("cover", -0.04, -0.05, -0.03, 0.94, 0.98, near95, c(0.97, 0.99))
+# on either side of 95 the farther, lower or higher, if that is told, whichever
+# of the two it is
+holds(cover(0.90, low, 0.98, c(0.97, 0.99)) == "worse")
+holds(cover(0.98, c(0.97, 0.99), 0.90, low) == "better")
+holds(cover(0.99, c(0.98, 1), 0.93, c(0.92, 0.94)) == "worse")
+holds(cover(0.93, c(0.92, 0.94), 0.99, c(0.98, 1)) == "better")
+# and neither where the distances are alike
+holds(cover(0.93, low, 0.975, c(0.96, 0.99)) == "opposite")
+holds(cover(0.975, c(0.96, 0.99), 0.93, low) == "opposite")
+sides <- row(
+  "cover",
+  -0.04,
+  -0.05,
+  -0.03,
+  0.93,
+  0.975,
+  low,
+  c(0.96, 0.99),
+  far = c(-0.005, 0.015)
+)
 sides$word <- wordOf(sides)
 text <- paste(pairText(sides), collapse = " ")
-holds(grepl("No word is given on A's intervals where", text))
+holds(grepl("coverage differs on either side of 95 percent, neither did", text))
 holds(grepl(
-  "covering 94 percent against 98 (difference -4",
+  "covering 93 percent against 98 (difference -4",
   text,
   fixed = TRUE
 ))
@@ -563,7 +591,7 @@ holds(grepl(
   "Coverage of f, points from 95",
   printed(measureTable(sides, "cover"))
 ))
-holds(grepl(" -1.0 +[+]3.0 +-4.0 ", printed(measureTable(sides, "cover"))))
+holds(grepl(" -2.0 +[+]2.5 +-4.0 ", printed(measureTable(sides, "cover"))))
 # its words: both coverages, the interval, and never "no difference"
 apart <- row(
   "cover",
@@ -858,11 +886,10 @@ of <- all$problem == "contest-quick" & all$arm != "again"
 all$ratio.cover[of] <- as.numeric(all$arm[of] == "default")
 text <- report(all, NULL, "quick", "made-up")
 holds(says(paste(
-  "No word is given on worse's intervals of the average rate ratio where one",
-  "version covered less than 95 percent and the other more: in contest, three",
-  "shapes, covering 0 percent against 100 (difference -100 in every set)"
+  "worse's intervals of the average rate ratio did worse in contest,",
+  "three shapes, covering 0 percent against 100 (difference -100 in every set)"
 )))
-holds(says("-95.0  +5.0  -100.0  the same in every set  either side of 95"))
+holds(says("-95.0  +5.0  -100.0  the same in every set  worse"))
 e <- function(d) sameInAll(meanOver(d), d, 0.975)[c("lo", "hi")]
 near(e(rep(-0.02, 25L)), c(-0.02, -0.02))
 holds(all(is.na(e(rep(0, 25L)))))
@@ -875,6 +902,19 @@ all$cover[all$arm != "again"] <- 0.95
 all$cover[all$arm == "worse"] <- 0.9
 d <- compareCounts(all, countPairs("worse"), quickOnes)
 holds(all(d$word[d$measure == "cover"] == "worse"))
+# the farther of two on either side is told by the paired sum of the distances
+all$cover <- ifelse(all$arm == "worse", 0.91, 0.96) + 0.001 * (all$rep %% 5)
+d <- compareCounts(all, countPairs("worse"), quickOnes)
+of <- d[d$measure == "cover", ][1L, ]
+near(
+  c(of$farLo, of$farHi),
+  meanOver(2 * (0.001 * (1:25 %% 5)) - 0.03, at = togetherAt(14))[3:4]
+)
+holds(all(d$word[d$measure == "cover"] == "worse"))
+# equally far in every set is neither
+all$cover <- ifelse(all$arm == "worse", 0.94, 0.96)
+d <- compareCounts(all, countPairs("worse"), quickOnes)
+holds(all(d$word[d$measure == "cover"] == "opposite"))
 
 # fits that warned are counted, by setting and version
 holds(says("No fit warned."))

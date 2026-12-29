@@ -180,7 +180,9 @@ change to that file is.
   stands in the same paragraph as the mean.
 - **Coverage.** Of two on the same side of 95 the one farther from it did worse if
   its own interval leaves out 95 too (ours); if not, "coverage differs, neither did
-  worse". On either side of 95 both are given, and no word.
+  worse". On either side of 95 the farther did worse if the interval of the paired
+  mean of own + other - 190 leaves out zero (ours); if not, neither did. Both
+  coverages are given.
 - **Real outcomes.** The words come only from the mean over the larger sources and
   from single outcomes (ours). Beside that mean stand the signed ranks, the
   interval from resampling the sources, the mean without the files whose rows
