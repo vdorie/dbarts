@@ -277,6 +277,13 @@
     identical bit for bit at every value and only the time taken changes. A
     replay small enough that the partition could not pay for itself runs
     inline whatever is passed.
+
+    These are native threads, so \code{_R_CHECK_LIMIT_CORES_} does not govern
+    them: that variable is read only by \code{parallel:::.check_ncores}, which
+    counts simultaneously spawned processes and never sees a thread.
+
+    \code{run} takes no thread count: a run uses the sampler's own, which
+    \code{setControl} changes, and its draws are the same at every count.
   }
   \item{bases}{
     For \code{predict} on a sampler of several forests, what multiplies each
@@ -293,13 +300,8 @@
     For \code{predict} and \code{predictForests}, \code{TRUE} to use the current
     trees where the sampler keeps saved ones, whose draws are otherwise what is
     predicted from. A sampler that keeps none always uses the current trees.
-
-    These are native threads, so \code{_R_CHECK_LIMIT_CORES_} does not govern
-    them: that variable is read only by \code{parallel:::.check_ncores}, which
-    counts simultaneously spawned processes and never sees a thread.
-
-    \code{run} takes no thread count: a run uses the sampler's own, which
-    \code{setControl} changes, and its draws are the same at every count.
+    For \code{getTrees}, \code{TRUE} to return the current trees where the
+    sampler keeps saved ones, which are otherwise what is returned.
   }
   \item{sigma}{
     A single positive residual standard deviation, on the original response scale; it is assigned to every chain. \code{setSigma} only applies to a sampler whose residual standard deviation is a free parameter: it is refused on a probit-, logistic-, multinomial-, ordinal-, or count-family sampler, which fix it at 1 by the model definition, and on a heteroscedastic (\code{variance}) sampler, whose variance forest owns the residual scale. A gaussian sampler with \code{family = gaussian(sigma = fixed())} is not fixed in this sense and is still accepted: suppressing the internal draw so an outer sampler owns \code{sigma} is what that prior is for. There the write rewrites the model's fixed value, recorded on the \code{model} field, so a \code{copy} or a save and load keeps it. A value that compiled code sets through \code{dbarts.h} is kept too, by a \code{copy} and by a save made after \code{storeState()} or after \code{model} is read. This draws nothing; the next sweep draws the augmentation variables against the change.
@@ -544,11 +546,6 @@ for (i in seq_len(n.burn + n.keep)) {
     recorded DRAWS on the oldest-first axis \code{predict} reports - \code{1} to
     the number of draws recorded, at most \code{control@n.samples} - and not
     the store's internal slots.
-  }
-  \item{current}{
-    For \code{getTrees}, a logical; when \code{TRUE} the live working trees (the
-    current sampler position) are returned even if \code{keepTrees} is
-    \code{TRUE}, rather than the saved samples.
   }
   \item{newdata}{
     For \code{getTrees}, an optional matrix of predictors (in the form accepted

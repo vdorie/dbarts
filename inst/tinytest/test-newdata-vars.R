@@ -311,6 +311,22 @@ for (data in list(columns, as.list(columns), list2env(as.list(columns)))) {
   result <- newdataVars(~ I(twice(x2) * x1), data)
   expect_identical(sort(result$columns[[1L]]), c("x1", "x2"))
 }
+# a table is none, whether shorter than the data, as long or longer, and a
+# constant beside the columns does not say how many rows there are
+popOf <- function(state, pops) pops[state]
+states <- data.frame(state = c(2L, 1L, 2L, 2L), x1 = c(0.5, 1, 2, 3))
+perState <- c(4, 1, 3, 2)
+for (size in c(2L, 4L, 6L)) {
+  pops <- seq_len(size) / 2
+  for (data in list(states, as.list(states), list2env(as.list(states)))) {
+    result <- newdataVars(~ popOf(state, pops), data)
+    expect_identical(result$columns[[1L]], "state", info = size)
+    result <- newdataVars(~ I(popOf(state, pops) * x1), data)
+    expect_identical(sort(result$columns[[1L]]), c("state", "x1"), info = size)
+  }
+}
+result <- newdataVars(~ I(twice(k) * perState), list2env(list(k = 2)))
+expect_identical(result$outside, "perState")
 
 # reading leaves the random stream as it was
 set.seed(5L)

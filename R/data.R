@@ -2511,9 +2511,15 @@ storeExpression <- function(
     names(values)[vapply(values, isColumn, NA, n)]
   }
   if (is.call(expr) && callsUser(expr, place, byString = keepsFunctions)) {
-    sizes <- vapply(values[ofRows(values, NULL)], NROW, 0L)
-    n <- if (isFrame) nrow(data) else max(sizes, 0L)
-    if (!isFrame) {
+    n <- if (isFrame) {
+      nrow(data)
+    } else {
+      # by the columns where it reads any, a table being as long as it likes
+      sizes <- vapply(values[ofRows(values, NULL)], NROW, 0L)
+      ofData <- sizes[names(sizes) %in% columns & sizes > 1L]
+      max(if (length(ofData) > 0L) ofData else sizes, 0L)
+    }
+    if (is.null(fixed)) {
       # what a list or an environment has with a value for each row is a column
       fixed <- intersect(ofRows(values, n), columns)
     }

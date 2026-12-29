@@ -146,6 +146,12 @@ s$setTestPredictor(NULL)
 expect_null(step(s)$test)
 expect_null(s$data@bases.test)
 expect_null(s$data@read.values.test)
+# a sampler of one forest keeps none of the columns beside its predictors
+ofOne <- samplerOf(y ~ x1, d)
+withRows <- dbartsData(y ~ x1, d, test = rows)
+expect_false(is.null(withRows@read.values.test))
+ofOne$setData(withRows)
+expect_null(ofOne$data@read.values.test)
 # a data frame of no rows is taken, as with one forest
 s$setTestPredictor(rows)
 s$setTestPredictor(rows[0L, ])
@@ -206,6 +212,21 @@ s$setTestPredictor(at(x2 = list(x2, 1)))
 draw <- step(s)
 expect_same(draw$test[, 1L, , ], draw$train)
 expect_same(draw$test[, 2L, , ], s$predict(transform(d, x2 = 1)))
+# a table that it is given stays, with more places than there are rows too
+popOf <- function(state, pops) pops[state]
+states <- transform(d, state = rep(1:3, length.out = n))
+for (size in c(3L, n, n + 10L)) {
+  pops <- 1 + seq_len(size) / size
+  s <- samplerOf(y ~ forest(x1 + state) + forest(x1, basis = z), states)
+  invisible(s$run(3L, 1L))
+  s$setForestBasis(2L, ~ popOf(state, pops))
+  atTwo <- transform(states, state = 2L)
+  byHand <- s$predict(atTwo, bases = list(NULL, rep(pops[2L], n)))
+  expect_same(s$predict(at(state = 2L)), byHand)
+  s$setTestPredictor(at(state = list(state, 2L)))
+  draw <- step(s)
+  expect_same(draw$test[, 2L, , ], s$predict(atTwo))
+}
 
 # new predictors at the training rows: at() rows follow at once, and the bases
 # there wait, as those of the training rows do, for $setForestBasis()
