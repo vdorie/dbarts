@@ -1,6 +1,6 @@
 # approximate-draws: Polya-Gamma latents whose exact cost grows with their shape
 
-Status: S1 landed on main (merge commit 5360145, dec-A561); S2a, S2 and S3 built, reviewed and landed on main by the merge of branch approximate-draws-s3 (dec-B993, [Landing](#landing)); S4, S5 and the defaults study open, for a fresh branch from main. DESIGN, re-planned 2026-11-03 under dec-B583, dec-B584 and dec-B585; amended 2026-11-05 from the sizing
+Status: S1 landed on main (merge commit 5360145, dec-A561); S2a, S2 and S3 built, reviewed and landed on main by the merge of branch approximate-draws-s3 (dec-B993, [Landing](#landing)); S4, S5 and the defaults study open, for a fresh branch from main. On the board S4 also takes S5's choice of a method by name, and S5 keeps the warning in place of the count limit. DESIGN, re-planned 2026-11-03 under dec-B583, dec-B584 and dec-B585; amended 2026-11-05 from the sizing
 study and its independent review, and for dec-B586 (augmentation variables drawn at the start of each sweep);
 amended 2026-11-06 for the proof dec-B591 asked for and for the rulings dec-B590 to dec-B593, dec-B606 and
 dec-B607; amended again 2026-11-06 from a blind critique of that amendment, and from a conformance check of the
