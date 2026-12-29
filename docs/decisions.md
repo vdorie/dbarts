@@ -6962,6 +6962,40 @@ Board item bcf-terms, its first branch (terms-next); bartCause pull request 63; 
 7. `predict()` no longer needs the treatment in `newdata` for the scores. For a column such as `with(pop, z)[g]` the scores have the text as its name; the alternative, the swap back to how it was written, is some 15 lines.
 Record: bartCause man/bartc.Rd, inst/NEWS.Rd. See also: [dec-B1111], [dec-A748]. Marked: blank. [dec-A755]
 
+**The evaluation suite's count problems: the calls made building them**
+Board item 360135564 (evaluation-counts); pull request 241; under [dec-B1101] to [dec-B1108]. Where the design was silent or did not fit the files. No package code changed and no draw moved. Each call with its alternative:
+
+Which outcomes and columns are in:
+1. A predictor goes if it is settled only after the count is complete or is brought about by it; one settled together with the count, or that measures its exposure, stays, so hits, tests, weight gained and the death that ends a stay are kept. The alternatives were to drop only what gives the count back, or to drop these near cases too.
+2. Open: a standing condition that was read after the count stays (the staff of a nursing home, the beds of a hospital, some county measures), since it was there while the count ran. The alternative is to drop them, some 24 columns for the nursing homes and the counties' measures of later years.
+3. Three outcomes that the files, and not the sheet, showed to fail the rule of two predictors or the rule of one long series are out, and two left with two predictors stay. For the Christmas bird counts the alternative was to keep the species as a predictor, which breaks up the group that is kept together.
+4. Where the sheet gave a number of predictors and no names, the columns were chosen by name and kind before any fit, and files that have grown at their address were taken as they are. The alternative was the sheet's numbers of rows and columns, which the files do not always give.
+
+Rows and splits:
+5. Units that no column names are found in the rows: RAND families by plan, site, income and size; the two sides of one confrontation; the same message sent again; a party's bookings. A dialysis chain stays on one side of a split though two chains hold most rows. The alternatives were to group less (neighbors in number order, each message or booking alone) or to have the largest chains always train.
+6. A real outcome is of the larger size if four fifths of its rows reach 500, though a split may train on fewer, and each question draws new splits. The alternative was to judge the size split by split, or to keep one set of splits, as the suite's other real sets do.
+7. The visit counts keep their published formula and are described as averaging about 50, from 40 to 60 by set, not 45; the contest's mean of 8 is over each surface's rows, and the quick size always sees the same 25 surfaces. The alternative was to tune a number to the design's 45.
+
+Scores:
+8. A failed fit takes the constant rate's scores, which may make its version worse and never better: a word in favor of a version that failed there needs the comparison where both finished. The alternative was to drop every "better" of that version and no "worse".
+9. A count given a probability of 0 lists the fit as failed, but the fit keeps its own scores, with -708 as that count's log score or less. The alternative was minus infinity, so that one such count, which chance can give, decides the comparison.
+10. The bias of 1/shape is given wherever one shape made the data, the Poisson problems among them, and its coverage only where that shape is finite. The alternative was to give neither for Poisson counts.
+11. R-hat and effective draws of f are the median over rows and then fits, and the worst over all. A quantity that never moves misses the advice unless the version holds it fixed by its definition. The alternative was to judge that from the draws.
+12. The familiar models forecast from their estimates, with normal intervals by the delta method, though the linear one has no finite estimate for some classes in the motor policies and costs hours on the loans; where one fails the constant rate stands in. The alternative was draws of the coefficients, which gave infinite means.
+
+Words and intervals:
+13. A coverage did better or worse only where the intervals of the difference and of the two signed distances from 95 added both leave out zero, one rule whichever sides of 95 the two lie on. The alternative was a rule for each case, which gave a word to versions equally far from 95; the price is that a small difference near 95 is told less often.
+14. The quick size holds together what it runs, 14 comparisons a pair, with the contest's three shapes as one setting for the average effect. The alternative was the full size's 75.
+15. The four results beside the mean over real sources are held at the mean's level, and one without a bound reads "not resolved". A difference that is the same in every set is judged by a sign test at that level. The alternative for the second was to call any such difference worse or better.
+16. The number of versions tried counts every version in the log at the quick and full sizes, and a candidate's earlier studies are named. That a question left open is not run again stays a rule of the text; the alternative was for the program to refuse it.
+
+Size and time:
+17. A study without the dated copies goes on: the outcomes whose file has changed are left out and named, and the intervals keep the planned number of comparisons. The alternative was to refuse to run until told to go on.
+18. The full size stays as designed, though the real outcomes cost several times the simulated part and half their hours are in three of them; scoring is counted in the hours, and the timings were taken before some predictors went. The alternative, before any study, is fewer splits for all outcomes of 10,000 rows.
+19. Open: where the dated copies of the changing files are kept is not set, since publishing them is the maintainer's to allow. Until then the address is empty and a study without them has fewer real outcomes; the alternative is a release attachment, for the files whose terms allow it.
+
+Record: benchmarks/R/evaluation/README.md. See also: [dec-B1101], [dec-B1102], [dec-B1103], [dec-B1104], [dec-B1105], [dec-B1106], [dec-B1107], [dec-B1108]. Marked: blank. [dec-A756]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
