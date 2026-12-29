@@ -411,8 +411,12 @@ followedSet <- function(sampler, before, data) {
 
 ## Whether two data objects of one sampler hold the same predictors, or the same
 ## values of the one named 'name'. One that they do not hold has the values it had
-## unless a column that is computed of it changed.
+## unless a column that is computed of it changed or its values are kept no more.
 sameHeldPredictors <- function(name, before, after) {
+  lost <- setdiff(names(keptValues(before)), names(keptValues(after)))
+  if (if (is.null(name)) length(lost) > 0L else name %in% lost) {
+    return(FALSE)
+  }
   isMatrix <- identical(before@layout$kind, "matrix")
   held <- if (isMatrix) {
     colnames(before@model.frame[[before@layout$column]])
@@ -420,10 +424,7 @@ sameHeldPredictors <- function(name, before, after) {
     c(names(before@model.frame), sparsePredictorNames(before))
   }
   if (!is.null(name) && name %not_in% held) {
-    pieces <- atPieces(before, list(), NULL)
-    reads <- function(p) p$kind == "predictor" && name %in% p$reads
-    made <- names(Filter(reads, pieces))
-    return(all(vapply(made, sameHeldPredictors, NA, before, after)))
+    return(is.null(changedReads(name, before, after)))
   }
   column <- function(data) {
     frame <- unclass(data@model.frame)

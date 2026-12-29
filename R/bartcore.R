@@ -1770,6 +1770,7 @@ bartcoreSamplerSetPredictor <- function(
     column <- checkColumnRange(coerceOrError(column, "integer"), currentX)
     x <- codeColumnUpdate(currentX, x, column, "$setPredictor")
   } else if (isColumnTable(x)) {
+    held <- withoutOtherValues(held, x)
     x <- readSetterFrame(currentX, x)
   } else {
     refuseMatrixOfCodes(x, currentX, "'x'")

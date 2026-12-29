@@ -289,6 +289,13 @@ expect_error(
   fixed = TRUE
 )
 expect_identical(names(fit$fit$data@read.values), "w")
+# another variable whose column is what it was
+fit <- fitTo(y ~ I(x > 0.5) + z, data = quote(d))
+invisible(fit$fit$setPredictor(d, forceUpdate = TRUE))
+expect_identical(names(fit$fit$data@read.values), "x")
+other <- transform(d, x = ifelse(x > 0.5, x + 1, x - 1))
+invisible(fit$fit$setPredictor(other, forceUpdate = TRUE))
+expect_error(predict(fit, at(x = x + 1)), "which this fit holds only in")
 # with no data they are variables
 xg <- d$x
 yg <- d$y
