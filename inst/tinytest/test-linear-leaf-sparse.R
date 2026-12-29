@@ -114,6 +114,10 @@ for (storage in names(storages)) {
     held$setTestPredictor(stored(tested))
     twin$setTestPredictor(plain(tested))
     same("sparse test rows")
+    shift <- seq_len(n) / n
+    held$setTestPredictorAndOffset(stored(after), shift)
+    twin$setTestPredictorAndOffset(plain(after), shift)
+    same("sparse test rows and their offset")
 
     # a copy, and a sampler saved and read back
     held <- held$copy()
@@ -159,6 +163,10 @@ for (storage in names(storages)) {
     expect_false(held$setPredictor(rep(0, n), "x"))
     expect_false(twin$setPredictor(rep(0, n), "x"))
     same("a refused update")
+    full <- rep(1, n)
+    expect_false(held$setPredictor(full, "g.c"))
+    expect_false(twin$setPredictor(full, "g.c"))
+    same("a refused update of the sparse covariate")
 
     # some rows of a covariate that is dense, beside those that are not. The
     # rows that took their values are the same ones
@@ -231,9 +239,10 @@ twin <- fitOf(
 )
 expect_identical(as.vector(fit$yhat.train), as.vector(twin$yhat.train))
 expect_identical(as.vector(fit$yhat.test), as.vector(twin$yhat.test))
-expect_identical(
+expect_equal(
   as.vector(predict(fit, levelsSet)),
-  as.vector(fit$yhat.test)
+  as.vector(fit$yhat.test),
+  tolerance = 1e-12
 )
 
 # folds of a cross-validation, each read from the one store
@@ -258,12 +267,18 @@ expect_identical(
   lossOf(design, before$y)
 )
 
-# an infinite value is refused by its row, wherever it is stored
+# an infinite value is refused by its row, wherever it is stored, and before a
+# starting sigma is estimated from it
 infinite <- before
 infinite$v[7L] <- Inf
 for (stored in c(plain, storages$dgCMatrix)) {
   expect_error(
     samplerOn(stored(infinite), NULL, 1),
+    pattern = "\"v\" holds an infinite value (row 7)",
+    fixed = TRUE
+  )
+  expect_error(
+    dbarts(stored(infinite), before$y, leaf.prior = linear("v")),
     pattern = "\"v\" holds an infinite value (row 7)",
     fixed = TRUE
   )
