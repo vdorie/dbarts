@@ -176,8 +176,7 @@ visualized later, together with the fitted model.</p>
 <span><span class="va">y</span><span class="op">[</span><span class="va">z.0</span> <span class="op">==</span> <span class="fl">1</span><span class="op">]</span> <span class="op">&lt;-</span> <span class="fu">f1</span><span class="op">(</span><span class="va">x</span><span class="op">[</span><span class="va">z.0</span> <span class="op">==</span> <span class="fl">1</span><span class="op">]</span><span class="op">)</span></span>
 <span><span class="va">y</span> <span class="op">&lt;-</span> <span class="va">y</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="va">n</span><span class="op">)</span></span>
 <span></span>
-<span><span class="va">data_train</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>y <span class="op">=</span> <span class="va">y</span>, x <span class="op">=</span> <span class="va">x</span>, z <span class="op">=</span>     <span class="va">z.0</span><span class="op">)</span></span>
-<span><span class="va">data_test</span>  <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>       x <span class="op">=</span> <span class="va">x</span>, z <span class="op">=</span> <span class="fl">1</span> <span class="op">-</span> <span class="va">z.0</span><span class="op">)</span></span></code></pre></div>
+<span><span class="va">data_train</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>y <span class="op">=</span> <span class="va">y</span>, x <span class="op">=</span> <span class="va">x</span>, z <span class="op">=</span> <span class="va">z.0</span><span class="op">)</span></span></code></pre></div>
 </div>
 <div class="section level2">
 <h2 id="implementing-a-gibbs-sampler">Implementing a Gibbs Sampler<a class="anchor" aria-label="anchor" href="#implementing-a-gibbs-sampler"></a>
@@ -185,14 +184,22 @@ visualized later, together with the fitted model.</p>
 <p>For this specific model, the sampler needs to be updated with new
 predictor variables/covariates. This can be done with a
 <code>dbartsSampler</code> reference class object by calling the
-<code>sampler$setPredictor</code> function. As, given any
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Z</mi><mo>=</mo><mi>z</mi></mrow><annotation encoding="application/x-tex">Z = z</annotation></semantics></math>,
-the sampler also needs to evaluate
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>f</mi><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo>,</mo><mn>1</mn><mo>−</mo><mi>z</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">f(x, 1 - z)</annotation></semantics></math>,
-we utilize the test slot of the sampler and keep it up-to-date with the
-“counterfactual” predictor using the
-<code>sampler$setTestPredictor</code> function. Models that instead
-modify the response variable can use the
+<code>sampler$setPredictor</code> function. The sampler also needs to
+evaluate
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>f</mi><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo>,</mo><mn>0</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">f(x, 0)</annotation></semantics></math>
+and
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>f</mi><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo>,</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">f(x, 1)</annotation></semantics></math>
+for every observation, whatever its
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>z</mi><annotation encoding="application/x-tex">z</annotation></semantics></math>,
+so we give its test rows as <code>at(z = list(0, 1))</code>: the
+training rows with
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>z</mi><annotation encoding="application/x-tex">z</annotation></semantics></math>
+set to 0, and again with
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>z</mi><annotation encoding="application/x-tex">z</annotation></semantics></math>
+set to 1. The draws at the test rows then have a dimension for the two
+values. Test rows made by <code>at</code> follow the training rows, so
+nothing needs to be done to them when a predictor changes. Models that
+instead modify the response variable can use the
 <code>sampler$setResponse</code> or <code>sampler$setOffset</code>
 functions.</p>
 <p>One complication in updating the predictor matrix while the sampler
@@ -225,7 +232,8 @@ by using the <code>forceUpdate</code> argument to
 <span>                         n.chains <span class="op">=</span> <span class="fl">1L</span><span class="op">)</span></span>
 <span><span class="co"># We create the sampler with a z vector that contains at least one 1 and one 0,</span></span>
 <span><span class="co"># so that all of the cut points are set correctly.</span></span>
-<span><span class="va">sampler</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/dbarts.html">dbarts</a></span><span class="op">(</span><span class="va">y</span> <span class="op">~</span> <span class="va">x</span> <span class="op">+</span> <span class="va">z</span>, <span class="va">data_train</span>, <span class="va">data_test</span>, control <span class="op">=</span> <span class="va">control</span><span class="op">)</span></span>
+<span><span class="va">sampler</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/dbarts.html">dbarts</a></span><span class="op">(</span><span class="va">y</span> <span class="op">~</span> <span class="va">x</span> <span class="op">+</span> <span class="va">z</span>, <span class="va">data_train</span>, test <span class="op">=</span> <span class="fu"><a href="../reference/at.html">at</a></span><span class="op">(</span>z <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="fl">0</span>, <span class="fl">1</span><span class="op">)</span><span class="op">)</span>,</span>
+<span>                  control <span class="op">=</span> <span class="va">control</span><span class="op">)</span></span>
 <span></span>
 <span><span class="co"># Sample from prior.</span></span>
 <span><span class="va">p</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/Beta.html" class="external-link">rbeta</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">1</span>, <span class="fl">1</span><span class="op">)</span></span>
@@ -233,17 +241,16 @@ by using the <code>forceUpdate</code> argument to
 <span></span>
 <span><span class="co"># Ignore result of this sampler call</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/invisible.html" class="external-link">invisible</a></span><span class="op">(</span><span class="va">sampler</span><span class="op">$</span><span class="fu">setPredictor</span><span class="op">(</span>x <span class="op">=</span> <span class="va">z</span>, column <span class="op">=</span> <span class="fl">2</span>, forceUpdate <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="va">sampler</span><span class="op">$</span><span class="fu">setTestPredictor</span><span class="op">(</span>x <span class="op">=</span> <span class="fl">1</span> <span class="op">-</span> <span class="va">z</span>, column <span class="op">=</span> <span class="fl">2</span><span class="op">)</span></span>
 <span><span class="va">sampler</span><span class="op">$</span><span class="fu">sampleTreesFromPrior</span><span class="op">(</span><span class="op">)</span></span>
 <span></span>
 <span><span class="kw">for</span> <span class="op">(</span><span class="va">i</span> <span class="kw">in</span> <span class="fu"><a href="https://rdrr.io/r/base/seq.html" class="external-link">seq_len</a></span><span class="op">(</span><span class="va">n_total</span><span class="op">)</span><span class="op">)</span> <span class="op">{</span></span>
 <span>  <span class="co"># Draw a single sample from the posterior of f and sigma^2.</span></span>
 <span>  <span class="va">samples</span> <span class="op">&lt;-</span> <span class="va">sampler</span><span class="op">$</span><span class="fu">run</span><span class="op">(</span><span class="op">)</span></span>
 <span></span>
-<span>  <span class="co"># Recover f(x, 1) and f(x, 0).</span></span>
-<span>  <span class="va">mu0</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/ifelse.html" class="external-link">ifelse</a></span><span class="op">(</span><span class="va">z</span> <span class="op">==</span> <span class="fl">0</span>, <span class="va">samples</span><span class="op">$</span><span class="va">train</span><span class="op">[</span>,<span class="fl">1</span><span class="op">]</span>, <span class="va">samples</span><span class="op">$</span><span class="va">test</span><span class="op">[</span>,<span class="fl">1</span><span class="op">]</span><span class="op">)</span></span>
-<span>  <span class="va">mu1</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/ifelse.html" class="external-link">ifelse</a></span><span class="op">(</span><span class="va">z</span> <span class="op">==</span> <span class="fl">1</span>, <span class="va">samples</span><span class="op">$</span><span class="va">train</span><span class="op">[</span>,<span class="fl">1</span><span class="op">]</span>, <span class="va">samples</span><span class="op">$</span><span class="va">test</span><span class="op">[</span>,<span class="fl">1</span><span class="op">]</span><span class="op">)</span></span>
-<span>  </span>
+<span>  <span class="co"># Recover f(x, 0) and f(x, 1).</span></span>
+<span>  <span class="va">mu0</span> <span class="op">&lt;-</span> <span class="va">samples</span><span class="op">$</span><span class="va">test</span><span class="op">[</span>, <span class="st">"0"</span>, <span class="fl">1</span><span class="op">]</span></span>
+<span>  <span class="va">mu1</span> <span class="op">&lt;-</span> <span class="va">samples</span><span class="op">$</span><span class="va">test</span><span class="op">[</span>, <span class="st">"1"</span>, <span class="fl">1</span><span class="op">]</span></span>
+<span></span>
 <span>  <span class="va">p0</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">dnorm</a></span><span class="op">(</span><span class="va">y</span>, <span class="va">mu0</span>, <span class="va">samples</span><span class="op">$</span><span class="va">sigma</span><span class="op">[</span><span class="fl">1</span><span class="op">]</span><span class="op">)</span> <span class="op">*</span> <span class="op">(</span><span class="fl">1</span> <span class="op">-</span> <span class="va">p</span><span class="op">)</span></span>
 <span>  <span class="va">p1</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">dnorm</a></span><span class="op">(</span><span class="va">y</span>, <span class="va">mu1</span>, <span class="va">samples</span><span class="op">$</span><span class="va">sigma</span><span class="op">[</span><span class="fl">1</span><span class="op">]</span><span class="op">)</span> <span class="op">*</span> <span class="va">p</span></span>
 <span>  <span class="va">p.z</span> <span class="op">&lt;-</span> <span class="va">p1</span> <span class="op">/</span> <span class="op">(</span><span class="va">p0</span> <span class="op">+</span> <span class="va">p1</span><span class="op">)</span></span>
@@ -254,8 +261,7 @@ by using the <code>forceUpdate</code> argument to
 <span>  <span class="op">}</span> <span class="kw">else</span> <span class="kw">while</span> <span class="op">(</span><span class="va">sampler</span><span class="op">$</span><span class="fu">setPredictor</span><span class="op">(</span>x <span class="op">=</span> <span class="va">z</span>, column <span class="op">=</span> <span class="fl">2</span><span class="op">)</span> <span class="op">==</span> <span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span></span>
 <span>    <span class="va">z</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/Binomial.html" class="external-link">rbinom</a></span><span class="op">(</span><span class="va">n</span>, <span class="fl">1</span>, <span class="va">p.z</span><span class="op">)</span></span>
 <span>  <span class="op">}</span></span>
-<span>  <span class="va">sampler</span><span class="op">$</span><span class="fu">setTestPredictor</span><span class="op">(</span>x <span class="op">=</span> <span class="fl">1</span> <span class="op">-</span> <span class="va">z</span>, column <span class="op">=</span> <span class="fl">2</span><span class="op">)</span></span>
-<span>  </span>
+<span></span>
 <span>  <span class="va">n1</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/sum.html" class="external-link">sum</a></span><span class="op">(</span><span class="va">z</span><span class="op">)</span>; <span class="va">n0</span> <span class="op">&lt;-</span> <span class="va">n</span> <span class="op">-</span> <span class="va">n1</span></span>
 <span>  <span class="va">p</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/Beta.html" class="external-link">rbeta</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">1</span> <span class="op">+</span> <span class="va">n1</span>, <span class="fl">1</span> <span class="op">+</span> <span class="va">n0</span><span class="op">)</span></span>
 <span></span>

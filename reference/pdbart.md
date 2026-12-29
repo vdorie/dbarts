@@ -257,13 +257,12 @@ In `pdbart` \\x_s\\ consists of a single variable in \\x\\ and in
 The rows averaged over are the fit's own unless `newdata` is given:
 those it was fit to, less any it gives a weight of 0, which for a binary
 response masks a row out, and less any dropped for a missing response.
-In a formula fit they are read from the data the fit's call names,
-re-evaluated, which a fit kept without its call cannot do; give
-`newdata` then. Each row's offset is added to its prediction once: the
-fit's offset expression or
-[`offset()`](https://rdrr.io/r/stats/offset.html) term evaluated on the
-row with the variable set, or, for an offset given as a plain vector,
-the row's own value. A value is therefore the (weighted) row mean of
+They are as they were when it was fit, whatever has become of its data
+since. Each row's offset is added to its prediction once: the fit's
+offset expression or [`offset()`](https://rdrr.io/r/stats/offset.html)
+term evaluated on the row with the variable set, or, for an offset given
+as a plain vector, the row's own value. A value is therefore the
+(weighted) row mean of
 [`predict`](https://vdorie.github.io/dbarts/reference/bartBT.md)`(fit, rows, type = type)`
 with the variable set.
 
@@ -312,11 +311,11 @@ refuses on it; to shrink it, use a coarser period grid
 fewer grid values (`levs` or `levquants`), or an earlier largest time
 (`times`). `newdata` and `n.average.rows` there are subject rows, and
 the default time stays the training data's. In a formula hazard fit the
-subjects are read from the data the call names, as in any formula fit,
-and coded with their offset at each grid value; the period is never a
-predictor. Each refusal comes before anything is fit, whether the family
-is named, resolved by `family = "auto"` from the response, or that of a
-fit or sampler passed in.
+subjects are the fit's own rows, as in any formula fit, and are coded
+with their offset at each grid value; the period is never a predictor.
+Each refusal comes before anything is fit, whether the family is named,
+resolved by `family = "auto"` from the response, or that of a fit or
+sampler passed in.
 
 This is a computationally intensive procedure. For example, in `pdbart`,
 to compute the partial dependence plot for 5 \\x_s\\ values, we need to

@@ -277,7 +277,11 @@ nobs(object, ...)
   forests (‘Formula Terms’): an amplitude-coupled fit has no
   per-observation test replay. A formula whose one
   [`forest()`](https://vdorie.github.io/dbarts/reference/forest.md) has
-  no `basis` is a single-forest fit and takes `test`.
+  no `basis` is a single-forest fit and takes `test`. For the fit's own
+  rows with some variables changed, write
+  [`at`](https://vdorie.github.io/dbarts/reference/at.md), as in
+  `test = at(z = 1 - z)`; the fit's test results then have one more
+  dimension, the settings.
 
 - subset:
 
@@ -1785,7 +1789,10 @@ nobs(object, ...)
   Test data for prediction. Obeys the same rules as `data`/`test`; a
   numeric matrix is taken only where every predictor column is numeric,
   and is refused by name on a fit with a factor column, which takes a
-  data frame.
+  data frame. For the training rows with some variables changed, write
+  [`at`](https://vdorie.github.io/dbarts/reference/at.md), as in
+  `predict(fit, at(z = list(0, 1)))`, whose result has one more
+  dimension, the settings.
 
   A variable of the formula that is not a column of the data is read
   from the new rows if they have a column of its name. If they do not,
@@ -2791,6 +2798,8 @@ Value/Details (Decision Rules, leaf `k`, Generics, Saving, Extracting
 Trees); this page's own ‘Reproducibility’ section above covers `bartBT`
 too.
 
+[`at`](https://vdorie.github.io/dbarts/reference/at.md) for results at
+the fit's rows with some variables changed,
 [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md) for the
 mutable sampler bart builds on,
 [`forest`](https://vdorie.github.io/dbarts/reference/forest.md) for the
@@ -2833,7 +2842,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001183
+#> total seconds in loop: 0.000826
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 2 2 1 3 3 3 2 1 2 2 3 2 3 
@@ -2870,7 +2879,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000717
+#> total seconds in loop: 0.000427
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 1 1 2 3 1 3 1 1 1 1 1 1 2 1 1 
@@ -2905,7 +2914,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001043
+#> total seconds in loop: 0.000681
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 1 2 2 2 3 2 2 3 2 2 3 2 2 2 2 2 1 
@@ -2959,7 +2968,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001596
+#> total seconds in loop: 0.000977
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 2 3 3 2 4 3 

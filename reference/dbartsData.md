@@ -261,10 +261,15 @@ which returns the predictors as given, a factor as a factor.
 ## Value
 
 An object of class `dbartsData`. Its `frame`, `rows`, `frame.columns`
-and `frame.source` slots are described under ‘Data kept’. Its `rowNames`
-slot records the names of the kept training and test rows, as
-`list(train, test)`, or `NULL` when neither is named; a fit carries them
-on its outputs as the row names paragraph of
+and `frame.source` slots are described under ‘Data kept’. Its
+`read.values` slot keeps the values of the variables that a formula
+reads only in something computed, as `x` in `log(x)`, by which
+[`at`](https://vdorie.github.io/dbarts/reference/at.md) and
+[`pdbart`](https://vdorie.github.io/dbarts/reference/pdbart.md) can use
+them, and is `NULL` where there are none. Its `rowNames` slot records
+the names of the kept training and test rows, as `list(train, test)`, or
+`NULL` when neither is named; a fit carries them on its outputs as the
+row names paragraph of
 [`bart`](https://vdorie.github.io/dbarts/reference/bart.md)'s ‘Value’
 section describes. Its `bases`, `basis.levels`, `basis.written` and
 `basis.scale` slots are `NULL` as created: a forest's basis is stated on
@@ -401,6 +406,12 @@ data
 #> [1] 0 1
 #> 
 #> Slot "x.test":
+#> NULL
+#> 
+#> Slot "test.at":
+#> NULL
+#> 
+#> Slot "read.values":
 #> NULL
 #> 
 #> Slot "weights":
@@ -595,7 +606,7 @@ data
 #> Slot "build":
 #> $formula
 #> y ~ x + g
-#> <environment: 0x55c11bbe5928>
+#> <environment: 0x55bdfdbc5f40>
 #> 
 #> $weights
 #> NULL

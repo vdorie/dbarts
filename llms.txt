@@ -165,6 +165,9 @@ Fit BART models to fixed data.
   [`pd2bart()`](https://vdorie.github.io/dbarts/reference/pdbart.md)
   [`plot(`*`<pd2bart>`*`)`](https://vdorie.github.io/dbarts/reference/pdbart.md)
   : Partial Dependence Plots for BART
+- [`at()`](https://vdorie.github.io/dbarts/reference/at.md)
+  [`print(`*`<dbartsAt>`*`)`](https://vdorie.github.io/dbarts/reference/at.md)
+  : Test Rows That Are Other Rows with Some Variables Changed
 
 ## The mutable sampler
 

@@ -645,6 +645,16 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   while `predict` and `predictForests` route its rows through the trees
   off that same storage, retaining nothing.
 
+  `setTestPredictor`, `setTestPredictorAndOffset`, `predict` and
+  `samplePriorPredictive` also take
+  [`at`](https://vdorie.github.io/dbarts/reference/at.md): the training
+  rows with some variables changed. The test rows then follow the
+  training rows when `setPredictor` or
+  `updatePredictorPerObservationJointly` changes those, and the test
+  results have a dimension for the settings after the one for the rows.
+  `setTestPredictor` with a `column` is an error while the test rows are
+  such.
+
   For `samplePriorPredictive`, the rows at which to evaluate the drawn
   forests, in the form `predict` takes. `NULL` (the default) draws at
   the sampler's own training rows in full: their predictors, the
@@ -662,7 +672,9 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   `setOffset` changes the offset of the training rows only; the test
   rows keep theirs, which `setTestOffset` changes (see ‘Test offset
   after creation’ in
-  [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)).
+  [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)). Test
+  rows made by [`at`](https://vdorie.github.io/dbarts/reference/at.md)
+  from the training rows follow it.
 
   For `setCategoryOffset`, a multinomial sampler's per-category shift
   instead: an \\n \times K\\ numeric matrix, or `NULL` to clear one. The
@@ -676,15 +688,17 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   on such a sampler. Only the row-centered part is identified: adding a
   constant to a whole row leaves every reported probability unchanged,
   and the entrance leaves the matrix as given rather than re-centering
-  it. It shifts the TRAINING latent only. Mirrored into the sampler's
-  data, so a re-created sampler carries it. Column names, when present,
-  are matched to the sampler's category names (the column names of its
-  counts; `"1"`, ..., `"K"` when it has none): a permutation is
-  reordered by name and other names are refused, except that a sampler
-  without count column names reorders a permutation of its indices and
-  ignores other names. Unnamed columns stay positional. `setOffset`
-  draws nothing: the next sweep draws the augmentation variables against
-  the new offset, on a logistic sampler as on every other family.
+  it. It shifts the TRAINING latent only, and that of test rows made by
+  [`at`](https://vdorie.github.io/dbarts/reference/at.md) from the
+  training rows. Mirrored into the sampler's data, so a re-created
+  sampler carries it. Column names, when present, are matched to the
+  sampler's category names (the column names of its counts; `"1"`, ...,
+  `"K"` when it has none): a permutation is reordered by name and other
+  names are refused, except that a sampler without count column names
+  reorders a permutation of its indices and ignores other names. Unnamed
+  columns stay positional. `setOffset` draws nothing: the next sweep
+  draws the augmentation variables against the new offset, on a logistic
+  sampler as on every other family.
 
 - updateScale:
 
@@ -746,7 +760,10 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
 - offset.test:
 
   A numeric vector of length equal to that of the test matrix, or `NULL`
-  for no offset; a missing value is refused. Can be missing for
+  for no offset; a missing value is refused. For test rows given as
+  [`at`](https://vdorie.github.io/dbarts/reference/at.md), one value for
+  each row changed also serves, the same in every setting, as does a
+  matrix with a column for each setting. Can be missing for
   `setTestPredictorAndOffset`, which then does as `setTestPredictor`
   does: the sampler keeps the test offset it has, and test rows that
   have none draw without the offset of the training rows, which the next
@@ -785,11 +802,13 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   as in `predict`; recycled to the number of rows of `x.test` if of
   length 1, or `NULL` (the default): none with an `x.test`, and the
   sampler's training offset without one, a given value then replacing
-  it, as one value or one per training row. On a multinomial sampler it
-  is `predict`'s matrix of category offsets, one row per row of `x.test`
-  and one column per category; with an `x.test`, a sampler carrying a
-  category offset requires it (an all-zero matrix for the offset-free
-  surface).
+  it, as one value or one per training row. With
+  [`at`](https://vdorie.github.io/dbarts/reference/at.md), `NULL` means
+  the training offset, worked out again where it reads a variable that
+  is changed. On a multinomial sampler it is `predict`'s matrix of
+  category offsets, one row per row of `x.test` and one column per
+  category; with an `x.test`, a sampler carrying a category offset
+  requires it (an all-zero matrix for the offset-free surface).
 
 - n.samples:
 
@@ -2669,62 +2688,64 @@ heteroscedastic sampler, below), `train`, `test`, and `varcount` (plus
 `k`, when the reported forest draws `k` in that run and absent when it
 is fixed, and `varprobs` when applicable). `train` is an array of
 dimension n.obs x n.samples x n.chains, and likewise `test` (or `NULL`
-if the sampler has no test data) and `varcount` are n.predictors x
-n.samples x n.chains; `sigma` is n.samples x n.chains. When `n.chains`
-is `1` the trailing chain dimension is dropped, so `train` is a plain
-n.obs x n.samples matrix and `sigma` a plain vector of length n.samples.
-On a multi-forest (`forests`) sampler `varcount` gains a forest axis
-between the predictors and the samples - n.predictors x n.forests x
-n.samples x n.chains, forest-major within a draw and the forests in the
-model's order - so each forest's own per-draw split counts arrive from
-one call rather than only the reported forest's; a single-forest
-sampler's array keeps exactly its n.predictors x n.samples x n.chains
-shape, and the same widening is what a `family = "multinomial"`
-sampler's per-category counts ride. This is the RAW run shape; the
-packaged fit [`bart`](https://vdorie.github.io/dbarts/reference/bart.md)
-builds reshapes it draws-first with the forest names on the trailing
-margin, as it does for the multinomial channel.
-`$getForestVariableCounts` reads the same quantity for the CURRENT
-state, one forest at a time. A Bayesian causal forest adds two more:
-`forestFits`, an n.obs x n.forests x n.samples x n.chains array of each
-forest's fitted values on the internal scale (the forests in the model's
-order), and `glue`, a sum(q) x n.samples x n.chains array of the
-amplitudes each draw combines them through, stacked forest-major and as
-wide as each forest's own basis (a Bayesian causal forest's \\(a, b_0,
-b_1)\\, three rows), so both surfaces and their recombination come from
-a single call; `train` carries the combination \\a \mu(x_i) + b\_{z_i}
-\tau(x_i)\\ on the response scale, or on the latent scale when the
-sampler was built under `"probit"` or `"logistic"`, and `test` is filled
-with `NaN` (there is no test treatment vector to combine off-sample). No
-other model reports either element. A `"nbinom"` sampler adds one of its
-own: `shape`, the negative-binomial \\r\\ each draw is conditioned on,
-shaped exactly as `sigma` (a length n.samples vector at one chain, an
-n.samples x n.chains matrix otherwise) because it is the count analog of
-it - fixed at the value the sampler was created with under a fixed
-`shape`, and that sweep's draw otherwise. It is written from the same
-state `storeState` serializes and consumes no random numbers, so reading
-it costs a run nothing. No other family carries the element at all: it
-is absent from the list, not `NULL` within it, so `run()$shape` is
-`NULL` on every non-`"nbinom"` sampler and a test of the channel must be
-`!is.null(...)` rather than a comparison, which `NULL` would satisfy
-vacuously. A sampler built with `family = student()` adds `resid.df` on
-exactly the same terms - the degrees of freedom \\\nu\\ each draw is
-conditioned on, shaped as `sigma`, written from settled state and
-consuming no random numbers, absent from the list under any other error
-distribution - fixed at the value supplied to `student(df = )`, and that
-sweep's grid draw when the degrees of freedom are estimated. A
-heteroscedastic (`variance` forest) sampler carries no `sigma` element -
-absent, as `shape` is off `"nbinom"` - since its engine holds the scalar
-fixed; it adds `variance`, the per-observation variance surface
-\\s^2(x_i)\\ on the original response scale, shaped as `train`, whose
-square root is the residual scale, and `varianceTest`, the same at the
-test rows (`NULL` without test data). A run can be interrupted with
-`Ctrl-C`: it stops between iterations, or inside an iteration's
-Polya-Gamma latent draws or a monotone leaf-order count, whose time
-grows with a logistic, negative-binomial or multinomial fit's counts or
-with a large tree, joining any worker threads first. It then raises R's
-interrupt condition, class `c("interrupt", "condition")`, as base R's
-own long computations do: nothing is printed as an error,
+if the sampler has no test data; for test rows given as
+[`at`](https://vdorie.github.io/dbarts/reference/at.md), rows x settings
+x n.samples x n.chains) and `varcount` are n.predictors x n.samples x
+n.chains; `sigma` is n.samples x n.chains. When `n.chains` is `1` the
+trailing chain dimension is dropped, so `train` is a plain n.obs x
+n.samples matrix and `sigma` a plain vector of length n.samples. On a
+multi-forest (`forests`) sampler `varcount` gains a forest axis between
+the predictors and the samples - n.predictors x n.forests x n.samples x
+n.chains, forest-major within a draw and the forests in the model's
+order - so each forest's own per-draw split counts arrive from one call
+rather than only the reported forest's; a single-forest sampler's array
+keeps exactly its n.predictors x n.samples x n.chains shape, and the
+same widening is what a `family = "multinomial"` sampler's per-category
+counts ride. This is the RAW run shape; the packaged fit
+[`bart`](https://vdorie.github.io/dbarts/reference/bart.md) builds
+reshapes it draws-first with the forest names on the trailing margin, as
+it does for the multinomial channel. `$getForestVariableCounts` reads
+the same quantity for the CURRENT state, one forest at a time. A
+Bayesian causal forest adds two more: `forestFits`, an n.obs x n.forests
+x n.samples x n.chains array of each forest's fitted values on the
+internal scale (the forests in the model's order), and `glue`, a sum(q)
+x n.samples x n.chains array of the amplitudes each draw combines them
+through, stacked forest-major and as wide as each forest's own basis (a
+Bayesian causal forest's \\(a, b_0, b_1)\\, three rows), so both
+surfaces and their recombination come from a single call; `train`
+carries the combination \\a \mu(x_i) + b\_{z_i} \tau(x_i)\\ on the
+response scale, or on the latent scale when the sampler was built under
+`"probit"` or `"logistic"`, and `test` is filled with `NaN` (there is no
+test treatment vector to combine off-sample). No other model reports
+either element. A `"nbinom"` sampler adds one of its own: `shape`, the
+negative-binomial \\r\\ each draw is conditioned on, shaped exactly as
+`sigma` (a length n.samples vector at one chain, an n.samples x n.chains
+matrix otherwise) because it is the count analog of it - fixed at the
+value the sampler was created with under a fixed `shape`, and that
+sweep's draw otherwise. It is written from the same state `storeState`
+serializes and consumes no random numbers, so reading it costs a run
+nothing. No other family carries the element at all: it is absent from
+the list, not `NULL` within it, so `run()$shape` is `NULL` on every
+non-`"nbinom"` sampler and a test of the channel must be `!is.null(...)`
+rather than a comparison, which `NULL` would satisfy vacuously. A
+sampler built with `family = student()` adds `resid.df` on exactly the
+same terms - the degrees of freedom \\\nu\\ each draw is conditioned on,
+shaped as `sigma`, written from settled state and consuming no random
+numbers, absent from the list under any other error distribution - fixed
+at the value supplied to `student(df = )`, and that sweep's grid draw
+when the degrees of freedom are estimated. A heteroscedastic (`variance`
+forest) sampler carries no `sigma` element - absent, as `shape` is off
+`"nbinom"` - since its engine holds the scalar fixed; it adds
+`variance`, the per-observation variance surface \\s^2(x_i)\\ on the
+original response scale, shaped as `train`, whose square root is the
+residual scale, and `varianceTest`, the same at the test rows (`NULL`
+without test data). A run can be interrupted with `Ctrl-C`: it stops
+between iterations, or inside an iteration's Polya-Gamma latent draws or
+a monotone leaf-order count, whose time grows with a logistic,
+negative-binomial or multinomial fit's counts or with a large tree,
+joining any worker threads first. It then raises R's interrupt
+condition, class `c("interrupt", "condition")`, as base R's own long
+computations do: nothing is printed as an error,
 [`try()`](https://rdrr.io/r/base/try.html) and error handlers do not
 catch it, `tryCatch(interrupt = )` does, and calling handlers, `on.exit`
 and `finally` run. A loop of fits inside
@@ -2763,11 +2784,13 @@ For `samplePriorPredictive`, a matrix with `n.samples` rows and one
 column per row of `x.test` (or of the training predictors, when `x.test`
 is `NULL`) - the combined-draws convention
 [`extract`](https://vdorie.github.io/dbarts/reference/bartBT.md) uses
-for a single chain, with no chain dimension. For an ordinal or
-multinomial sampler `"ev"` is an `n.samples` by rows by \\K\\ array of
-category probabilities, as is `"ppd"` on a multinomial sampler whose
-response was written as a count matrix, holding the counts; category
-codes are integers.
+for a single chain, with no chain dimension. With
+[`at`](https://vdorie.github.io/dbarts/reference/at.md) as `x.test` the
+settings are one more dimension, the last. For an ordinal or multinomial
+sampler `"ev"` is an `n.samples` by rows by \\K\\ array of category
+probabilities, as is `"ppd"` on a multinomial sampler whose response was
+written as a count matrix, holding the counts; category codes are
+integers.
 
 For `plotTree`, `NULL` invisibly; it is called to draw the tree.
 
@@ -3423,14 +3446,14 @@ samples <- sampler$run()
 str(samples$train)
 #>  num [1:100, 1] 0.3233 0.4728 -0.2035 -0.2415 0.0653 ...
 
-## draws of a treatment effect f(x1) - f(x0) from the prior, the other
-## covariate held at its midpoint, to see what the prior says before any
-## fitting. Both settings go in one x.test, so the two columns of the result
-## come from the same drawn function.
-xContrast <- rbind(c(0, 0.5), c(1, 0.5))
-f <- sampler$samplePriorPredictive(x.test = xContrast, n.samples = 200L)
-effect <- f[, 2] - f[, 1]
-hist(effect, main = "prior on the treatment effect", xlab = "f(x1) - f(x0)")
+## draws from the prior of the average effect of a treatment z, to see what the
+## prior says before any fitting. at() asks for every row with z = 0 and with
+## z = 1, and both come from the same drawn function.
+d <- data.frame(y = y, z = rbinom(n, 1, 0.5), x = x[, 2])
+treated <- dbarts(y ~ z + x, d)
+f <- treated$samplePriorPredictive(at(z = list(0, 1)), n.samples = 200L)
+effect <- rowMeans(f[, , "1"] - f[, , "0"])
+hist(effect, main = "prior on the average effect", xlab = "effect of z")
 
 
 ## plot one tree: the sampler's current one, or, from a fit that kept its

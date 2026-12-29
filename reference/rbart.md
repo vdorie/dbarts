@@ -123,7 +123,10 @@ nobs(object, ...)
 
   Optional function of `trainFits`, `testFits`, `ranef`, `sigma`, and
   `tau`. Called after every post-burn-in iteration and the results of
-  which are collected and stored in the final object.
+  which are collected and stored in the final object. With
+  `test = `[`at`](https://vdorie.github.io/dbarts/reference/at.md)`(...)`,
+  `testFits` is a matrix with a row for each row changed and a column
+  for each setting.
 
 - formula, data, test, subset, weights, offset, offset.test, sigest,
   sigdf, sigquant, k, power, base, n.trees, n.samples, n.burn, n.chains,
@@ -175,7 +178,10 @@ nobs(object, ...)
 - newdata:
 
   Same as `test`, but named to match
-  [`predict`](https://rdrr.io/r/stats/predict.html) generic.
+  [`predict`](https://rdrr.io/r/stats/predict.html) generic. With
+  [`at`](https://vdorie.github.io/dbarts/reference/at.md), as `test` or
+  `newdata`, a row keeps its group unless the variable that `group.by`
+  names is changed.
 
 - type:
 

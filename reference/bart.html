@@ -258,7 +258,7 @@
 <dd><p>An optional data frame, list, or environment containing predictors, used together with a formula <code>formula</code>. For backward compatibility, can also be the <code><a href="bartBT.html">bartBT</a></code> vector <code>y.train</code>. A response given as a data frame is read as its matrix on every family (one column its vector, two columns a binomial's successes and failures, three or more multinomial counts); a frame with a column that is not numeric is refused, advising the vector (<code>d$y</code> or <code>d[[1]]</code>). A one-column character matrix is read as its vector of labels, so the vector's rules apply to it, and so is a matrix of one row that holds a value for each row of the predictors.</p></dd>
 
    <dt id="arg-test">test<a class="anchor" aria-label="anchor" href="#arg-test"></a></dt>
-<dd><p>An optional matrix or data frame with the same number of predictors as <code>data</code>, or <code>formula</code> in backward-compatibility mode; if column names are present, a matching algorithm is used, and a data frame is read as a formula fit reads one, every predictor's name among its columns taken by name and any other column ignored (a matrix keeps its exact width), and an unnamed matrix against named predictors is read in the fit's column order, with no message. A variable of the formula that is not a column of <code>data</code> is looked for in <code>test</code> as in <code>newdata</code> (below). Refused, by name, when <code>formula</code> writes a model of several forests (‘Formula Terms’): an amplitude-coupled fit has no per-observation test replay. A formula whose one <code><a href="forest.html">forest()</a></code> has no <code>basis</code> is a single-forest fit and takes <code>test</code>.</p></dd>
+<dd><p>An optional matrix or data frame with the same number of predictors as <code>data</code>, or <code>formula</code> in backward-compatibility mode; if column names are present, a matching algorithm is used, and a data frame is read as a formula fit reads one, every predictor's name among its columns taken by name and any other column ignored (a matrix keeps its exact width), and an unnamed matrix against named predictors is read in the fit's column order, with no message. A variable of the formula that is not a column of <code>data</code> is looked for in <code>test</code> as in <code>newdata</code> (below). Refused, by name, when <code>formula</code> writes a model of several forests (‘Formula Terms’): an amplitude-coupled fit has no per-observation test replay. A formula whose one <code><a href="forest.html">forest()</a></code> has no <code>basis</code> is a single-forest fit and takes <code>test</code>. For the fit's own rows with some variables changed, write <code><a href="at.html">at</a></code>, as in <code>test = at(z = 1 - z)</code>; the fit's test results then have one more dimension, the settings.</p></dd>
 
    <dt id="arg-subset">subset<a class="anchor" aria-label="anchor" href="#arg-subset"></a></dt>
 <dd><p>An optional vector of logicals or indices used to subset the data. Can be missing. A <code><a href="forest.html">forest()</a></code> term's predictors are columns of the same subsetted model frame as every other predictor, and its basis, which has a value for every row of <code>data</code>, is cut to the same rows (‘Formula Terms’), as is a basis given through <code><a href="dbarts.html">dbarts</a></code>'s <code>forests =</code> (see <code><a href="forest.html">forest</a></code>'s <code>basis</code> item).</p></dd>
@@ -434,7 +434,7 @@
 <dd><p>An object of class <code>bartMultinomial</code>, <code>bartOrdinal</code>, <code>bartNegbin</code>, or <code>bartHurdle</code>, returned by <code>bart</code> under the corresponding <code>family</code>; for <code>sigma</code> and <code>nobs</code>, any fit <code>bart</code> returns, of class <code>bart</code> too.</p></dd>
 
    <dt id="arg-newdata">newdata<a class="anchor" aria-label="anchor" href="#arg-newdata"></a></dt>
-<dd><p>Test data for prediction. Obeys the same rules as <code>data</code>/<code>test</code>; a numeric matrix is taken only where every predictor column is numeric, and is refused by name on a fit with a factor column, which takes a data frame.</p>
+<dd><p>Test data for prediction. Obeys the same rules as <code>data</code>/<code>test</code>; a numeric matrix is taken only where every predictor column is numeric, and is refused by name on a fit with a factor column, which takes a data frame. For the training rows with some variables changed, write <code><a href="at.html">at</a></code>, as in <code>predict(fit, at(z = list(0, 1)))</code>, whose result has one more dimension, the settings.</p>
 <p>A variable of the formula that is not a column of the data is read from the new rows if they have a column of its name. If they do not, one that holds a single value for all rows, such as <code>k</code> in <code>I(x * k)</code>, or the knots of a spline, keeps its value from the fit. One with a value for each training row has none for other rows, however many there are, so the call stops and names it: add it to the new rows as a column. A variable that is part of a list, <code>rates$v</code>, has no name that a column could have, so make it a column of the data before fitting. The call also stops where a term makes values for the training rows itself, as <code>x + rep(0:1, each = 30)</code> does, or uses the global environment as a whole, as <code>with(globalenv(), k)</code> does. <code>test</code> is read the same way. For the training rows leave <code>newdata</code> out.</p>
 <p>A term is judged by what it does on the training rows. In <code>ifelse(is.na(x), v, x)</code>, a <code>v</code> with a value for each training row is not used if none of them has a missing <code>x</code>. The call then stops only at new rows that have a missing <code>x</code> and no <code>v</code>. The same is true of a list or a model fit that has such values in it, even where the term takes one number from it, as <code>coef(fit)[1]</code> does. Make that number a variable of its own before fitting: <code>slope &lt;- coef(fit)[1]</code>.</p>
 <p>In these cases new rows can get the training rows' values without an error:</p><ul><li><p>a longer vector that has them in it, <code>vv[seq_along(x)]</code> with <code>vv &lt;- c(v, v)</code>;</p></li>
@@ -652,7 +652,7 @@ Vincent Dorie: <a href="mailto:vdorie@gmail.com">vdorie@gmail.com</a>.</p>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
     <div class="dont-index"><p><code><a href="bartBT.html">bartBT</a></code> for the BayesTree-compatible interface and the shared <code>"bart"</code>-class Value/Details (Decision Rules, leaf <code>k</code>, Generics, Saving, Extracting Trees); this page's own ‘Reproducibility’ section above covers <code>bartBT</code> too.</p>
-<p><code><a href="dbarts.html">dbarts</a></code> for the mutable sampler bart builds on, <code><a href="forest.html">forest</a></code> for the constructor a <code><a href="forest.html">forest()</a></code> formula term calls, and <code><a href="xbart.html">xbart</a></code> for the other formula-first entry point.</p></div>
+<p><code><a href="at.html">at</a></code> for results at the fit's rows with some variables changed, <code><a href="dbarts.html">dbarts</a></code> for the mutable sampler bart builds on, <code><a href="forest.html">forest</a></code> for the constructor a <code><a href="forest.html">forest()</a></code> formula term calls, and <code><a href="xbart.html">xbart</a></code> for the other formula-first entry point.</p></div>
     </div>
 
     <div class="section level2">
@@ -687,7 +687,7 @@ Vincent Dorie: <a href="mailto:vdorie@gmail.com">vdorie@gmail.com</a>.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Number of cutoffs: (var: number of possible c):</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> (1: 59) (2: 59) </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.001183</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000826</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 2 2 2 2 3 2 2 1 3 3 3 2 1 2 2 3 2 3 </span>
@@ -724,7 +724,7 @@ Vincent Dorie: <a href="mailto:vdorie@gmail.com">vdorie@gmail.com</a>.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Number of cutoffs: (var: number of possible c):</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> (1: 59) (2: 59) </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000717</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000427</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1 2 2 1 1 2 3 1 3 1 1 1 1 1 1 2 1 1 </span>
@@ -759,7 +759,7 @@ Vincent Dorie: <a href="mailto:vdorie@gmail.com">vdorie@gmail.com</a>.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Number of cutoffs: (var: number of possible c):</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> (1: 59) (2: 59) </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.001043</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000681</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 3 1 2 2 2 3 2 2 3 2 2 3 2 2 2 2 2 1 </span>
@@ -813,7 +813,7 @@ Vincent Dorie: <a href="mailto:vdorie@gmail.com">vdorie@gmail.com</a>.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   trees: 10, 50; 60 in all</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.001596</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000977</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 2 2 2 2 2 3 3 2 4 3 </span>

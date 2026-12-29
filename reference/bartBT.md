@@ -122,6 +122,9 @@ family(object, ...)
   in `predict`, and columns `x.train` lacks are left out; a matrix must
   have as many columns as `x.train`. `bartBT` will generate draws of
   \\f(x)\\ for each \\x\\ which is a row of `x.test`.
+  [`at`](https://vdorie.github.io/dbarts/reference/at.md) is not taken
+  here; [`bart`](https://vdorie.github.io/dbarts/reference/bart.md) and
+  `predict` take it.
 
 - sigest:
 
@@ -467,8 +470,11 @@ family(object, ...)
 
   Test data for prediction. Obeys all the same rules as `x.train`,
   except that on a fit with a factor column a numeric matrix is refused
-  by name, and a data frame is given. For a variable of a formula that
-  is not a column of the data, see `newdata` in
+  by name, and a data frame is given. For the training rows with some
+  variables changed, write
+  [`at`](https://vdorie.github.io/dbarts/reference/at.md), as in
+  `at(z = 1 - z)`. For a variable of a formula that is not a column of
+  the data, see `newdata` in
   [`bart`](https://vdorie.github.io/dbarts/reference/bart.md). An
   unnamed matrix is read in the fit's column order, with no message.
   Left out (or `NULL`), `predict` returns each `type` at the training
@@ -1608,7 +1614,7 @@ bartFit <- bartBT(x, y)
 #> iteration: 800 (of 1000)
 #> iteration: 900 (of 1000)
 #> iteration: 1000 (of 1000)
-#> total seconds in loop: 0.160269
+#> total seconds in loop: 0.096563
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 2 2 3 2 2 2 2 2 2 1 2 2 2 3 2 3 3 

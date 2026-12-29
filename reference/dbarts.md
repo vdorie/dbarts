@@ -108,7 +108,10 @@ dbarts(
   formula fit (a matrix keeps its exact width); an unnamed `test` is
   read in the order of `data`'s columns, with no message, and a named
   `test` given to an unnamed `data` is matched by position with a
-  warning.
+  warning. For the training rows with some variables changed, write
+  [`at`](https://vdorie.github.io/dbarts/reference/at.md), as in
+  `test = at(z = 1 - z)`; the test rows then follow the training rows
+  when those change.
 
 - subset:
 
@@ -1035,10 +1038,13 @@ The default of `offset.test` gives the test offset its first value only,
 and so does `offset.test = offset`. From then on the two offsets are
 separate: the sampler's `setOffset` method changes the offset of the
 training rows, and `setTestOffset` or `setTestPredictorAndOffset` that
-of the test rows. In dbarts 0.9-x `setOffset` changed both where the
-test offset had been taken from `offset`; the first `setOffset` call of
-a session that would have done so warns that the test rows keep theirs
-(class `dbartsTestOffsetKeptWarning`).
+of the test rows. The exception is test rows made by
+[`at`](https://vdorie.github.io/dbarts/reference/at.md) from the
+training rows, which take each change of the training rows' offset. In
+dbarts 0.9-x `setOffset` changed both where the test offset had been
+taken from `offset`; the first `setOffset` call of a session that would
+have done so warns that the test rows keep theirs (class
+`dbartsTestOffsetKeptWarning`).
 
 `setTestPredictor` takes predictors only and never works out an offset
 from the call that made the sampler, a single number included. If a
