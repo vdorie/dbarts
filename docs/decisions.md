@@ -7127,6 +7127,16 @@ Board item bartcause-settings-and-stops; stan4bart 036e1b1, bartCause branch set
 Left as it was: with `keepCall = FALSE` and groups of `args.trt`'s own, `predict()` uses the `group.by` it is given for both models.
 Record: man/bartc.Rd, man/generics.Rd and inst/NEWS.Rd in bartCause; scratch/bc-settings/ledger.md; scratch/bc-settings-review/. See also: [dec-B1113], [dec-B1114], [dec-B1119], [dec-B185], [dec-A763]. Marked: blank. [dec-A765]
 
+**The values at a sampler's test rows of a basis given as numbers: the calls made building it**
+Board item several-forests-test-rows; branch numeric-test-bases; under [dec-B1122], [dec-B1115]. No draw moves. `$setTestPredictor(x.new, bases = )` and `$setForestBasis(2, z, basis.test = )`. Supersedes call 1 of [dec-A764] but for this: left out, the call stops and changes nothing, and `test =` at creation stops. Each call with its alternative; 5 and 6 as the review shaped them:
+1. `$setTestPredictorAndOffset()` takes `bases` too. The alternative was `$setTestPredictor()` alone and then `$setTestOffset()`, which would leave one of the two ways to set rows closed to such a basis.
+2. One new column of the test rows needs `bases` again, so each call that sets test rows gives them. The alternative was to keep the numbers that were there, as `$setPredictor()` does with those of the training rows.
+3. `basis.test` beside a formula is what counts at the test rows, as `bases` is in `$predict()`. The alternative was an error.
+4. `basis.test` where the sampler has no test rows stops. The alternative was to pass over it in silence.
+5. At `at()` rows the values stay after `$setPredictor()` while there are as many settings. With another number nothing says what they are, and the call stops and changes nothing, except a change made row by row, which can leave the sampler with the new predictors and no test rows, and says so. The alternative was to change the predictors and leave the sampler with no test rows, as the per-row update has to.
+6. The message at creation serves `dbarts()` and `bart()`, which share the code: it says to leave out `test` and names the call for each, for `bart()` with `keepTrees = TRUE`. The two setters say "with 'bases ='", as `$predict()` does. The alternative was a message for each of the two.
+Record: man/dbartsSampler-class.Rd, docs/plans/several-forests-rows.md (Landing), docs/design/at.md; scratch/several-forests-rows/build/ledger.md (calls 44 to 49); scratch/test-at-link-review/report.md. See also: [dec-B1115], [dec-B1122], [dec-A764]. Marked: blank. [dec-A766]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
