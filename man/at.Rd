@@ -37,7 +37,7 @@ at(..., data = NULL)
   \subsection{Names in a value}{
     A name in a value is a column of the rows if there is one. Any other name keeps the value it had when \code{at} was called, so changing that variable later changes nothing, and a variable that did not exist then is an error when the rows are used.
 
-    A column comes before a variable of yours with its name, even a column that the fit does not use. If the data have a column \code{shift}, \code{at(x = x + shift)} adds that column, whatever your own \code{shift} is. Give your variable a name that is not in the data:
+    A column comes before a variable of yours with its name, even a column that the fit does not use. If the data have a column \code{shift}, \code{at(x = x + shift)} means that column, whatever your own \code{shift} is. Give your variable a name that is not in the data:
     \preformatted{by <- 0.5
 at(x = x + by)}
 
@@ -48,13 +48,11 @@ at(x = x + by)}
 
     These take rows but not \code{at}: \code{bartBT}, \code{bart} with a \code{\link{forest}} term (\code{predict} takes it there), the \code{newdata} of \code{\link{pdbart}} and \code{pd2bart}, and a sampler's \code{predictForests} and \code{getTrees}. Nor do \code{\link{xbart}}, the arguments that hold the data to fit, or a sampler's \code{setPredictor} and \code{setData}.
   }
-  \subsection{Variables that the fit does not hold}{
-    If the fit holds a variable only in a computed column, say \code{x} in \code{log(x)}, \code{at(x = 2)} needs nothing more. \code{at(x = 2 * x)} needs the values of \code{x}. They come from the data that the fit was made from, which are looked up again by the name in its call. If those cannot be found, or no longer give the values that the fit has, it is an error; give the rows as \code{data}.
-
-    A column that the fit does not use at all may be read too, as in \code{at(x = other)}. There is nothing to check it against, so it is read as it is now.
+  \subsection{Variables that a value may use}{
+    The rows are the fit's own, as they were when it was fit, whatever has become of the data since: a value may use any variable that the fit's formula, offset or weights read, \code{x} in \code{log(x)} too. It is an error to use a column that the fit did not read, as in \code{at(x = other)}; give the rows as \code{data}.
   }
   \subsection{Missing values}{
-    A row with a missing value in a setting is treated as \code{predict} treats such a new row, by its \code{na.action}, and in that setting alone. With \code{na.action = na.pass}, \code{at(x = list(1, NA))} gives numbers in the first setting and, if \code{x} had no missing values in training, \code{NA} in the second. An \code{na.action} that leaves rows out, such as \code{na.omit}, leaves out a row that has a missing value in every setting. One that has it in only some is kept, with \code{NA} in those, so that every setting has the same rows.
+    A row with a missing value in a setting is treated as \code{predict} treats such a new row, by its \code{na.action}, and in that setting alone. With \code{na.action = na.pass}, \code{at(x = list(1, NA))} gives numbers in the first setting and, if \code{x} had no missing values in training, \code{NA} in the second. It is an error if the \code{na.action} would leave rows out, as \code{na.omit} does, since every setting has the same rows.
   }
   \subsection{Offsets and weights}{
     An offset written in terms of columns, and weights so written, are worked out again on the changed rows, as \code{predict} does for new rows. Other values, one for each training row, stay with their rows. With \code{data} they belong to other rows, and an offset has to be given. The groups of an \code{\link{rbart_vi}} fit are then read from \code{data} too, or given as \code{group.by}.
@@ -76,9 +74,9 @@ at(x = x + by)}
     A sampler's \code{run()$test} and \code{predict} give rows x settings x samples, and a last dimension for the chains if there are several. Its \code{samplePriorPredictive} gives draws x rows x settings.
   }
   \subsection{In a sampler}{
-    Without \code{data}, the test rows of a \code{\link{dbartsSampler}} follow its training rows. After \code{setPredictor}, \code{updatePredictorPerObservationJointly} or \code{setData} they are the new training rows with the changes made. A value is worked out again only when a column it uses has changed. With \code{data} they stay as they are.
+    Without \code{data}, the test rows of a \code{\link{dbartsSampler}} follow its training rows. After \code{setPredictor} or \code{updatePredictorPerObservationJointly} they are the new training rows with the changes made. A value is worked out again only when a column it uses has changed. With \code{data} they stay as they are. \code{setData} replaces the test rows with those of the new data object, or with none if it has none.
 
-    If a value cannot be worked out from new predictors, \code{setPredictor} stops and changes nothing. A sampler of \code{y ~ log(x) + z} does not hold \code{x} itself, so with \code{at(x = 2 * x)} as its test rows a change of \code{log(x)} stops, and a change of \code{z} does not; give such rows with \code{data} to change both. With \code{forceUpdate = "partial"}, and in \code{updatePredictorPerObservationJointly}, only some rows may take their new values, and an expression that gives an error at those that did so leaves the predictors changed and the sampler with no test rows. The error says so.
+    If a value cannot be worked out from new predictors, \code{setPredictor} stops and changes nothing. In a sampler of \code{y ~ log(x) + z}, new values of \code{log(x)} do not say what \code{x} is, so with \code{at(x = 2 * x)} as its test rows a change of \code{log(x)} stops, and a change of \code{z} does not; give such rows with \code{data} to change both. With \code{forceUpdate = "partial"}, and in \code{updatePredictorPerObservationJointly}, only some rows may take their new values, and an expression that gives an error at those that did so leaves the predictors changed and the sampler with no test rows. The error says so.
 
     Their offset and weights are the training rows' own when they are made, and stay as they are when the predictors change. \code{setOffset} does not change the offset either: use \code{setTestOffset}. \code{setTestPredictor} with a \code{column} is an error; give a new \code{at}.
   }

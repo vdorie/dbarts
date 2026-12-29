@@ -78,8 +78,8 @@ both ([`pdScaleLabel`](../../R/plot.R)).
 In a formula fit the rows are those the fit holds, as [`at()`](at.md) has them
 ([`pdbart.base`](../../R/partialDependence.R)): a varied variable is set in them,
 the terms built from it are computed again, and every other term stays as the fit
-has it. A variable held only within a term that has to be computed again is looked
-up in the data the call names. A matrix fit's rows are its coded predictors.
+has it. A variable that a formula reads only in such a term is kept by the fit. A
+matrix fit's rows are its coded predictors.
 
 The averaged rows are `newdata`, or the fit's own less those it weights 0,
 optionally a sample of `n.average.rows` of them drawn once, kept in the
