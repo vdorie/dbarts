@@ -7005,6 +7005,15 @@ Board item bcf-terms; bartCause pull request 64; under [dec-B1111]. The review d
 5. `predict()` on new rows stays refused for every bcf fit, with words that say what to use; it is a board item of its own (bcf-new-rows).
 Record: bartCause man/bcf.Rd, inst/NEWS.Rd. See also: [dec-B1111], [dec-A752]. Marked: blank. [dec-A757]
 
+**bartCause checks its terms on the rows kept, and works out groups that read the treatment at both treatments: the calls made building it**
+Board items bartcause-terms-after-na-action and bcf-terms; bartCause pull request 65; the first piece mends call 3 of [dec-A748], the second is under [dec-B1114]. With `na.omit`, `I(visits - min(visits))` gave 4.26 for a true 2 and gives 2.01. `group.by = paste(z, g)` gave .32 to .59 for 1.12, and -.40 with bcf, and gives 1.07 to 1.10. Each call with its alternative:
+1. [Coordinator] A `group.by` that reads the treatment is worked out at both treatments and left out of the propensity scores, as the same term of an equation is. The alternative was to hold each row's group at its value and leave it out of the scores: right for clinics numbered from 1 within each arm, where the call taken gives 95 percent intervals that cover .57 (4 clinics) and .74 (12), and near twice as wide where clinics are in both arms.
+2. [Coordinator] The help tells the user of such clinics to name them over the whole trial in a column and to write `method.trt = "none"`, since in the scores they give the treatment away and halve the effect. The alternative was `args.rsp = list(group.by = )`, which keeps the scores.
+3. [Coordinator] `predict()` warns once where it is given groups that it does not use. The alternative was the help alone. [Builder] A fit without any groups warns too; the alternative was only a fit whose groups read the treatment.
+4. [Builder] A group that reads other rows' treatment, as `ave(z, g)`, is worked out like any other, and `predict()` can then differ from the fit; as a confounder it stops. The alternative was the same stop.
+5. [Builder] The groups of a fit whose `group.by` is the treatment as a factor are named 0 and 1. The alternative was the factor's labels.
+Record: scratch/bc-group-by/ledger.md; scratch/bc-group-by-review/. See also: [dec-A748], [dec-B1114], [dec-B1119]. Marked: blank. [dec-A758]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
