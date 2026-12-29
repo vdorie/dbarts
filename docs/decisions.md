@@ -6996,6 +6996,15 @@ Size and time:
 
 Record: benchmarks/R/evaluation/README.md. See also: [dec-B1101], [dec-B1102], [dec-B1103], [dec-B1104], [dec-B1105], [dec-B1106], [dec-B1107], [dec-B1108]. Marked: blank. [dec-A756]
 
+**A bcf fit's effect includes a confounder term that reads the treatment: the calls made building it**
+Board item bcf-terms; bartCause pull request 64; under [dec-B1111]. The review derived the effect from the saved trees and found it right to 4e-14 on the gaussian, probit and logistic scales. Each call with its alternative:
+1. Such a fit stores the draws of `icate`, a quarter more in size. The alternative was to work them out from `mu.1` and `mu.0`, which is not exact for a binary response far in the tails.
+2. Its trees are kept during the fit whatever `keepTrees` says, since the counterfactual reads them. The alternative was to refuse `keepTrees = FALSE`.
+3. A matrix given whole, or arithmetic without `data`, is used as given at both treatments, as with `method.rsp = "bart"`; the help says so. The alternative was to look into it.
+4. `bcf()` called directly stops for a term whose value depends on the treatment of other rows, `I((z - mean(z)) * x1)`, as `bartc()` does. The alternative was to work it out with everyone at the other treatment.
+5. `predict()` on new rows stays refused for every bcf fit, with words that say what to use; it is a board item of its own (bcf-new-rows).
+Record: bartCause man/bcf.Rd, inst/NEWS.Rd. See also: [dec-B1111], [dec-A752]. Marked: blank. [dec-A757]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
