@@ -1056,11 +1056,11 @@ mutations <- c(
       "src/R_interface_bartcore.cpp",
       paste0(
         "  // capacity: a run short of capacity reports the draws it made\n",
-        "  size_t numSamples = capacity > 0 ? shape.numSavedDraws : 1;"
+        "  size_t numSamples = kept ? shape.numSavedDraws : 1;"
       ),
       paste0(
         "  // capacity: a run short of capacity reports the draws it made\n",
-        "  size_t numSamples = capacity > 0 ? capacity : 1;"
+        "  size_t numSamples = kept ? shape.savedTreeCapacity : 1;"
       ),
       kTests(
         "test-predict-forest.R",
