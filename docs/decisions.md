@@ -7058,6 +7058,20 @@ Board items frame-readers-left and run-warnings-held; dbarts pull request 243; u
 Not touched: `rbart_vi`'s k warning for each chain, since it is deprecated. Open for the maintainer: whose `test` a wrapper's `test = test` is.
 Record: man/dbartsSampler-class.Rd, man/na.keepPredictors.Rd, inst/NEWS.Rd; scratch/frames-and-warnings/ledger.md. See also: [dec-B1089], [dec-B1116], [dec-B1118], [dec-B1119], [dec-A760]. Marked: blank. [dec-A761]
 
+**The treatment is what `treatment =` names, in stan4bart and bartCause by one rule: the calls made building it**
+Board item named-treatment-one-rule; dbarts pull request 244, then stan4bart and bartCause; under [dec-B1114], [dec-B1119]. A term that has the treatment's name in it and is the same at both treatments stops, with one message; nothing else is searched. The draws of the fits that go on are as they were (151 calls of bartCause, 5,544 of stan4bart). Each call with its alternative, 1 to 3 as the review and the coordinator shaped them:
+1. The name counts as a string too where it indexes, `d[["tr"]]`, `d[, "z"]`, and in a table that is not the data, `pop$z[g]`; it does not in `factor(x, labels = c("tr", "no"))`. The alternatives were to read no string, which gave a wrong effect in silence for `d[["tr"]]`, and to tell a table from the data by its values, the search that the ruling takes out. Changes call 6 of [dec-A755].
+2. A term with one value in all of the rows that are fit does not stop, so that a site can be left out by `subset`. The alternative was to compare on all rows of the data.
+3. The message names two ways on: the column itself or, where the name is not the treatment's, the term's variable as a column under another name. The alternative was an example, which was wrong for a factor.
+4. The stop holds for the terms of every equation, of lme4's groups and of `group.by`, `paste(d$z, g)`, and within `with(d, z * x)`; offsets and weights are used as given. The alternative was `group.by` as given.
+5. The name of an argument or variable of a function written out in a term is the function's own. The alternative was `all.vars()`.
+6. bartCause stops a term of random numbers beside `d$z`; stan4bart does not see it. The alternative was one more run of each term.
+7. In bartCause the check of other rows' treatment runs, for `bartc()`, only where a term is the same at both treatments. The alternative was at every term, four runs more of each.
+8. The rule and its message are two unexported functions of dbarts that both packages call. The alternative was a copy in each.
+9. Without `data`, `bartc()` reads confounders by their values, and `x1 + I(d$z * x2)` is used as given, as before.
+10. [dbarts] With `at()` a formula of 1,000 columns took 5.0 seconds for .19, on main for some hours; the names of its variables are now worked out once (.21; 5,000 columns 2.2 for 2.4). It has no test. The alternative was one that counts the calls of an internal function.
+Record: man/stan4bart.Rd, man/bartc.Rd, man/bcf.Rd in those packages; scratch/named-treatment/ledger.md; scratch/named-treatment-review/. See also: [dec-B1114], [dec-B1118], [dec-A755], [dec-A758], [dec-A759]. Marked: blank. [dec-A762]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
