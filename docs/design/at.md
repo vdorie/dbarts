@@ -43,16 +43,15 @@ say which, as `transform()` has none: a user renames the variable. A function th
 `predict` ones, refuses a function from no package
 ([`refuseAtFunctions`](../../R/at.R)), as a formula does.
 
-A variable that a fit holds only as computed (`log(x)`) can be set with no raw
-data. To read it, the data of the fit's call are looked up again, and what the
-fit made of the variable is made again: the computed columns, the offset, the
-weights, the bases, the trials and the groups, those of them that read it. Where
-one differs from the fit's by more than its last digits, the message says which
-and asks for `data =` ([`atFitReader`](../../R/at.R)). All of them are held to the
-fit's for a variable that the fit never used, or that only a term with random
-numbers uses. Two things cannot be seen: a change of such a variable itself, and
-one that does not show in what the fit holds, such as one of `x` in `I(x * z)`
-where `z` is 0.
+A variable that a formula reads only in something computed, `x` in `log(x)`, an
+offset or a basis, has no column of its own. The data object keeps its values at
+the fit's rows, in the slot `read.values`
+([`withReadValues`](../../R/at.R), dec-B1112), and nothing is read from the data
+of the call. That costs a formula of such terms 8 bytes a row for each of those
+variables, and a formula of plain columns nothing. Weights that are a variable as
+it is are read from the fit's weights. A column that the formula did not read is
+in no fit, and an expression that reads one stops and asks for `data =`, rather
+than take a variable of the caller's with its name.
 
 `pdbart` and `pd2bart` average over the same rows, those that a formula fit holds
 ([`pdbart.base`](../../R/partialDependence.R)), and set each grid value in them as
@@ -123,28 +122,28 @@ stacked rows.
 
 ## A sampler's test rows follow its training rows
 
-After `$setPredictor`, the per-observation update and `$setData`, the test rows
-are the changed training rows under the same settings
-([`withFollowedRows`](../../R/atTest.R)). An expression is evaluated again only
-where a variable it reads has changed, so one that draws random numbers does not
-move the user's stream. The rows keep the offset and the weights they had.
+After `$setPredictor` and the per-observation update, the test rows are the changed
+training rows under the same settings ([`followedSet`](../../R/atTest.R)). An
+expression is evaluated again only where a variable it reads has changed, so one
+that draws random numbers does not move the user's stream. The rows keep the
+offset and the weights they had.
 
-- `$setPredictor` makes the test rows of the proposed predictors first
-  ([`followedSet`](../../R/atTest.R)), so where an expression fails nothing has
-  changed. An update that the trees then refuse changes nothing either, but its
-  expressions have run, and one that draws random numbers has moved the stream.
+- `$setPredictor` makes the test rows of the proposed predictors first, so where
+  an expression fails nothing has changed. An update that the trees then refuse
+  changes nothing either, but its expressions have run, and one that draws random
+  numbers has moved the stream.
 - Where the trees decide row by row what is taken (`forceUpdate = "partial"`, the
   per-observation update) the rows can only be made afterwards. An expression
   that fails there leaves the predictors changed and the sampler with no test
   rows, and the error says both.
-- New data given with `$setData` bring their own test rows if they have any;
-  otherwise the settings are evaluated in them before anything is installed.
-- A sampler can follow only what it holds. Settings that read a variable held
-  only as computed, `x` in `log(x)`, are taken where the values are at hand, and
-  the values are kept in the record. They stand while every column made of the
-  variable stays as it was. A change of one of those stops and changes nothing,
-  the per-row updates included, which are tried before they are made with the
-  column as it would be if every row took its value
+- New data given with `$setData` bring their own test rows or none, as they do for
+  test rows given as rows.
+- A kept variable goes when a column computed of it changes, since the new column
+  does not say what the variable is
+  ([`withoutChangedValues`](../../R/at.R)). So settings that read `x` in `log(x)`
+  stand while `z` changes, and a change of `log(x)` stops and changes nothing, the
+  per-row updates included, which are tried before they are made with the column as
+  it would be if every row took its value
   ([`refuseLostColumn`](../../R/atTest.R)).
 - `$setTestPredictor` with a `column` is refused: the rows have no column of
   their own to replace.
