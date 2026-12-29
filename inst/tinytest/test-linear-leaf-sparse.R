@@ -160,6 +160,19 @@ for (storage in names(storages)) {
     expect_false(twin$setPredictor(rep(0, n), "x"))
     same("a refused update")
 
+    # some rows of a covariate that is dense, beside those that are not. The
+    # rows that took their values are the same ones
+    if (storage == "frame") {
+      rows <- before$x
+      rows[1:50] <- after$x[1:50]
+      took <- lapply(list(held, twin), function(sampler) {
+        sampler$setPredictor(rows, "x", forceUpdate = "partial")
+      })
+      expect_true(any(took[[1L]]))
+      expect_identical(took[[1L]], took[[2L]])
+      same("some rows of a covariate")
+    }
+
     # the center and scale taken again from the rows in
     active <- rep(c(1, 1, 0), length.out = n)
     for (sampler in list(held, twin)) {
