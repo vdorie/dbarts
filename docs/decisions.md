@@ -7042,6 +7042,22 @@ Slices S1 and S1L of docs/plans/test-mutations.md; dbarts pull request 242; unde
 14. `pdbart(offset = o * z)` sets `z` in the offset too, as its help says. The alternative was the fit's own offset, as before.
 Record: docs/design/at.md, man/at.Rd; scratch/test-at/ledger.md (57 calls), scratch/test-at-link/ledger.md (18). See also: [dec-B494], [dec-B942], [dec-B975], [dec-B1112], [dec-B1119]. Marked: blank. [dec-A760]
 
+**A data frame is read alike by every call of a sampler, row names after na.action are believed, and one holder keeps a run's warnings: the calls made building it**
+Board items frame-readers-left and run-warnings-held; dbarts pull request 243; under [dec-B1089], [dec-B1116], [dec-B1118], [dec-B1119]. No draw moves. Each call with its alternative; 1 is the coordinator's, the rest the builder's, 9 to 11 as the review shaped them:
+1. `$setData()` takes data with `scale()` on one side alone, by one function of about 25 lines. The alternative, set beforehand for a build that ran over 25, was a message naming the cause; 0.9-34 took such data with the right values.
+2. `plotTree()` on a fit without its trees is mended in the help alone, `f$fit` being NULL there. The alternative was a stand-in object whose message says to keep the sampler.
+3. A hurdle fit warns that k ran away once for each part, naming it. The alternative was one warning for both.
+4. An `xbart` worker's warnings are given before another worker's error. The alternative was the error alone.
+5. The warning of ignored columns ([dec-B1116]) comes from `$setPredictor()` of all predictors, once a sampler and once a copy, after a refused update too, and names an `offset()` term's variable. With `column` given nothing is said. The alternatives were to warn there too, the copy taking the original's mark, and silence where nothing changed.
+6. Names set as text are believed over `na.omit()`'s own record where they differ. The alternative was the record first.
+7. A date-time for a column of dates is read as its date in UTC, as `as.Date()` gives it, and a date for date-times as the start of that day in UTC; `$setData()` stops and names the conversion. The alternatives were to stop everywhere, and to convert in `$setData()`.
+8. A date-time inside a computed term, `as.numeric(dt)`, is read as given. The alternative was a record of the classes that terms read.
+9. `d["z"]` given for `"log(z)"` stops; numbers for `I(z)` or `as.numeric(z)` stop too, though they were right; a factor or text for `factor(g)` is taken. The alternative was to compute the term from the column.
+10. The sampler keeps the names of the last frame that left no column out and looks for ignored ones only when they differ, so that `$setPredictor(frame)` costs what it did (340 microseconds against 330; 480 without). The alternative was to look at the first call alone.
+11. Test weights of `at()` rows are worked out again only where the number of settings changes; a hazard fit's are not. The alternative was at every change of predictors, which the help rules out.
+Not touched: `rbart_vi`'s k warning for each chain, since it is deprecated. Open for the maintainer: whose `test` a wrapper's `test = test` is.
+Record: man/dbartsSampler-class.Rd, man/na.keepPredictors.Rd, inst/NEWS.Rd; scratch/frames-and-warnings/ledger.md. See also: [dec-B1089], [dec-B1116], [dec-B1118], [dec-B1119], [dec-A760]. Marked: blank. [dec-A761]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
