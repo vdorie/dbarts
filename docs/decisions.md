@@ -6869,7 +6869,7 @@ Under [dec-B1100] (board new-rows-weight-tables). dbarts pull request 227, stan4
 8. stan4bart asks dbarts for the rule, so it is written once. The alternative was a copy.
 9. In a stan4bart fit with a treatment, a function that reads the treatment from outside the data gives the counterfactual rows the weights of the treatment as it was, with no message. The alternative was main's check, which runs the function more often and looks at what it reads.
 10. [Coordinator] The trust does not reach a user's function in a formula's term, which [dec-B1060] covers. Told to the maintainer. The alternative was to trust it there too, about 100 lines less.
-Record: scratch/new-rows-weights/ledger.md; the reviews in scratch/agent-reports. See also: [dec-B1097], [dec-B1060]. Marked: blank. [dec-A747]
+Record: scratch/new-rows-weights/ledger.md; the reviews in scratch/agent-reports. See also: [dec-B1097], [dec-B1060]. Marked: call 10 changed by the maintainer, 2026-12-28 ("(b)", dec-B1119). [dec-A747]
 
 **bartCause's terms that read all the rows, or other rows' treatment: the calls made**
 Board bartcause-silent-outside, bartCause pull request 61. Effects move only where they were wrong. Each with its alternative:
@@ -12499,6 +12499,11 @@ Record: man/dbartsControl.Rd; scratch/close-out-2026-12-28/check/C105.md. See al
 Under [dec-B1031] a fit takes what the user's function returns, and lines up a forest's basis, or bartCause's propensity scores, given as a vector beside the data, by the row names. [dec-A746], call 1, doubted names that count from 1 as text where a value had changed too and nothing was recorded, since a function may have numbered the rows again; it stopped a function that drops the incomplete rows and rescales a column where those rows were the last ones. Shown: (a) stop, as built, recommended at first; (b) believe the names; (c) believe them where a column agrees. The maintainer, 2026-12-28: "Are we overthinking this?" Recommended then: (b). The maintainer: "Isn't your negative example the kind of stuff that happens with pandas all the time? It's not very R-data-framey, but is expected if you index by label"
 The rule, read from that: (b). Rows whose names are not the data's, as after numbering them again with whole numbers, or that repeat, stop as before. The alternatives were (a) and (c). The cost is that rows numbered again as text take the basis of other rows with no message. A few lines go. Not built (board: frame-readers-left).
 Record: man/dbarts.Rd at the build; scratch/close-out-2026-12-28/check/C68.md. See also: [dec-B1031]. Marked: ruled by the maintainer, 2026-12-28. [dec-B1118]
+
+**A function of the user's in a formula is run on the new rows and believed, as one in `weights` is**
+[dec-B1100] trusts such a function in `weights`; in a term it went on being checked, under [dec-B1060], for a value that it takes from the training rows ([dec-A747], call 10). dbarts refuses one in a predictor term at the fit ([dec-B185]), so it is met in stan4bart's terms, bartCause's `parametric` and a forest's `basis`. Run on 2026-12-28 in stan4bart: of 18 functions the check stopped `x * v`, `v` a workspace vector with a value for each training row, and passed the 17 useful ones, at up to 6 more runs of the function a fit. Shown: (a) keep the check; (b) run the function on the new rows and use what it returns, recommended. The maintainer, 2026-12-28: "(b) I think we have to stop trying to read the user's mind and protect them from phantoms"
+The rule: (b). A variable from outside the data that the formula itself names, `I(x * v)`, stops as before. The alternative was (a). The cost is that such an `f` predicts wrongly with no message where the new rows are as many as the training rows, as in `lm`. Some 100 lines go, by the builder's count. Narrows [dec-B1060]. Not built (board: own-functions-believed).
+Record: man/bart.Rd and stan4bart's help at the build; scratch/close-out-2026-12-28/check/C84.md. See also: [dec-B1031], [dec-B1118]. Marked: ruled by the maintainer, 2026-12-28. [dec-B1119]
 
 ## C. Agent-made decisions with no identified cost
 
