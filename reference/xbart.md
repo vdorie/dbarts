@@ -108,7 +108,9 @@ xbart(
   name the rows in the data set, as in
   [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md): a
   fold's training rows of weight 0 are out of its likelihood and its
-  held-out rows of weight 0 out of its loss, as on every family; a
+  held-out rows of weight 0 out of its loss, as on every family, and the
+  response of such a row that is neither 0 nor 1 is taken as 0, as in
+  [`bart`](https://vdorie.github.io/dbarts/reference/bart.md); a
   `"logistic"` model treats them as observation counts, whole or not, a
   0 out of the likelihood (its Polya-Gamma latent for a count \\w\\
   takes at most about \\w\\ unit draws, so a sweep's time can grow with
@@ -554,8 +556,9 @@ xbart(
 
 ## Details
 
-A fit in which every predictor holds one value on the rows kept, with no
-forest having a basis, is refused, naming the columns, as by
+A fit in which every predictor holds one value on the rows kept, those
+of weight 0 left out, with no forest having a basis, is refused, naming
+the columns, as by
 [`bart`](https://vdorie.github.io/dbarts/reference/bart.md).
 
 Crossvalidates `n.reps` replications against the crossproduct of given

@@ -215,14 +215,16 @@ A list with components
   [`identical()`](https://rdrr.io/r/base/identical.html) in the stored
   state and every array `run()` returns from the same seed. A mask given
   as `active` is carried on the data and composes with the weights, a
-  row being in when its weight is positive and the mask keeps it. Where
-  the rows the weights and the mask keep hold fewer than two distinct
-  values of the response in a gaussian, Student-t, aft or negative
-  binomial fit, and a `linear` leaf or a forest on a numeric column that
-  states no `sd` takes numbers from those rows too, that route warns
-  twice, here for the response's scale and center and at creation for
-  those and the leaf's or the column's numbers, where `dbarts` warns
-  once.
+  row being in when its weight is positive and the mask keeps it. In a
+  binary fit the response of a row that is out is taken as 0 where it is
+  neither 0 nor 1; give the row its response with `$setResponse` before
+  a sampler made from the list takes it in. Where the rows the weights
+  and the mask keep hold fewer than two distinct values of the response
+  in a gaussian, Student-t, aft or negative binomial fit, and a `linear`
+  leaf or a forest on a numeric column that states no `sd` takes numbers
+  from those rows too, that route warns twice, here for the response's
+  scale and center and at creation for those and the leaf's or the
+  column's numbers, where `dbarts` warns once.
 
 - family:
 

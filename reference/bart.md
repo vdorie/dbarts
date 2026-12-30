@@ -312,7 +312,13 @@ nobs(object, ...)
   receives a fitted value, so a fit with zero weights is close to the
   fit on the remaining rows alone without being that fit: the trees may
   split off regions of zero-weight rows, whose fitted values then come
-  from the prior. A row of weight 0 takes no part in the response's
+  from the prior. In a binary fit the response of a row of weight 0 that
+  is neither 0 nor 1 is taken as 0, as in
+  [`glm`](https://rdrr.io/r/stats/glm.html), in the fit's `y` and in a
+  sampler it keeps; with `samplerOnly = TRUE` it is refused, as by
+  [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md). With
+  no family named, a response of 0s and 1s on the rows of positive
+  weight is binary. A row of weight 0 takes no part in the response's
   scale, which the leaf prior is stated against, in the center of a
   count fit's leaf prior, or in the default sd of a forest in a model of
   several forests: they are taken over the rows of positive weight when
@@ -1938,10 +1944,11 @@ nobs(object, ...)
 `bart`, [`bartBT`](https://vdorie.github.io/dbarts/reference/bartBT.md),
 [`xbart`](https://vdorie.github.io/dbarts/reference/xbart.md) and
 [`rbart_vi`](https://vdorie.github.io/dbarts/reference/rbart.md) refuse
-a fit in which every predictor holds one value on the rows kept and no
-forest has a basis, naming the columns: a tree splits a predictor
-between its values, so the fit would be an intercept-only model under a
-normal prior. Add a predictor that varies, or drop the term.
+a fit in which every predictor holds one value on the rows kept, those
+of weight 0 left out, and no forest has a basis, naming the columns: a
+tree splits a predictor between its values, so the fit would be an
+intercept-only model under a normal prior. Add a predictor that varies,
+or drop the term.
 [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md) takes
 such a sampler, for code that gives a column its values later with
 `$setPredictor`, and so does `bart(samplerOnly = TRUE)`. A fit with a
@@ -2834,7 +2841,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000932
+#> total seconds in loop: 0.000731
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 2 2 1 3 3 3 2 1 2 2 3 2 3 
@@ -2871,7 +2878,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000536
+#> total seconds in loop: 0.000420
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 1 1 2 3 1 3 1 1 1 1 1 1 2 1 1 
@@ -2906,7 +2913,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001517
+#> total seconds in loop: 0.001123
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 3 3 2 3 3 1 3 2 2 3 2 2 2 2 3 2 2 
@@ -2960,7 +2967,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001246
+#> total seconds in loop: 0.000936
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 2 3 3 2 4 3 

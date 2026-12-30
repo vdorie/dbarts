@@ -817,8 +817,8 @@ family(object, ...)
 
 ## Details
 
-A fit in which every predictor holds one value on the rows kept is
-refused, naming the columns, as by
+A fit in which every predictor holds one value on the rows kept, those
+of weight 0 left out, is refused, naming the columns, as by
 [`bart`](https://vdorie.github.io/dbarts/reference/bart.md);
 `sampleronly = TRUE` returns the sampler without the check.
 
@@ -1624,7 +1624,7 @@ bartFit <- bartBT(x, y)
 #> iteration: 800 (of 1000)
 #> iteration: 900 (of 1000)
 #> iteration: 1000 (of 1000)
-#> total seconds in loop: 0.126392
+#> total seconds in loop: 0.093384
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 2 2 3 2 2 2 2 2 2 1 2 2 2 3 2 3 3 

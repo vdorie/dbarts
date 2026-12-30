@@ -174,17 +174,20 @@ dbarts(
   a fitted value, so the fit is close to the fit on the remaining rows
   without being that fit (see the `weights` item of
   [`dbartsSampler`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md);
-  `subset` drops rows). A row of weight 0 takes no part in the
-  response's scale, which the leaf prior is stated against, in the
-  center of a count fit's leaf prior, or in the default sd of a forest
-  in a model of several forests: they are taken over the rows of
-  positive weight when the sampler is created. The step is at 0 and not
-  at a small weight, and weights or a mask set after creation leave the
-  numbers creation set, so the three ways to leave a row out - weights
-  or a mask at creation, weights or a mask set later, and `subset` -
-  differ by when the row left. Where rows are out and the rows in hold
-  fewer than two distinct values of the response, every row is used
-  instead, under a warning of class `dbartsScaleFallbackWarning`.
+  `subset` drops rows). The response of a binary model must be 0 or 1 in
+  a row of weight 0 too, since the sampler's weights can change. With no
+  family named, a response of 0s and 1s on the rows of positive weight
+  is binary. A row of weight 0 takes no part in the response's scale,
+  which the leaf prior is stated against, in the center of a count fit's
+  leaf prior, or in the default sd of a forest in a model of several
+  forests: they are taken over the rows of positive weight when the
+  sampler is created. The step is at 0 and not at a small weight, and
+  weights or a mask set after creation leave the numbers creation set,
+  so the three ways to leave a row out - weights or a mask at creation,
+  weights or a mask set later, and `subset` - differ by when the row
+  left. Where rows are out and the rows in hold fewer than two distinct
+  values of the response, every row is used instead, under a warning of
+  class `dbartsScaleFallbackWarning`.
 
 - offset:
 
