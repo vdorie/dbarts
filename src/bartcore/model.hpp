@@ -6988,7 +6988,8 @@ public:
   /// and w_i the row's weight (1 unweighted): -log(1 + exp(-eta)) for a
   /// success, -log(1 + exp(eta)) for a failure. A binomial row reports
   /// w_i log dbinom(k_i, n_i, plogis(eta_i)), its log choose constant
-  /// included, and a row of zero trials 0. A row the mask or a count of 0
+  /// included, by logLikelihoodOfLargeTrials where the trials are many, and a
+  /// row of zero trials 0. A row the mask or a count of 0
   /// leaves out is not in the model, so its entry is NaN rather than the
   /// value its fit would give.
   void computeLogLikelihood(const double* totalFits, double,
@@ -7041,12 +7042,44 @@ private:
   /// constant.
   double rowLogLikelihood(std::size_t i, double eta) const {
     double ll;
-    if (trials_ != nullptr)
+    if (trials_ != nullptr && largeTrialsServe(y_[i], trials_[i] - y_[i]))
+      ll = logLikelihoodOfLargeTrials(y_[i], trials_[i] - y_[i], eta);
+    else if (trials_ != nullptr)
       ll = -y_[i] * logOnePlusExp(-eta) -
            (trials_[i] - y_[i]) * logOnePlusExp(eta) + logChoose_[i];
     else
       ll = y_[i] != 0.0 ? -logOnePlusExp(-eta) : -logOnePlusExp(eta);
     return (weights_ != nullptr ? weights_[i] : 1.0) * ll;
+  }
+
+  /// Whether logLikelihoodOfLargeTrials serves a row: past a million trials, both
+  /// of its counts ones that Stirling's series takes.
+  static bool largeTrialsServe(double successes, double failures) {
+    return successes + failures > 1.0e6 &&
+           std::min(successes, failures) >= misc::kStirlingFrom;
+  }
+
+  /// log dbinom(successes, successes + failures, plogis(eta)), whose kernel and
+  /// log choose constant are each near the number of trials where their sum need
+  /// not be. Of the two counts let k be the smaller and m the other, n = k + m,
+  /// and u how far the log-odds of what k counts are above log(k / m). By
+  /// Stirling's series the whole is
+  ///   k u - n log(1 + (k / n)(e^u - 1)) - log(2 pi k m / n) / 2
+  ///     + tail(n) - tail(k) - tail(m),
+  /// whose first two terms are each near k u.
+  static double logLikelihoodOfLargeTrials(double successes, double failures,
+                                           double eta) {
+    const double k = std::min(successes, failures);
+    const double m = std::max(successes, failures), n = k + m;
+    const double above = eta - std::log(successes / failures);
+    const double u = successes <= failures ? above : -above;
+    // past 700, near where e^u overflows, the logarithm is that of its last term
+    const double logMean = u < 700.0 ? std::log1p(k / n * std::expm1(u))
+                                     : u + std::log(k / n);
+    return k * u - n * logMean -
+           0.5 * std::log(2.0 * std::numbers::pi * k * (m / n)) +
+           misc::stirlingTail(n) - misc::stirlingTail(k) -
+           misc::stirlingTail(m);
   }
 
   /// Whether row i is in the data set this sweep: kept by the mask, of a
