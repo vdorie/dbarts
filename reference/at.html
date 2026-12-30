@@ -82,7 +82,7 @@
 <p>A fit or a sampler keeps its test rows and does not keep a function you wrote yourself, so there a value may call only functions of packages. Work out the values first and use them, or give the <code>at</code> to <code>predict</code>, which takes any function.</p>
 </div><p></p><div class="section">
 <h3 id="what-cannot-be-changed">What cannot be changed<a class="anchor" aria-label="anchor" href="#what-cannot-be-changed"></a></h3>
-<p>It is an error to set a variable that the fit does not use in its predictors, offset or weights, the response, or the <code>period</code> of a discrete-time hazard fit. A fit to a matrix whose columns have no names has no variable to set.</p>
+<p>It is an error to set a variable that the fit does not use in its predictors, offset or weights, the response, or the <code>period</code> of a discrete-time hazard fit. A fit to a matrix whose columns have no names has no variable to set. A hazard model's rows under <code>at</code> are each subject's at every period, with the values of the subject's first row: a predictor that changes from period to period, as rows given to <code>setData</code> may hold, is read from the first alone.</p>
 <p>These take rows but not <code>at</code>: <code>bartBT</code>, the <code>newdata</code> of <code><a href="pdbart.html">pdbart</a></code> and <code>pd2bart</code>, and a sampler's <code>predictForests</code> and <code>getTrees</code>. Nor do <code><a href="xbart.html">xbart</a></code>, the arguments that hold the data to fit, or a sampler's <code>setPredictor</code> and <code>setData</code>.</p>
 </div><p></p><div class="section">
 <h3 id="variables-that-a-value-may-use">Variables that a value may use<a class="anchor" aria-label="anchor" href="#variables-that-a-value-may-use"></a></h3>

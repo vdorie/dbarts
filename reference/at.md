@@ -105,7 +105,10 @@ which takes any function.
 It is an error to set a variable that the fit does not use in its
 predictors, offset or weights, the response, or the `period` of a
 discrete-time hazard fit. A fit to a matrix whose columns have no names
-has no variable to set.
+has no variable to set. A hazard model's rows under `at` are each
+subject's at every period, with the values of the subject's first row: a
+predictor that changes from period to period, as rows given to `setData`
+may hold, is read from the first alone.
 
 These take rows but not `at`: `bartBT`, the `newdata` of
 [`pdbart`](https://vdorie.github.io/dbarts/reference/pdbart.md) and
