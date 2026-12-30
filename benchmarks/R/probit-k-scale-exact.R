@@ -11,8 +11,8 @@
 #
 # THE CONFIGURATION, per link. One tree whose structure is frozen (every
 # structural proposal probability zero), drawn once from the prior at a fixed
-# seed to hold three or four leaves; probit or logistic; k ~ chi(1.5, 2);
-# n = 150. Given the tree the leaves are independent given k, so the posterior
+# seed to hold three or four leaves; probit or logistic; k ~ chi(1.5, 2),
+# but in the half-t arms; n = 150. Given the tree the leaves are independent given k, so the posterior
 # of k is exact by one one-dimensional integral a leaf,
 #
 #     p(k | y) propto p(k) prod_l int prod_{i in l} F(s_i (o_i + mu))^w_i
@@ -38,7 +38,12 @@
 #   counts-rule  logistic only: mixed, counts 8 to 64 as weights under the
 #           automatic Polya-Gamma rule with its step region scaled by 40
 #           (setLatentTestSettings), so rows straddle its edge, stepping on the
-#           sweeps the move declines and drawn fresh on those it takes.
+#           sweeps the move declines and drawn fresh on those it takes;
+#   pure-half-cauchy, mixed-half-cauchy  k ~ half-Cauchy(2), so the k prior's
+#           factor in the conditional is the half-t's. Its density at 0 is not
+#           zero, so the exact posterior is integrated from a smaller k;
+#   mixed-half-t  the forest's sd under a half-t of 3 degrees of freedom whose
+#           scale is half the leaf scale, so (k / 2)^2 ~ F(3, 1).
 #
 # The logistic latents are drawn as fits draw them, by the automatic rule, in
 # every arm; with `route` named, the pure, mixed, offset, mask and counts arms
@@ -57,7 +62,8 @@
 # 0.9, and E[mu_l] on each unseparated leaf, each a z against a 50-batch
 # batch-means error, failing above 4.5. And one mixing bound per link: the
 # pure arm's largest batch-means error of P(k < q_j), so a move that silently
-# declines fails here rather than passing more loosely.
+# declines fails here rather than passing more loosely. The half-t arms have
+# none.
 #
 # Under probit, with the step that error is 0.0039 at 4e6 sweeps and without
 # it 0.0194. Full mode bounds it at 0.01; quick mode at 0.014, set between the
@@ -107,7 +113,8 @@
 # Usage: Rscript probit-k-scale-exact.R [quick] [route] [probit] [logistic]
 #   [pure] [mixed] [offset] [mask] [counts] [counts-rule] [shared]
 #   [shared-factor] [shared-offset] [lone-factor] [lone-factor-released]
-#   [shared-leave] [shared-leave-counts]
+#   [shared-leave] [shared-leave-counts] [pure-half-cauchy]
+#   [mixed-half-cauchy] [mixed-half-t]
 # With no link named both run; with no arm named, every arm of each link.
 
 suppressPackageStartupMessages(library(dbarts))
@@ -115,7 +122,16 @@ suppressPackageStartupMessages(library(dbarts))
 args <- commandArgs(trailingOnly = TRUE)
 quick <- "quick" %in% args
 route <- "route" %in% args
-singleArms <- c("pure", "mixed", "offset", "mask", "counts", "counts-rule")
+halfTArms <- c("pure-half-cauchy", "mixed-half-cauchy", "mixed-half-t")
+singleArms <- c(
+  "pure",
+  "mixed",
+  "offset",
+  "mask",
+  "counts",
+  "counts-rule",
+  halfTArms
+)
 sharedArms <- c(
   "shared",
   "shared-factor",
@@ -128,9 +144,15 @@ sharedArms <- c(
 )
 # a shared arm's seed is its position here, and a single forest's arm's its
 # position in singleArms
-allArms <- c(singleArms[1:4], sharedArms, "counts", "counts-rule")
+allArms <- c(
+  singleArms[1:4],
+  sharedArms,
+  "counts",
+  "counts-rule",
+  halfTArms
+)
 armsOf <- list(
-  probit = c(singleArms[1:4], sharedArms),
+  probit = c(singleArms[1:4], sharedArms, halfTArms),
   logistic = c(singleArms, "shared", "shared-factor")
 )
 armNames <- intersect(allArms, args)
@@ -156,7 +178,10 @@ MIXING_BOUNDS <- list(
   logistic = c(quick = 0.0068, full = 0.0034)
 )
 deciles <- c(0.1, 0.25, 0.5, 0.75, 0.9)
-kPrior <- c(df = 1.5, scale = 2)
+kPrior <- list(df = 1.5, scale = 2, half.t = FALSE)
+halfTPrior <- function(arm) {
+  list(df = if (arm == "mixed-half-t") 3 else 1, scale = 2, half.t = TRUE)
+}
 
 set.seed(401L)
 x <- matrix(runif(n * 3L), n, 3L, dimnames = list(NULL, paste0("x", 1:3)))
@@ -181,7 +206,9 @@ control <- dbartsControl(
 
 # ---- the exact posterior ----
 
-logKGrid <- seq(log(1e-3), log(50), length.out = 4001L)
+logKGrid <- function(prior) {
+  seq(log(if (prior$half.t) 1e-6 else 1e-3), log(50), length.out = 4001L)
+}
 muStep <- 0.004
 muGrid <- seq(-80, 80, by = muStep)
 
@@ -190,16 +217,23 @@ logSumExp <- function(v) {
   m + log(sum(exp(v - m)))
 }
 
-# log p(k) + log k, the chi(df, scale) density of k on the log-k scale
-logKPrior <- function(k) {
-  u <- k / kPrior[["scale"]]
-  (kPrior[["df"]] - 1) * log(u) - 0.5 * u^2 + log(k)
+# log p(k) + log k, the density of k on the log-k scale: k / scale chi of df
+# degrees of freedom, or under a half-t of that df on the sd, its square F of
+# df and 1
+logKPrior <- function(k, prior) {
+  u <- k / prior$scale
+  df <- prior$df
+  (df - 1) *
+    log(u) -
+    (if (prior$half.t) 0.5 * (df + 1) * log1p(df * u^2) else 0.5 * u^2) +
+    log(k)
 }
 
 # tree is the frozen tree as list(leaf, numLeaves, leafScale); logCdf the
-# link's log distribution function; w the counts
-exactPosterior <- function(tree, logCdf, y, o, active, w) {
+# link's log distribution function; w the counts; prior k's
+exactPosterior <- function(tree, logCdf, y, o, active, w, prior) {
   leafScale <- tree$leafScale
+  logK <- logKGrid(prior)
   perLeaf <- lapply(seq_len(tree$numLeaves), function(l) {
     rows <- active > 0 & tree$leaf == l
     s <- 2 * y[rows] - 1
@@ -209,7 +243,7 @@ exactPosterior <- function(tree, logCdf, y, o, active, w) {
       # separated: the likelihood tends to one, so integrate on z = k mu / c
       count <- sum(counts)
       logIntegral <- vapply(
-        exp(logKGrid),
+        exp(logK),
         function(k) {
           log(
             integrate(
@@ -227,7 +261,7 @@ exactPosterior <- function(tree, logCdf, y, o, active, w) {
       )
       return(list(
         logIntegral = logIntegral,
-        mean = rep(NA_real_, length(logKGrid))
+        mean = rep(NA_real_, length(logK))
       ))
     }
     logLik <- numeric(length(muGrid))
@@ -238,7 +272,7 @@ exactPosterior <- function(tree, logCdf, y, o, active, w) {
         sum(counts[group]) * logCdf(s[j] * (offsets[j] + muGrid))
     }
     byK <- vapply(
-      exp(logKGrid),
+      exp(logK),
       function(k) {
         logWeight <- logLik + dnorm(muGrid, 0, leafScale / k, log = TRUE)
         weight <- exp(logWeight - max(logWeight))
@@ -251,7 +285,7 @@ exactPosterior <- function(tree, logCdf, y, o, active, w) {
     )
     list(logIntegral = byK[1L, ], mean = byK[2L, ])
   })
-  logPosterior <- logKPrior(exp(logKGrid)) +
+  logPosterior <- logKPrior(exp(logK), prior) +
     Reduce(`+`, lapply(perLeaf, `[[`, "logIntegral"))
   density <- exp(logPosterior - max(logPosterior))
   cumulative <- c(0, cumsum((density[-1L] + density[-length(density)]) / 2))
@@ -261,7 +295,7 @@ exactPosterior <- function(tree, logCdf, y, o, active, w) {
   rising <- !duplicated(cumulative)
   list(
     quantiles = exp(
-      approx(cumulative[rising], logKGrid[rising], xout = deciles)$y
+      approx(cumulative[rising], logK[rising], xout = deciles)$y
     ),
     leafMean = vapply(perLeaf, function(p) sum(weight * p$mean), 0)
   )
@@ -332,7 +366,7 @@ sharedPosterior <- function(
       0
     }
   }
-  logPosterior <- logKPrior(exp(logK)) + logMarginal
+  logPosterior <- logKPrior(exp(logK), kPrior) + logMarginal
   density <- exp(logPosterior - max(logPosterior))
   cumulative <- c(0, cumsum((density[-1L] + density[-length(density)]) / 2))
   cumulative <- cumulative / cumulative[length(cumulative)]
@@ -437,18 +471,34 @@ for (link in links) {
       `counts-rule` = as.double(rep_len(c(8, 16, 32, 64), n)),
       rep(1, n)
     )
-    probability <- if (arm == "pure") {
+    probability <- if (startsWith(arm, "pure")) {
       c(1, 0, 1, 0)[leaf]
     } else {
       cdf(o + c(0.8, -0.5, 0.3, -1.2)[leaf])
     }
     y <- as.double(rbinom(n, 1L, probability))
-    exact <- exactPosterior(tree, logCdf, y, o, active, w)
+    exact <- exactPosterior(
+      tree,
+      logCdf,
+      y,
+      o,
+      active,
+      w,
+      if (arm %in% halfTArms) halfTPrior(arm) else kPrior
+    )
 
     sampler$setOffset(if (arm == "offset") o else NULL)
     sampler$setLeafPrior(dbartsPriors$normal(k = 2))
     sampler$sampleLeafParametersFromPrior()
-    sampler$setLeafPrior(drawnK)
+    sampler$setLeafPrior(switch(
+      arm,
+      `pure-half-cauchy` = ,
+      `mixed-half-cauchy` = dbartsPriors$normal(dbartsPriors$halfcauchy(2)),
+      `mixed-half-t` = dbartsPriors$normal(
+        sd = dbartsPriors$halft(3, leafScale / 2)
+      ),
+      drawnK
+    ))
     sampler$setResponse(y)
     if (link == "logistic") {
       sampler$setWeights(w)
@@ -486,7 +536,7 @@ for (link in links) {
       !latentSteps(link, arm) &&
       !(max(errorP) < mixingBound)
     cat(sprintf(
-      "%-8s %-13s %d leaves, %.0e sweeps in %.0f s | z(P(k < q)) %s | z(E mu) %s | max se(P) %.4f%s%s\n",
+      "%-8s %-20s %d leaves, %.0e sweeps in %.0f s | z(P(k < q)) %s | z(E mu) %s | max se(P) %.4f%s%s\n",
       link,
       arm,
       numLeaves,
@@ -635,7 +685,7 @@ for (link in links) {
     )
     failed <- anyNA(c(zP, zMu)) || any(abs(c(zP, zMu)) > zBound)
     cat(sprintf(
-      "%-8s %-13s %d leaves, %.0e sweeps in %.0f s | z(P(k < q)) %s | z(E fit) %s%s\n",
+      "%-8s %-20s %d leaves, %.0e sweeps in %.0f s | z(P(k < q)) %s | z(E fit) %s%s\n",
       link,
       arm,
       numShared,

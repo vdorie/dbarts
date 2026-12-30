@@ -612,15 +612,19 @@ errors. Quick mode is about 10 seconds.
 
     Rscript benchmarks/R/blocks-exact.R quick
 
-k-draw-exact is the gate for k's draw from a forest whose leaves are all 0: a
+k-draw-exact is the gate for k's draw. Under a chi prior it takes a forest whose leaves are all 0: a
 state's k set to Inf, or so large that the sweep draws the leaves at 0, then
 one sweep, whose k is a draw from the prior with the leaves counted, so
 pgamma of (k / s)^2 / 2 at shape (M + nu) / 2 is uniform. Its arms cover one
 forest, zero weights, probit, two forests sharing k and a scale of 1e200,
 past which k^2 is not a double; each is tested by Kolmogorov-Smirnov at p
 1e-4. The gate fails a draw counting two leaves too many where the sum of
-squares is 0, and one that leaves k at Inf under the 1e200 scale. Quick mode
-is about 10 seconds.
+squares is 0, and one that leaves k at Inf under the 1e200 scale. Four more
+arms, `halfcauchy()` on k, the same on two forests sharing k and from k = Inf,
+and `halft(3, )` on the sd, read k's draw from an ordinary k at the leaves the
+sweep drew, whose distribution given the k before is one integral over the
+draw's second variable; they fail where that variable's rate or shape is wrong.
+Quick mode is about 20 seconds.
 
     Rscript benchmarks/R/k-draw-exact.R quick
 
@@ -674,8 +678,11 @@ sharer arms, against the logistic distribution function and a leaf scale read
 from the sampler, the separated arm's error bounded at 0.0034 full and 0.0068
 quick, read on arm64 between the move's errors and those without it. It cannot
 see k left unscaled after a correct draw; the engine's mapping tests catch
-that. Quick mode is about 6.5 minutes for both links (4 of them logistic),
-full about 25.
+that. Under each link three more arms put a half-Cauchy on k (separated leaves
+and mixed) and a half-t of 3 degrees of freedom on the sd (mixed), with that
+prior in the quadrature and no bound on the batch-means error.
+Quick mode is about 7 minutes for both links (4.5 of them logistic),
+full about 27.
 
     Rscript benchmarks/R/probit-k-scale-exact.R quick
 

@@ -978,6 +978,16 @@ mutate <- list(
       "leaf prior changed by the named sd"
     )
   },
+  leafHalfT = function(s, v, seed) {
+    halfT <- dbarts:::normal(sd = dbarts:::halft(3, 0.6))
+    s$setLeafPrior(halfT)
+    read <- s$getLeafPrior()
+    # by forest on a model of several, the forest with no basis the first
+    if (v == "bcf") {
+      read <- read[[1L]]
+    }
+    effect(identical(read$leaf.prior, halfT), "half-t prior read back")
+  },
   growFromRoot = function(s, v, seed) s$growFromRoot(1L),
   setData = function(s, v, seed) {
     if (v == "gaussian") {
@@ -2009,6 +2019,15 @@ for (v in c(
     if (refused) "R" else "S",
     v,
     "leafSd",
+    anchor = "A named leaf-prior sd",
+    msg = if (refused) "takes normal\\(k = \\) with a fixed k"
+  )
+  addMutation(
+    "prose",
+    sprintf("half-t leaf sd %-8s", v),
+    if (refused) "R" else "S",
+    v,
+    "leafHalfT",
     anchor = "A named leaf-prior sd",
     msg = if (refused) "takes normal\\(k = \\) with a fixed k"
   )

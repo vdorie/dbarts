@@ -67,8 +67,8 @@
       of one tree.
 
       \code{k} is relative to the scale the data fixes: a positive scalar,
-      a hyperprior on \code{k} built with \code{chi}, or \code{NULL} for
-      the default, 2 for continuous responses and \code{chi(1.5, 2)} for
+      a hyperprior on \code{k} built with \code{chi} or \code{halfcauchy},
+      or \code{NULL} for the default, 2 for continuous responses and \code{chi(1.5, 2)} for
       binary ones and counts (\code{nbinom}). The continuous default follows Chipman, George, and
       McCulloch's argument that with leaf standard deviation
       \code{sigma_mu = 0.5 / (k * sqrt(m))} for \code{m} trees, \code{k}
@@ -82,8 +82,8 @@
       \code{sd} is the standard deviation of the normal prior on the leaf
       model's own parameter, for the forest total, on the scale the
       family's forest fits: a positive number, or a hyperprior on the sd
-      itself built with \code{invchi}. It takes no string form. The scale
-      and the \code{k.scale} \code{k} is relative to, per family:
+      itself built with \code{invchi}, \code{halfcauchy} or \code{halft}.
+      It takes no string form. The scale and the \code{k.scale} \code{k} is relative to, per family:
       \tabular{lll}{
         family \tab \code{sd} is stated in \tab \code{k.scale} at \code{k = 1} \cr
         gaussian, student \tab response units \tab half the training response range \cr
@@ -106,7 +106,9 @@
       sd of \eqn{f(x)} in the interior. A named \code{sd} is absolute, and
       is another way of writing \code{k}: the sampler runs \code{sd = s} as
       \code{k = k.scale / s} against the table's \code{k.scale}, and
-      \code{sd = invchi(df, s)} as \code{k = chi(df, k.scale / s)} started
+      a hyperprior of scale \code{s} on the sd as the same prior on \code{k},
+      of scale \code{k.scale / s} (\code{sd = invchi(df, s)} as
+      \code{k = chi(df, k.scale / s)}), started
       at \code{k.scale / s}, and restates either whenever the response
       transform is re-anchored (see \code{\link{dbartsSampler-class}}), so
       the sd, or the prior on it, keeps its meaning where a \code{k} moves
@@ -183,10 +185,33 @@
       \code{invchi(1.5, pi * sqrt(3) / 2)} on logistic. In Stan's terms it
       is \code{scaled_inv_chi_square(df, scale / sqrt(df))} on the
       variance, and an inverse gamma with shape \code{df / 2} and scale
-      \code{scale^2 / 2}. No other distribution on the sd is offered: this is the
-      one conjugate to the normal leaves, which the sampler draws exactly;
-      a half-t or half-Cauchy would need a non-conjugate update. Refused
-      under a monotone constraint, as a \code{chi} on \code{k} is.
+      \code{scale^2 / 2}. Refused under a monotone constraint, as every
+      hyperprior on \code{k} or \code{sd} is.
+    }
+    \item{\code{halfcauchy(scale)}}{
+      Half-Cauchy hyperprior over a leaf prior's \code{k} or \code{sd}. Half
+      of its weight is below \code{scale}, a single positive finite number.
+      On \code{sd} \code{scale} must be given, in the units of \code{sd}. On
+      \code{k} it is 2 if left out, and a larger one means trees that vary
+      less. \code{k} is \code{normal}'s first argument, so
+      \code{normal(halfcauchy(1.5))} is a prior on \code{k}, not on the sd.
+      \code{sd = halfcauchy(s)} is the same prior as
+      \code{k = halfcauchy(k.scale / s)}.
+
+      Use it when the predictors may explain nothing: more than \code{chi},
+      it leaves room for trees that hardly vary. Where the predictors
+      explain a little and the rows are few, its intervals can be too narrow.
+      \code{k} also settles more slowly under it, so run longer chains.
+    }
+    \item{\code{halft(df, scale)}}{
+      Half-t hyperprior over a leaf prior's \code{sd}, with \code{df} degrees
+      of freedom and scale \code{scale}, in the units of \code{sd}. Both must
+      be given, each a single positive finite number. \code{halft(1, s)} is
+      \code{halfcauchy(s)}. A larger \code{df} makes a very large \code{sd}
+      less likely; choose one when you know roughly how large \code{sd} can
+      be. More than half of the weight is then below \code{scale}: for
+      \code{df = 3}, half is below 0.76 times it. With \code{df} in the
+      hundreds \code{k} moves slowly. \code{k} does not take it.
     }
     \item{\code{chisq(df = 3, quant = 0.9)}}{
       Chi-squared prior on the residual variance. Its scale is set from

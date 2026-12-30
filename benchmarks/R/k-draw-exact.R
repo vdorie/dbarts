@@ -1,6 +1,7 @@
 #!/usr/bin/env Rscript
 
-# Exact gate for k's draw from a forest whose leaves are all 0. A state's k
+# Exact gate for k's draw. Under a chi prior it is read from a forest whose
+# leaves are all 0. A state's k
 # set to k0 (Inf, or so large that the sweep draws every leaf at 0 or within
 # rounding of it) makes the next sweep draw every leaf of the forest so, and
 # then k from its full conditional given those leaves, which under a finite
@@ -17,14 +18,27 @@
 # under a scale of 1e200, where k^2 and s^2 pass the largest double and the
 # draw is made in scaled form.
 #
+# Under a half-t prior on the sd, of nu degrees of freedom and scale s on k, the
+# draw goes through a second variable, G ~ Gamma((nu + 1) / 2, 1), and reads the
+# k it leaves, k0:
+#   k^2 | G ~ Gamma((M + nu) / 2, rate R + G / (k0^2 + s^2 / nu)),
+# R the leaves' sum of squares, each over twice its leaf scale's square. So u is
+# pgamma's mean over G, an integral of one dimension. These arms set k0 to 2,
+# the prior's scale, where every term counts, and read the leaves the sweep
+# drew: at 1e150 s is lost beside k0, and a draw that forgets it passes. Four
+# arms: halfcauchy() on k, two forests sharing it, halfcauchy() from k0 = Inf,
+# where the draw takes k0^2 as 0, and halft(3, ) on the sd.
+#
 # What it checks: the count of leaves and the shape the draw takes, the
 # prior's scale term, the shared total's pooling and the huge-scale form. A
 # draw that miscounts the leaves by two where the sum of squares is 0 fails
-# it; one skipping the draw leaves k at k0, which no u can come from.
+# it; one skipping the draw leaves k at k0, which no u can come from. Under a
+# half-t prior, one that drops s^2, does not divide it by nu, or draws G at
+# shape nu / 2 fails.
 #
 # Verdict: each arm's u against the uniform by Kolmogorov-Smirnov, failing at
 # p < 1e-4, about 1e-3 per run over its arms. Quick mode runs 4000 reps an
-# arm, about 10 seconds; full mode 40000.
+# arm, about 20 seconds; full mode 40000.
 #
 # Usage: Rscript k-draw-exact.R [quick]
 
@@ -53,13 +67,51 @@ control <- dbartsControl(
   seed = 20261213L
 )
 
+# the leaves k's draw counts, by forest and tree
 occupiedLeaves <- function(sampler) {
   trees <- sampler$getTrees()
-  sum(trees$var == -1L & trees$n > 0L)
+  trees[trees$var == -1L & trees$n > 0L, ]
+}
+
+# the distribution function of k's draw under chi(nu, scale), every leaf 0
+underChi <- function(scale) {
+  function(k, sampler, k0) {
+    pgamma((k / scale)^2 / 2, (nrow(occupiedLeaves(sampler)) + nu) / 2)
+  }
+}
+
+# and under a half-t prior of df degrees of freedom and scale 2 on k, at the
+# leaves the sweep drew; k.scale is a forest's sd at k = 1 in the response's
+# units, and getTrees() gives the leaves in the engine's
+underHalfT <- function(df) {
+  function(k, sampler, k0) {
+    leaves <- occupiedLeaves(sampler)
+    forest <- if (is.null(leaves$forest)) 1L else leaves$forest
+    leafScale <- vapply(
+      seq_len(max(forest)),
+      function(f) {
+        numTrees <- sampler$model@forests[[f]]@n.trees
+        prior <- sampler$getLeafPrior(f)
+        prior$k.scale / prior$response.scale / sqrt(numTrees)
+      },
+      0
+    )
+    rate <- sum((leaves$value / leafScale[forest])^2) / 2
+    reach <- (if (is.finite(k0)) k0^2 else 0) + 2^2 / df
+    integrate(
+      function(p) {
+        g <- qgamma(p, (df + 1) / 2)
+        pgamma(k^2 * (rate + g / reach), (nrow(leaves) + df) / 2)
+      },
+      0,
+      1,
+      rel.tol = 1e-8
+    )$value
+  }
 }
 
 # u for each of numReps reps of: k set to k0 in every forest, one sweep
-arm <- function(label, sampler, k0, scale) {
+arm <- function(label, sampler, k0, distribution) {
   invisible(sampler$run(0L, 1L))
   sampler$storeState()
   state <- sampler$state
@@ -72,8 +124,7 @@ arm <- function(label, sampler, k0, scale) {
       stop(label, ": the state was not installed")
     }
     k <- as.vector(sampler$run(0L, 1L)$k)[1L]
-    M <- occupiedLeaves(sampler)
-    u[r] <- pgamma((k / scale)^2 / 2, (M + nu) / 2)
+    u[r] <- distribution(k, sampler, k0)
     sampler$storeState()
     state <- sampler$state
     for (f in seq_along(state[[1L]]$forests)) {
@@ -93,16 +144,31 @@ arm <- function(label, sampler, k0, scale) {
   failed
 }
 
-oneForest <- function(scale, ...) {
+oneForest <- function(leaf.prior, ...) {
   dbarts(
     y ~ x1 + x2 + x3,
     df,
     n.trees = 5L,
     control = control,
-    leaf.prior = normal(chi(nu, scale)),
+    leaf.prior = leaf.prior,
     ...
   )
 }
+twoForests <- function(leaf.prior) {
+  dbarts(
+    y ~ forest(x1) + forest(x2 + x3),
+    df,
+    control = control,
+    leaf.prior = leaf.prior
+  )
+}
+chiPrior <- function(scale) {
+  dbartsPriors$normal(dbartsPriors$chi(nu, scale))
+}
+halfCauchy <- dbartsPriors$normal(dbartsPriors$halfcauchy(2))
+# the sd that is a scale of 2 on k
+halfTSd <- oneForest(halfCauchy)$getLeafPrior()$k.scale / 2
+halfT <- dbartsPriors$normal(sd = dbartsPriors$halft(3, halfTSd))
 
 cat(
   "k-draw-exact:",
@@ -112,14 +178,14 @@ cat(
   "reps an arm\n"
 )
 failures <- c(
-  arm("gaussian, one forest", oneForest(2), Inf, 2),
-  arm("gaussian, one forest", oneForest(2), 1e300, 2),
-  arm("gaussian, one forest", oneForest(2), 1e150, 2),
+  arm("gaussian, one forest", oneForest(chiPrior(2)), Inf, underChi(2)),
+  arm("gaussian, one forest", oneForest(chiPrior(2)), 1e300, underChi(2)),
+  arm("gaussian, one forest", oneForest(chiPrior(2)), 1e150, underChi(2)),
   arm(
     "gaussian, 30 of 40 rows at weight 0",
-    oneForest(2, weights = c(rep(0, 30L), rep(1, 10L))),
+    oneForest(chiPrior(2), weights = c(rep(0, 30L), rep(1, 10L))),
     Inf,
-    2
+    underChi(2)
   ),
   arm(
     "probit, one forest",
@@ -129,27 +195,36 @@ failures <- c(
       n.trees = 5L,
       control = control,
       family = "probit",
-      leaf.prior = normal(chi(nu, 2))
+      leaf.prior = chiPrior(2)
     ),
     Inf,
-    2
+    underChi(2)
   ),
   arm(
     "gaussian, two forests sharing k",
-    dbarts(
-      y ~ forest(x1) + forest(x2 + x3),
-      df,
-      control = control,
-      leaf.prior = normal(chi(nu, 2))
-    ),
+    twoForests(chiPrior(2)),
     Inf,
-    2
+    underChi(2)
   ),
-  arm("gaussian, scale 1e200", oneForest(1e200), Inf, 1e200)
+  arm(
+    "gaussian, scale 1e200",
+    oneForest(chiPrior(1e200)),
+    Inf,
+    underChi(1e200)
+  ),
+  arm("half-Cauchy, one forest", oneForest(halfCauchy), 2, underHalfT(1)),
+  arm("half-Cauchy, one forest", oneForest(halfCauchy), Inf, underHalfT(1)),
+  arm(
+    "half-Cauchy, two forests sharing k",
+    twoForests(halfCauchy),
+    2,
+    underHalfT(1)
+  ),
+  arm("half-t, df 3, on the sd", oneForest(halfT), 2, underHalfT(3))
 )
 
 if (any(failures)) {
-  cat("\nFAIL: k's draw from an all-zero forest is not its conditional\n")
+  cat("\nFAIL: k's draw is not its conditional\n")
   quit(status = 1L)
 }
-cat("\nOK: k's draw from an all-zero forest is its conditional\n")
+cat("\nOK: k's draw is its conditional\n")

@@ -1030,7 +1030,9 @@
             the response (or latent) scale instead of through \code{k}, as a
             number or under the new \code{invchi()} hyperprior. Available on
             \code{bart}, \code{dbarts} and \code{xbart}; see
-            \code{\link{dbartsPriors}}.
+            \code{\link{dbartsPriors}}. \code{halfcauchy()}, on \code{k} or
+            \code{sd}, and \code{halft()}, on \code{sd}, are priors for data
+            whose predictors may explain nothing.
       \item Tree priors. \code{split.probs = dart()} runs DART (Linero
             2018), a sparsity-inducing prior on which predictors the trees
             split on, on \code{bart}, \code{dbarts}, \code{dbartsSpec} and

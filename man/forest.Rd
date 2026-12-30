@@ -491,7 +491,7 @@ forest(
     has standard deviation 1 and \eqn{\pi/\sqrt{3}}{pi/sqrt(3)}. One number;
     a name on it is ignored. What it is the size of depends on what
     multiplies the forest. It is a number, not a prior: a function of your own
-    named \code{normal}, \code{fixed}, \code{student} or \code{invchi} that
+    with the name of a prior, such as \code{normal} or \code{student}, that
     you have defined is called there, as in \code{sd = normal(0.5)}, and
     where you have defined none the call is refused, those names meaning
     dbarts's priors only in \code{amplitude} (and in \code{leaf.prior} at the
@@ -686,8 +686,8 @@ forest(
     \code{fixed()} forest's, since the coefficient and the trees are both
     random, and thinner tails than \code{student(df)}'s. With no basis
     \code{sd} is the size of the trees or, where none is stated, the size the
-    fitting function's leaf prior gives, its prior median where \code{k} has a \code{chi()} prior or the \code{sd} an
-    \code{invchi()} prior, and refused where that prior or \code{k} is flat and
+    fitting function's leaf prior gives, its prior median where \code{k} or the \code{sd} has a prior,
+    and refused where that prior or \code{k} is flat and
     gives no size. Bayesian causal forests'
     prognostic prior is written \code{amplitude = student(1), sd = 2 * sd(y)},
     with \code{sd = 1} under \code{"probit"} and \code{sd = pi / sqrt(3)} under
