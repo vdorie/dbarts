@@ -2507,8 +2507,6 @@ bartcoreSamplerSetOffset <- function(
 ## puts it on one read from the response. The range is written on the data the
 ## sampler holds, which a copy, a reload and $setData go by.
 bartcoreSamplerSetResponseRange <- function(sampler, range, store = FALSE) {
-  # before the engine is read: a value computed from the sampler can move it
-  force(range)
   if (samplerFields(sampler)$modelHeld@family %not_in% c("gaussian", "aft")) {
     stop(
       "$setResponseRange: only gaussian and aft (survival) samplers have a ",
@@ -2522,7 +2520,8 @@ bartcoreSamplerSetResponseRange <- function(sampler, range, store = FALSE) {
     "at creation"
   )
   width <- if (is.numeric(range) && length(range) == 2L) {
-    as.double(range[[2L]]) - as.double(range[[1L]])
+    range <- as.double(range)
+    range[2L] - range[1L]
   }
   if (is.null(width) || !is.finite(width) || width <= 0) {
     stop(
@@ -2531,7 +2530,7 @@ bartcoreSamplerSetResponseRange <- function(sampler, range, store = FALSE) {
   }
   ptr <- samplerPointer(sampler)
   holdInterrupts(sampler = sampler, store = store, {
-    .Call(C_dbarts_bartcore_anchor, ptr, as.double(range))
+    .Call(C_dbarts_bartcore_anchor, ptr, range)
     recordResponseRange(sampler, ptr)
   })
   invisible(NULL)

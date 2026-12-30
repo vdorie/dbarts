@@ -94,7 +94,8 @@ for (label in names(cases)) {
       twoCalls(b, range)
       expectRange(a, range, info)
       expectSame(a, b, info)
-      range <- rev(-range)
+      # another width and another middle, on the grid
+      range <- rev(-2 * range)
     }
   }
 }
@@ -152,6 +153,8 @@ expectRange(s, wide, "one row in")
 # whole numbers are a range too
 s$setResponseRange(0:1)
 expectRange(s, c(0, 1), "integers")
+s$setResponseRange(c(0, 2))
+expectRange(s, c(0, 2), "the upper end alone")
 
 # --- what keeps it and what takes it again ----------------------------------
 s <- make(offset = offset)
