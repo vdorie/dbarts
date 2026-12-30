@@ -338,14 +338,7 @@ processHit <- function(hit, env) {
       function(expr, name) {
         evalInForestVocabulary(
           expr,
-          forestConstructors[c(
-            "interactions",
-            "blocks",
-            "fixed",
-            "student",
-            "invchi",
-            "normal"
-          )],
+          forestConstructors[c("interactions", "blocks", PRIOR_NAMES)],
           env,
           numbers = name %in% FOREST_NUMBER_ARGUMENTS
         )

@@ -270,7 +270,14 @@ FOREST_NUMBER_ARGUMENTS <- c(
   "n.perturb.cuts",
   "treeShift"
 )
-PRIOR_NAMES <- c("normal", "fixed", "student", "invchi")
+PRIOR_NAMES <- c(
+  "fixed",
+  "student",
+  "invchi",
+  "halfcauchy",
+  "halft",
+  "normal"
+)
 
 ## The caller's own function of a prior's name, or NULL: found from `env`
 ## up to topenv(env), as callerBinding does, and never the constructor

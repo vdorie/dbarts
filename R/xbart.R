@@ -465,7 +465,14 @@ xbart <- function(
   if (!is.null(matchedCall[["leaf.prior"]])) {
     leafSpec <- evalInVocabulary(
       matchedCall[["leaf.prior"]],
-      dbartsPriors[c("normal", "linear", "chi", "invchi")],
+      dbartsPriors[c(
+        "normal",
+        "linear",
+        "chi",
+        "invchi",
+        "halfcauchy",
+        "halft"
+      )],
       evalEnv,
       resolvedAs(
         "leaf.prior",
@@ -1566,9 +1573,9 @@ resolveKGrid <- function(k, binary, monotone) {
 }
 
 ## The sd axis: a numeric vector of absolute spreads, or a list mixing them
-## with invchi() distributions, each translated to the leaf hyperprior and
+## with distributions on it, each translated to the leaf hyperprior and
 ## anchor a leaf prior naming that sd reaches the engine with
-## (resolveLeafPrior), which refuses invchi() under a monotone constraint.
+## (resolveLeafPrior), which refuses those under a monotone constraint.
 resolveSdGrid <- function(sd, monotone) {
   entries <- if (is.list(sd)) {
     sd
@@ -1586,7 +1593,10 @@ resolveSdGrid <- function(sd, monotone) {
     }
     entry <- validateLeafSd(entry)
     if (is.null(entry)) {
-      stop("'sd' must contain positive numbers and invchi() specifications")
+      stop(
+        "'sd' must contain positive numbers and hyperprior specifications; ",
+        "see ?dbartsPriors"
+      )
     }
     translated <- resolveLeafPrior(
       new("dbartsNormalPrior", prior.sd = entry),
@@ -1598,7 +1608,7 @@ resolveSdGrid <- function(sd, monotone) {
       label = if (is.numeric(entry)) {
         as.character(signif(entry, 2L))
       } else {
-        paste0("invchi(", format(entry@df), ", ", format(entry@scale), ")")
+        deparsedPrior(entry, format)
       },
       # most shrunk first: the smallest fixed sd sorts highest
       sort.key = if (is.numeric(entry)) -entry else -Inf
@@ -1621,6 +1631,9 @@ resolveKEntry <- function(entry) {
   }
   if (is.function(entry)) {
     entry <- entry()
+  }
+  if (is(entry, "dbartsHalfTHyperprior")) {
+    entry <- halfTOnK(entry)
   }
   if (!is(entry, "dbartsLeafHyperprior")) {
     refuseQuotedK(entry)
@@ -1651,21 +1664,5 @@ kGridLabel <- function(entry) {
   if (is(entry, "dbartsFixedHyperprior")) {
     return(as.character(signif(entry@k, 2L)))
   }
-  if (!is(entry, "dbartsChiHyperprior")) {
-    # a hyperprior class added without a label here would be reported under
-    # some other constructor's name, which no reader could tell from a real
-    # one; refused by class instead
-    stop(
-      "no k axis label for a hyperprior of class \"",
-      class(entry),
-      "\"; add one to kGridLabel"
-    )
-  }
-  paste0(
-    "chi(",
-    format(entry@degreesOfFreedom),
-    ", ",
-    format(entry@scale),
-    ")"
-  )
+  deparsedPrior(entry, format)
 }
