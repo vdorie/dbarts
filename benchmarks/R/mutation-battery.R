@@ -297,8 +297,8 @@ mutations <- list(
   mk(
     "m11",
     "src/bartcore/model.hpp",
-    "        omega_[i] = omega;\n        working_[i] = kappa(i) / omega - offset;",
-    "        omega_[i] = omega * omega;\n        working_[i] = kappa(i) / omega - offset;",
+    "    omega_[i] = omega;\n    if (!precisions_.empty()) precisions_[i] = omega;",
+    "    omega_[i] = omega * omega;\n    if (!precisions_.empty()) precisions_[i] = omega;",
     "KILL_EXPECTED",
     kEquiv("logistic"),
     "poison 11: logistic response reports omega^2 as its working weight, though the working response itself still divides by the true omega (was model.hpp:2180)"
@@ -1139,12 +1139,12 @@ mutations <- c(
       "m93",
       "src/bartcore/model.hpp",
       paste0(
-        "        if (!estimateR_)\n",
-        "          drawn = polyaGammaRows_.draw(i, b, psi, rowIsMarked(i), rng,"
+        "    if (!isFresh && !std::isnan(omega))\n",
+        "      drawn = polyaGammaRows_.draw(i, shape, psi, rowIsMarked(i), rng,"
       ),
       paste0(
-        "        if (true)\n",
-        "          drawn = polyaGammaRows_.draw(i, b, psi, rowIsMarked(i) && !estimateR_, rng,"
+        "    if (!std::isnan(omega))\n",
+        "      drawn = polyaGammaRows_.draw(i, shape, psi, rowIsMarked(i) && !isFresh, rng,"
       ),
       c(kGeweke("nbinom-r"), kCppSuite("pgrows")),
       "per-row rule: an nbinom refresh that drew the shape steps rows from omega drawn at the old shape"
@@ -1283,14 +1283,10 @@ mutations <- c(
       "m110",
       "src/bartcore/model.hpp",
       paste0(
-        "        if (!isActive(i)) continue;\n",
-        "        double offset = offset_ != nullptr ? offset_[i] : 0.0;\n",
-        "        const double shape = polyaGammaShape(i);"
+        "      if (!isActive(i)) continue;\n",
+        "      const double shape = polyaGammaShape(i);"
       ),
-      paste0(
-        "        double offset = offset_ != nullptr ? offset_[i] : 0.0;\n",
-        "        const double shape = polyaGammaShape(i);"
-      ),
+      "      const double shape = polyaGammaShape(i);",
       c(
         kLarge("probit-k-scale-exact.R", "mask"),
         kCppSuite("gammablock")
