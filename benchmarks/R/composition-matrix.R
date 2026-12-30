@@ -113,7 +113,7 @@ matrixPath <- file.path(
 # Deliberate: update these when the matrix, or the set of checks, changes on
 # purpose. nonDash counts the non-"-" alternatives parsed per table.
 pinNonDash <- c(table1 = 50L, table2 = 24L)
-pinChecks <- c(table1 = 61L, table2 = 27L, prose = 270L)
+pinChecks <- c(table1 = 61L, table2 = 27L, prose = 281L)
 
 pinStop <- function(what, got, pinned) {
   stop(
