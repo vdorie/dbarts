@@ -257,6 +257,21 @@ void testMixtures() {
            piece.least, piece.greatest, worst);
     check(worst <= piece.bound, "gammarows: the mixtures are close");
   }
+
+  // the least center's, from the middle of its table's reach to where a double
+  // is all but out: past the table it is LeftTail's, then that alone
+  const GammaRows rows;
+  const GammaLatent least = {0.0, std::sqrt(bartcore::centralShape(0.0))};
+  double worstLeft = 0.0, worstFar = 0.0;
+  for (double x = -8.0; x > -1e4; x -= std::max(0.05, -0.01 * x)) {
+    const double off = std::fabs(rows.logRatio(least, x / least.slope));
+    worstLeft = std::max(worstLeft, off);
+    if (x < -50.0) worstFar = std::max(worstFar, off);
+  }
+  printf("gammarows: to the left, |log(f / g)| at most %.2g, and %.2g far out\n",
+         worstLeft, worstFar);
+  check(worstLeft < 0.05 && worstFar < 1e-9,
+        "gammarows: g keeps by f to the left of every table");
   printf("ok: the mixtures\n");
 }
 
@@ -274,16 +289,67 @@ struct Row {
   double overallOdds;
 };
 
-/// \brief The kernels, averaged over the latents.
+/// \brief The kernels of \p row, averaged over the latents.
 ///
 /// With J(psi; A) the row's normal kernel times f / g for latents A drawn at
-/// psi, the mean of J(psi'; A) / J(psi; A) is L(psi') / L(psi) for every psi'
+/// \p psi, the mean of J(psi'; A) / J(psi; A) is L(psi') / L(psi) for every psi'
 /// near enough for it to have a variance. A wrong gamma rate, Poisson mean,
-/// label, center, hold or ratio breaks it. The mean of 400,000 draws is held to
-/// 4.5 of its standard errors, at 48 places: one in 3,000 for all by chance.
+/// label, center, hold or ratio breaks it. Returns how far the mean of 400,000
+/// draws is off, in standard errors, the worse of the two at 0.4 \p sd to either
+/// side.
+double kernelsAreOff(
+  const Row& row, double psi, double sd, double excess, ext_rng* rng
+) {
+  const int numDraws = 400000;
+  const RowTotals& totals = row.totals;
+  GammaRows rows;
+  GammaRowTestSettings settings;
+  settings.excess = excess;
+  rows.setTestSettings(settings);
+  const double to[2] = {psi - 0.4 * sd, psi + 0.4 * sd};
+  double sums[2] = {0.0, 0.0}, squares[2] = {0.0, 0.0};
+  bool same = true;
+  for (int i = 0; i < numDraws; ++i) {
+    GammaLatent latent;
+    const GammaRowDraw drawn =
+      rows.draw(totals, row.overallOdds, GammaRows::drawLongestMove(rng), psi,
+                rng, latent);
+    // x comes back from its origin with two roundings of sqrt(a) psi, here
+    // under 1,500, and moves the logs by under 1,000 times that
+    const double again = rows.logRatio(latent, psi);
+    same = same && std::fabs(again - drawn.logRatio) <= 1e-9;
+    const double from = psi - drawn.response;
+    for (int j = 0; j < 2; ++j) {
+      const double at = to[j] - drawn.response;
+      const double ratio =
+        std::exp(0.5 * drawn.weight * (from - at) * (from + at) +
+                 rows.logRatio(latent, to[j]) - drawn.logRatio);
+      sums[j] += ratio;
+      squares[j] += ratio * ratio;
+    }
+  }
+  check(same, "gammarows: a row's ratio from what it keeps");
+  double worst = 0.0;
+  for (int j = 0; j < 2; ++j) {
+    const double mean = sums[j] / numDraws;
+    const double se =
+      std::sqrt((squares[j] / numDraws - mean * mean) / numDraws);
+    const double wanted =
+      std::exp(logLikelihood(totals, to[j]) - logLikelihood(totals, psi));
+    const double z = (mean - wanted) / se;
+    worst = std::max(worst, std::fabs(z));
+    if (std::fabs(z) > 3.5)
+      printf("gammarows: %g of %g from %g, excess %g: mean %.6f, wanted %.6f, "
+             "z %.1f\n",
+             totals.successes, totals.total(), psi, excess, mean, wanted, z);
+  }
+  return worst;
+}
+
+/// Rows of every kind, at 4.5 of the standard errors in 58 places: one in 2,500
+/// for all by chance.
 void testKernels() {
   ext_rng* rng = createRng(62);
-  const int numDraws = 400000;
   const Row cases[] = {
     {RowTotals::ofTrials(2.0, 998.0), 0.002},  // up, few
     {RowTotals::ofTrials(0.0, 500.0), 0.01},   // up, none
@@ -293,7 +359,6 @@ void testKernels() {
     {RowTotals::ofTrials(2.6, 4.9), 0.3},      // not whole
   };
   double worst = 0.0;
-  bool same = true;
   for (const Row& row : cases) {
     const RowTotals& totals = row.totals;
     // near the row's own odds, and so far on either side that one of the two is
@@ -304,54 +369,18 @@ void testKernels() {
       const double share = 1.0 / (1.0 + std::exp(-psi));
       const double sd =
         1.0 / std::sqrt(totals.total() * share * (1.0 - share) + 1.0);
-      for (double excess : {0.0, 0.7}) {
-        GammaRows rows;
-        GammaRowTestSettings settings;
-        settings.excess = excess;
-        rows.setTestSettings(settings);
-        const double to[2] = {psi - 0.4 * sd, psi + 0.4 * sd};
-        double sums[2] = {0.0, 0.0}, squares[2] = {0.0, 0.0};
-        for (int i = 0; i < numDraws; ++i) {
-          GammaLatent latent;
-          const GammaRowDraw drawn =
-            rows.draw(totals, row.overallOdds, GammaRows::drawLongestMove(rng),
-                      psi, rng, latent);
-          // x comes back from its origin with two roundings of sqrt(a) psi,
-          // here under 200, and moves the logs by under 1,000 times that
-          const double again = rows.logRatio(latent, psi);
-          same = same && std::fabs(again - drawn.logRatio) <= 1e-10;
-          const double from = psi - drawn.response;
-          for (int j = 0; j < 2; ++j) {
-            const double at = to[j] - drawn.response;
-            const double ratio = std::exp(
-              0.5 * drawn.weight * (from - at) * (from + at) +
-              rows.logRatio(latent, to[j]) - drawn.logRatio
-            );
-            sums[j] += ratio;
-            squares[j] += ratio * ratio;
-          }
-        }
-        for (int j = 0; j < 2; ++j) {
-          const double mean = sums[j] / numDraws;
-          const double se = std::sqrt(
-            (squares[j] / numDraws - mean * mean) / numDraws
-          );
-          const double wanted =
-            std::exp(logLikelihood(totals, to[j]) - logLikelihood(totals, psi));
-          const double z = (mean - wanted) / se;
-          worst = std::max(worst, std::fabs(z));
-          if (std::fabs(z) > 3.5)
-            printf("gammarows: %g of %g from %g, excess %g: mean %.6f, wanted "
-                   "%.6f, z %.1f\n",
-                   totals.successes, totals.total(), psi, excess, mean, wanted,
-                   z);
-        }
-      }
+      for (double excess : {0.0, 0.7})
+        worst = std::max(worst, kernelsAreOff(row, psi, sd, excess, rng));
     }
   }
+  // no successes, where so few are expected that the table gives way to
+  // LeftTail, past it, and where the expected number is under every double
+  for (double psi : {-26.0, -29.0, -31.0, -80.0, -1100.0})
+    worst = std::max(
+      worst, kernelsAreOff({RowTotals::ofTrials(0.0, 500.0), 0.01}, psi, 1.0,
+                           0.0, rng));
   printf("gammarows: the kernels over the latents, greatest |z| %.2f\n", worst);
   check(worst <= 4.5, "gammarows: the kernels average to the likelihood");
-  check(same, "gammarows: a row's ratio from what it keeps");
   ext_rng_destroy(rng);
 }
 
@@ -476,8 +505,10 @@ void testChains() {
      0.7},
     {"900 of 1e6 at 1e-5", {RowTotals::ofTrials(900.0, 999100.0), 1e-5}, -11.5,
      0.1},
+    // its fit goes where none is expected, to either side of the table's end
+    {"0 of 500 far down", {RowTotals::ofTrials(0.0, 500.0), 0.01}, -29.0, 4.0},
   };
-  // 16 chains of 5 numbers: one is further off than this once in 4,000 runs, by
+  // 18 chains of 5 numbers: one is further off than this once in 3,500 runs, by
   // t on 199 degrees of freedom
   const double bound = 4.8;
   for (const auto& c : cases) {
@@ -487,6 +518,8 @@ void testChains() {
       printf("gammarows: %s, excess %g: greatest |z| %.2f, kept %.4f\n", c.what,
              excess, result.z, result.kept);
       check(result.z <= bound, "gammarows: a row's chain has its posterior");
+      check(excess > 0.0 || result.kept > 0.98,
+            "gammarows: the normals of every fit keep nearly every move");
     }
   }
 

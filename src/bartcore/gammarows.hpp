@@ -21,6 +21,8 @@
 ///    Gamma(a, 1) variable (log_gamma_mixture.hpp). With
 ///    e = log((1 + c) x) + s psi the kernel is exp((l + m - a) s psi) f(e),
 ///    whatever a is, and the normal stands in for f.
+///    Far to the left f falls more slowly than g can, and there g has one part
+///    more, no table's (LeftTail).
 /// 4. Where l + m is so far above a that this would send the row where g does
 ///    not reach, a normal of mean psi that holds it back.
 ///
@@ -50,6 +52,7 @@
 #include <cmath>
 #include <cstddef>
 
+#include <external/nmath.h>
 #include <external/random.h>
 
 #include "log_gamma_mixture.hpp"
@@ -128,8 +131,9 @@ inline double heldPrecision(double tilt, double a, double longestMove) {
 template <std::size_t numParts>
 class LogGammaMixture {
 public:
-  /// \p excess, 0 in every fit, moves a middle part by as many of its sds,
-  /// which makes the table worse and the draws no less exact.
+  /// \p excess, 0 in every fit, moves the whole mixture up by that much of x,
+  /// whose sd under f is about 1, which makes the table worse and the draws no
+  /// less exact.
   LogGammaMixture(
     const LogGammaPiece<numParts>& piece,
     double theta,
@@ -141,7 +145,7 @@ public:
     double parameters[3 * numParts]; // each part's nu, then tau, then w
     for (std::size_t j = 0; j < 3 * numParts; ++j)
       parameters[j] = ((c[3][j] * s + c[2][j]) * s + c[1][j]) * s + c[0][j];
-    parameters[numParts / 2] += excess;
+    x -= excess;
 
     double exponents[numParts];
     for (std::size_t k = 0; k < numParts; ++k) {
@@ -195,6 +199,54 @@ auto withLogGammaMixture(double theta, double x, double excess, Body body) {
   return body(LogGammaMixture(kSmallGammaShapes, theta, x, excess));
 }
 
+/// What g holds at the least center, that of an m of 0, beside its table. To the
+/// left f falls as exp(a + sqrt(a) x), which every normal is under in the end, so
+/// that without this f / g would grow without bound there. That is where a row
+/// goes that is all successes or all failures and whose fit has run off with
+/// them: the fits of a few would refuse every block to come.
+///
+/// Normals of one sd, their means spread as exp(sqrt(a) mean), add up to
+/// exp(sqrt(a) x) to the letter. Those of means up to an edge add up to it times
+/// Phi((kEdge - x) / kSd), and that is this part, which takes over where the
+/// table ends: the two together are within 5 percent of f from there on. A row
+/// it falls to is held by a normal about its fit, of kSd / sqrt(a) in psi.
+class LeftTail {
+public:
+  /// Whether x is where it counts, past 8 sds from the edge being nothing.
+  static bool reaches(double theta, double x) {
+    return x < kEdge + 8.5 * kSd && theta == 1.0 / rootA();
+  }
+
+  explicit LeftTail(double x)
+    : room_((kEdge - x) / kSd),
+      log_(rootA() * (rootA() + x) + ext_pnorm(room_, 0.0, 1.0, 1, 1)) {}
+
+  /// The log of its density and one of the log \p other together.
+  double logWith(double other) const {
+    const double larger = std::max(log_, other);
+    return larger + std::log1p(std::exp(std::min(log_, other) - larger));
+  }
+  /// Its share of a density of the log \p both.
+  double shareOf(double both) const { return std::exp(log_ - both); }
+  /// 1 over a normal's sd in x.
+  static constexpr double tau() { return 1.0 / kSd; }
+  /// Draws one of its normals given x: how many of its sds x is above its mean.
+  double drawDeviate(ext_rng* rng) const {
+    return -rootA() * kSd -
+           ext_rng_simulateUpperTruncatedNormalScale1(rng, 0.0, room_);
+  }
+
+private:
+  // the pair that has the two together closest to f
+  static constexpr double kEdge = -28.3;
+  static constexpr double kSd = 2.0;
+
+  static double rootA() { return std::sqrt(centralShape(0.0)); }
+
+  double room_;
+  double log_;
+};
+
 /// log f of log_gamma_mixture.hpp at \p theta > 0 and \p x; minus infinity
 /// where theta x is past what exp takes. Rounding moves it by about
 /// 1e-16 x / theta, 1e-8 at an a of 1e15.
@@ -244,7 +296,7 @@ public:
   /// \p longestMove the sweep's; neither may follow the fit.
   ///
   /// Finite wherever the expected number of what the row goes by,
-  /// N / (1 + exp(-s psi)), is between 1e-300 and 1e150.
+  /// N / (1 + exp(-s psi)), is no more than 1e150.
   GammaRowDraw draw(
     const RowTotals& totals,
     double overallOdds,
@@ -258,8 +310,8 @@ public:
     // x exp(s psi): a gamma variable of rate 1 times 1 / (1 + exp(-s psi)),
     // written so that no factor leaves the doubles before the product does
     const double root = std::exp(0.5 * sign * psi);
-    const double rate = ext_rng_simulateGamma(rng, totals.total(), 1.0) * root /
-                        (root + 1.0 / root);
+    const double unscaled = ext_rng_simulateGamma(rng, totals.total(), 1.0);
+    const double rate = unscaled * root / (root + 1.0 / root);
     const double m = ext_rng_simulatePoisson(rng, kPoissonShare * rate);
 
     const double a = centralShape(m);
@@ -268,7 +320,10 @@ public:
 
     const double rootA = std::sqrt(a);
     const double theta = 1.0 / rootA;
-    const double x = std::log((1.0 + kPoissonShare) * rate / a) * rootA;
+    // a rate under every double still has a log
+    const double x = (rate > kLeastRate
+      ? std::log((1.0 + kPoissonShare) * rate / a)
+      : std::log((1.0 + kPoissonShare) * unscaled / a) + sign * psi) * rootA;
     latent.slope = sign * rootA;
     latent.origin = x - latent.slope * psi;
 
@@ -276,10 +331,20 @@ public:
       theta, x, settings_.excess, [&](const auto& mixture) -> GammaRowDraw {
         const std::size_t part =
           mixture.partAt(ext_rng_simulateContinuousUniform(rng));
-        const double tau = rootA * mixture.tau(part); // in psi
+        double logG = mixture.log();
+        double tau = mixture.tau(part), deviate = mixture.deviate(part);
+        if (LeftTail::reaches(theta, x)) {
+          const LeftTail tail(x);
+          logG = tail.logWith(logG);
+          if (ext_rng_simulateContinuousUniform(rng) < tail.shareOf(logG)) {
+            tau = LeftTail::tau();
+            deviate = tail.drawDeviate(rng);
+          }
+        }
+        tau *= rootA; // in psi
         // the weight, and the slope in s psi of the kernel's log at psi
         double weight = tau * tau;
-        double slope = tilt - tau * mixture.deviate(part);
+        double slope = tilt - tau * deviate;
         if (held > 0.0) {
           weight += held;
           slope += std::sqrt(held) * ext_rng_simulateStandardNormal(rng);
@@ -287,7 +352,7 @@ public:
         return {
           psi + sign * slope / weight,
           weight,
-          logGammaLogDensity(theta, x) - mixture.log()
+          logGammaLogDensity(theta, x) - logG
         };
       }
     );
@@ -299,11 +364,12 @@ public:
   double logRatio(const GammaLatent& latent, double psi) const {
     const double theta = 1.0 / std::fabs(latent.slope);
     const double x = latent.origin + latent.slope * psi;
-    return logGammaLogDensity(theta, x) -
-           withLogGammaMixture(
-             theta, x, settings_.excess,
-             [](const auto& mixture) { return mixture.log(); }
-           );
+    double logG = withLogGammaMixture(
+      theta, x, settings_.excess,
+      [](const auto& mixture) { return mixture.log(); }
+    );
+    if (LeftTail::reaches(theta, x)) logG = LeftTail(x).logWith(logG);
+    return logGammaLogDensity(theta, x) - logG;
   }
 
   /// Replaces the test-only settings.
@@ -312,6 +378,9 @@ public:
   }
 
 private:
+  /// Above every rate whose log would be wrong for its lack of digits.
+  static constexpr double kLeastRate = 0x1p-1000;
+
   GammaRowTestSettings settings_;
 };
 
