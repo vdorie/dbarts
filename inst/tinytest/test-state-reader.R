@@ -41,7 +41,8 @@ kinds <- list(
     y,
     variance = quote(varianceForest(n.trees = 4L))
   ),
-  twoForests = list(x, y, forests = list(forest(), forest(basis = ~z)))
+  twoForests = list(x, y, forests = list(forest(), forest(basis = ~z))),
+  largeTotals = list(x, counts, family = nbinom(shape = 500))
 )
 # the blocks each kind is here for, one of them a forest's own where it has a
 # name in both lists
@@ -63,7 +64,8 @@ ownBlocks <- list(
   variance = c("variance.vars", "variance.saved.vars"),
   factor = c("tree.masks", "saved.masks"),
   factorVariance = c("variance.masks", "variance.saved.masks"),
-  twoForests = "glue"
+  twoForests = "glue",
+  largeTotals = c("latents", "backward")
 )
 # what a warm start does not read
 restoreOnly <- c(
@@ -75,7 +77,8 @@ restoreOnly <- c(
   "thresholds",
   "shape",
   "leaf.covariate.center",
-  "leaf.covariate.scale"
+  "leaf.covariate.scale",
+  "backward"
 )
 
 make <- function(kind, seed = 72L, run = TRUE) {

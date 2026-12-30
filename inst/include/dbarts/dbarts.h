@@ -423,8 +423,8 @@ typedef struct dbarts_draw_t {
   const double* ordinalThresholds;
   const uint32_t* varcount;
   /// the augmentation values this draw's trees were drawn from, as
-  /// dbarts_sampler_getLatents reports them; NULL where the family augments
-  /// none
+  /// dbarts_sampler_getLatents reports them, and at its cost where a row's
+  /// shape is large; NULL where the family augments none
   const double* latents;
   double sigma;   ///< NaN on a sampler with a variance forest
   double k;
@@ -1655,6 +1655,16 @@ dbarts_status dbarts_sampler_getSigmas(const dbarts_sampler* sampler,
 /// they are precisions. A row whose weight is a frequency reports the sum of
 /// the precisions of the identical observations it stands for, so that its
 /// value carries its weight already.
+///
+/// A logistic, binomial or nbinom row whose Polya-Gamma shape (its weight times
+/// its trials, or times y + r) is 100 or more is fitted without an omega. Its
+/// value is drawn when it is first read after a sweep, from its conditional at
+/// the fit, offset and parameters then in force, and stands until the next
+/// sweep; no later draw of the sampler depends on whether it was read. That
+/// takes up to about 50 ns times the shape, so 50 ms for a row of a million and
+/// a minute for one of a billion. Under R it checks for the user's interrupt as
+/// dbarts_sampler_predict does, with what that asks of the R objects the caller
+/// holds: DBARTS_INTERRUPTED, and out then holds nothing to read.
 ///
 /// out is written, never read; nothing is retained.
 dbarts_status dbarts_sampler_getLatents(const dbarts_sampler* sampler,

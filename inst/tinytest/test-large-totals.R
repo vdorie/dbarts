@@ -73,6 +73,74 @@ expect_true(all(dbarts:::gammaBlockCounts(sampler)[, "refused"] > 0))
 expect_equal(run$test, run$train)
 expect_equal(sampler$predict(x), run$train)
 
+# a sweep gives a row of a large total no latent, and a read draws it one, the
+# same until the next sweep; a run goes on as if nothing had been read
+readable <- list(
+  counts = function() makeSampler(counts, dbartsFamilies$nbinom(shape = 50)),
+  # half the rows' totals are small, and those hold the sweep's latents
+  binomial = function() {
+    makeSampler(cbind(successes, trials - successes), "binomial")
+  }
+)
+kappa <- list(counts = (counts - 50) / 2, binomial = successes - trials / 2)
+total <- list(counts = counts + 50, binomial = trials)
+control@seed <- 7L
+for (name in names(readable)) {
+  sampler <- readable[[name]]()
+  unread <- readable[[name]]()
+  expect_identical(sampler$run(20L, 5L), unread$run(20L, 5L), info = name)
+  latents <- sampler$getLatents()
+  expect_true(all(latents > 0 & latents < total[[name]]), info = name)
+  expect_identical(sampler$getLatents(), latents, info = name)
+  small <- total[[name]] < 100
+  sampler$storeState()
+  held <- vapply(sampler$state, `[[`, numeric(40L), "latents")
+  expect_equal(is.na(held), matrix(!small, 40L, 2L), info = name)
+  expect_identical(latents[small, ], held[small, ], info = name)
+
+  # a new offset leaves the latents, and the residuals are read against both
+  offset <- rep(c(0, 0.5), 20L)
+  sampler$setOffset(offset)
+  unread$setOffset(offset)
+  expect_identical(sampler$getLatents(), latents, info = name)
+  if (name == "binomial") {
+    residuals <- kappa[[name]] / latents - offset -
+      sampler$getFitsWithoutOffset()
+    expect_equal(
+      sampler$getSumsOfSquaredResiduals(),
+      colSums(residuals^2),
+      info = name
+    )
+  }
+  expect_identical(sampler$run(0L, 5L), unread$run(0L, 5L), info = name)
+}
+
+# saved, restored and copied, a sampler goes on as it would have, whichever way
+# its sweeps had been turned
+turned <- NULL
+for (seed in 1:4) {
+  control@seed <- seed
+  sampler <- makeSampler(zeroOne, "logistic")
+  dbarts:::setGammaRowTestSettings(sampler, leastTotal = 1, excess = 0.3)
+  invisible(sampler$run(0L, 50L))
+  sampler$storeState()
+  turned <- c(
+    turned,
+    vapply(sampler$state, function(chain) chain$forests[[1L]]$backward, NA)
+  )
+  restored <- makeSampler(zeroOne, "logistic")
+  restored$setState(sampler$state)
+  copied <- sampler$copy()
+  latents <- sampler$getLatents()
+  run <- sampler$run(0L, 10L)
+  for (other in list(restored, copied)) {
+    dbarts:::setGammaRowTestSettings(other, leastTotal = 1, excess = 0.3)
+    expect_equal(other$getLatents(), latents)
+    expect_equal(other$run(0L, 10L), run)
+  }
+}
+expect_true(any(turned) && !all(turned))
+
 # the settings for tests
 sampler <- makeSampler(zeroOne, "logistic")
 dbarts:::setGammaRowTestSettings(sampler, leastTotal = 1, excess = 0.3)

@@ -107,7 +107,10 @@
     unchanged and otherwise starts them as creation does, an ordinal or negative-binomial sampler
     from the kept cutpoints or shape, and an \code{aft} \code{$setResponse}
     leaves a censored row at its new bound), not values drawn against the change; the next sweep
-    draws them afresh.
+    draws them afresh. A \code{logistic}, \code{binomial} or \code{nbinom} row of shape 100 or more
+    is fitted without a latent, and the first \code{$getLatents()} after the run draws its value
+    given the fit, so the two are a joint draw all the same; at a shape of a million that takes up
+    to about 50 milliseconds a row, and the time grows with the shape.
   }
 
   \subsection{Whose prior is in force}{
