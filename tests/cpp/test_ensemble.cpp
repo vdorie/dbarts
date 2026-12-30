@@ -285,17 +285,23 @@ double scaledKsDistance(std::vector<double> sample, const F& cdf) {
   return worst * std::sqrt(n);
 }
 
-/// The step's four constants read off a chain's raw state: the latents, the
+/// The step's constants read off a chain's raw state: the latents, the
 /// offset, the test's own mask and the leaves gathered in tree order, never
 /// the step's own arithmetic.
 struct RescaleConstants {
   double numActive = 0.0, residualSquares = 0.0, offsetCross = 0.0,
          kTerm = 0.0, degreesOfFreedom = 0.0;
+  /// Whether k's prior is half-t rather than chi.
+  bool halfT = false;
 
   double logDensity(double v) const {
     double e = std::exp(v);
+    double kPart = kTerm / (e * e);
+    if (halfT)
+      kPart = 0.5 * (degreesOfFreedom + 1.0) *
+              std::log1p(2.0 * degreesOfFreedom * kPart);
     return (numActive - degreesOfFreedom) * v - 0.5 * residualSquares * e * e +
-           offsetCross * e - kTerm / (e * e);
+           offsetCross * e - kPart;
   }
 };
 
@@ -319,6 +325,7 @@ RescaleConstants rescaleConstantsOf(ConstantLeafSampler& sampler,
   double k = TestPeer::forestK(chain);
   constants.kTerm = k * k / (2.0 * prior.scale * prior.scale);
   constants.degreesOfFreedom = prior.degreesOfFreedom;
+  constants.halfT = prior.halfT;
   return constants;
 }
 
@@ -744,35 +751,41 @@ void runForestRescaleTests() {
   check(frozen.occupied.size() > rescaleNumTrees && frozen.numEmpty > 0,
         "the frozen trees carry splits and an empty leaf");
   frozen.moveTo(1.0);
-  RescaleConstants constants = rescaleConstantsOf(*sampler, data.mask);
+  const RescaleConstants constants = rescaleConstantsOf(*sampler, data.mask);
   char what[200];
 
   // 1. The conditional, in invariance form. v0 is the orbit coordinate
   // measured from the frozen state, so its target is the frozen state's own
   // conditional; one step from e^v0 then lands at v1, read off the latents and
   // the leaves, which must agree with each other, with alpha and with k.
-  GridTarget target([&](double v) { return constants.logDensity(v); }, -6.0,
-                    6.0, 200001);
-  std::vector<double> landed(rescaleDraws);
   double worstDisagreement = 0.0;
-  for (size_t r = 0; r < rescaleDraws; ++r) {
-    double start = target.draw(ext_rng_simulateContinuousUniform(rng));
-    frozen.moveTo(std::exp(start));
-    double alpha = 0.0;
-    TestPeer::drawForestRescale(chain, &alpha);
-    double fromLatents = frozen.logFactorOfLatents();
-    double fromAlpha = start + std::log(alpha);
-    worstDisagreement = std::max(
-      {worstDisagreement, std::fabs(frozen.logFactorOfLeaves() - fromLatents),
-       std::fabs(frozen.logFactorOfK() - fromLatents),
-       std::fabs(fromAlpha - fromLatents)});
-    landed[r] = fromLatents;
-  }
-  double ks = scaledKsDistance(landed, [&](double v) { return target.at(v); });
-  std::snprintf(what, sizeof what,
-                "rescaling: one step from the target stays at the target "
-                "(sqrt(N) D %.3g against %.3g)", ks, rescaleKsBound);
-  check(ks < rescaleKsBound, what);
+  auto checkConditional = [&](const char* prior, size_t numDraws) {
+    frozen.moveTo(1.0);
+    const RescaleConstants own = rescaleConstantsOf(*sampler, data.mask);
+    GridTarget target([&](double v) { return own.logDensity(v); }, -6.0, 6.0,
+                      200001);
+    std::vector<double> landed(numDraws);
+    for (double& v : landed) {
+      double start = target.draw(ext_rng_simulateContinuousUniform(rng));
+      frozen.moveTo(std::exp(start));
+      double alpha = 0.0;
+      TestPeer::drawForestRescale(chain, &alpha);
+      v = frozen.logFactorOfLatents();
+      double fromAlpha = start + std::log(alpha);
+      worstDisagreement = std::max(
+        {worstDisagreement, std::fabs(frozen.logFactorOfLeaves() - v),
+         std::fabs(frozen.logFactorOfK() - v), std::fabs(fromAlpha - v)});
+    }
+    double ks =
+      scaledKsDistance(landed, [&](double v) { return target.at(v); });
+    std::snprintf(what, sizeof what,
+                  "rescaling under a %s prior: one step from the target stays "
+                  "at the target (sqrt(N) D %.3g against %.3g)", prior, ks,
+                  rescaleKsBound);
+    check(ks < rescaleKsBound, what);
+    return ks;
+  };
+  const double ks = checkConditional("chi", rescaleDraws);
   std::snprintf(what, sizeof what,
                 "rescaling: latents, leaves, k and alpha move by one factor "
                 "(worst %.3g)", worstDisagreement);
@@ -886,6 +899,17 @@ void runForestRescaleTests() {
                 "(sqrt(N) D %.3g) and where the limit binds (%.3g)",
                 ksShipped, ksBinding);
   check(ksShipped < rescaleKsBound && ksBinding < rescaleKsBound, what);
+
+  // 6. A half-t prior, its scale under k so that its term bends the
+  // conditional, which is proper at any n.
+  TestPeer::kHyperprior(chain) = {3.0, 0.5 * frozen.k, true};
+  checkConditional("half-t", rescaleDraws / 4);
+  check(worstDisagreement < 1.0e-10,
+        "rescaling under a half-t prior moves by one factor");
+  frozen.moveTo(1.0);
+  TestPeer::kHyperprior(chain).degreesOfFreedom = constants.numActive;
+  check(TestPeer::drawForestRescale(chain, &alpha),
+        "rescaling is taken under a half-t prior with n <= nu");
 
   sampler.reset();
   ext_rng_destroy(rng);

@@ -505,6 +505,10 @@ void SamplerBuild::refuseBadPriors() const {
             "then");
   require(spec_.namedSd == 0.0 || isPositiveFinite(spec_.namedSd),
           "namedSd must be finite and positive, or 0 for none");
+  require(spec_.kIsDrawn >= 0 && spec_.kIsDrawn <= 2,
+          "kIsDrawn must be 0, 1 or 2");
+  require(spec_.kIsDrawn != 2 || std::isfinite(spec_.kPriorScale),
+          "a half-t prior, a kIsDrawn of 2, needs a finite kPriorScale");
   require(spec_.kIsDrawn == 0 ||
             (isPositiveFinite(spec_.kPriorDf) && spec_.kPriorScale > 0.0),
           "a drawn k needs a finite positive kPriorDf and a positive "
@@ -588,8 +592,8 @@ void SamplerBuild::fillOptions() {
   options_.nodeScale = spec_.nodeScale;
   options_.namedSd = stated(spec_.namedSd);
   options_.updateK = spec_.kIsDrawn != 0;
-  options_.kHyperprior.degreesOfFreedom = spec_.kPriorDf;
-  options_.kHyperprior.scale = spec_.kPriorScale;
+  options_.kHyperprior = {spec_.kPriorDf, spec_.kPriorScale,
+                          spec_.kIsDrawn == 2};
   options_.splitProbabilities = spec_.splitProbabilities;
   options_.useDart = spec_.useDart != 0;
   options_.dart.betaA = spec_.dartA;

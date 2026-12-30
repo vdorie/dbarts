@@ -782,13 +782,20 @@ typedef struct dbarts_sampler_spec_t {
                       ///< less its offset, scaled to run from -0.5 to 0.5;
                       ///< elsewhere on the latent one
   /// The prior's sd in the response's units in place of nodeScale over k, 0 for
-  /// none. With kIsDrawn the sd is drawn instead, under the prior of namedSd
-  /// over a chi variable of kPriorDf degrees of freedom, R's normal(sd =
-  /// invchi(kPriorDf, namedSd)); k and kPriorScale then say nothing.
+  /// none. With kIsDrawn the sd is drawn instead, starting at namedSd: at 1
+  /// under the prior of namedSd over a chi variable of kPriorDf degrees of
+  /// freedom, R's normal(sd = invchi(kPriorDf, namedSd)), and at 2 under a
+  /// half-t prior, R's normal(sd = halft(kPriorDf, namedSd)); k and
+  /// kPriorScale then say nothing.
   double namedSd;
-  int kIsDrawn;       ///< draw k under a chi prior, starting at k
+  /// 0 holds k. 1 and 2 draw it, starting at k: 1 under a chi prior, 2 under
+  /// the one that makes the prior's sd half-t, for which (k / kPriorScale)^2 is
+  /// F(kPriorDf, 1): at a kPriorDf of 1, R's normal(k =
+  /// halfcauchy(kPriorScale)).
+  int kIsDrawn;
   double kPriorDf;    ///< read with kIsDrawn; finite and positive
-  double kPriorScale; ///< read with kIsDrawn; positive, and may be infinite
+  double kPriorScale; ///< read with kIsDrawn; positive, and at a kIsDrawn of 1
+                      ///< may be infinite
 
   /* the tree prior */
   size_t numTrees;    ///< at least 1

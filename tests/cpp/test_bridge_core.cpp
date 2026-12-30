@@ -674,13 +674,14 @@ std::vector<double> drawsOf(SamplerBase& sampler, std::size_t numTestRows) {
 
 // Each field reaches the engine option it names. The bindings name every
 // member, so a field appended to the struct fails this build until it is here.
-void testSpecCoverage(const Samplers& samplers) {
+void testSpecCoverage(const Samplers& samplers, int kDraw) {
   Described given(samplers);
   const double splits[p] = { 0.3, 0.7 };
   const std::uint32_t cuts[p] = { 21u, 22u };
   given.spec.maxNumCuts = cuts;
   given.spec.numCuts = 37;
-  given.spec.useQuantiles = given.spec.sigmaIsFixed = given.spec.kIsDrawn = 1;
+  given.spec.useQuantiles = given.spec.sigmaIsFixed = 1;
+  given.spec.kIsDrawn = kDraw;
   given.spec.k = 1.7;
   given.spec.nodeScale = 0.9;
   given.spec.namedSd = 0.4;
@@ -731,7 +732,8 @@ void testSpecCoverage(const Samplers& samplers) {
           options.nodeScale == nodeScale && options.namedSd == namedSd &&
           options.updateK == (kIsDrawn != 0) &&
           options.kHyperprior.degreesOfFreedom == kPriorDf &&
-          options.kHyperprior.scale == kPriorScale,
+          options.kHyperprior.scale == kPriorScale &&
+          options.kHyperprior.halfT == (kIsDrawn == 2),
         "spec coverage: sigma held, and the leaf prior");
   check(options.numTrees == numTrees && options.base == base &&
           options.power == power &&
@@ -1498,6 +1500,14 @@ void testCreationRefusals(const Samplers& samplers) {
     d.spec.kIsDrawn = 1;
     d.spec.kPriorDf = 0.0;
   });
+  for (int neither : { -1, 3 })
+    number("kIsDrawn must be 0, 1 or 2", &Spec::kIsDrawn, neither);
+  invalid("e: a half-t prior, a kIsDrawn of 2, needs a finite kPriorScale",
+          [](Described& d) {
+    d.spec.kIsDrawn = 2;
+    d.spec.kPriorDf = 1.0;
+    d.spec.kPriorScale = inf;
+  });
   number("numTrees must be at least 1", &Spec::numTrees, std::size_t(0));
   number("base must be in (0, 1)", &Spec::base, 1.0);
   number("power must be positive", &Spec::power, 0.0);
@@ -1711,7 +1721,7 @@ void runBridgeCoreTests() {
   printf("ok: shared refusals carry their status and whole text\n");
   printf("ok: a described predictor set reads as its blocks say\n");
   testSizedRead();
-  testSpecCoverage(samplers);
+  for (int kDraw : { 1, 2 }) testSpecCoverage(samplers, kDraw);
   testExtensionCoverage(samplers);
   testForestRecords(samplers);
   testMultinomialRecord(samplers);

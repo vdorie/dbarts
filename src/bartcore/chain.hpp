@@ -439,8 +439,8 @@ struct ModelParameters {
 
 /// The fitting function's leaf prior on a chain of several forests, the one
 /// the forests with no basis that state no sd share: k held at .k or drawn
-/// under the chi prior, and a named sd, finite, stated as k against the
-/// single-forest chain's prior scale, over .k or the chi prior's scale.
+/// under its prior, and a named sd, finite, stated as k against the
+/// single-forest chain's prior scale, over .k or the k prior's scale.
 struct FittingLeafPrior {
   double k = 2.0;
   bool updateK = false;
@@ -470,7 +470,7 @@ struct ForestCalibration {
   /// THIS forest's own k prior, not the sampler-wide option: a combiner pins
   /// its forests' k and the two disagree on BCF and multinomial.
   bool kHasHyperprior = false;
-  /// The scale of the chi prior a drawn k runs under, infinite where it is
+  /// The scale of the prior a drawn k runs under, infinite where it is
   /// improper; NaN where k is fixed.
   double kPriorScale = std::numeric_limits<double>::quiet_NaN();
   /// The sd the forest states, response units; NaN where it states none.
@@ -1730,13 +1730,14 @@ public:
     return true;
   }
   /// The size the options' leaf prior gives one forest, as a multiple of the
-  /// map's anchor: a named sd, or its node scale over its k, at the chi prior's
+  /// map's anchor: a named sd, or its node scale over its k, at the k prior's
   /// median where k is drawn, the size being monotone in k. A named sd under a
-  /// drawn k is the scale of an inverse chi prior, sd = namedSd / chi, so its
-  /// median is the scale over the chi's median, the chi prior's scale not
-  /// entering. At the defaults under a drawn sigma that is the one forest of a
-  /// single-forest chain's (singleForestDefaultSize). Read at creation, and at
-  /// a restatement only as the number a statement equal to it resolves to.
+  /// drawn k is the scale of the sd's own prior, sd = namedSd / u with u the k
+  /// prior's variable at unit scale, so its median is the named sd over u's,
+  /// the k prior's scale not entering. At the defaults under a drawn sigma that
+  /// is the one forest of a single-forest chain's (singleForestDefaultSize).
+  /// Read at creation, and at a restatement only as the number a statement
+  /// equal to it resolves to.
   double leafPriorSize() const {
     FittingLeafPrior prior;
     prior.k = options_.k;
@@ -2827,12 +2828,10 @@ public:
   void clearKDivergence() { kDiverged_ = false; }
 
   /// Each forest's k prior as a sweep reads it, appended to \p out in forest
-  /// order: whether k is drawn, and the df and scale it is drawn under.
+  /// order: whether k is drawn, and the prior it is drawn under.
   void appendKPriors(std::vector<KPriorInForce>& out) const {
     for (const Forest<L, ResidT>& forest : forests_)
-      out.push_back(KPriorInForce{forest.updateK,
-                                  forest.kHyperprior.degreesOfFreedom,
-                                  forest.kHyperprior.scale});
+      out.push_back(KPriorInForce{forest.updateK, forest.kHyperprior});
   }
 
   /// totalFits of every forest re-summed from its trees' cached fits, in
@@ -3830,8 +3829,8 @@ public:
   /// it, so that with the forest and leaf prior draws after it the chain is
   /// one independent draw of the prior the sampler runs:
   ///
-  /// - each forest's k where it carries a chi hyperprior, from that prior
-  ///   (KHyperprior::draw with no leaves);
+  /// - each forest's k where it carries a hyperprior, from that prior
+  ///   (KHyperprior::drawFromPrior);
   /// - a Student-t df where it is drawn, from ResidualDfPrior's grid weights;
   ///   a negative-binomial shape where it is drawn, from NBShapePrior's; an
   ///   ordinal family's cutpoints, gamma_1 = 0 and each gap log-normal
@@ -3915,7 +3914,7 @@ public:
   void drawScalarHyperparametersFromPrior() {
     for (Forest<L, ResidT>& forest : forests_)
       if (forest.updateK)
-        forest.k = forest.kHyperprior.draw(rng_, 0.0, 0.0, forest.leaf.scale);
+        forest.k = forest.kHyperprior.drawFromPrior(rng_);
 
     if (response_->drawsResidualDf()) {
       std::array<double, ResidualDfPrior::gridSize> weights =
@@ -7186,7 +7185,7 @@ private:
 
   /// Gives a sharer the group's leaf prior, the single-forest chain's from the
   /// options in place of the map's k of 1: its k, whether k is drawn and its
-  /// chi prior, and a named sd, stated as the single-forest constructor states
+  /// prior, and a named sd, stated as the single-forest constructor states
   /// one, a drawn k starting at the statement. The leaf scale is set already
   /// (mapLeafScale).
   void installSharedLeafPrior(Forest<L, ResidT>& forest) {
@@ -8787,15 +8786,16 @@ private:
   /// 2000). With n active rows, R = sum (z_i - f_i)^2 and
   /// Q = sum o_i (z_i - f_i) over them, nu and s the k prior's degrees of
   /// freedom and scale, and C = k^2 / (2 s^2) (zero under an infinite scale),
-  /// the log density of v = log alpha is
+  /// the log density of v = log alpha is, under a chi prior,
   ///
   ///   (n - nu) v - (R / 2) e^(2v) + Q e^v - C e^(-2v),
   ///
-  /// the Jacobian alpha^(n + M - 1) against the leaf prior's alpha^-M and the
-  /// k prior's alpha^-(nu - 1). v is moved by one slice step from 0. The
-  /// truncation of z is invariant for alpha > 0; an empty leaf sits at zero
-  /// and stays there; an inactive row is not in the model, so its latent is
-  /// neither counted nor scaled.
+  /// and under a half-t one with KHyperprior::halfTTermOfRescale in place of
+  /// the last term: the Jacobian alpha^(n + M - 1) against the leaf prior's
+  /// alpha^-M and the k prior's alpha^-(nu - 1). v is moved by one slice step
+  /// from 0. The truncation of z is invariant for alpha > 0; an empty leaf
+  /// sits at zero and stays there; an inactive row is not in the model, so its
+  /// latent is neither counted nor scaled.
   ///
   /// On a combining chain the step scales the sharers alone (orbitForests):
   /// f is their summed fit, M their pooled leaf count, k the group's, and o
@@ -8805,10 +8805,11 @@ private:
   /// invariant whatever each sharer's scale, so it is the one above.
   ///
   /// Declines, consuming no generator draw, where forestRescaleApplies does
-  /// not hold, where R is not positive, and where C is zero and n <= nu, the
-  /// conditional then being improper. Every decline reads only quantities the
-  /// group leaves invariant, so mixing the step with the identity keeps the
-  /// posterior. The leaves, k and totalFits move by scaleOrbitForests.
+  /// not hold, where R is not positive, and, under a chi prior, where C is
+  /// zero and n <= nu, the conditional then being improper. Every decline reads
+  /// only quantities the group leaves invariant, so mixing the step with the
+  /// identity keeps the posterior. The leaves, k and totalFits move by
+  /// scaleOrbitForests.
   /// alphaOut, when non-null, receives the factor applied, 1 on a decline.
   bool drawForestRescale(double* alphaOut = nullptr) {
     if (alphaOut != nullptr) *alphaOut = 1.0;
@@ -8848,18 +8849,19 @@ private:
       if (!(residualSquares > 0.0 && residualSquares <= DBL_MAX)) return false;
       const Forest<L, ResidT>& kForest = forests_[orbitForests().front()];
       const double k = kForest.k;
-      const double priorScale = kForest.kHyperprior.scale;
-      const double power = numActive - kForest.kHyperprior.degreesOfFreedom;
-      const double kTerm = std::fabs(priorScale) <= DBL_MAX
-                             ? k * k / (2.0 * priorScale * priorScale)
+      const KHyperprior& prior = kForest.kHyperprior;
+      const double power = numActive - prior.degreesOfFreedom;
+      const double kTerm = !prior.halfT && std::fabs(prior.scale) <= DBL_MAX
+                             ? k * k / (2.0 * prior.scale * prior.scale)
                              : 0.0;
-      if (kTerm == 0.0 && !(power > 0.0)) return false;
+      if (!prior.halfT && kTerm == 0.0 && !(power > 0.0)) return false;
 
-      auto logDensity = [=](double v) {
+      auto logDensity = [=, &prior](double v) {
         double e = std::exp(v);
         double value = power * v - 0.5 * residualSquares * e * e;
         if (offsetCross != 0.0) value += offsetCross * e;
         if (kTerm != 0.0) value -= kTerm / (e * e);
+        if (prior.halfT) value -= prior.halfTTermOfRescale(k, v);
         return value;
       };
       double alpha = std::exp(sliceFromZero(rng_, logDensity, rescaleSliceWidth,
@@ -8916,8 +8918,9 @@ private:
   /// likelihood, and nu and s the k prior's degrees of freedom and scale, the
   /// log density of v = log r is
   ///
-  ///   -nu v - (k e^-v / s)^2 / 2 + sum_i l_i(e^v f_i + u_i + o_i),
+  ///   -nu v - (k e^-v / s)^2 / 2 + sum_i l_i(e^v f_i + u_i + o_i)
   ///
+  /// under a chi prior, a half-t one having its own second term,
   /// the Jacobian r^(M - 1) of the M scaled leaves and k against the leaf
   /// prior's r^-M and the k prior's r^-(nu - 1). The density reads no leaf
   /// scale, the group leaving every standardized leaf invariant whatever its

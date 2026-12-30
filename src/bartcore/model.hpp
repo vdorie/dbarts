@@ -4794,29 +4794,54 @@ private:
   std::vector<std::size_t> lackersEnd_, lackers_;
 };
 
-/// Chi hyperprior on the end-node precision parameter k. Since k ~ chi(nu)
-/// gives k^2 ~ Gamma(nu/2, 1/2), the posterior of k^2 is gamma with shape
-/// 0.5 (M + nu); a finite prior scale adds 0.5 / scale^2 to the rate. The
-/// draw is exact and uncapped: under an infinite scale the posterior is
-/// improper, and with little signal k can reach infinity, where the leaf
-/// models pin every leaf at zero and k's conditional has no finite draw
-/// (update). An infinite df puts all of the prior's mass, and so the
+/// Hyperprior on the end-node precision parameter k, chi or half-t.
+///
+/// Chi: since k ~ chi(nu) gives k^2 ~ Gamma(nu/2, 1/2), the posterior of k^2
+/// is gamma with shape 0.5 (M + nu); a finite prior scale adds 0.5 / scale^2
+/// to the rate. The draw is exact and uncapped: under an infinite scale the
+/// posterior is improper, and with little signal k can reach infinity, where
+/// the leaf models pin every leaf at zero and k's conditional has no finite
+/// draw (update). An infinite df puts all of the prior's mass, and so the
 /// posterior's, at an infinite k.
+///
+/// Half-t: the prior is on 1 / k, half-t with nu degrees of freedom and scale
+/// 1 / scale, so that the leaves' sd, a constant over k, is half-t too. Then
+/// (k / scale)^2 ~ F(nu, 1), and at nu = 1 k itself is half-Cauchy. It is the
+/// chi prior with its own scale S drawn, S = scale / (sqrt(nu) |Z|) for a
+/// standard normal Z (Huang and Wand 2013, their eq. 1 written for k), and
+/// given k
+///
+///   S = sqrt(k^2 + scale^2 / nu) / sqrt(2 G), G ~ Gamma((nu + 1) / 2, 1).
+///
+/// S given k reads nothing else, so update draws it afresh, draws k as under
+/// the chi prior of scale S, and keeps no S. The df and scale are finite.
 struct KHyperprior {
   double degreesOfFreedom = 1.5;
-  double scale = HUGE_VAL;  // infinite = flat in the rate term
+  double scale = HUGE_VAL;  // infinite, chi alone = flat in the rate term
+  bool halfT = false;
 
-  /// The median of the chi variable the prior scales.
+  bool operator==(const KHyperprior& other) const = default;
+
+  /// The prior's median k at a scale of 1.
   double medianAtUnitScale() const {
-    return std::sqrt(ext_quantileOfChiSquared(0.5, degreesOfFreedom));
+    return halfT ? 1.0 / ext_quantileOfStudentT(0.75, degreesOfFreedom)
+                 : std::sqrt(ext_quantileOfChiSquared(0.5, degreesOfFreedom));
   }
 
   /// The prior's median k: infinite under the flat prior.
   double median() const { return scale * medianAtUnitScale(); }
 
-  /// A draw of k from k^2 ~ Gamma(shape, rate) with shape 0.5 (M + nu) and
-  /// rate A + B, A = 0.5 SS / leafScale^2 and B = 0.5 / scale^2 (0 under an
-  /// infinite scale), for \p sumSquaredParams SS over \p totalNumLeaves M.
+  /// A draw of k from the prior.
+  double drawFromPrior(ext_rng* rng) const {
+    return (halfT ? drawMixingChi(rng, 0.5, scale / std::sqrt(degreesOfFreedom))
+                  : *this)
+      .draw(rng, 0.0, 0.0, 1.0);
+  }
+
+  /// Under a chi prior, a draw of k from its full conditional:
+  /// k^2 ~ Gamma(shape, rate) with shape 0.5 (M + nu) and rate A + B,
+  /// A = 0.5 SS / leafScale^2 and B = 0.5 / scale^2 (0 under an infinite
+  /// scale), for \p sumSquaredParams SS over \p totalNumLeaves M.
   /// Evaluated directly, k = sqrt(X / rate) with X the gamma draw at unit
   /// rate, under an infinite scale and wherever the gamma scale 1 / rate is
   /// at most 2^512: k^2 then stays below DBL_MAX for any shape below 2^511.
@@ -4825,6 +4850,7 @@ struct KHyperprior {
   /// would leave the leaves no prior and never be drawn away from.
   double draw(ext_rng* rng, double sumSquaredParams, double totalNumLeaves,
               double leafScale) const {
+    assert(!halfT);
     double shape = 0.5 * (totalNumLeaves + degreesOfFreedom);
     // classic form: numTrees * s_sq / nodeScale^2 == s_sq / leafScale^2
     double rate = 0.5 * sumSquaredParams / (leafScale * leafScale);
@@ -4851,35 +4877,59 @@ struct KHyperprior {
     return sumSquaredParams == 0.0 && !(std::fabs(scale) <= DBL_MAX);
   }
 
-  /// The k a sweep leaves, from the current \p k and the leaves' statistics:
-  /// a draw from k's full conditional (draw) wherever that is proper,
-  /// whatever \p k is, and \p k unchanged where it has no finite draw
-  /// (hasNoFiniteDraw), consuming no variate, so a chain at k = Inf there
+  /// The k a sweep leaves, from the current \p k and the leaves' statistics.
+  /// Under a chi prior, a draw from k's full conditional (draw) wherever that
+  /// is proper, whatever \p k is, and \p k unchanged where it has no finite
+  /// draw (hasNoFiniteDraw), consuming no variate, so a chain at k = Inf there
   /// stays at infinity. A finite scale makes the conditional proper at any
   /// sum of squares, zero included, so a k at infinity moves off on the next
   /// sweep (to +Inf again only where the draw itself passes DBL_MAX, as it can
-  /// under a scale within a small factor of it). \p sumSquaredParams is a
-  /// number: the sweep's check stops a chain whose statistic is not finite
-  /// before k is drawn.
+  /// under a scale within a small factor of it). Under a half-t prior, a draw
+  /// of S given \p k and then of k given S and the leaves, which leaves k's
+  /// full conditional where it was; at k = Inf, where S given k is infinite
+  /// too, S takes its value at k = 0, so a k there moves off as well.
+  /// \p sumSquaredParams is a number: the sweep's check stops a chain whose
+  /// statistic is not finite before k is drawn.
   double update(ext_rng* rng, double k, double sumSquaredParams,
                 double totalNumLeaves, double leafScale) const {
     assert(!std::isnan(sumSquaredParams));
     if (hasNoFiniteDraw(sumSquaredParams)) return k;
-    return draw(rng, sumSquaredParams, totalNumLeaves, leafScale);
+    if (!halfT) return draw(rng, sumSquaredParams, totalNumLeaves, leafScale);
+    const double reach = std::hypot(k <= DBL_MAX ? k : 0.0,
+                                    scale / std::sqrt(degreesOfFreedom));
+    return drawMixingChi(rng, 0.5 * (degreesOfFreedom + 1.0), reach)
+      .draw(rng, sumSquaredParams, totalNumLeaves, leafScale);
   }
 
   /// The log density of v = log r where a move takes \p k to k e^-v and M
   /// leaves to e^v times theirs, without the likelihood's part and up to a
-  /// constant: -nu v - (k e^-v / s)^2 / 2, the leaf prior's and the k prior's
+  /// constant: -nu v - (k e^-v / s)^2 / 2 under a chi prior and -nu v less
+  /// halfTTermOfRescale under a half-t one, the leaf prior's and the k prior's
   /// densities times the Jacobian r^(M - 1). k / s is divided by e^v before it
   /// is squared, so that a small k, whose own square is 0, still ends the
   /// density where k e^-v comes to s; without that the conditional is improper.
   double logDensityOfRescale(double k, double v) const {
+    if (halfT) return -degreesOfFreedom * v - halfTTermOfRescale(k, v);
     const double standardizedK = k / scale / std::exp(v);
     return -degreesOfFreedom * v - 0.5 * standardizedK * standardizedK;
   }
 
+  /// What a half-t prior subtracts from logDensityOfRescale where a chi prior
+  /// subtracts (k e^-v / s)^2 / 2: (nu + 1) log(1 + nu (k e^-v / s)^2) / 2.
+  double halfTTermOfRescale(double k, double v) const {
+    const double standardizedK =
+      std::sqrt(degreesOfFreedom) * (k / scale / std::exp(v));
+    return (degreesOfFreedom + 1.0) * std::log(std::hypot(1.0, standardizedK));
+  }
+
 private:
+  /// The chi prior a half-t one mixes over, at the scale
+  /// S = \p reach / sqrt(2 G) for a fresh G ~ Gamma(\p shape, 1).
+  KHyperprior drawMixingChi(ext_rng* rng, double shape, double reach) const {
+    const double g = ext_rng_simulateGamma(rng, shape, 1.0);
+    return KHyperprior{degreesOfFreedom, reach / std::sqrt(2.0 * g), false};
+  }
+
   /// The draw where the scale is finite and the gamma scale 1 / (A + B) exceeds
   /// 2^512, so that evaluated directly 1 / (A + B), k^2 or, past a scale of
   /// about 1.3e154, scale^2 can overflow and leave k at +Inf, and where A
@@ -4918,18 +4968,15 @@ private:
   }
 };
 
-/// A forest's k prior as a sweep reads it: whether k is drawn and the chi
-/// prior's df and scale. Two are equal where both hold k fixed or both draw it
-/// under the same df and scale.
+/// A forest's k prior as a sweep reads it: whether k is drawn and the prior it
+/// is drawn under. Two are equal where both hold k fixed or both draw it under
+/// the same prior.
 struct KPriorInForce {
   bool drawn = false;
-  double degreesOfFreedom = 0.0;
-  double scale = 0.0;
+  KHyperprior prior;
 
   bool operator==(const KPriorInForce& other) const {
-    return drawn == other.drawn &&
-           (!drawn || (degreesOfFreedom == other.degreesOfFreedom &&
-                       scale == other.scale));
+    return drawn == other.drawn && (!drawn || prior == other.prior);
   }
 };
 
