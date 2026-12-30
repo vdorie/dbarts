@@ -154,6 +154,27 @@ the step for one class, alpha's draw and the argument for the sweep, and proved 
 with one column can be left out. The first proved the classes and found the order of (6) to (8), which the author
 derived again.
 
+## The check before 1.0-0
+
+`dart()` was compared with the BART package's sparse prior and with `bart()` alone, 75 trees and four chains each, on
+32 real data sets and seven published simulated problems (dec-B1129). It looked for harm, and cannot say which rule is
+better, since the packages differ in much else.
+
+- On the real sets `dart()`'s error was 0.6 percent lower than the BART package's for numeric outcomes (1.5 lower to
+  0.3 higher) and 4 percent lower for yes/no outcomes (7.8 to 0.1 lower). Most of the second goes once dbarts fills
+  gaps, or fixes k at 2, as the BART package does.
+- On the simulated problems it did better than the BART package on four, no differently on two, and 1 percent worse
+  where all 100 columns matter. On a problem with 58 real columns its 95 percent intervals held the truth for 91
+  percent of new rows, the BART package's for 92.
+- In runs 16 times as long on Friedman's problem with ten columns, its coverage rose from 97.6 to 98.6 percent, and
+  the BART package's did not clearly change. The rule is not the cause: in one small sampler with either rule, on 100
+  data sets, coverage rose by 0.45 points under this rule and 0.56 under the BART package's.
+- Data of yes/no columns alone, where the rules differ most, were hardly in it. In a trial of that sampler, 20 data
+  sets of each kind, this rule had 12 and 20 percent less error where some columns do not matter, and 5 percent more
+  where all do.
+
+The rule stays (dec-B1142).
+
 ## The checks
 
 - [`benchmarks/R/dart-exact.R`](../../benchmarks/R/dart-exact.R) lists every tree on designs small enough and holds the
