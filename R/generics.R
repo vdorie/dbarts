@@ -628,16 +628,6 @@ reshapeScalarChannel <- function(x, n.chains, combine) {
   }
 }
 
-## convertSamplesFromDbartsToBart, keeping a one-chain fit's chain margin
-## under combineChains = FALSE (dec-A79), for predict's own per-call reshape
-## of fresh engine output. convertSamplesFromDbartsToBart itself is
-## untouched: R/bart.R's packaging calls pass the fit's own combineChains,
-## and a fit's stored fields never gain this margin on their own.
-convertSamplesForCaller <- function(samples, n.chains, combineChains) {
-  x <- convertSamplesFromDbartsToBart(samples, n.chains, combineChains)
-  if (combineChains || n.chains > 1L) x else addChainDimension(x)
-}
-
 # The per-call worker count for a saved-tree replay. The engine partitions by
 # (chain, draw) and reduces nothing across workers, so this moves no value; it
 # is refused rather than floored because a zero, a negative, an NA or a
@@ -1815,17 +1805,19 @@ predict.bart <- function(
 
   n.chains <- object$fit$control@n.chains
   rowNames <- rows$keptNames
-  result <- predictCodedTest(object$fit, rows$x, offset, n.threads)
-  # a heteroscedastic fit returns list(mean, variance); s(x) rides back as an
+  result <- predictCodedTest(
+    object$fit,
+    rows$x,
+    offset,
+    n.threads,
+    combineChains = combineChains,
+    link = if (type != "bart" && fitIsBinary(object)) fitEngineFamily(object)
+  )
+  # a heteroscedastic fit returns list(mean, s); s(x) rides back as an
   # attribute on the returned yhat so plain predict callers are unaffected
   s <- NULL
   if (is.list(result)) {
-    s <- sqrt(convertSamplesForCaller(
-      result$variance,
-      n.chains,
-      combineChains
-    ))
-    s <- nameObservationMargin(s, rowNames)
+    s <- nameObservationMargin(result$s, rowNames)
     result <- result$mean
   }
   if (type == "sigma") {
@@ -1838,40 +1830,32 @@ predict.bart <- function(
     }
     return(padPredictedRows(s, rows))
   }
-  # result is n.obs x n.samples x n.chains
-  result <- convertSamplesForCaller(result, n.chains, combineChains)
   result <- nameObservationMargin(result, rowNames)
 
-  if (type != "bart") {
-    if (fitIsBinary(object)) {
-      result <- probabilityFromLatents(result, object)
-    }
-
-    if (type == "ppd") {
-      # ppd sampling pairs one draw of noise with one draw of ev, one per
-      # posterior sample; without the tree store, object$fit$predict above
-      # replayed only the current trees (one evaluation, not one per draw),
-      # the same shape refuseWithoutTrees's callers see, so refuse the same
-      # way rather than let the length mismatch reach rnorm/rep_len below.
-      if (!object$fit$control@keepTrees) {
-        stop(
-          "predict requires the fit's saved trees; refit with ",
-          bartKeepTreesArgument(object),
-          " = TRUE: posterior predictive sampling draws one sample per ",
-          "posterior draw, and without the tree store only the current ",
-          "trees replay, one evaluation for every draw"
-        )
-      }
-      result <- sampleFromPPD(
-        result,
-        withKeptDraws(object, c("sigma", "resid.df")),
-        weights,
-        n.chains,
-        heteroscedasticScale(s, n.chains),
-        trials = TRUE,
-        out = held
+  if (type == "ppd") {
+    # ppd sampling pairs one draw of noise with one draw of ev, one per
+    # posterior sample; without the tree store, object$fit$predict above
+    # replayed only the current trees (one evaluation, not one per draw),
+    # the same shape refuseWithoutTrees's callers see, so refuse the same
+    # way rather than let the length mismatch reach rnorm/rep_len below.
+    if (!object$fit$control@keepTrees) {
+      stop(
+        "predict requires the fit's saved trees; refit with ",
+        bartKeepTreesArgument(object),
+        " = TRUE: posterior predictive sampling draws one sample per ",
+        "posterior draw, and without the tree store only the current ",
+        "trees replay, one evaluation for every draw"
       )
     }
+    result <- sampleFromPPD(
+      result,
+      withKeptDraws(object, c("sigma", "resid.df")),
+      weights,
+      n.chains,
+      heteroscedasticScale(s, n.chains),
+      trials = TRUE,
+      out = held
+    )
   }
 
   # ci.level opts into a per-observation est + credible band (kind follows type)
@@ -2725,25 +2709,25 @@ predictForest <- function(
       "reporting (an amplitude-coupled multi-forest fit); this fit has none"
     )
   }
-  n.chains <- object$fit$control@n.chains
   responseScale <- object$fit$getLeafPrior(1L)$response.scale
-  raw <- predictForestsCodedTest(object$fit, newdata, offset, n.threads) *
-    responseScale
   forestNames <- coupledForestNames(object)
   idx <- resolveForestSelection(forest, forestNames, forestNames)
-  result <- shapeMultinomialChannel(
-    raw,
-    forestNames,
-    n.chains,
-    TRUE,
-    leadNames = rowNames
-  )
-  reshapeChainedChannel(
-    result[,, idx, drop = FALSE],
-    n.chains,
-    combineChains,
-    2L
-  )
+  result <- predictForestsCodedTest(
+    object$fit,
+    newdata,
+    offset,
+    n.threads,
+    combineChains = combineChains
+  ) *
+    responseScale
+  result <- nameRowsAndCategories(result, rowNames, forestNames)
+  if (is.null(forest)) {
+    result
+  } else if (combineChains) {
+    result[,, idx, drop = FALSE]
+  } else {
+    result[,,, idx, drop = FALSE]
+  }
 }
 
 # A list of bases given forest by forest: a named entry selects the forest
@@ -3934,14 +3918,16 @@ predict.bartMultinomial <- function(
       "'offset'"
     )
   }
-  # raw is n.new x K x n.samples (x n.chains), the run's test-channel shape
-  raw <- predictCodedTest(object$fit, newdata, offset, n.threads)
-  probs <- shapeMultinomialChannel(
-    raw,
-    object$levels,
-    object$n.chains,
-    combineChains,
-    leadNames = rows$keptNames
+  probs <- nameRowsAndCategories(
+    predictCodedTest(
+      object$fit,
+      newdata,
+      offset,
+      n.threads,
+      combineChains = combineChains
+    ),
+    rows$keptNames,
+    object$levels
   )
   counts <- categoryDrawsCount(object, type, weights)
   if (type == "ppd") {
@@ -4342,14 +4328,16 @@ predict.bartOrdinal <- function(
   }
   rowNames <- rows$keptNames
   n.chains <- object$n.chains
-  # raw is n.new x n.samples (x n.chains): the replayed latent eta + o, the
-  # test channel's shape
-  raw <- predictCodedTest(object$fit, rows$x, offset, n.threads)
+  # the replayed latent eta + o
+  latent <- predictCodedTest(
+    object$fit,
+    rows$x,
+    offset,
+    n.threads,
+    combineChains = combineChains
+  )
   if (type == "bart") {
-    result <- nameObservationMargin(
-      convertSamplesForCaller(raw, n.chains, combineChains),
-      rowNames
-    )
+    result <- nameObservationMargin(latent, rowNames)
     if (!is.null(ci.level)) {
       return(padPredictedRows(
         posteriorInterval(result, ci.level, trailing = 1L),
@@ -4359,30 +4347,17 @@ predict.bartOrdinal <- function(
     }
     return(padPredictedRows(result, rows))
   }
-  K <- object$K
   object <- withKeptDraws(object, "thresholds")
   thresholds <- object$thresholds.raw # (K-1) x n.samples x n.chains
-  if (length(dim(raw)) == 2L) {
-    dim(raw) <- c(dim(raw), 1L)
+  thresholds <- if (combineChains) {
+    t(matrix(thresholds, nrow(thresholds)))
+  } else {
+    aperm(thresholds, c(3L, 2L, 1L))
   }
-  n.new <- dim(raw)[1L]
-  n.samples <- dim(raw)[2L]
-  probs <- array(0, c(n.new, K, n.samples, n.chains))
-  for (s in seq_len(n.samples)) {
-    for (chain in seq_len(n.chains)) {
-      probs[,, s, chain] <-
-        ordinalCategoryProbabilities(raw[, s, chain], thresholds[, s, chain])
-    }
-  }
-  if (n.chains == 1L) {
-    probs <- array(probs, dim(probs)[1:3])
-  }
-  probs <- shapeMultinomialChannel(
-    probs,
-    object$levels,
-    n.chains,
-    combineChains,
-    leadNames = rowNames
+  probs <- nameRowsAndCategories(
+    ordinalCategoryProbabilities(latent, thresholds),
+    rowNames,
+    object$levels
   )
   counts <- categoryDrawsCount(object, type, weights)
   if (type == "ppd") {
@@ -4738,13 +4713,21 @@ predict.bartNegbin <- function(
   }
   held <- newdataWeightsHeldOut(subsetPredictInput(column, rows, "weights"))
   n.chains <- object$n.chains
-  # raw is n.new x n.samples (x n.chains): the replayed log mean eta
-  raw <- predictCodedTest(object$fit, rows$x, offset, n.threads)
+  # the replayed log mean eta; each count is drawn with its own draw's shape,
+  # in the split layout's chain-fastest order as extract.bartNegbin draws, and
+  # then taken to the caller's layout, so the counts depend on neither
+  # combineChains nor on whether the rows are the training rows
+  result <- nameObservationMargin(
+    predictCodedTest(
+      object$fit,
+      rows$x,
+      offset,
+      n.threads,
+      combineChains = combineChains && type != "ppd"
+    ),
+    rowNames
+  )
   if (type == "bart") {
-    result <- nameObservationMargin(
-      convertSamplesForCaller(raw, n.chains, combineChains),
-      rowNames
-    )
     if (!is.null(ci.level)) {
       return(padPredictedRows(
         posteriorInterval(result, ci.level, trailing = 1L),
@@ -4754,59 +4737,23 @@ predict.bartNegbin <- function(
     }
     return(padPredictedRows(result, rows))
   }
-  if (length(dim(raw)) == 2L) {
-    dim(raw) <- c(dim(raw), 1L)
-  }
-  n.new <- dim(raw)[1L]
-  n.samples <- dim(raw)[2L]
-  object <- withKeptDraws(object, "shape")
-  # n.samples x n.chains; a held shape is not stored per draw
-  disp <- if (is.null(object[["shape.raw"]])) {
-    matrix(object[["fixed"]][["shape"]], n.samples, n.chains)
-  } else {
-    object$shape.raw
-  }
-  means <- array(0, c(n.new, n.samples, n.chains))
-  for (s in seq_len(n.samples)) {
-    for (chain in seq_len(n.chains)) {
-      means[, s, chain] <- negbinMeanCounts(raw[, s, chain])
-    }
-  }
-  if (n.chains == 1L) {
-    means <- matrix(means, n.new, n.samples)
-  }
+  means <- negbinMeanCounts(result)
   if (type == "ppd") {
-    # each count is drawn with its own draw's shape, in the split layout's
-    # chain-fastest order as extract.bartNegbin draws, and then taken to the
-    # caller's layout, so the counts depend on neither combineChains nor on
-    # whether the rows are the training rows
-    shapes <- array(
-      rep(disp, each = n.new),
-      c(n.new, n.samples, n.chains)
-    )
-    if (n.chains == 1L) {
-      shapes <- matrix(shapes, n.new, n.samples)
+    object <- withKeptDraws(object, "shape")
+    # n.samples x n.chains; a held shape is not stored per draw
+    shapes <- if (is.null(object[["shape.raw"]])) {
+      object[["fixed"]][["shape"]]
+    } else {
+      t(object$shape.raw)
     }
     means <- combineOrUncombineChains(
-      negbinPpd(
-        nameObservationMargin(
-          convertSamplesForCaller(means, n.chains, FALSE),
-          rowNames
-        ),
-        convertSamplesForCaller(shapes, n.chains, FALSE),
-        weights
-      ),
+      negbinPpd(means, shapes, weights),
       n.chains,
       combineChains
     )
     if (!is.null(held)) {
       means <- setObservationsNA(means, which(held))
     }
-  } else {
-    means <- nameObservationMargin(
-      convertSamplesForCaller(means, n.chains, combineChains),
-      rowNames
-    )
   }
   if (!is.null(ci.level)) {
     return(padPredictedRows(
@@ -5195,17 +5142,17 @@ codedRowDraws <- function(
   rowNames,
   offset = NULL
 ) {
-  raw <- predictCodedTest(component$fit, x, offset, n.threads)
-  if (is.list(raw)) {
-    raw <- raw$mean
-  }
-  result <- convertSamplesFromDbartsToBart(
-    raw,
-    component$fit$control@n.chains,
-    FALSE
+  result <- predictCodedTest(
+    component$fit,
+    x,
+    offset,
+    n.threads,
+    # one chain's draws have no margin for it
+    combineChains = component$fit$control@n.chains == 1L,
+    link = if (type == "ev") fitEngineFamily(component)
   )
-  if (type == "ev") {
-    result <- probabilityFromLatents(result, component)
+  if (is.list(result)) {
+    result <- result$mean
   }
   nameObservationMargin(result, rowNames)
 }
@@ -6124,10 +6071,10 @@ fitSynopsis <- function(x) {
 
   varcountDims <- dim(x[["varcount"]])
   # a multi-forest fit's varcount carries a trailing forest margin (the
-  # shapeMultinomialChannel shape: draws x p x n.forests), so its rank is one
-  # higher throughout and the single-forest arms below would read the predictor
-  # count as the draw count. n.forests, not the rank, is what separates the two
-  # - a single-forest uncombined varcount is rank 3 as well.
+  # draws x p x n.forests shape), so its rank is one higher throughout and the
+  # single-forest arms below would read the predictor count as the draw count.
+  # n.forests, not the rank, is what separates the two - a single-forest
+  # uncombined varcount is rank 3 as well.
   n.forests <- fitNumForests(x)
   n.kept <- if (is.null(varcountDims)) {
     if (!is.null(control)) control@n.samples else NA_integer_

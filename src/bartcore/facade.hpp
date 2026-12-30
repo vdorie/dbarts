@@ -498,11 +498,12 @@ public:
     flattenTree(chainNum, treeNum, nodes, counts, slopes, masks, 0);
   }
   /// Fits for new rows of a borrowed predictor view; a CSC-backed view routes
-  /// its rows resident, without a dense n x p materialization. categoryOffset,
-  /// when non-null, is the caller's numTestObservations x K offset for a
-  /// multi-location (multinomial softmax) surface, entering the raw fits before
-  /// the blend; the sampler's own resident offsets are never substituted for
-  /// it, since these rows are the caller's.
+  /// its rows resident, without a dense n x p materialization. offset, when
+  /// non-null, is the caller's: numTestObservations values added to the fits,
+  /// or, for a multi-location (multinomial softmax) surface,
+  /// numTestObservations x K entering the raw fits before the blend; the
+  /// sampler's own resident offsets are never substituted for it, since these
+  /// rows are the caller's.
   ///
   /// From every kept draw, or, where the sampler keeps none or current is true,
   /// from the current trees.
@@ -513,18 +514,21 @@ public:
   /// pollInterrupt, if set, is called on the caller's thread alone, and where it
   /// answers true the call throws Interrupted, the sampler as it was. So it is
   /// in every call below that takes one, but for what each says a stop leaves.
+  ///
+  /// layout says how the draws lie in out.
   virtual void predict(const PredictorSource& source,
                        std::size_t numTestObservations,
-                       const double* categoryOffset, bool current,
+                       const double* offset, bool current,
                        std::size_t numThreads,
                        const std::function<bool()>& pollInterrupt,
-                       double* out) = 0;
-  /// One nothing interrupts, from the kept draws where there are any.
+                       DrawLayout layout, double* out) = 0;
+  /// One nothing interrupts, from the kept draws where there are any, a draw's
+  /// values side by side.
   void predict(const PredictorSource& source, std::size_t numTestObservations,
-               const double* categoryOffset, std::size_t numThreads,
+               const double* offset, std::size_t numThreads,
                double* out) {
-    predict(source, numTestObservations, categoryOffset, false, numThreads, {},
-            out);
+    predict(source, numTestObservations, offset, false, numThreads, {},
+            DrawLayout::byDraw, out);
   }
   /// Dense convenience spelling (the dbarts.h shape): a plain column-major
   /// block of new rows, as setTestPredictors takes. It takes numThreads too:

@@ -2990,8 +2990,8 @@ struct LinearGaussianLeaf {
       means_[j] = moments.center;
       sds_[j] = moments.scale;
       fromAllRows_[j] = moments.fromAllRows ? 1 : 0;
-      standardizeColumn(DenseColumnReader{column}, numObservations_, means_[j],
-                        sds_[j], numColumns, u_.data() + j);
+      standardizeColumn(DenseColumnReader{column}, 0, numObservations_,
+                        means_[j], sds_[j], numColumns, u_.data() + j);
     }
     rebuildTestCovariates(data);
   }
@@ -3027,7 +3027,7 @@ struct LinearGaussianLeaf {
     std::vector<double> scratch;
     for (std::size_t j = 0; j < numCovariates_; ++j)
       standardizeColumn(
-        DenseColumnReader{data.rawTestColumn(columns_[j], scratch)},
+        DenseColumnReader{data.rawTestColumn(columns_[j], scratch)}, 0,
         numTestObservations_, means_[j], sds_[j], numCovariates_,
         uTest_.data() + j);
   }
@@ -3050,14 +3050,14 @@ struct LinearGaussianLeaf {
     use(numCovariates_);
   }
 
-  /// Writes the covariates of the first \p numRows rows of \p x, columns as a
+  /// Writes the covariates of rows [\p begin, \p end) of \p x, columns as a
   /// replay reads them, to \p u, standardized and row after row.
   template <typename Columns>
-  void standardizeRows(const Columns& x, std::size_t numRows,
+  void standardizeRows(const Columns& x, std::size_t begin, std::size_t end,
                        std::vector<double>& u) const {
-    u.resize(numRows * numCovariates_);
+    u.resize((end - begin) * numCovariates_);
     for (std::size_t j = 0; j < numCovariates_; ++j)
-      standardizeColumn(x.column(columns_[j]), numRows, means_[j], sds_[j],
+      standardizeColumn(x.column(columns_[j]), begin, end, means_[j], sds_[j],
                         numCovariates_, u.data() + j);
   }
 

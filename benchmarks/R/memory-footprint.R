@@ -10,6 +10,7 @@
 #   Rscript memory-footprint.R                  run the grid and report
 #   Rscript memory-footprint.R record [out.csv] run and write a baseline CSV
 #   Rscript memory-footprint.R fit base.csv     re-score a recorded CSV
+#   Rscript memory-footprint.R predict          predict() alone, below
 # 'fit' scores a recording against the model AS IT NOW STANDS: the
 # measurement columns are the recording's, the prediction is recomputed, so a
 # corrected model is scored against an existing grid without re-running it.
@@ -38,6 +39,12 @@
 # starting sigma by least squares over the whole design, which holds one copy
 # of it, freed before the sampler is made. The sigma-estimate excursion below
 # prices it on its own rows.
+#
+# predict() on a fit that keeps its trees is priced the same way, against a
+# worker that makes the fit and the new rows and does not predict, at one and
+# four threads and for a constant and a linear leaf. Its peak is reported beside
+# the array it returns: they differ by the draws the workers hold before they
+# write them.
 #
 # Maintainer-run on an otherwise-idle machine: a peak RSS measured beside
 # other load is not evidence. One subprocess runs at a time.
@@ -275,7 +282,15 @@ if (identical(cell$what, "ingest")) {
   if (!is.null(cell$leaf.columns)) {
     call.args$leaf.prior <- dbarts::dbartsPriors$linear(cell$leaf.columns)
   }
-  invisible(do.call(dbarts::bart, call.args))
+  fit <- do.call(dbarts::bart, call.args)
+  if (!is.null(cell$new.rows)) {
+    x.new <- runif(cell$new.rows * cell$p)
+    dim(x.new) <- c(cell$new.rows, cell$p)
+    colnames(x.new) <- colnames(x)
+    if (cell$predicts) {
+      invisible(predict(fit, x.new, n.threads = cell$n.threads))
+    }
+  }
 }
 '
 
@@ -312,6 +327,53 @@ measure <- function(spec, worker.file) {
     stop(paste(c("worker failed:", report), collapse = "\n"))
   }
   parseMaxRss(report)
+}
+
+# predict()'s peak above that of the same fit and new rows without it.
+runPredict <- function(quick) {
+  worker.file <- tempfile(fileext = ".R")
+  on.exit(unlink(worker.file), add = TRUE)
+  writeLines(WORKER.SOURCE, worker.file)
+
+  new.rows <- if (quick) 1e5 else 1e6
+  rows <- data.frame()
+  for (linear in c(FALSE, TRUE)) {
+    cell <- withCell(
+      n = 2e3,
+      p = 10L,
+      n.trees = 25L,
+      n.samples = 50L,
+      keepTrees = TRUE,
+      what = "cell",
+      new.rows = new.rows,
+      predicts = FALSE
+    )
+    if (linear) {
+      cell$leaf.columns <- paste0("x", 1:10)
+    }
+    without <- measure(cell, worker.file)
+    cell$predicts <- TRUE
+    for (n.threads in c(1L, 4L)) {
+      cell$n.threads <- n.threads
+      extra <- measure(cell, worker.file) - without
+      array.size <- 8 * new.rows * cell$n.samples
+      rows <- rbind(
+        rows,
+        data.frame(
+          scenario = sprintf(
+            "predict-m%.0f-s%d-%s-w%d",
+            new.rows,
+            cell$n.samples,
+            if (linear) "linear" else "constant",
+            n.threads
+          ),
+          metric = c("extra_peak_mb", "returned_mb"),
+          value = c(extra, array.size) / MB
+        )
+      )
+    }
+  }
+  rows
 }
 
 runGrid <- function(quick) {
@@ -402,6 +464,8 @@ runGrid <- function(quick) {
       (with.lm - without) / MB
     )
   }
+
+  rows <- rbind(rows, runPredict(quick))
 
   rows$value <- round(rows$value, 3L)
   rows$host <- paste(Sys.info()[c("sysname", "machine")], collapse = " ")
@@ -599,7 +663,9 @@ measureDuplicates <- function(quick) {
   rows
 }
 
-if (mode == "fit") {
+if (mode == "predict") {
+  print(runPredict(quick), row.names = FALSE)
+} else if (mode == "fit") {
   if (length(args) < 2L) {
     stop("usage: memory-footprint.R fit baseline.csv")
   }

@@ -105,9 +105,11 @@ SEXP bartcore_drawLatents(SEXP family, SEXP fit, SEXP y, SEXP weights,
 SEXP bartcore_workingResponse(SEXP family, SEXP latent, SEXP y, SEXP weights,
                               SEXP offset, SEXP shape);
 SEXP bartcore_predict(SEXP ptr, SEXP x_test, SEXP offset_test,
-                      SEXP n_threads, SEXP current);
+                      SEXP n_threads, SEXP current, SEXP combineChains,
+                      SEXP link);
 SEXP bartcore_predictPerForest(SEXP ptr, SEXP x_test, SEXP offset_test,
-                               SEXP n_threads, SEXP current);
+                               SEXP n_threads, SEXP current,
+                               SEXP combineChains);
 /// Test-only: the last replay's fan-out, list(resolved, n.workers, worker).
 SEXP bartcore_lastPredictPartition(void);
 /// Test-only: overrides the replay's traversal cutoff; 0 restores the derived

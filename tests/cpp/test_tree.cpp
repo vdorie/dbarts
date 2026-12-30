@@ -794,16 +794,21 @@ static void testMappedSourceReplay() {
     Replay out{std::vector<std::uint32_t>(flat.size()),
                std::vector<double>(numRows, 0.0),
                std::vector<double>(numRows, 0.0)};
-    std::vector<double> u(numRows * 2);
-    for (size_t j = 0; j < 2; ++j)
-      standardizeColumn(source.column(covariates[j]), numRows, means[j], sds[j],
-                        2, u.data() + j);
     const std::span<const FlatNode> nodes(flat.data(), flat.size());
     countFlatRows(FlatTree{nodes, masks}, source, numRows, out.counts.data());
     replayConstantLeaves(FlatTree{nodes, masks}, source, numRows,
                          Add{out.scalar.data()});
-    replayLinearLeaves(FlatTree{nodes, masks, slopes}, source, u,
-                       std::size_t(2), numRows, Add{out.linear.data()});
+    // linear leaves a part of the rows at a time, on that part's covariates
+    const size_t part = routeBlock - 5;
+    std::vector<double> u(part * 2);
+    for (size_t begin = 0; begin < numRows; begin += part) {
+      const size_t end = std::min(begin + part, numRows);
+      for (size_t j = 0; j < 2; ++j)
+        standardizeColumn(source.column(covariates[j]), begin, end, means[j],
+                          sds[j], 2, u.data() + j);
+      replayLinearLeaves(FlatTree{nodes, masks, slopes}, source, u,
+                         std::size_t(2), begin, end, Add{out.linear.data()});
+    }
     return out;
   };
   auto replay = [&](const auto& source) {

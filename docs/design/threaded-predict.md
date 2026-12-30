@@ -228,14 +228,14 @@ Predict changes no draws, so the equivalence trio (50/12/11 scenarios)
 stays bitwise unchanged. A naive ratio of `predict.bart` against its
 underlying `.Call`, two independently-timed series, is not reportable
 as a percentage on a loaded box; the one directly measured, always
-non-negative figure, `convertSamplesFromDbartsToBart`, is 0.30% of a
-representative `predict.bart` call.
+non-negative figure, turning the finished draws into a fit's layout in R, was
+0.30% of a representative `predict.bart` call. The workers turn them now, a few
+draws at a time.
 
-The serial work predict's threaded region does **not** cover - the
-flat-offset add over the whole output and, on the heteroscedastic path, a
-full `Rf_duplicate` before the second (variance) fan-out, both inside
-[`predictFromSource`](../../src/R_interface_bartcore.cpp) - is one pass over the
-output per call against `numTrees` passes inside the replay, so the bridge's
+The serial work predict's threaded region does **not** cover - a binary fit's
+link and, on the heteroscedastic path, the square root of the variances, both
+inside [`predictFromSource`](../../src/R_interface_bartcore.cpp) - is one pass over
+the output per call against `numTrees` passes inside the replay, so the bridge's
 serial share is structurally `O(1 / numTrees)`: about 0.5% at
 ntree=200, about 1.3% at `bart2`'s default `n.trees = 75L`
 ([`bart2`](../../R/bart.R)). A parallel fraction near 0.98-0.995 gives an Amdahl

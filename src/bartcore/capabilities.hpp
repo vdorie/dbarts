@@ -7,6 +7,7 @@
 #include <type_traits>
 
 #include "data.hpp"
+#include "draw_order.hpp"
 
 namespace bartcore {
 
@@ -88,18 +89,19 @@ class VarianceForestSurface {
 public:
   /// The variance surface s^2(x) on new rows, original scale, laid out as
   /// SamplerBase::predict lays out its fits: from every saved draw, or, without
-  /// saved trees or under current, from the live ones. pollInterrupt is
-  /// predict's.
+  /// saved trees or under current, from the live ones. pollInterrupt and layout
+  /// are predict's.
   virtual void predictVariance(const PredictorSource& source,
                                std::size_t numTestObservations, bool current,
                                std::size_t numThreads,
                                const std::function<bool()>& pollInterrupt,
-                               double* out) = 0;
+                               DrawLayout layout, double* out) = 0;
   /// One nothing interrupts, from the saved draws where there are any.
   void predictVariance(const PredictorSource& source,
                        std::size_t numTestObservations, std::size_t numThreads,
                        double* out) {
-    predictVariance(source, numTestObservations, false, numThreads, {}, out);
+    predictVariance(source, numTestObservations, false, numThreads, {},
+                    DrawLayout::byDraw, out);
   }
   /// Chain chainNum's CURRENT variance surface s^2(x) on the ORIGINAL response
   /// scale over the training rows (test false, numObservations doubles) or the
@@ -166,17 +168,18 @@ public:
   /// belong to the combination, which off the training rows is the caller's.
   /// out is numTestObservations x numForests x numSavedDraws x numChains, and
   /// one slab per chain, from the live trees, without saved trees or under
-  /// current. pollInterrupt is SamplerBase::predict's.
+  /// current. pollInterrupt and layout are SamplerBase::predict's.
   virtual void predictPerForest(const PredictorSource& source,
                                 std::size_t numTestObservations, bool current,
                                 std::size_t numThreads,
                                 const std::function<bool()>& pollInterrupt,
-                                double* out) = 0;
+                                DrawLayout layout, double* out) = 0;
   /// One nothing interrupts, from the saved draws where there are any.
   void predictPerForest(const PredictorSource& source,
                         std::size_t numTestObservations,
                         std::size_t numThreads, double* out) {
-    predictPerForest(source, numTestObservations, false, numThreads, {}, out);
+    predictPerForest(source, numTestObservations, false, numThreads, {},
+                     DrawLayout::byDraw, out);
   }
   /// Installs (or clears, at a null vector) a borrowed per-observation weight
   /// on forest forestIndex in every chain; false, installing nothing, when the

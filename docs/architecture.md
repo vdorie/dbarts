@@ -696,7 +696,12 @@ worker-thread design: a per-call `n.threads` partitions the (chain, draw)
 work list across a `std::thread` fan-out with no cross-thread reduction, so
 replay is bitwise identical at every thread count, including the inline
 below-cutoff path. `numThreads = 0` means the sampler's own thread count
-(docs/design/threaded-predict.md).
+(docs/design/threaded-predict.md). The draws go straight into the caller's array,
+a draw's values side by side or, as a fit's `predict` methods ask, a value's
+draws ([`DrawLayout`](../src/bartcore/draw_order.hpp)): a worker then keeps a few
+draws and writes them out together, as a fit's run does, so no second array is
+held. Linear leaves take the new rows a block at a time and standardize only a
+block's covariates.
 
 ## Callbacks and errors
 
