@@ -755,13 +755,14 @@ dbarts(
   than an unordered factor, and `n.cuts` does not apply); level tables
   are retained so that test data are coded identically. A factor's level
   count, ordered or not, is the declared level table, not the levels the
-  training rows happen to take, so a declared but unobserved level keeps
-  its own bin and test or replacement data carrying it are accepted
-  ([`droplevels`](https://rdrr.io/r/base/droplevels.html) beforehand to
-  model only the observed levels). A text column has only the values of
-  the rows fitted, those `subset` and `na.action` keep, and test data
-  with any other value are refused. `"indicators"` expands each factor
-  into binary indicator columns, as previous versions always did and as
+  training rows happen to take, so test and replacement data may hold a
+  level that no training row has. The fit is the one without that level;
+  see ‘Details’ in
+  [`dbartsData`](https://vdorie.github.io/dbarts/reference/dbartsData.md).
+  A text column has only the values of the rows fitted, those `subset`
+  and `na.action` keep, and test data with any other value are refused.
+  `"indicators"` expands each factor into binary indicator columns, as
+  previous versions always did and as
   [`bartBT`](https://vdorie.github.io/dbarts/reference/bartBT.md) still
   does; its training levels are kept too, so a test factor is matched to
   them by label, as in [`lm`](https://rdrr.io/r/stats/lm.html), and a

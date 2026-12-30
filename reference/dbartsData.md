@@ -229,24 +229,32 @@ data frame keep theirs. `test` is matched to `x.train` by name, or by
 position when neither has names. Factor level tables are retained so
 that test data are coded identically, and a factor predictor's level
 count - ordered or unordered - is the *declared* level table rather than
-the levels the training rows happen to take. A level declared but
-unobserved in training therefore keeps its own bin, and test or
-replacement data carrying it are accepted at every entrance (creation,
-`setTestPredictor`, `predict`, `setPredictor`, `setData`, which reads a
-factor of the new data by label against the sampler's table whatever
-levels it declares); conversely a value that is not an existing integer
-level code is refused at those same entrances, naming the kind, for
-ordered and unordered factors alike. An unordered factor is limited to
-65535 levels and an ordered one to 65534 - one lower, since an ordered
-factor spends a code on the upper bin of its \\K - 1\\ cut grid - and a
-wider one is an error naming the column. This holds equally for dense
-factors, `sparseFactor` columns, and dense factors inside a mixed
-dense/sparse frame. Drop unused levels before fitting
-([`droplevels`](https://rdrr.io/r/base/droplevels.html)) if you would
-rather they not be modeled. `test` accepts the same column types as
-`x.train`, including `sparseFactor` and sparse ordinal columns. A
-`sparseFactor` or sparse ordinal test column recodes over the training
-level table and stays resident - through creation and
+the levels the training rows happen to take. Test or replacement data
+holding a level declared but unobserved in training are therefore
+accepted at every entrance (creation, `setTestPredictor`, `predict`,
+`setPredictor`, `setData`, which reads a factor of the new data by label
+against the sampler's table whatever levels it declares); conversely a
+value that is not an existing integer level code is refused at those
+same entrances, naming the kind, for ordered and unordered factors
+alike. An unordered factor is limited to 65535 levels and an ordered one
+to 65534 - one lower, since an ordered factor spends a code on the upper
+bin of its \\K - 1\\ cut grid - and a wider one is an error naming the
+column. This holds equally for dense factors, `sparseFactor` columns,
+and dense factors inside a mixed dense/sparse frame. A level that no row
+has costs no splits: the fit is the one that
+[`droplevels`](https://rdrr.io/r/base/droplevels.html) beforehand gives.
+The exceptions are an ordered factor with unused levels between used
+ones, where a split between two used levels is likelier the more unused
+ones lie between them, and a fit with `monotone` constraints, whose
+order is held at the unused levels of an unordered factor too. A
+prediction at an unused level is that of the used levels it is kept
+with: on an ordered factor those next to it, and on an unordered one
+those on one side of each split, the same side for all the unused
+levels, which are so predicted alike. An unused level can be split on
+once `setPredictor` or `setData` gives it a row. `test` accepts the same
+column types as `x.train`, including `sparseFactor` and sparse ordinal
+columns. A `sparseFactor` or sparse ordinal test column recodes over the
+training level table and stays resident - through creation and
 `setTestPredictor` - rather than densifying at ingestion, the same
 storage tier rule as training. `predict` and `getTrees(newdata = )` code
 a test set the same way and then route its rows through the trees off
@@ -313,13 +321,16 @@ written at the same time and `NULL` as created, records the columns that
 have held more than one value since the sampler was given its data, in
 the same form: a column that never has is not split on, and one that has
 stays open to splits when it is given one value, in a copy, a reload and
-`sampler$setData(sampler$data)` too. Its `status` slot is `NULL` as
-created; on the data object an `aft` sampler holds it records the
-censoring status in force, 1 for an event and 0 for a censored row,
-which `setResponse(status = )` rewrites and a copy or a reload is
-created from. Its `useQuantiles` slot is `NA` as created; on the data
-object a sampler holds it records whether the cut points are placed at
-the predictors' quantiles (see `useQuantiles` in
+`sampler$setData(sampler$data)` too. Its `levels.seen` slot, written
+with them and `NULL` as created, records in the same way the levels that
+each factor column has held, as a list with one entry per predictor
+column: the positions of the levels, or `NULL` for a numeric column. Its
+`status` slot is `NULL` as created; on the data object an `aft` sampler
+holds it records the censoring status in force, 1 for an event and 0 for
+a censored row, which `setResponse(status = )` rewrites and a copy or a
+reload is created from. Its `useQuantiles` slot is `NA` as created; on
+the data object a sampler holds it records whether the cut points are
+placed at the predictors' quantiles (see `useQuantiles` in
 [`dbartsControl`](https://vdorie.github.io/dbarts/reference/dbartsControl.md)),
 the value the sampler's control then carries.
 
@@ -460,6 +471,9 @@ data
 #> NULL
 #> 
 #> Slot "varied":
+#> NULL
+#> 
+#> Slot "levels.seen":
 #> NULL
 #> 
 #> Slot "cutPoints":
@@ -627,7 +641,7 @@ data
 #> Slot "build":
 #> $formula
 #> y ~ x + g
-#> <environment: 0x55f7c6c223c0>
+#> <environment: 0x55595aa489f8>
 #> 
 #> $weights
 #> NULL
