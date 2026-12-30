@@ -82,7 +82,6 @@ readable <- list(
     makeSampler(cbind(successes, trials - successes), "binomial")
   }
 )
-kappa <- list(counts = (counts - 50) / 2, binomial = successes - trials / 2)
 total <- list(counts = counts + 50, binomial = trials)
 control@seed <- 7L
 for (name in names(readable)) {
@@ -104,10 +103,8 @@ for (name in names(readable)) {
   unread$setOffset(offset)
   expect_identical(sampler$getLatents(), latents, info = name)
   if (name == "binomial") {
-    residuals <- kappa[[name]] /
-      latents -
-      offset -
-      sampler$getFitsWithoutOffset()
+    working <- (successes - trials / 2) / latents - offset
+    residuals <- working - sampler$getFitsWithoutOffset()
     expect_equal(
       sampler$getSumsOfSquaredResiduals(),
       colSums(residuals^2),
