@@ -357,6 +357,22 @@ for (term in c(
 }
 # with values that repeat
 expect_identical(neededBy("ifelse(x1 > 0, block, 0)"), "block")
+# or that few rows read, or none, or that have the names of the rows; over data
+# sets enough that two values that agree by chance cannot pass them
+local({
+  set.seed(31L)
+  term <- "ifelse(is.na(x), v, x)"
+  got <- replicate(40L, {
+    rows <- data.frame(x = rnorm(30L), y = rnorm(30L))
+    v <- rbinom(30L, 1L, 0.5)
+    none <- neededBy(term, rows)
+    rows$x[sample(30L, 2L)] <- NA
+    few <- neededBy(term, rows)
+    names(v) <- rownames(rows)
+    list(none, few, neededBy(term, rows))
+  })
+  expect_true(all(vapply(got, identical, NA, "v")))
+})
 expect_null(neededBy("I(rates$v[g])"))
 # however they are read, and whatever else has the name
 aside <- rates
@@ -520,11 +536,18 @@ states <- cbind(d, state = rev(state.name[seq_len(n)]))
 areas <- list(name = state.name[seq_len(n)], area = state.area[seq_len(n)])
 stateNames <- areas$name
 stateAreas <- areas$area
-# a table in another order, where one row less leaves a state with no value
+# a table in another order with a row for each of the data's, looked up by its
+# names; one of two vectors has none, and new rows are asked for both
 shuffled <- rev(seq_len(n))
 shuffledNames <- stateNames[shuffled]
 sizes <- log(stateAreas[shuffled])
 sizeOf <- quote(sapply(state, function(s) sizes[shuffledNames == s]))
+expect_identical(
+  sort(neededBy(deparse1(sizeOf), states)),
+  c("shuffledNames", "sizes")
+)
+names(sizes) <- shuffledNames
+sizeOf <- quote(sizes[state])
 tabled <- cbind(states, size = unname(eval(sizeOf, states)))
 expect_null(neededBy(deparse1(sizeOf), states))
 fitsOf <- function(size, data) {
@@ -667,32 +690,27 @@ withDoors <- function(term, check) {
   check(eval(bquote(fitTo(y ~ x1, offset = .(term)))))
   check(fitTo(eval(bquote(y ~ forest(x1) + forest(x1, basis = .(term))))))
 }
-for (term in "ifelse(x1 > 0, attachedValues, 0)") {
-  withDoors(term, function(fit) {
-    for (rows in newRows) {
-      expect_error(
-        predict(fit, rows),
-        "one value|missing|not found|cannot be evaluated",
-        info = term
-      )
-      rows$attachedValues <- rows$v
-      expect_equal(length(predict(fit, rows)), 6L * nrow(rows), info = term)
-    }
-  })
-}
+withDoors("ifelse(x1 > 0, attachedValues, 0)", function(fit) {
+  for (rows in newRows) {
+    expect_error(
+      predict(fit, rows),
+      "one value|missing|not found|cannot be evaluated"
+    )
+    rows$attachedValues <- rows$v
+    expect_equal(length(predict(fit, rows)), 6L * nrow(rows))
+  }
+})
 # a constant is used, with no message
-for (term in "I(x1 * attachedConstant)") {
-  inside <- list()
-  withDoors("I(x1 * 2)", function(fit) inside[[length(inside) + 1L]] <<- fit)
-  door <- 0L
-  withDoors(term, function(fit) {
-    door <<- door + 1L
-    for (rows in newRows) {
-      expect_silent(result <- predict(fit, rows))
-      expect_equal(result, predict(inside[[door]], rows), info = term)
-    }
-  })
-}
+inside <- list()
+withDoors("I(x1 * 2)", function(fit) inside[[length(inside) + 1L]] <<- fit)
+door <- 0L
+withDoors("I(x1 * attachedConstant)", function(fit) {
+  door <<- door + 1L
+  for (rows in newRows) {
+    expect_silent(result <- predict(fit, rows))
+    expect_equal(result, predict(inside[[door]], rows), info = door)
+  }
+})
 detach("dbartsTestTable", character.only = TRUE)
 
 # a table that has the name of a function, with its column a variable too
@@ -1149,16 +1167,13 @@ for (place in places) {
   expectSame("I(x2 + tools$made(x2))", gaps)
   withV <- cbind(gaps, v = seq_len(n) / n)
   noGaps <- transform(gaps, x1 = x2)
-  for (term in c(
-    "ifelse(is.na(x1), v, x1)"
-  )) {
-    expectSame(term, withV)
-    fit <- fitAs(place, term)
-    again <- reloadOf(fit)
-    for (rows in list(gaps, gaps[1:9, ], noGaps)) {
-      for (x in list(fit, fit, again)) {
-        lacks(place, x, rows, "'(v|offset)'", paste(place, term))
-      }
+  term <- "ifelse(is.na(x1), v, x1)"
+  expectSame(term, withV)
+  fit <- fitAs(place, term)
+  again <- reloadOf(fit)
+  for (rows in list(gaps, gaps[1:9, ], noGaps)) {
+    for (x in list(fit, fit, again)) {
+      lacks(place, x, rows, "'(v|offset)'", paste(place, term))
     }
   }
   # a column of the data is asked for, one with a function's name too

@@ -1664,8 +1664,8 @@ valuesNamed <- function(names, place, mode = "any") {
 ## must have is found by evaluating it on some of the rows (goesByRows): the data's
 ## columns, and of the variables from outside the data with a value for each row
 ## those without whose rows a row's value is another, not one that a column looks
-## up, v[id], or that is made a number, mean(v). One that no training row made it
-## read, v in ifelse(is.na(x), v, x), is asked for too.
+## up, v[id], or that is made a number, mean(v). All are tried first, so that v in
+## ifelse(is.na(x), v, x) is asked for though few rows read it, or none.
 ##
 ## `data` is the fit's data, NULL for none, and `columns` the names of its
 ## columns, given alone where the expression was not evaluated in them. `known` is
@@ -1731,22 +1731,24 @@ storeExpression <- function(
     goes <- function(asked) {
       goesByRows(expr, values[intersect(asked, long)], place, all, NA)
     }
-    # those that serve: the data's columns, all, all but one, or one beside the
-    # data's
+    # one with names of its own is a table, looked up by them
+    isTable <- function(x) {
+      labels <- if (is.null(dim(x))) names(x) else rownames(x)
+      rows <- if (is.data.frame(data)) row.names(data) else seq_len(n)
+      !is.null(labels) && !identical(labels, as.character(rows))
+    }
+    tables <- outside[vapply(values[outside], isTable, NA)]
+    # those that serve: all but the tables, all, all but one, one beside the
+    # data's, or the data's columns
     sets <- c(
-      list(reads, asked),
+      list(setdiff(asked, tables), asked),
       lapply(outside, setdiff, x = asked),
-      lapply(outside, union, x = reads)
+      lapply(outside, union, x = reads),
+      list(reads)
     )
     serves <- Find(function(asked) isFALSE(goes(asked)), unique(sets))
     if (!is.null(serves)) {
-      isUnread <- function(name) {
-        without <- new.env(parent = place)
-        delayedAssign(name, stop("read"), assign.env = without)
-        !is.null(valueOnRows(expr, list(), NULL, without))
-      }
-      unread <- Filter(isUnread, setdiff(outside, serves))
-      outside <- intersect(outside, c(serves, unread))
+      outside <- intersect(outside, serves)
     } else if (isTRUE(goes(asked))) {
       isHeld <- TRUE
       fewer <- values[intersect(asked, long)]
