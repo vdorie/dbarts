@@ -7356,6 +7356,42 @@ Record: R/data.R, `storeExpressions`, and R/newdataVars.R; man/bart.Rd; scratch/
 16. [Builder] A stored glm propensity fit can be updated where every variable is a column of the user's data. The alternative was the user's expressions in its call, which rerun something else after a subset.
 Record: bartCause's R/rows.R; NEWS and man/bartc.Rd there; scratch/one-table/build/ledger.md, the 71 as built. See also: [dec-B1134], [dec-B1132], [dec-B1133], [dec-B1138], [dec-A779]. Marked: blank. [dec-A780]
 
+**The new latents for large counts: the calls made in their third and fourth steps**
+Of [dec-B1128]'s work, built and reviewed on a branch and not landed; [dec-B1139] waits for its measurements.
+1. [Orchestrator] A fit with a forest weight other than 1 keeps the exact Polya-Gamma draws on every row ([dec-A665]'s rule). The plan had the new latents there too, and they moved the errors' sd of such a fit, .152 for .205. The cost is that such a fit is as slow as before.
+2. [Orchestrator] A cell of a matrix of counts ends at 2147483647, R's largest integer. The alternative was no end.
+3. [Orchestrator] The gamma behind a row with a count of 0 is centered at a shape of 1.5 whatever the row's odds. The alternative was a center read off its odds; on one row alone 1.5 gives .68 to .95 of that one's effective draws.
+4. [Builder] `getLatents()` on such a row draws the values when they are asked for, by a generator of its own made from the chain's state; no draw of the chain moves and a reloaded fit reads the same values. It takes up to about 50 ns times the row's total. The alternative was a number drawn in each sweep, which moves every such fit.
+5. [Builder] The residual sum of squares takes as long as `getLatents()` there. The alternative was the normals' own response, which is not what the help describes.
+6. [Builder] Such a read can be interrupted, since it can take a minute; a C caller protects its R objects across it, as for a prediction, and the header says so. The alternative was no check.
+7. [Builder] A saved state may hold NaN for a logistic or negative binomial row's latent, meaning that it has none; the next sweep draws it. The alternative was to refuse it at rows of small totals.
+8. [Builder] A merge of leaves weighs such a row by a quarter of its total, so that it cannot depend on a read. The alternative was to keep the normals' weight, 8 bytes a row.
+9. [Builder] The measurements check the draws against a sampler of ours that accepts each move against the binomial likelihood itself. It serves the check alone. The alternative was long Polya-Gamma runs, 80 minutes a fit at totals of 100,000.
+10. [Orchestrator] A shape that the user holds may be any positive number; it ended at 1e15 on the earlier branch. The alternative was to keep that end.
+Record: scratch/large-counts-mixing/, plan.md, s3, s4, s4-mends and s7. See also: [dec-B1128], [dec-B1139], [dec-A665]. Marked: blank. [dec-A781]
+
+**halfcauchy() and halft(): the calls made building them**
+Of [dec-B1143]; built on a branch, not yet reviewed or landed.
+1. [Orchestrator] The df of a half-t is any positive number, with no cap. The alternative was whole numbers, or a cap.
+2. [Orchestrator] Both are refused wherever chi() is. The alternative was a rule of their own for each place.
+3. [Builder] A half-Cauchy on `k` has a scale of 2 where none is written; on an sd the scale must be given. The alternative was 2 for both, though an sd is in the units of the outcome.
+4. [Builder] No text form, k = "halfcauchy(2)": text is read for 0.9-34's chi alone. The alternative was to read both.
+5. [Builder] The help says that the intervals of a half-Cauchy fit can be too narrow; the figures stand in the design document. The alternative was the figures in the help.
+6. [Builder] The exact check of the rescaling move has no bound on mixing for a half-t, since none was measured. The alternative was to measure a build without the move.
+Record: scratch/half-cauchy-leaf-prior/build/ledger.md, the 16 as built. See also: [dec-B1143]. Marked: blank. [dec-A782]
+
+**The list of data with uneven noise, and the study of a variance forest's prior on it: the calls made**
+Of [dec-B1141]; the list is built on a branch, its review cut short, and no study has run.
+1. [Orchestrator] Over the real outcomes the mean decides, and the log score leads there. The alternative was to judge each outcome alone.
+2. [Orchestrator] No threshold of ours says how large a difference counts ([dec-B1104]). The alternative was one set beforehand.
+3. [Orchestrator] A setting of mild noise at 200 rows, wished for by the protocol's author, is not added, since the author knows what is compared. The alternative was to add it.
+4. [Builder] The mean over the real outcomes is a family of its own, as in the count list. The alternative was one family with the single outcomes.
+5. [Builder] The simulation error of a fit is read off the spread of its 4 chains' means. The alternative was effective draws, which go wrong where chains disagree.
+6. [Builder] The yardstick of curves is fit by mgcv's faster method, 3 seconds for 47. The alternative was its default.
+7. [Builder] One normal for all rows is a yardstick too, and stands in for a fit that fails. The alternative was the three yardsticks of the design.
+8. [Orchestrator] The CRPS is mended before the list lands: its 40 steps go wrong where a few draws have a very large sd, up to .6 percent of a mean and always for the version tried. The alternative was to say so in its README.
+Record: scratch/noise-bed/build/, ledger.md and questions.md; scratch/noise-bed/build-review/report.md; scratch/noise-prior/protocol.md. See also: [dec-B1141], [dec-B1104], [dec-B1105]. Marked: blank. [dec-A783]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
