@@ -7210,6 +7210,19 @@ Board item unused-levels; branch unused-levels-r2; the prior uniform over the sp
 7. No NEWS entry: 0.9-34 dropped such levels from a data frame. The alternative was to state it.
 Record: docs/design/cut-grid.md, docs/design/state-frame-prior.md, man/dbartsData.Rd; benchmarks/baselines/MANIFEST; scratch/unused-levels/. See also: [dec-A115], [dec-A770], [dec-B1127]. Marked: blank. [dec-A771]
 
+**The short printouts of a sampler's data, control and model: the calls made building them**
+Board item short-object-print; dbarts pull request 254 at 824ae48f3; built under [dec-B971]. An agent's calls. No draw moves. Each with its alternative:
+1. A response with no name prints as "response: numeric"; a sampler made from a matrix prints "response: y", the name `model.frame()` gives it. The alternative was to leave the line out, or to tell that name from one that the user wrote.
+2. Predictor names, a factor's levels and a stated vector of split probabilities are cut at the console's width, at a whole name, with "...". Settings wrap between items and are never cut, since a reader looks for one of them. The alternative was to cut every line, as first built.
+3. The control shows chains, trees, threads, sweeps and thinning always, the seed where set, and every other setting only where it differs from the default, found from the class's own slots. The alternative was a list kept by hand.
+4. A model's line for a forest names each setting stated for it, long ones by name only, and restricted columns as a count, the model holding no column names. A lone `forest()` has a line only where it restricts its columns or states its own moves; its number of trees is on the control. The alternative was the priors alone.
+5. A forest whose basis was replaced by numbers prints "with a basis". The alternative was the name of the basis it was created with, which is no longer true.
+6. Hazard data count one observation for each period at risk. The alternative was to say so on the line, which the data object does not record.
+7. A data object that keeps its frame stores how many rows are censored, so that printing works out no formula. The alternative was to read the formula again.
+8. A NEWS entry, since 0.9-34 printed hundreds of lines.
+9. In bartCause (e2c87ab), the help of `group.by` shows how to model a treatment given to whole clinics, with scores matched to people by the clinic's name and not by position. The alternative was to match by position.
+Record: R/objectPrint.R, man/dbartsControl.Rd, man/dbartsData.Rd, man/dbartsSampler-class.Rd; bartCause's man/bartc.Rd; scratch/short-object-print/. See also: [dec-B971], [dec-B1130]. Marked: blank. [dec-A772]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
