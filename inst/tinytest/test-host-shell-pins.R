@@ -43,9 +43,9 @@ inherited <- c(
 own <- setdiff(names(ownMethods), inherited)
 substantiveMethods <- sort(setdiff(own, infrastructure))
 
-expect_equal(length(own), 58L)
+expect_equal(length(own), 59L)
 expect_equal(length(infrastructure), 5L)
-expect_equal(length(substantiveMethods), 53L)
+expect_equal(length(substantiveMethods), 54L)
 
 expect_identical(
   substantiveMethods,
@@ -61,6 +61,7 @@ expect_identical(
     "setModel",
     "setData",
     "setResponse",
+    "setResponseRange",
     "setOffset",
     "setWeights",
     "setCategoryOffset",
