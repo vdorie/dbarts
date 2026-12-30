@@ -200,7 +200,6 @@ resolveAtTest <- function(
   source,
   basisNames = NULL
 ) {
-  refuseAtFunctions(at)
   fit <- at$fit
   at$fit <- NULL
   if (!is.null(fit$weights)) {
@@ -397,7 +396,6 @@ putAtSet <- function(sampler, set, keeps = FALSE) {
 ## predict forms it, and 'bases' what predict's are.
 installAtRows <- function(sampler, at, offset.test, bases = NULL) {
   given <- if (!missing(offset.test)) list(offset.test)
-  refuseAtFunctions(at)
   takeFlatSets(sampler, samplerPointer(sampler))
   data <- currentData(sampler)
   if (!is.null(dataCategoryOffset(data)) && !is.null(given[[1L]])) {

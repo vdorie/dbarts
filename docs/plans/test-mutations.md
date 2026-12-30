@@ -188,8 +188,7 @@ in `shift(x) + d` alike) and reads each from where at() was called, with inherit
 values, over nothing: a column wins over a kept value of the same name, and a name that is neither a column nor
 kept is refused before anything runs ("'d' did not exist when at() was written"). A door that stores the object
 (`test =` of `bart`, `rbart_vi`, `dbartsData` and `dbarts`, `$setTestPredictor`, `$setTestPredictorAndOffset`)
-refuses a kept function from no package with the formula's message adapted ("at() calls 'shift', a function from
-no package; ..."); `predict`, `survivalProbabilities` and `$predict`, which use the object at once, accept it.
+keeps a function of the user's with it (dec-B1135).
 
 Resolution (R, one internal function every door calls):
 

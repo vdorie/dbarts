@@ -39,9 +39,8 @@ grid holds 20 + 20 values and a table that says which setting uses which.
 What an expression may read, in this order: a column of the rows; then the value
 its name had when `at()` was written
 ([`keepOutsideNames`](../../R/at.R)), with no environment kept. There is no way to
-say which, as `transform()` has none: a user renames the variable. A function that keeps its test rows, which is all but the
-`predict` ones, refuses a function from no package
-([`refuseAtFunctions`](../../R/at.R)).
+say which, as `transform()` has none: a user renames the variable. A function of
+the user's is one of these values, and is kept with the test rows.
 
 A variable that a formula reads only in something computed, `x` in `log(x)`, an
 offset or a basis, has no column of its own. The data object keeps its values at

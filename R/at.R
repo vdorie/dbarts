@@ -106,25 +106,6 @@ atText <- function(expr) {
   if (nchar(text) > 200L) paste0(substr(text, 1L, 197L), "...") else text
 }
 
-## Refuses, for a door that keeps the object, a function of the user's in it,
-## which would be kept with whatever its environment holds.
-refuseAtFunctions <- function(x) {
-  for (kept in x$kept) {
-    own <- names(Filter(isOwnFunction, kept$values))
-    if (length(own) > 0L) {
-      stop(
-        "at() calls '",
-        own[1L],
-        "', a function from no package; a fit or sampler that keeps its test ",
-        "rows does not keep the environment that function lives in, so ",
-        "compute the values first and give them, or give the at() to predict()",
-        call. = FALSE
-      )
-    }
-  }
-  invisible(NULL)
-}
-
 ## Stops with the message in '...' where rows are an at() object, at a door that
 ## takes none.
 refuseAt <- function(x, ...) {

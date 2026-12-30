@@ -369,13 +369,13 @@ expect_identical(
   extract(byAt, type = "ev", sample = "test")
 )
 
-# --- what is refused ----------------------------------------------------------
+# a function of the user's is kept with the fit
 shift <- function(x) x + 1
-expect_error(
-  fitBart(y ~ x + z, data = d, test = at(x = shift(x))),
-  "at() calls 'shift', a function from no package",
-  fixed = TRUE
-)
+byAt <- fitBart(y ~ x + z, data = d, test = at(x = shift(x)))
+byHand <- fitBart(y ~ x + z, data = d, test = at(x = x + 1))
+expect_identical(as.vector(byAt$yhat.test), as.vector(byHand$yhat.test))
+
+# --- what is refused ----------------------------------------------------------
 expect_error(
   fitBart(y ~ x + z, data = d, test = at(w = 1)),
   "at() sets 'w', which this fit does not use",

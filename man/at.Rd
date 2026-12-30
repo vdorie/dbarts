@@ -41,7 +41,7 @@ at(..., data = NULL)
     \preformatted{by <- 0.5
 at(x = x + by)}
 
-    A fit or a sampler keeps its test rows and does not keep a function you wrote yourself, so there a value may call only functions of packages. Work out the values first and use them, or give the \code{at} to \code{predict}, which takes any function.
+    A value may call a function of your own. A fit or a sampler whose test rows the \code{at} gives keeps the function with them.
   }
   \subsection{What cannot be changed}{
     It is an error to set a variable that the fit does not use in its predictors, offset or weights, the response, or the \code{period} of a discrete-time hazard fit. A fit to a matrix whose columns have no names has no variable to set. A hazard model's rows under \code{at} are each subject's at every period, with the values of the subject's first row: a predictor that changes from period to period, as rows given to \code{setData} may hold, is read from the first alone.

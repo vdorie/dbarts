@@ -142,12 +142,6 @@ expect_identical(byAt@x.test, byHand@x.test)
 expect_identical(byAt@offset.test, byHand@offset.test)
 
 # what is refused
-shift <- function(x) x + 1
-expect_error(
-  dbartsData(y ~ x + z, d, test = at(x = shift(x))),
-  "at() calls 'shift', a function from no package",
-  fixed = TRUE
-)
 expect_error(
   dbartsData(y ~ x + z, d, test = at(w = 1)),
   "at() sets 'w'",
@@ -344,10 +338,13 @@ expect_error(
   "at() gives whole rows",
   fixed = TRUE
 )
-expect_error(
-  byAt$setTestPredictor(at(x = shift(x))),
-  "a function from no package"
-)
+# a function of the user's is kept with the test rows, which follow the
+# training rows
+shift <- function(x) x + 1
+byShift <- byAt$copy()
+byShift$setTestPredictor(at(x = shift(x)))
+byShift$setPredictor(d$x, "x", forceUpdate = TRUE)
+expect_identical(unname(as.matrix(byShift$data@x.test)[, "x"]), d$x + 1)
 expect_error(byAt$setTestPredictor(at(w = 1)), "at() sets 'w'", fixed = TRUE)
 expect_error(
   byAt$setPredictor(at(z = 1)),
