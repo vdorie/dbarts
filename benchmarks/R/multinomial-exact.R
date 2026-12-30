@@ -56,12 +56,21 @@
 # rootings. The kernel's correctness at the shipped mixture is the balance
 # gates' job, not this one's.
 #
-# Usage: Rscript multinomial-exact.R [quick]
+# `large` runs arms 5, 6 and 7 with every row taking the gamma latents of rows
+# of large totals, given which the draws of a category's trees are one block,
+# kept or refused by a ratio before the next category begins. The table of
+# normals is made worse until a good share of the blocks are refused
+# (setGammaRowTestSettings), which leaves the posterior what it was; a sampler
+# that keeps every block, or never turns its order of the trees after a refusal,
+# is off it.
+#
+# Usage: Rscript multinomial-exact.R [quick] [large]
 
 suppressPackageStartupMessages(library(dbarts))
 
 args <- commandArgs(trailingOnly = TRUE)
 quick <- "quick" %in% args
+large <- "large" %in% args
 
 tau <- pi * sqrt(3) / sqrt(2) / 2 # per-forest total-fit prior sd
 tau2 <- tau * tau
@@ -82,6 +91,26 @@ report <- function(name, gap, tol) {
     if (fail) "  <- FAIL" else ""
   ))
   if (fail) anyFailure <<- TRUE
+}
+
+# Under `large`, every row of the sampler takes the gamma latents.
+takeLargeRows <- function(sampler, excess) {
+  if (large) {
+    dbarts:::setGammaRowTestSettings(sampler, leastTotal = 1, excess = excess)
+  }
+}
+
+# The share of the blocks refused, which is to be one that an arm can see.
+reportRefusals <- function(sampler) {
+  if (!large) {
+    return(invisible(NULL))
+  }
+  blocks <- dbarts:::gammaBlockCounts(sampler)
+  refused <- blocks[, "refused"] / blocks[, "blocks"]
+  cat(sprintf("  blocks refused %.3f\n", refused))
+  if (!(refused > 0.3 && refused < 0.9)) {
+    stop("the share of the blocks refused is not what the arm is for")
+  }
 }
 
 # ---------------------------------------------------------------------------
@@ -483,7 +512,9 @@ armCount <- function() {
       control = control,
       n.trees = 50L
     )
+    takeLargeRows(bc, excess = 0.45)
     r <- bc$run(nburn, ndpost)
+    reportRefusals(bc)
     # every observation shares the intercept-only probabilities; average them
     apply(r$train, 2L, mean)
   }
@@ -595,7 +626,9 @@ armOffset <- function() {
       n.trees = 50L
     )
     bc$setCategoryOffset(offset, updateState = FALSE)
+    takeLargeRows(bc, excess = 1.2)
     r <- bc$run(nburn, ndpost)
+    reportRefusals(bc)
     # every row of a group shares that group's probabilities; average them
     c(
       apply(r$train[group == 1L, , , drop = FALSE], 2L, mean),
@@ -662,6 +695,7 @@ armLevel <- function() {
     control = control,
     n.trees = 75L
   )
+  takeLargeRows(bc, excess = 1.5)
   bc$run(nburn, 1L)
   level <- vapply(
     seq_len(ndpost),
@@ -675,6 +709,7 @@ armLevel <- function() {
     },
     numeric(1L)
   )
+  reportRefusals(bc)
   observed <- sd(level)
   acf1 <- cor(level[-ndpost], level[-1L])
 
@@ -972,22 +1007,24 @@ armTrials <- function() {
   report("  arm9 trials, sd/sd", max(gap[4:6]), if (quick) 0.06 else 0.03)
 }
 
-arm1()
-cat("\n")
-arm2()
-cat("\n")
-arm3()
-cat("\n")
-armCount()
-cat("\n")
-armOffset()
-cat("\n")
-armLevel()
-cat("\n")
-armConstrained()
-cat("\n")
-armTrials()
-cat("\n")
+arms <- if (large) {
+  list(armCount, armOffset, armLevel)
+} else {
+  list(
+    arm1,
+    arm2,
+    arm3,
+    armCount,
+    armOffset,
+    armLevel,
+    armConstrained,
+    armTrials
+  )
+}
+for (arm in arms) {
+  arm()
+  cat("\n")
+}
 
 if (anyFailure) {
   quit(status = 1L)

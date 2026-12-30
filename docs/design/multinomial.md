@@ -151,6 +151,16 @@ value, for the same reason, and is counted and warned of as in every family. So
 omega is scratch of the sweep: no state records it, and a mask, new counts, a
 category offset or a refused change leaves nothing to mark.
 
+A row whose weight times its trials is 100 or more takes no omega. As in the
+binomial model its latents make the likelihood normal in the category's own
+log-odds eta_ik ([`GammaRowSet`](../../src/bartcore/gammarows.hpp)), and what
+the normals are off by is made up for by a step that keeps or refuses the draws
+of the category's trees as a whole. Category k's rows are drawn just before its
+trees, and its step is taken before category k + 1's rows are drawn, so each
+category's update is exact by itself. The level-centering move is outside every
+step. A refusal turns round the order in which that category's trees are taken,
+which its forest keeps and a state holds.
+
 ## Leaf-scale calibration
 
 The identified quantity is a DIFFERENCE of forests: a pairwise log-odds

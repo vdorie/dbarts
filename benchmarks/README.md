@@ -724,7 +724,7 @@ it does would hide, so the arms that hold these rows to an exact posterior have
 every row take the latents, whatever its total, by normals made worse until 4 to 9
 blocks in 10 are refused (`dbarts:::setGammaRowTestSettings`), which leaves the
 posterior what it was; an arm whose share is outside those limits fails. The arms
-are `large` of four gates and one more arm of three:
+are `large` of six gates and one more arm of three:
 
 - negbin-exact `large`: the seven arms above, and five on counts of a large mean, on
   a shape of 1e6, both also at the shipped normals, and with the least total amid the
@@ -738,6 +738,14 @@ are `large` of four gates and one more arm of three:
   `logistic-latent large`: a larger sampler that conditions on the draw's latents,
   drawn after the move and the block, which an engine that hands back the normals'
   precisions misses by 39 to 675 standard errors;
+- multinomial-exact `large`: the arms of grouped counts, of a category offset and
+  of the level move, a block a category. Sweeps that a refusal does not turn miss
+  the first two by .05 and .10 in the probabilities, 4 and 8 times the tolerance;
+- bcf-latent-exact `large`: two forests of one tree each on four binomial rows, their
+  amplitudes held, then either's drawn, then both, a block for each forest's trees and
+  one for each forest's amplitudes. A ratio taken from the fits that the rows were
+  drawn at misses in every mode, by 20 or more standard errors, and one step for both
+  forests' amplitudes in the last alone, by 94;
 - linear-exact, monotone-reference and dart-exact: a linear leaf, a monotone tree,
   whose moves and leaves are drawn in reverse in a sweep back, and `dart()`.
 

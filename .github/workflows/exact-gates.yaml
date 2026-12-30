@@ -203,9 +203,12 @@ jobs:
           #     a binomial logistic sampler, the larger sampler on the
           #     likelihood or on the latents, against importance sampling
           #   negbin-exact, logistic-reference, level-shift-exact logistic and
-          #     logistic-latent, each with large: every row taking the gamma
-          #     latents of rows of large totals, 4 to 9 sweeps in 10 refused
+          #     logistic-latent, multinomial-exact and bcf-latent-exact, each
+          #     with large: every row taking the gamma latents of rows of
+          #     large totals, 3 to 9 blocks in 10 refused
           arms="
+            bcf-latent-exact.R large
+            multinomial-exact.R large
             negbin-exact.R large
             logistic-reference.R large
             level-shift-exact.R logistic large

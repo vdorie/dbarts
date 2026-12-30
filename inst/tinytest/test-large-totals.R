@@ -40,6 +40,44 @@ expect_equal(
   c(0, 0)
 )
 
+# each category's trees are a block, and so are the trees of each forest that a
+# log-odds adds up and the values that multiply each of them
+categories <- t(vapply(
+  trials,
+  function(m) rmultinom(1L, m, c(0.5, 0.3, 0.2))[, 1L],
+  integer(3L)
+))
+makeCategories <- function(counts) makeSampler(counts, "multinomial")
+expect_equal(blocksOf(makeCategories(categories)), c(30, 30))
+expect_equal(
+  blocksOf(makeCategories(categories[trials < 100, ][rep(1:20, 2L), ])),
+  c(0, 0)
+)
+group <- rep(c(0, 1), each = 20L)
+makeForests <- function(...) {
+  makeSampler(
+    cbind(successes, trials - successes),
+    "binomial",
+    forests = list(
+      dbartsForests$forest(...),
+      dbartsForests$forest(basis = ~ factor(group), n.trees = 3L)
+    )
+  )
+}
+expect_equal(blocksOf(makeForests()), c(30, 30))
+expect_equal(
+  blocksOf(makeForests(amplitude = dbartsPriors$student(1))),
+  c(40, 40)
+)
+
+# a row that a forest weighs by a number other than 0 or 1 is not such a row
+sampler <- makeForests()
+sampler$setForestWeights(2L, rep(c(0, 1), 20L))
+expect_equal(blocksOf(sampler), c(30, 30))
+sampler$setForestWeights(2L, rep(0.5, 40L))
+expect_equal(blocksOf(sampler), c(30, 30))
+expect_false(anyNA(sampler$getLatents()))
+
 # rows that are all successes or all failures let the fit run off, to where few
 # or none of the other are expected; the sweeps there are kept as others are
 apart <- as.double(x[, 1L] > 0.5)
@@ -139,6 +177,23 @@ for (seed in 1:4) {
   }
 }
 expect_true(any(turned) && !all(turned))
+for (make in list(function() makeCategories(categories), makeForests)) {
+  control@seed <- 11L
+  sampler <- make()
+  dbarts:::setGammaRowTestSettings(sampler, leastTotal = 1, excess = 0.3)
+  invisible(sampler$run(0L, 50L))
+  sampler$storeState()
+  turned <- vapply(
+    sampler$state[[1L]]$forests,
+    function(forest) forest$backward,
+    NA
+  )
+  expect_false(anyNA(turned))
+  restored <- make()
+  restored$setState(sampler$state)
+  dbarts:::setGammaRowTestSettings(restored, leastTotal = 1, excess = 0.3)
+  expect_equal(restored$run(0L, 10L), sampler$run(0L, 10L))
+}
 
 # the settings for tests
 sampler <- makeSampler(zeroOne, "logistic")

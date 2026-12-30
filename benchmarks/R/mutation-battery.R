@@ -773,8 +773,8 @@ mutations <- c(
     r3(
       "m57",
       "src/bartcore/combiner.hpp",
-      "double shape = trials_[i];",
-      "double shape = trials_[i] + 1.0;",
+      "const double shape = weight * trials_[i];",
+      "const double shape = weight * trials_[i] + 1.0;",
       c(
         kTests(
           "test-multinomial-counts-mutation.R",
@@ -1246,7 +1246,11 @@ mutations <- c(
         "              backward ? SweepDirection::forward : SweepDirection::backward;\n"
       ),
       "",
-      c(kLarge("logistic-reference.R"), kCppSuite("gammablock")),
+      c(
+        kLarge("logistic-reference.R"),
+        kLarge("multinomial-exact.R"),
+        kCppSuite("gammablock")
+      ),
       "rows of large totals: a refused sweep does not turn the order of the trees"
     ),
     r3(
@@ -1329,7 +1333,7 @@ mutations <- c(
     r3(
       "m115",
       "src/bartcore/gammarows.hpp",
-      "                        proposed - logRatio_;",
+      "                        proposed - standing;",
       "                        proposed;",
       kLarge("logistic-reference.R"),
       "rows of large totals: the ratio leaves out the block's start"
@@ -1345,8 +1349,8 @@ mutations <- c(
     r3s(
       "m117",
       "src/bartcore/gammarows.hpp",
-      "      longestMove_ = GammaRows::drawLongestMove(rng);",
-      "      longestMove_ = kLongestMoves[counts_.refused % 2];",
+      "    if (empty()) longestMove_ = GammaRows::drawLongestMove(rng);",
+      "    if (empty()) longestMove_ = kLongestMoves[counts_.refused % 2];",
       kLarge("negbin-exact.R"),
       "rows of large totals: how far a row may move is chosen by the direction of the sweep; what it does to the means is under their errors of 0.005 to 0.02 sds in every arm, so reading the code is what holds it"
     ),
@@ -1355,7 +1359,9 @@ mutations <- c(
       "src/bartcore/chain.hpp",
       paste0(
         "        if (block) {\n",
-        "          if (gammaRows->keepsBlock(forest.totalFits.data(), rng_)) {\n",
+        "          const double* fits = combiner_ ? combiner_->gammaRowFits(f, forests_)\n",
+        "                                         : forest.totalFits.data();\n",
+        "          if (gammaRows->keepsBlock(fits, forestWeights, rng_)) {\n",
         "            block->keep();\n",
         "          } else {\n",
         "            block->undo();\n",
@@ -1383,7 +1389,9 @@ mutations <- c(
         "        }\n",
         "\n",
         "        if (block) {\n",
-        "          if (gammaRows->keepsBlock(forest.totalFits.data(), rng_)) {\n",
+        "          const double* fits = combiner_ ? combiner_->gammaRowFits(f, forests_)\n",
+        "                                         : forest.totalFits.data();\n",
+        "          if (gammaRows->keepsBlock(fits, forestWeights, rng_)) {\n",
         "            block->keep();\n",
         "          } else {\n",
         "            block->undo();\n",
@@ -1395,6 +1403,99 @@ mutations <- c(
       ),
       kTinytest("inst/tinytest/test-large-totals.R"),
       "rows of large totals: the trees are saved before their block is kept or refused"
+    ),
+    r3(
+      "m119",
+      "src/bartcore/chain.hpp",
+      paste0(
+        "            forest.direction =\n",
+        "              backward ? SweepDirection::forward : SweepDirection::backward;\n"
+      ),
+      paste0(
+        "            forests_[(f + 1) % forests_.size()].direction =\n",
+        "              backward ? SweepDirection::forward : SweepDirection::backward;\n"
+      ),
+      kCppSuite("gammablock"),
+      "rows of large totals: a refusal in one forest turns the order of another's trees"
+    ),
+    r3(
+      "m120",
+      "src/bartcore/gammarows.hpp",
+      paste0(
+        "    if (isKept)\n",
+        "      for (Row& row : rows_) row.standing = row.proposed;\n"
+      ),
+      "",
+      c(kLarge("bcf-latent-exact.R"), kCppSuite("gammablock")),
+      "rows of large totals: a block's ratio is taken from the fits the rows were drawn at, not from those the last block left"
+    ),
+    r3(
+      "m121",
+      "src/bartcore/gammarows.hpp",
+      "      if (weights[row.index] == 0.0) continue;\n",
+      "",
+      kCppSuite("gammablock"),
+      "rows of large totals: a row that a forest weighs by 0 is in the ratio of its trees"
+    ),
+    r3(
+      "m122",
+      "src/bartcore/combiner.hpp",
+      paste0(
+        "      if (!prior.update) continue;\n",
+        "      std::size_t q = glue_.numAmplitudes(f);\n",
+        "      double* amplitude = glue_.amplitudesOf(f);\n",
+        "      if (areBlocks) glue_.standing.assign(amplitude, amplitude + q);\n",
+        "      drawForestAmplitude(f, rng, invSigmaSq, y, w, forests);\n",
+        "      if (areBlocks && !gammaRows->keepsBlock(combinedFits(forests), w, rng))\n",
+        "        std::copy_n(glue_.standing.data(), q, amplitude);\n"
+      ),
+      paste0(
+        "      if (f == 0) {\n",
+        "        glue_.standing = glue_.amplitudes;\n",
+        "        for (std::size_t g = 0; g < forests.size(); ++g)\n",
+        "          if (glue_.prior[g].update)\n",
+        "            drawForestAmplitude(g, rng, invSigmaSq, y, w, forests);\n",
+        "        if (areBlocks && !gammaRows->keepsBlock(combinedFits(forests), w, rng))\n",
+        "          glue_.amplitudes = glue_.standing;\n",
+        "      }\n",
+        "      if (!prior.update) continue;\n",
+        "      std::size_t q = glue_.numAmplitudes(f);\n",
+        "      double* amplitude = glue_.amplitudesOf(f);\n"
+      ),
+      c(kLarge("bcf-latent-exact.R"), kCppSuite("gammablock")),
+      "rows of large totals: one step decides the amplitudes of every forest"
+    ),
+    r3(
+      "m123",
+      "src/bartcore/gammarows.hpp",
+      "        return weights == nullptr || weights[row] == 0.0 || weights[row] == 1.0;",
+      "        return weights == nullptr || weights[row] >= 0.0;",
+      kCppSuite("gammablock"),
+      "rows of large totals: a row that a forest weighs by 0.5 takes the gamma latents"
+    ),
+    r3(
+      "m124",
+      "src/bartcore/chain.hpp",
+      "          finalizeTotalFits(forest, previous, forestY);",
+      "          finalizeTotalFits(forest, forest.numTrees - 1, forestY);",
+      kCppSuite("gammablock"),
+      "rows of large totals: a sweep back sums its fits as if it had ended at the last tree"
+    ),
+    r3(
+      "m125",
+      "src/bartcore/chain.hpp",
+      "      fs.direction = forest.direction;",
+      "",
+      kCppSuite("gammablock"),
+      "rows of large totals: a state leaves out the order that a forest's next sweep takes its trees in"
+    ),
+    r3(
+      "m126",
+      "src/bartcore/model.hpp",
+      "                                 totalFits[i] + anchor(i), beside.get(),",
+      "                                 totalFits[i] + anchor(i), const_cast<ext_rng*>(rng),",
+      kCppSuite("gammablock"),
+      "rows of large totals: a read of the latents draws them by the chain's own next numbers"
     )
   )
 )

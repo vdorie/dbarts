@@ -244,6 +244,11 @@ not on all; a refusal below is `M`, a thing not built, but the last rule's, whic
   steps are 0. `freshLatentsAfterChange = FALSE` lets a logistic or nbinom sampler's unchanged rows
   of large count step again after a change between sweeps, where the default draws every row afresh
   ([`setFreshLatentsAfterChange`](../../src/bartcore/sampler.hpp)).
+- **Rows of large totals.** A row whose latent would be Polya-Gamma of shape 100 or more takes gamma
+  latents in its place ([`GammaRowSet`](../../src/bartcore/gammarows.hpp)) on logistic and nbinom
+  samplers, on bcf's logistic sub-case and on multinomial ones: the draws of each forest's trees, and
+  of each forest's coefficients, are then kept or refused as a whole. A row that a forest gives a
+  weight of its own other than 0 or 1 (`$setForestWeights`) keeps its Polya-Gamma latent.
 
 ## Evidence
 

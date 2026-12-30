@@ -83,14 +83,30 @@
 # 5.2e-8, 600 times less, so a pass bounds the latter near 2e-7. A change to the
 # oracle, the design or a scale here is run once with `refine`.
 #
-# Usage: Rscript bcf-latent-exact.R [quick [refine] | pooled [seeds=<n>]
-#   [cores=<n>]]
+# A `large` run takes one logistic arm alone, its rows the four groups with
+# their successes and failures, through modes 1, 2a, 2b and (3), a and b0/b1 all
+# free, matching E[a mu] and E[(b1-b0) tau]. Every row takes the gamma latents
+# of rows of large totals, given which the draws of each forest's trees are a
+# block, and those of each forest's amplitudes another, each kept or refused by
+# a ratio at the fits that the last one left. The table of normals is made worse
+# until a good share of the blocks are refused (setGammaRowTestSettings), which
+# leaves the posterior what it was. Mode 3's truth is the same quadrature on a
+# grid over all three amplitudes, a and b0 above 0 alone, the posterior being
+# symmetric in the sign of each forest's amplitudes with that of its leaves; it
+# is checked against a coarser grid.
+#
+# Usage: Rscript bcf-latent-exact.R [quick [refine] [large] |
+#   pooled [seeds=<n>] [cores=<n>] | large]
 
 suppressPackageStartupMessages(library(dbarts))
 
 args <- commandArgs(trailingOnly = TRUE)
 pooled <- "pooled" %in% args
 quick <- "quick" %in% args || pooled
+large <- "large" %in% args
+if (large && pooled) {
+  stop("a pooled run takes no large rows")
+}
 refine <- !quick || pooled || "refine" %in% args
 namedArg <- function(name, default) {
   hit <- grep(sprintf("^%s=", name), args, value = TRUE)
@@ -116,6 +132,8 @@ nSeeds <- 3L
 nKept2b <- if (quick) 750L else 5000L
 nThin2b <- 200L
 nSeeds2b <- if (quick) 4L else 8L
+# how far off the normals are that the rows of a `large` run are drawn from
+largeExcess <- 1
 # glue quadrature: an open trapezoid in t under a = sd.control tan(t) and
 # b = sqrt(bPriorVariance) tan(t), plus the grids of the check the oracle
 # refuses to run without
@@ -124,6 +142,8 @@ aNFine <- 401L
 bN <- 81L
 bNFine <- 121L
 bNCoarse <- (bN + 1L) %/% 2L
+bothN <- c(60L, 40L) # a's points and b0's and b1's, even so that none is at 0
+bothNCoarse <- c(50L, 30L)
 refineTolerance <- 1e-6
 coarseTolerance <- 1e-4
 # the design keeps more than one configuration alive; the guard is stated
@@ -611,6 +631,17 @@ bGlueGrid <- function(n) {
   cbind(1, b[pair$i0], b[pair$i1], logWeight[pair$i0] + logWeight[pair$i1])
 }
 
+# Over all three amplitudes, half of each forest's: the posterior is the same
+# where a forest's amplitudes and its leaves both change sign.
+bothGlueGrid <- function(n) {
+  a <- aGlueGrid(n[1L])
+  b <- bGlueGrid(n[2L])
+  a <- a[a[, 1L] > 0, ]
+  b <- b[b[, 2L] > 0, ]
+  pair <- expand.grid(b = seq_len(nrow(b)), a = seq_len(nrow(a)))
+  cbind(a[pair$a, 1L], b[pair$b, 2:3], a[pair$a, 4L] + b[pair$b, 4L])
+}
+
 # The refinement self-check runs on the GLUE axis, where the error is:
 # refining the leaf rule would certify nothing at 1e-13 by 12 nodes.
 refineOrQuit <- function(name, used, other, tolerance = refineTolerance) {
@@ -684,6 +715,9 @@ samplerFit <- function(seed, arm, updateA, updateB, ndpost, thin) {
       n.cuts = arm$K - 1L
     )
   }
+  if (large) {
+    dbarts:::setGammaRowTestSettings(bc, leastTotal = 1, excess = largeExcess)
+  }
   bc$run(nBurn, 1L)
   K <- arm$K
   muDraws <- matrix(0, ndpost, K)
@@ -699,6 +733,14 @@ samplerFit <- function(seed, arm, updateA, updateB, ndpost, thin) {
     aDraws[d] <- glue[1L]
     b0Draws[d] <- glue[2L]
     b1Draws[d] <- glue[3L]
+  }
+  if (large) {
+    blocks <- dbarts:::gammaBlockCounts(bc)
+    refused <- blocks[, "refused"] / blocks[, "blocks"]
+    cat(sprintf("  seed %d: blocks refused %.3f\n", seed, refused))
+    if (!(refused > 0.3 && refused < 0.9)) {
+      stop("the share of the blocks refused is not what the arm is for")
+    }
   }
   channels <- list()
   for (c in seq_len(K)) {
@@ -782,7 +824,14 @@ samplerChannels <- function(arm, updateA, updateB, ndpost, thin, seeds, slow) {
 
 # The design's data, one realization at a pinned seed shared by the links: the
 # same uniforms are thresholded at each link's own group probabilities.
-makeArm <- function(link, K, muValue, tauValue, aggregate = FALSE) {
+makeArm <- function(
+  link,
+  K,
+  muValue,
+  tauValue,
+  aggregate = FALSE,
+  grouped = FALSE
+) {
   cell <- rep(seq_len(K), each = nPerCell)
   z <- rep(rep(c(0, 1), nPerCell / 2L), K)
   index <- muValue[cell] + z * tauValue[cell]
@@ -806,6 +855,13 @@ makeArm <- function(link, K, muValue, tauValue, aggregate = FALSE) {
     group <- cbind(cell, rep(c(1L, 1L, 2L, 2L), K))
     weights <- ifelse(y == 1, sCz[group], nCz[group] - sCz[group])
   }
+  if (grouped) {
+    # one row per group, its successes and its failures: the same target again
+    cell <- rep(seq_len(K), each = 2L)
+    z <- rep(c(0, 1), K)
+    successes <- as.vector(t(sCz))
+    y <- cbind(successes, as.vector(t(nCz)) - successes)
+  }
   x <- matrix(as.double(cell), ncol = 1L)
   # uniform cuts separate the cells exactly (dbarts n.cuts = K - 1)
   cuts <- min(x) + seq_len(K - 1L) * (max(x) - min(x)) / K
@@ -814,7 +870,7 @@ makeArm <- function(link, K, muValue, tauValue, aggregate = FALSE) {
     link = link,
     K = K,
     x = x,
-    y = as.double(y),
+    y = y,
     z = as.double(z),
     weights = weights,
     repObs = vapply(seq_len(K), function(c) which(cell == c)[1L], integer(1L)),
@@ -925,6 +981,13 @@ arms <- list(
   probit3 = makeArm(probitLink, 3L, muValue3, tauValue3),
   logistic3 = makeArm(logisticLink, 3L, muValue3, tauValue3)
 )
+if (large) {
+  arms <- list(
+    grouped = makeArm(logisticLink, 2L, muValue2, tauValue2, grouped = TRUE)
+  )
+}
+# the arms that run every mode
+glueArms <- if (large) "grouped" else c("probit", "logistic")
 
 cat("\nconfiguration weights at the realized counts\n")
 fixedStart <- proc.time()[["elapsed"]]
@@ -968,7 +1031,8 @@ cat("\nglue quadrature\n")
 oracleStart <- proc.time()[["elapsed"]]
 exactFreeA <- list()
 exactFreeB <- list()
-for (nm in c("probit", "logistic")) {
+exactBoth <- list()
+for (nm in glueArms) {
   arm <- arms[[nm]]
   oracle <- function(grid, heldA, heldB) {
     exactLatentBCF(
@@ -992,6 +1056,17 @@ for (nm in c("probit", "logistic")) {
     oracle(bGlueGrid(if (refine) bNFine else bNCoarse), TRUE, FALSE),
     if (refine) refineTolerance else coarseTolerance
   )
+  if (large) {
+    # mu's and tau's own means are 0 over both signs, and not those of the half
+    ofBothSigns <- c("aMu", "bTau", "probability", "weights")
+    exactBoth[[nm]] <- oracle(bothGlueGrid(bothN), FALSE, FALSE)[ofBothSigns]
+    refineOrQuit(
+      sprintf("a, b/%s", nm),
+      exactBoth[[nm]],
+      oracle(bothGlueGrid(bothNCoarse), FALSE, FALSE)[ofBothSigns],
+      coarseTolerance
+    )
+  }
 }
 cat(sprintf(
   "  free-glue oracles and refinement: %.1f s\n",
@@ -1099,7 +1174,7 @@ if (pooled) {
 # ---- run the modes ----
 
 cat("\n")
-for (nm in c("probit", "logistic")) {
+for (nm in glueArms) {
   arm <- arms[[nm]]
   anyFailure <- runMode(
     sprintf("mode 1 (fixed glue), %s", nm),
@@ -1140,26 +1215,45 @@ for (nm in c("probit", "logistic")) {
     nSeeds2b
   ) ||
     anyFailure
+  if (large) {
+    anyFailure <- runMode(
+      sprintf("mode 3 (a and b free), %s", nm),
+      arm,
+      exactBoth[[nm]],
+      list(
+        `a mu` = exactBoth[[nm]]$aMu,
+        `(b1-b0) tau` = exactBoth[[nm]]$bTau
+      ),
+      TRUE,
+      TRUE,
+      nKept2b,
+      nThin2b,
+      nSeeds2b
+    ) ||
+      anyFailure
+  }
 }
 
 # the trial-count channel: the same oracle, two weighted rows per group
-anyFailure <- runMode(
-  "mode 1, logistic aggregated counts",
-  arms$aggregated,
-  exactFixed$aggregated,
-  list(mu = exactFixed$aggregated$mu, tau = exactFixed$aggregated$tau),
-  FALSE,
-  FALSE,
-  nKept,
-  nThin,
-  nSeeds
-) ||
-  anyFailure
+if (!large) {
+  anyFailure <- runMode(
+    "mode 1, logistic aggregated counts",
+    arms$aggregated,
+    exactFixed$aggregated,
+    list(mu = exactFixed$aggregated$mu, tau = exactFixed$aggregated$tau),
+    FALSE,
+    FALSE,
+    nKept,
+    nThin,
+    nSeeds
+  ) ||
+    anyFailure
+}
 
 # depth decay and cut selection, which a two-cell design cannot see: at two
 # cells the only interior node is the root, where base / (1 + depth)^power
 # equals base for every power
-for (nm in c("probit3", "logistic3")) {
+for (nm in if (!large) c("probit3", "logistic3")) {
   arm <- arms[[nm]]
   anyFailure <- runMode(
     sprintf("mode 1, K = 3, %s", arm$link$name),
