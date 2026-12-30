@@ -748,6 +748,45 @@ if (requireNamespace("survival", quietly = TRUE)) {
   shift <- seq_len(n) / n
   byAt <- byMatrix(test = at(z = list(0, 1)), offset = shift, subset = 1:20)
   expect_identical(byAt$data@offset.test, rep(shift[1:20], 6L))
+  # a setter gives the rows that dbarts(test = ) gives, and predict is of them,
+  # on a formula and a matrix sampler, at the sampler's subjects and at others
+  testSet <- function(s) {
+    list(testRows(s), s$data@offset.test, s$run()$test)
+  }
+  byFormula <- function(test = NULL, ...) hazard(test, ...)
+  withBasis <- function(test = NULL, ...) {
+    sampler(
+      survival::Surv(time, status) ~ x + forest(x, basis = z),
+      test,
+      family = "hazard",
+      ...
+    )
+  }
+  for (build in list(byFormula, byMatrix, withBasis)) {
+    newRows <- d[1:3, c("x", "z")]
+    for (test in list(at(x = list(0, 1)), at(x = list(0, 1), data = newRows))) {
+      made <- testSet(build(test = test))
+      set <- build()
+      set$setTestPredictor(test)
+      expect_identical(testSet(set), made)
+      m <- length(made[[1L]]) %/% ncol(made[[1L]]) %/% 6L
+      made <- testSet(build(test = test, offset.test = seq_len(m) / m))
+      set <- build()
+      set$setTestPredictorAndOffset(test, seq_len(m) / m)
+      expect_identical(testSet(set), made)
+      # predict of the at() is predict of its rows, the periods after the
+      # settings there and before them in the result
+      set$run()
+      rows <- set$predict(
+        set$data@x.test,
+        offset.test = set$data@offset.test,
+        bases = set$data@bases.test
+      )
+      rows <- array(rows, c(m, 2L, 3L, length(rows) %/% (6L * m)))
+      given <- set$predict(test, offset.test = seq_len(m) / m)
+      expect_equal(as.vector(given), as.vector(aperm(rows, c(1L, 3L, 2L, 4L))))
+    }
+  }
   # new survival data
   byAt <- hazard(at(z = list(0, 1)))
   byAt$setData(dbartsData(

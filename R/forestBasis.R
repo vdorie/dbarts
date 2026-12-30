@@ -2566,7 +2566,8 @@ withTestColumns <- function(data, model, x.test, columns, given = NULL) {
 givenTestBasis <- function(value, data, kind, levels, forest) {
   record <- dataAt(data)
   if (!is.null(record)) {
-    value <- atPerRow(value, record$n, length(record$labels))
+    V <- length(record$labels)
+    value <- atPerRow(value, record$n, V, periods = record$periods)
   }
   block <- conformBasis(value, kind, levels, "basis.test", forest)
   if (nrow(block) != dataNumTestRows(data)) {

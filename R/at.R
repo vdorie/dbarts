@@ -1172,13 +1172,21 @@ atOwn <- function(rows) if (inherits(rows, "dbartsAtRows")) unclass(rows)
 ## An argument that has a value for each row, as at() takes it beside the
 ## settings: one value for each base row stands in every setting. Where a matrix
 ## has no meaning of its own, 'grid', one with a row for each base row and a
-## column for each setting holds every value. 'n' and 'V' count the two.
-atPerRow <- function(value, n, V, grid = FALSE) {
+## column for each setting holds every value. 'n' and 'V' count the two. A
+## hazard sampler's rows are those at each of its 'periods', the same at all.
+atPerRow <- function(value, n, V, grid = FALSE, periods = NULL) {
   if (is.null(value) || is.function(value)) {
     return(value)
   }
   if (is.list(value) && !is.data.frame(value)) {
-    value[] <- lapply(value, atPerRow, n, V, grid)
+    value[] <- lapply(value, atPerRow, n, V, grid, periods)
+    return(value)
+  }
+  if (!is.null(periods)) {
+    value <- atPerRow(value, n, V, grid)
+    if (NROW(value) == n * V) {
+      value <- rowsOf(value, rep(seq_len(n * V), periods))
+    }
     return(value)
   }
   if (grid && identical(dim(value), c(n, V))) {

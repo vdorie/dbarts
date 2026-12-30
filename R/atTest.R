@@ -108,7 +108,7 @@ atTestSet <- function(
   category <- dataCategoryOffset(data)
   change <- NULL
   offset <- if (!is.null(offset.test)) {
-    atPerRow(offset.test[[1L]], base$n, V, grid)
+    atPerRow(offset.test[[1L]], base$n, V, grid, periods)
   } else if (base$own && !is.null(category)) {
     category[atStackIndex(base, settings), , drop = FALSE]
   } else if (base$own) {
@@ -309,10 +309,12 @@ samplerAtSet <- function(
   data,
   at,
   ...,
-  periods = NULL,
   forests = samplerFields(sampler)$modelHeld@forests,
   follows = FALSE
 ) {
+  # a hazard fit's test rows are its subjects at every one of these
+  hazard <- samplerFields(sampler)$modelHeld@hazard.periods
+  periods <- if (!is.null(hazard)) length(hazard)
   base <- atBaseOfData(
     data,
     forests,
@@ -477,7 +479,6 @@ followedSet <- function(sampler, before, data) {
     record$at,
     weights = if (!is.null(weights) && !isHazard) dataWeights(data),
     offset.test = if (!followsOffset(record)) list(NULL),
-    periods = record$periods,
     forests = withoutTraining(before$forests),
     follows = TRUE,
     last = record$settings,
@@ -666,7 +667,7 @@ predictAtSampler <- function(
     set$offset,
     n.threads,
     current,
-    set$rows$rows,
+    set$given$rows,
     atSamplerBases(sampler, set, bases)
   )
   if (is.null(given) && !set$base$own) {
@@ -683,18 +684,23 @@ predictAtSampler <- function(
 ## (samplerAtSet), one value for each base row or one for each row, and where the
 ## rows are the training rows those in force of the forests it leaves out.
 atSamplerBases <- function(sampler, set, bases) {
-  bases <- atPerRow(bases, set$base$n, length(set$settings$labels))
-  if (!set$base$own || !samplerIsCoupled(sampler)) {
+  V <- length(set$settings$labels)
+  bases <- atPerRow(bases, set$base$n, V)
+  if (set$base$own && samplerIsCoupled(sampler)) {
+    bases <- atForestBases(
+      samplerForests(sampler),
+      set$base,
+      set$settings,
+      set$rows$rows,
+      bases,
+      asCreated = FALSE
+    )
+  }
+  periods <- set$record$periods
+  if (is.null(periods)) {
     return(bases)
   }
-  atForestBases(
-    samplerForests(sampler),
-    set$base,
-    set$settings,
-    set$rows$rows,
-    bases,
-    asCreated = FALSE
-  )
+  atPerRow(bases, set$base$n, V, periods = periods)
 }
 
 ## $samplePriorPredictive at an at() object, the settings the last margin.
@@ -702,7 +708,7 @@ priorAtSampler <- function(sampler, at, offset.test, ...) {
   # NULL is the offset left out here
   given <- if (!is.null(offset.test)) list(offset.test)
   set <- samplerAtSet(sampler, currentData(sampler), at, given)
-  result <- drawPriorPredictive(sampler, set$rows, set$offset, ...)
+  result <- drawPriorPredictive(sampler, set$given, set$offset, ...)
   trailing <- length(dim(result)) - 2L
   atSettingsMargin(result, set$record, trailing = trailing)
 }
