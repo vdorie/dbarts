@@ -225,6 +225,8 @@ expect_identical(
     "fixed",
     "chi",
     "invchi",
+    "halfcauchy",
+    "halft",
     "student"
   ))
 )
@@ -445,7 +447,7 @@ expect_error(
     handBuilt$data,
     handBuilt$control
   ),
-  "named prior scale requires a finite k or chi scale"
+  "named prior scale requires a finite k or k prior scale"
 )
 
 # a model whose prior.scale is set while its leaf prior carries no sd is read
