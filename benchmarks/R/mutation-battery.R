@@ -1325,10 +1325,10 @@ mutations <- c(
     r3(
       "m114",
       "src/bartcore/gammarows.hpp",
-      "      longestMove_ = GammaRows::drawLongestMove(rng);",
-      "      longestMove_ = kLongestMoves[counts_.refused % 2];",
+      "      rule_.draw(totals, overallOdds, longestMove_, fit + anchor, rng, latent);",
+      "      rule_.draw(totals, counts_.refused % 2 == 0 ? 1e-9 : 1e9, longestMove_, fit + anchor, rng, latent);",
       kLarge("negbin-exact.R"),
-      "rows of large totals: how far the latents' centers move is chosen by the direction of the sweep"
+      "rows of large totals: whether a row goes up or down is chosen by the direction of the sweep"
     ),
     r3(
       "m115",
@@ -1345,6 +1345,14 @@ mutations <- c(
       "    return -\n",
       kCppSuite("gammarows"),
       "rows of large totals: to the left of the table a row's normal is drawn as if all of them had one weight"
+    ),
+    r3s(
+      "m117",
+      "src/bartcore/gammarows.hpp",
+      "      longestMove_ = GammaRows::drawLongestMove(rng);",
+      "      longestMove_ = kLongestMoves[counts_.refused % 2];",
+      kLarge("negbin-exact.R"),
+      "rows of large totals: how far a row may move is chosen by the direction of the sweep; what it does to the means is under their errors of 0.005 to 0.02 sds in every arm, so reading the code is what holds it"
     )
   )
 )
