@@ -5232,6 +5232,10 @@ public:
   /// logistic, the 0/1 membership or null (unit weights) for probit.
   /// Refreshed alongside the working response.
   virtual const double* workingWeights() const = 0;
+  /// The same for a merge of leaves between two sweeps, which weighs each leaf
+  /// by its rows: weights that follow from what a state holds, so that a
+  /// sampler and one restored from it merge alike.
+  virtual const double* restingWeights() { return workingWeights(); }
 
   /// Whether the working response may be so far from the fits at a row in the
   /// likelihood that the fits' running total, kept by adding and taking away
@@ -5527,9 +5531,9 @@ public:
   /// in force. Does nothing off a family carrying one.
   virtual void installShape(double /*shape*/) {}
 
-  /// The cancel function of a run or a grow from the root, which the Polya-Gamma
-  /// refreshes poll inside their draws and answer by throwing RefreshCanceled;
-  /// null outside of the draws the sweep itself makes.
+  /// The cancel function of a call that draws latents, a run, a grow from the
+  /// root or a read of them, which the Polya-Gamma draws poll and answer by
+  /// throwing RefreshCanceled; null outside of those draws.
   void setRefreshCancel(const std::function<bool()>* cancel) {
     refreshPoll_.set(cancel);
   }
@@ -6829,6 +6833,13 @@ public:
     return precisions_.empty() ? omega_.data() : precisions_.data();
   }
 
+  /// workingWeights() without the last sweep's normals, whose weights no state
+  /// holds and no later draw reads.
+  const double* restingWeights() override {
+    if (weighsByNormals_) composePrecisions();
+    return workingWeights();
+  }
+
   const double* latents() const override { return omega_.data(); }
 
   const double* readLatents(const ext_rng* rng,
@@ -6840,11 +6851,11 @@ public:
       std::vector<double> drawn(omega_);
       for (std::size_t i = 0; i < numObservations_; ++i) {
         if (!std::isnan(omega_[i])) continue;
-        if (!isActive(i))
+        const double shape = polyaGammaShape(i);
+        if (!(shape > 0.0))
           drawn[i] = restingLatent(i);
-        else if (!rule.drawFresh(i, polyaGammaShape(i),
-                                 totalFits[i] + anchor(i), beside.get(),
-                                 refreshPoll_, drawn[i]))
+        else if (!rule.drawFresh(i, shape, totalFits[i] + anchor(i),
+                                 beside.get(), refreshPoll_, drawn[i]))
           throw RefreshCanceled();
       }
       read_.swap(drawn);
@@ -6872,6 +6883,11 @@ public:
       return std::isnan(omega) || (omega > 0.0 && omega < HUGE_VAL);
     });
   }
+  void reserveRowsOut() override {
+    activeRows_.reserve(numObservations_);
+    rowsIn_.reserve(numObservations_);
+    precisions_.reserve(numObservations_);
+  }
   void restoreLatents(const double* latents) override {
     std::copy_n(latents, numObservations_, omega_.begin());
     read_.clear();
@@ -6888,7 +6904,6 @@ protected:
   /// Makes room for \p numObservations rows, every one marked. Where that is
   /// another number than before, what they hold is for the family to start.
   void resizeRows(std::size_t numObservations) {
-    if (numObservations != numObservations_) read_.clear();
     numObservations_ = numObservations;
     omega_.resize(numObservations);
     working_.resize(numObservations);
@@ -6912,11 +6927,32 @@ protected:
                        [](double omega) { return std::isnan(omega); });
   }
 
+  /// rowsIn_ from the mask and the shapes: the mask, with 0 at every row of no
+  /// units, of a count of 0 or of no trials (the mask written as ones first
+  /// where none is installed), and empty where neither leaves a row out, so that
+  /// workingWeights() is omega_ itself where no row is out and none lacks its
+  /// latent.
+  void composeRowsIn() {
+    rowsIn_ = activeRows_;
+    const auto lacksUnits = [this](std::size_t i) {
+      return polyaGammaShape(i) == 0.0;
+    };
+    std::size_t i = 0;
+    while (i < numObservations_ && !lacksUnits(i)) ++i;
+    if (i < numObservations_) {
+      if (rowsIn_.empty()) rowsIn_.assign(numObservations_, 1.0);
+      for (; i < numObservations_; ++i)
+        if (lacksUnits(i)) rowsIn_[i] = 0.0;
+    }
+    composePrecisions();
+  }
+
   /// Restates precisions_ after a change of the rows in or of omega_ that is
   /// not a draw of the sweep's; empty where omega_ itself serves. The zero of a
   /// row out is never written into omega_: the working response divides by it,
   /// and 0 * inf in the node kernels is a NaN.
   void composePrecisions() {
+    weighsByNormals_ = false;
     if (rowsIn_.empty() && !lacksLatents()) precisions_.clear();
     else fillPrecisions();
   }
@@ -6953,6 +6989,7 @@ protected:
       gammaRows_.draw(i, totals, overallOdds, anchor, fit, rng);
     omega_[i] = std::numeric_limits<double>::quiet_NaN();
     precisions_[i] = drawn.weight;
+    weighsByNormals_ = true;
     working_[i] = drawn.response;
     clearRowMark(i);
   }
@@ -6960,9 +6997,9 @@ protected:
   /// Draws row \p i's latent PG(\p shape, \p fit + \p anchor) by
   /// PolyaGammaRows' rule. \p isFresh says that the omega in place may be
   /// neither stepped from nor kept, as where the row holds none.
-  void drawPolyaGammaRow(std::size_t i, double shape, double kappa,
-                         double anchor, double fit, bool isFresh,
-                         ext_rng* rng) {
+  [[gnu::always_inline]] void
+  drawPolyaGammaRow(std::size_t i, double shape, double kappa, double anchor,
+                    double fit, bool isFresh, ext_rng* rng) {
     const double psi = fit + anchor;
     double omega = omega_[i];
     RowDraw drawn = RowDraw::drawn;
@@ -6983,6 +7020,7 @@ protected:
   std::size_t numObservations_ = 0;
   PolyaGammaRows polyaGammaRows_;
   GammaRowSet gammaRows_;
+  std::vector<double> activeRows_; // the 0/1 mask; empty when none
   std::vector<double> rowsIn_; // 0 at a row out, else 1; empty when none is
   std::vector<double> omega_;  // NaN where the row holds none
   // what the trees weigh the rows by where omega_ does not serve, else empty
@@ -6999,6 +7037,7 @@ private:
   }
 
   std::vector<double> read_; // omega_ with its gaps drawn; empty until asked
+  bool weighsByNormals_ = false; // whether precisions_ holds a drawGammaRow's
 };
 
 /// Logistic via Polya-Gamma augmentation (Polson, Scott & Windle 2013):
@@ -7092,11 +7131,6 @@ public:
   void setActiveRows(const double* active) override {
     copyOrClear(activeRows_, active, numObservations_);
     composeRowsIn();
-  }
-  void reserveRowsOut() override {
-    activeRows_.reserve(numObservations_);
-    rowsIn_.reserve(numObservations_);
-    precisions_.reserve(numObservations_);
   }
 
   double drawSigma(ext_rng*, const double*, double sigma) override {
@@ -7317,29 +7351,6 @@ private:
       logChoose_[i] = ext_lchoose(trials_[i], y_[i]);
   }
 
-  /// The rows in: the mask, less the rows of count 0 and a binomial
-  /// response's rows of zero trials; empty where none leaves a row out.
-  void composeRowsIn() {
-    rowsIn_ = activeRows_;
-    if (trials_ != nullptr || weights_ != nullptr) {
-      std::size_t i = 0;
-      while (i < numObservations_ && !lacksUnits(i)) ++i;
-      if (i < numObservations_) {
-        if (rowsIn_.empty()) rowsIn_.assign(numObservations_, 1.0);
-        for (; i < numObservations_; ++i)
-          if (lacksUnits(i)) rowsIn_[i] = 0.0;
-      }
-    }
-    composePrecisions();
-  }
-
-  /// Whether row i stands for no single-trial observation: a count of 0 or,
-  /// on a binomial response, zero trials.
-  bool lacksUnits(std::size_t i) const {
-    return (weights_ != nullptr && weights_[i] == 0.0) ||
-           (trials_ != nullptr && trials_[i] == 0.0);
-  }
-
   /// Deterministic cold start, the analog of probit's z = 2 y - 1: omega
   /// at PG(b, 0)'s mean of b/4, b the row's shape, so the working response
   /// starts at 4 (y - 1/2) - offset independent of the weight, and on a
@@ -7361,7 +7372,6 @@ private:
   const double* offset_;
   const double* weights_;
   const double* trials_;  // a binomial response's, null for a binary one
-  std::vector<double> activeRows_;  // the 0/1 mask; empty when none
   std::vector<double> logChoose_;   // log choose(n_i, k_i), binomial only
 };
 
@@ -8664,11 +8674,6 @@ public:
     composeRowsIn();
     tallyCounts();
   }
-  void reserveRowsOut() override {
-    activeRows_.reserve(numObservations_);
-    rowsIn_.reserve(numObservations_);
-    precisions_.reserve(numObservations_);
-  }
 
   /// New counts: the rows they leave out recomposed, a drawn r's counts tallied
   /// and the working response rebuilt from omega under them; c is held, as at
@@ -8864,24 +8869,6 @@ private:
     return rowsIn_.empty() ? nullptr : rowsIn_.data();
   }
 
-  /// rowsIn_ from the mask and the counts: the mask, with 0 at every row of
-  /// count 0 (the mask written as ones first where none is installed), and
-  /// empty where neither leaves a row out, so the served precisions are omega
-  /// by identity exactly when no row is out.
-  void composeRowsIn() {
-    rowsIn_ = activeRows_;
-    if (weights_ != nullptr) {
-      std::size_t i = 0;
-      while (i < numObservations_ && weights_[i] != 0.0) ++i;
-      if (i < numObservations_) {
-        if (rowsIn_.empty()) rowsIn_.assign(numObservations_, 1.0);
-        for (; i < numObservations_; ++i)
-          if (weights_[i] == 0.0) rowsIn_[i] = 0.0;
-      }
-    }
-    composePrecisions();
-  }
-
   /// Whether the mask or a count of 0 leaves a row out and the rows kept hold
   /// fewer than two distinct values of \p y.
   bool lacksDistinctCounts(const double* y) const {
@@ -8989,7 +8976,6 @@ private:
   double r_;
   double logR_;   // log r_, kept in step by setShape
   double shift_;  // c, the log-mean transform (fitShift)
-  std::vector<double> activeRows_;  // the 0/1 mask; empty when none
   std::vector<double> previousOmega_;  // omega ahead of a refresh drawing r
   std::vector<std::uint8_t> previousMarks_;  // the row marks beside it
   NBShapeConditional shapeConditional_;

@@ -511,6 +511,17 @@ void testRowsOut() {
           mine == its &&
           rngStreamsAgree(built.rng, twin.rng, 1),
         "gamma block: a row out of the likelihood is not in the ratio");
+
+  // a row that has gone out since the last sweep is read as the others are
+  const Data all;
+  Built<ConstantGaussianLeaf> later(all, setting, 302u),
+    whole(all, setting, 302u);
+  later.sweep(5);
+  whole.sweep(5);
+  later.sampler->setActiveRows(data.mask.data());
+  const double* read = later.sampler->latents(0);
+  check(std::equal(read, read + n, whole.sampler->latents(0)),
+        "gamma block: a row out has its latent drawn by a read");
   printf("ok: gamma block, rows out of the likelihood\n");
 }
 
@@ -544,6 +555,16 @@ void testRowsBelow() {
         "block");
   check(mixed > 0 && atOnce == 0 && after == n,
         "gamma block: a row back under the least total is drawn afresh");
+  // the same where nothing marked the rows, only the least total having moved
+  Built<ConstantGaussianLeaf> unmarked(data, setting, 312u);
+  unmarked.sampler->setLatentMethod(LatentMethod::step);
+  unmarked.sweep(5);
+  unmarked.sampler->setGammaRowTestSettings({.leastTotal = HUGE_VAL});
+  unmarked.sweep();
+  const double* latents = unmarked.sampler->latents(0);
+  check(std::all_of(latents, latents + n,
+                    [](double omega) { return omega > 0.0; }),
+        "gamma block: a row that holds no latent has one drawn, marked or not");
   printf("ok: gamma block, rows back under the least total\n");
 }
 
@@ -701,6 +722,7 @@ void testRestored() {
     for (double latent : state.chains[0].latents)
       absent = absent && std::isnan(latent);
     const SweepDirection direction = TestPeer::sweepDirection(built.chain());
+    restored.sampler->latents(0); // a read that the state is to put away
     backward += direction == SweepDirection::backward;
     check(restored.sampler->setState(state, nullptr),
           "gamma block: a state without latents goes in");

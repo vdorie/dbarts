@@ -2516,13 +2516,13 @@ public:
   }
 
   /// Merges in \p tree what collapseEmptyNodes() would, each leaf weighed by
-  /// its rows under the working weights, \p rows having them where the tree
+  /// its rows under the resting weights, \p rows having them where the tree
   /// does before and after. Returns whether anything was merged.
   template <typename Merge = ArithmeticMerge, TreeRows Rows>
   bool collapseTree(Tree& tree, Rows& rows, std::vector<double>& paramByNode,
                     size_t paramStride = 1) {
     const bool merged = tree.template collapseEmptyNodes<Merge>(
-      data_, WeightOfRows<Rows>{tree, rows, response_->workingWeights()},
+      data_, WeightOfRows<Rows>{tree, rows, response_->restingWeights()},
       paramByNode, paramStride);
     if (merged) rows.place(data_, tree);
     return merged;
@@ -2761,9 +2761,8 @@ public:
 
   /// Installs a call's cancel function where it is polled inside a block - a
   /// normalized leaf's order count and the row passes of a prior draw or a grow
-  /// sweep (chargeRows) for the whole call, and the response's latent refresh
-  /// and a combiner's glue draw only while the sweep itself draws them
-  /// (armRefreshCancel); null clears it.
+  /// sweep (chargeRows) for the whole call, and the draws of latents only while
+  /// the call itself makes them (armRefreshCancel); null clears it.
   void setCancel(const std::function<bool()>* cancel) {
     cancel_ = cancel;
     rowPoll_.set(cancel);
@@ -2780,9 +2779,10 @@ public:
     if (rowPoll_.chargeRows(rows)) throw Interrupted(message);
   }
 
-  /// Arms or disarms the refresh poll. It is armed only around the sweep's
-  /// own Polya-Gamma draws, whose stop ends run() or growForestFromRoot(): the
-  /// same draws reached from a host hook's setResponse or setWeights mid-run have
+  /// Arms or disarms the poll of the Polya-Gamma draws. It is armed only around
+  /// a sweep's own and those of a read of the latents, whose stop ends the call,
+  /// and disarmed right after them, by CancelScope where they throw: the same
+  /// draws reached from a host hook's setResponse or setWeights mid-run have
   /// no catch between them and the host's frames, and must not throw.
   void armRefreshCancel(bool armed) {
     const std::function<bool()>* cancel = armed ? cancel_ : nullptr;
@@ -3829,6 +3829,7 @@ public:
     const double* fits = combinedFits();
     armRefreshCancel(true);
     const double* working = response_->readWorkingResponse(rng_, fits);
+    armRefreshCancel(false);
     double result = misc_computeSumOfSquaredResiduals(
       working, data_.numObservations, fits);
     return result * response_->sigmaScale() * response_->sigmaScale();
@@ -5352,14 +5353,14 @@ public:
   /// a donor's trees as read or relabeled onto this store's columns: each
   /// mean tree, a linear leaf's slopes merged beside its intercept, and each
   /// variance tree, its factors merged geometrically, the rows weighed by
-  /// their working weights as a forced install's collapse weighs them.
+  /// their resting weights as a forced install's collapse weighs them.
   /// \p raised and \p unseen (null for none) are what
   /// drawDonorMissingDirections draws afterwards. \p cut receives the trees
   /// cut. Returns whether it cut any.
   bool cutBackDonorTrees(ChainStateData& state, const std::uint8_t* raised,
                          const UnseenCategories* unseen,
                          DonorCutBack& cut) const {
-    const double* weights = response_->workingWeights();
+    const double* weights = response_->restingWeights();
     bool any = false;
     cut.forests.assign(state.forests.size(), {});
     for (std::size_t f = 0; f < state.forests.size(); ++f) {
@@ -5527,7 +5528,7 @@ public:
           MappedRows rows = treeRows(forest, t);
           rerouteTree(forest, t, rows,
                       WeightOfRows{forest.trees[t], rows,
-                                   response_->workingWeights()},
+                                   response_->restingWeights()},
                       paramByNode, movedCutPoints, placement);
         }
         setTreeFits(forest, t, paramByNode);
@@ -6523,7 +6524,7 @@ public:
   /// - a state or a warm-start donor holding them so, or leaves a collapse or
   /// a remap merged or newly related - is merged where the order breaks
   /// (collapseMonotoneTree), each merged leaf at the mean of the leaves it
-  /// replaces weighted by their rows under the working weights; no leaf is
+  /// replaces weighted by their rows under the resting weights; no leaf is
   /// set to 0. The rows are where the tree has them, before and after. A tree
   /// in order keeps its values. Returns whether the tree was changed. Compiled
   /// out off the monotone leaf.
@@ -6537,7 +6538,7 @@ public:
         auto rows = treeRows(forest, t);
         return collapseMonotoneTree(forest.trees[t], rows, data_,
                                     forest.leaf.directions.data(),
-                                    response_->workingWeights(), paramByNode);
+                                    response_->restingWeights(), paramByNode);
       }
     } else {
       (void) forest;
@@ -8344,7 +8345,7 @@ private:
         if (recoveredFactors != nullptr)
           moveSplits(WeightHeld{tree});
         else
-          moveSplits(WeightOfRows{tree, rows, response_->workingWeights()});
+          moveSplits(WeightOfRows{tree, rows, response_->restingWeights()});
       }
       rows.place(data_, tree);
       collapseTree<GeometricMerge>(tree, rows, leafValues);
@@ -10087,8 +10088,8 @@ private:
   // forest-0 path when so and pay no virtual call
   std::unique_ptr<ForestCombiner<L, ResidT>> combiner_;
   // the cancel function of the call under way (CancelScope), null outside one;
-  // armRefreshCancel hands it to the response and the combiner for the sweep's
-  // own draws alone, and rowPoll_ asks it between row passes
+  // armRefreshCancel hands it to the response and the combiner for the call's
+  // own draws of latents alone, and rowPoll_ asks it between row passes
   const std::function<bool()>* cancel_ = nullptr;
   InterruptPoll rowPoll_;
   // keptDrawsThisRun's count, which Sampler::run reads to drop the slots a

@@ -829,13 +829,13 @@ mutations <- c(
       paste0(
         "    composeRowsIn();\n",
         "    tallyCounts();\n",
-        "  }\n",
-        "  void reserveRowsOut() override {"
+        "  }\n\n",
+        "  /// New counts: the rows they leave out"
       ),
       paste0(
         "    composeRowsIn();\n",
-        "  }\n",
-        "  void reserveRowsOut() override {"
+        "  }\n\n",
+        "  /// New counts: the rows they leave out"
       ),
       c(kTests("test-nbinom.R", "test-active-rows-pins.R"), kCpp()),
       "nbinom setActiveRows: the counts not tallied over the subsample"

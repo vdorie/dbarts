@@ -158,6 +158,7 @@ expect_true(all(is.finite(exactCopy$run(0L, 1L)$train)))
 # rows, and whether a merged subtree's leaf weights differ, are
 # draw-dependent, so each family runs over several seeds, most of which merge
 yCount <- rpois(n, exp(x[, 1L] + x[, 2L]))
+yLarge <- rpois(n, 1000 * exp(x[, 1L] + x[, 2L]))
 makeLatentSampler <- function(name, seed) {
   control <- dbartsControl(
     n.chains = 1L,
@@ -178,6 +179,13 @@ makeLatentSampler <- function(name, seed) {
     nbinom = dbarts(
       x,
       yCount,
+      family = "nbinom",
+      control = control,
+      n.trees = 20L
+    ),
+    nbinom.large = dbarts(
+      x,
+      yLarge,
       family = "nbinom",
       control = control,
       n.trees = 20L
@@ -216,6 +224,20 @@ for (name in c("logistic", "nbinom", "student")) {
     expect_identical(moved$run(0L, 3L), cold$run(0L, 3L), info = info)
   }
   expect_true(numDeclined >= 4L, info = name)
+}
+
+# where the rows have large counts no state holds what the last sweep weighed
+# them by, and yet a sampler and its copy are forced to the same trees
+for (seed in 1:6) {
+  sampler <- makeLatentSampler("nbinom.large", seed)
+  invisible(sampler$run(40L, 3L))
+  copied <- sampler$copy()
+  for (s in list(sampler, copied)) {
+    s$setPredictor(xNew, forceUpdate = TRUE)
+    s$storeState()
+  }
+  statesAgree(sampler$state, copied$state)
+  expect_equal(treeValues(sampler$state), treeValues(copied$state))
 }
 
 # a warm start whose donor leaves a leaf with no rows is declined as it
