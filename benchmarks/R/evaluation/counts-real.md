@@ -40,7 +40,7 @@ A line is out if any clause fails.
 the outcome stay, since "we compare descriptions of the data, not forecasts". But the
 report speaks of predicting rows that a version has not seen, and a column that the
 count itself brought about would do that work for it. The clause was changed once the
-files had been read, and before any study was run or planned on them. It now reads: a
+files had been read, before any study was run on them; one was planned. It now reads: a
 predictor goes if it is settled only after the count is complete, or is brought about
 by it; one settled together with the count, or that measures its exposure, stays. Out
 went by the change alone:

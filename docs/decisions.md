@@ -7320,6 +7320,42 @@ Of the pinned draws and the checks:
 13. [Builder] The job on one machine runs every recorded fit from both starts. The alternative was three fits from lme4's.
 Record: stan4bart's R/generics.R, R/lme4_functions.R, R/stan4bart_fit.R, inst/tinytest and .github; .github/install-packages.R; scratch/bart-offset/, scratch/response-range/, scratch/pins-and-lme4/. See also: [dec-B880], [dec-A777]. Marked: blank. [dec-A778]
 
+**dbarts finds what new rows need by looking at the rows, not at the code: the calls made building it**
+[dec-B1134] had the reader of expressions made shorter. A term is now worked out on parts of the rows, and what changes tells what it needs; 466 fewer code lines in dbarts, where about 500 were promised, and no draw moves. stan4bart follows. Two reviews.
+1. [Builder] The warning of a fit that keeps its trees reads "predict() will not work for new rows: 'cut(age, 4)' depends on the training rows; to predict, add it to 'data' as a column and fit again", once for all such terms ([dec-B1136]). The alternative was "this fit" for "new rows".
+2. [Orchestrator] It names every term, offset() term and basis that predict() refuses, those that hold values of the training rows as well as those that go by the other rows; not the `offset` argument. The alternative was the second kind alone.
+3. [Builder] A variable that a term reaches by a string, get("k"), is not found at new rows, or stops there. The alternative was a reader of strings, about 100 lines.
+4. [Builder] A function that a term calls is kept as a value, the user's and a package's alike. The alternative was a name for the packages'.
+5. [Orchestrator] A table held in two vectors as long as the data, state.area[match(state, state.name)] with a row for each state, asks new rows for both, with an error where they lack them; the help gives the way out, a vector with names or a data frame. The alternative was to take such vectors for tables, and miss a filler in ifelse(is.na(x), v, x).
+6. [Builder] Weights with nothing from outside the data but functions, one of the user's among them, are believed and worked out once ([dec-B1100]); with anything else from outside they are looked at as a term is. The alternative was to believe any that call a function of the user's.
+7. [Orchestrator] An na.action of the user's: the row names say which rows came back; without names its own record does, where it fits the count and no value changed. Where neither does, a basis or an offset given as a value stops. The alternative was to believe the record always, which matched a basis to the wrong rows in silence after a sort.
+8. [Builder] A sparse column stays sparse in model.frame(fit, data = ). The alternative was ordinary columns, 110 lines less.
+9. [Orchestrator] at() as test rows takes a function of the user's ([dec-B1135]). The alternative was the refusal it had.
+10. [Builder] stan4bart works out every call that does not name the treatment at both treatments. The alternative was to go by names, which leaves get("tr") as it is in silence.
+11. [Builder] Weights f(d$w) * w, which hand the user's function the training rows' values, draw at weight 1 with the warning. The alternative was to believe them.
+12. [Builder] model.frame(fit, data = ) of a response such as scale(y) is made of the rows given, as before. The alternative was to refuse it, as weights are.
+Record: R/data.R, `storeExpressions`, and R/newdataVars.R; man/bart.Rd; scratch/short-reader/ledger.md, the 19 as built. See also: [dec-B1134], [dec-B1135], [dec-B1136], [dec-B1100]. Marked: blank. [dec-A779]
+
+**bartCause reads its data arguments by one table of rows: the calls made building it**
+[dec-B1134] had bartCause's readers of its data arguments made one. `bartc()` and `bcf()` now read a call into one table of rows; its R code is about 11,300 lines where it was 15,700. Four rounds of review. What a user meets:
+1. [Builder] Columns of confounders that share a name, given without `data`, are each a predictor in both models, a and a.1; new rows are named alike. The scores lost the second one, in 1.0-10 too. The alternative was to refuse them.
+2. [Builder] A call stops where the scores and the response model are for different rows and an estimate or the response model reads the scores. The alternative was to compare the number of rows alone.
+3. [Builder] `estimand` or `p.score` in `args.rsp` or `args.trt` is not used, with a warning that says where it goes. The alternative was an error. `data`, `response` and `treatment` there stop.
+4. [Builder] Scores with another number of draws than the outcome's stop for tmle as for p.weight; given scores are read rows by draws. The alternative was tmle's silent pairing.
+5. [Builder] Two different variables of one name stop the call. The alternative was to rename one, which predict() could not find.
+6. [Builder] An offset, weights or groups written without `data` are the caller's variables also where the confounder matrix has a column of that name. The alternative was the matrix's column, which predict() took, wrong by several units.
+7. [Builder] One order of columns: confounders, score, treatment, a fixed group. It moves draws, no estimate's distribution (200 seeds of one call: .5465 and .5422, standard error .0085). The alternative was the old orders, which differed by the form of the call.
+8. [Builder] Without `data` a treatment held in a variable has that name in the fit; it was z. The alternative was z, for which predict() then asked.
+9. [Builder] What is left out under [dec-B1138] is a term that is the treatment, I(z), factor(z) or z == 1, and a column that has one value in each arm; I(z * x1) stays. In `parametric` the treatment under its own name gives no warning. The alternative was plain columns alone, and a warning there too.
+10. [Orchestrator] `group.by = paste(data$z, g)` beside `data` is left out of the scores, and said so, as paste(z, g) is; a column made beforehand stays, as clinics that lie in one arm. The alternative was to keep the first in the scores.
+11. [Orchestrator] What a confounder takes from a table that the call names is known by values: the treatment's column there is switched, and the call stops where something else changes, as in model.matrix(~ x1 * z, E)[, -1]. A table without the treatment fits though the call names it. The alternative was to go by the names in the call, which refused dplyr::select(E, -y, -z).
+12. [Builder] Not known by it: a product with the treatment made from a table of more rows than the fit's, model.matrix(~ x1 * z, E)[ok, -1] beside d <- E[ok, ]; it is fit, with the warning about z alone. The alternative, any column of the treatment's name, stops an earlier treatment taken from another table, prior$z.
+13. [Builder] Without `data`, a confounder that the treatment is a lookup of, dose beside arms[dose], stays in the scores in silence. The alternative was to know a lookup by its length.
+14. [Builder] x1:x2 and x1 * x2 among confounders stop with the reason; x1^2 is x1, as in lm. The alternative was dbarts' message.
+15. [Builder] args.rsp = list(group.by = g) with group.effects = TRUE gives each group's effect. The alternative was groups of bartc's own group.by alone.
+16. [Builder] A stored glm propensity fit can be updated where every variable is a column of the user's data. The alternative was the user's expressions in its call, which rerun something else after a subset.
+Record: bartCause's R/rows.R; NEWS and man/bartc.Rd there; scratch/one-table/build/ledger.md, the 71 as built. See also: [dec-B1134], [dec-B1132], [dec-B1133], [dec-B1138], [dec-A779]. Marked: blank. [dec-A780]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
