@@ -119,18 +119,19 @@ dataSummaryLines <- function(data) {
   } else {
     predictorShape(data)
   }
-  # a hazard sampler's rows are its subjects' periods, the period last
-  n.periods <- recordedSlot(data, "n.periods")
-  size <- if (is.null(n.periods)) {
-    countText(summaryRows(data), "observation")
-  } else {
+  # a hazard sampler's rows are each subject's at periods 1, 2 and on, the
+  # period its data's last column
+  isHazard <- isTRUE(recordedSlot(data, "layout")$hazard)
+  size <- if (isHazard) {
     x <- dataPredictors(data)
-    subjects <- sum(as.vector(x[, ncol(x)]) == 1)
+    period <- as.vector(x[, ncol(x)])
     paste0(
-      countText(subjects, "subject"),
+      countText(sum(period == 1), "subject"),
       " over ",
-      countText(n.periods, "period")
+      countText(max(period), "period")
     )
+  } else {
+    countText(summaryRows(data), "observation")
   }
   lead <- paste0(
     "dbarts data: ",
@@ -164,7 +165,7 @@ dataSummaryLines <- function(data) {
   masked <- sum(dataActive(data) == 0)
   c(
     header,
-    if (!is.null(n.periods)) {
+    if (isHazard) {
       paste0("  ", countText(summaryRows(data), "person-period row"))
     },
     responseLine(data),
