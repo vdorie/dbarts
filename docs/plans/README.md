@@ -206,8 +206,8 @@ While working, run what helps. Then, once, on the commit you report, run
 `tools/local-checks.sh <library>`: the format of the R files and the lint of
 those the branch changed (air and lintr, each where it is installed), the lines
 the mutation battery's faults are planted at, the documents' links and
-citations, the whole R suite and, when C, C++ or configure changed, the C++
-tests (dec-B1014). It can take 10 minutes: run it
+citations, the help pages' arguments, the whole R suite and, when C, C++ or
+configure changed, the C++ tests (dec-B1014). It can take 10 minutes: run it
 in the background and wait on it. The lint of names not defined is left to
 GitHub. The pull request opens at the builder's
 report (a stack's: Landing, step 3), and the review runs beside GitHub's
