@@ -9367,12 +9367,9 @@ SEXP storeState(bartcore::SamplerBase& sampler) {
       SET_VECTOR_ELT(chainExpr, SLOT_LATENTS,
                      Rf_allocVector(REALSXP, static_cast<R_xlen_t>(
                                                numObservations)));
-      // the engine's mark for a row that holds none, as R's missing value
-      std::transform(chainState.latents.begin(), chainState.latents.end(),
-                     REAL(VECTOR_ELT(chainExpr, SLOT_LATENTS)),
-                     [](double latent) {
-                       return ISNAN(latent) ? NA_REAL : latent;
-                     });
+      std::memcpy(REAL(VECTOR_ELT(chainExpr, SLOT_LATENTS)),
+                  chainState.latents.data(),
+                  numObservations * sizeof(double));
     }
     // a logistic or nbinom chain's alone, once it has drawn its latents
     if (chainState.latentHistory != bartcore::LatentHistory::undrawn)

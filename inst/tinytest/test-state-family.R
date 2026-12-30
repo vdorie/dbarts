@@ -186,7 +186,10 @@ for (value in c(0, -1, NaN, Inf)) {
   for (kind in c("student", "studentDrawn", "logistic", "nbinom")) {
     info <- paste(kind, value)
     message <- refusal(kind, withLatent(states[[kind]], value), info)
-    expect_identical(message, plain, info = info)
+    # NaN is a Polya-Gamma row without a latent, which the next sweep draws
+    isAbsent <- is.nan(value) && kind %in% c("logistic", "nbinom")
+    expected <- if (isAbsent) NA_character_ else plain
+    expect_identical(message, expected, info = info)
   }
   # a latent response is any number
   state <- withLatent(states$probit, value)
