@@ -560,9 +560,52 @@ void testNewRowsKeepTheRoom() {
   check(TestPeer::numTestLeavesStale(sampler.chain(0)) == 8,
         "test rows: as many new ones mark every tree");
   sampler.setTestPredictors(more.data(), 20);
+  check(TestPeer::testLeafMapBytes(sampler.chain(0)) == 0,
+        "test rows: fewer of them give back the room");
+  (void) recordTestDraws(sampler, 0, 1);
   check(TestPeer::testLeafMapBytes(sampler.chain(0)) == 20 * 8,
-        "test rows: fewer of them give back the room they do not need, and "
-        "take a byte a tree");
+        "test rows: fewer of them take a byte a tree once they are recorded");
+  ext_rng_destroy(rng);
+}
+
+/// The test rows' maps take no room before a run records the test fits they
+/// are for: not for test rows given, nor a run of burn-in, nor one that records
+/// no test fit. The mean forest's map and the variance forest's wait each for
+/// its own.
+void testRowsTakeRoomOnceRecorded() {
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 8);
+  const DoorData data(50, rng);
+  SamplerOptions options;
+  options.numTrees = 5;
+  options.numVarianceTrees = 3;
+  options.numChains = 1;
+  options.numThreads = 1;
+  Sampler<ConstantGaussianLeaf> sampler(
+    data.x.data(), data.y.data(), DoorData::n, DoorData::p, nullptr, nullptr,
+    ResponseFamily::gaussian, 1.0, 3.0, 0.1, options, &rng);
+  const auto held = [&] {
+    return TestPeer::testLeafMapBytes(sampler.chain(0));
+  };
+  sampler.setTestPredictors(data.xTest.data(), data.numTest);
+  std::vector<double> sigma(2), fits(data.numTest);
+  Results results;
+  results.testFits = fits.data();
+  sampler.run(5, 0, results);
+  results.testFits = nullptr;
+  results.sigma = sigma.data();
+  sampler.run(0, 2, results);
+  check(held() == 0,
+        "test rows: no map of them is held until a run records their fits");
+  results.testFits = fits.data();
+  sampler.run(0, 1, results);
+  check(held() == 5 * data.numTest,
+        "test rows: a run that records the mean alone takes the mean's map");
+  results.testFits = nullptr;
+  results.varianceTestFits = fits.data();
+  sampler.run(0, 1, results);
+  check(held() == 8 * data.numTest,
+        "test rows: a run that records the variance takes the variance's");
   ext_rng_destroy(rng);
 }
 
@@ -972,6 +1015,7 @@ void runTreeFitsTests() {
   testTestRowMaps();
   testFirstMissingValues();
   testNewRowsKeepTheRoom();
+  testRowsTakeRoomOnceRecorded();
   printf("ok: the test rows' maps, at every door that can change them\n");
   testSchedules();
   testCountIsTheChains();

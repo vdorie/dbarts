@@ -267,7 +267,7 @@ struct TestPeer {
     return routed;
   }
   /// Whether each tree's map of the test rows' leaves, where it is not marked,
-  /// is what routedTestLeaves() gives.
+  /// is what routedTestLeaves() gives. A map without room has every tree marked.
   template <IntegrableLeafModel L, typename R>
   static bool testLeavesHold(Chain<L, R>& chain) {
     const auto routed = routedTestLeaves(chain);
@@ -276,11 +276,13 @@ struct TestPeer {
     std::size_t k = 0;
     eachTestLeafMap(chain, [&](TestLeafMap& map,
                                const std::vector<Tree>& trees) {
-      hold = hold && map.leafOf().numRows() == m &&
+      const std::size_t numRows = map.leafOf().numRows();
+      hold = hold && (numRows == m || numRows == 0) &&
         map.stale_.size() == trees.size() &&
-        numLeavesHeld(map.leafOf()) == m * trees.size();
+        numLeavesHeld(map.leafOf()) == numRows * trees.size();
       for (std::size_t t = 0; t < trees.size() && hold; ++t, ++k) {
         if (map.stale_[t] != 0) continue;
+        hold = numRows == m;
         for (std::size_t i = 0; i < m && hold; ++i)
           hold = map.leafOf().at(t, i) == routed[k][i];
       }
@@ -365,7 +367,7 @@ struct TestPeer {
     const ColumnStore& data = chain.data_;
     eachTestLeafMap(chain, [&](TestLeafMap& map,
                                const std::vector<Tree>& trees) {
-      map.provideFor(trees);
+      map.provideFor(data.numTestObservations, trees);
       map.route(data, trees, 0, data.numTestObservations);
       map.clearMarks();
     });

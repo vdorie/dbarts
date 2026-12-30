@@ -30,18 +30,14 @@ namespace bartcore {
 /// holds leaf numbers alone.
 class TestLeafMap {
 public:
-  /// Makes room for \p numRows test rows in each of \p numTrees trees and marks
-  /// every tree. A map of that size already keeps its room and writes nothing to
-  /// it, so new test rows may come before every draw. Otherwise the room held
-  /// before is given back first; a throw leaves a map of no rows.
+  /// Marks every one of \p numTrees trees, for \p numRows new test rows. Takes
+  /// no room for them, which provideFor() does. A map that has room for as many
+  /// keeps it and writes nothing to it, so new test rows may come before every
+  /// draw; any other room is given back.
   void resize(std::size_t numRows, std::size_t numTrees) {
-    if (numRows == leafOf_.numRows() && numTrees == stale_.size()) {
-      markEveryTreeStale();
-      return;
-    }
-    leafOf_.reset(0, 0);
+    if (numRows != leafOf_.numRows() || numTrees != stale_.size())
+      leafOf_.reset(0, 0);
     stale_.assign(numTrees, 1);
-    leafOf_.reset(numRows, numTrees);
   }
 
   /// Marks tree \p t.
@@ -52,11 +48,14 @@ public:
     std::fill(stale_.begin(), stale_.end(), std::uint8_t(1));
   }
 
-  /// Makes the map able to name every node of the marked trees, before any
-  /// thread routes a row through one. A throw leaves the map as it was.
-  void provideFor(const std::vector<Tree>& trees) {
+  /// Gives the map room for \p numRows test rows, where it has none, and makes
+  /// it able to name every node of the marked trees, before any thread routes a
+  /// row through one. A throw leaves every row where the map had it.
+  void provideFor(std::size_t numRows, const std::vector<Tree>& trees) {
+    // widened first, which costs a map without room nothing
     for (std::size_t t = 0; t < trees.size(); ++t)
       if (stale_[t] != 0) leafOf_.provideFor(trees[t].nodes.size());
+    if (leafOf_.numRows() != numRows) leafOf_.reset(numRows, trees.size());
   }
 
   /// Routes test rows [\p begin, \p end) of \p data through each marked tree,
@@ -91,10 +90,10 @@ public:
   /// Whether every tree of \p trees that is not marked sends each test row of
   /// \p data to the leaf the map holds.
   bool matches(const ColumnStore& data, const std::vector<Tree>& trees) const {
-    bool same = stale_.size() == trees.size() &&
-                leafOf_.numRows() == data.numTestObservations;
+    bool same = stale_.size() == trees.size();
     for (std::size_t t = 0; t < trees.size() && same; ++t) {
       if (stale_[t] != 0) continue;
+      same = leafOf_.numRows() == data.numTestObservations;
       forEachRowBlock(0, leafOf_.numRows(), [&](index_t* rows,
                                                 std::size_t count,
                                                 index_t* spare) {

@@ -676,6 +676,11 @@ public:
     if (onDraw.fn != nullptr)
       provideObserverScratch(chainResults, onDraw.channels, observerScratch,
                              observerCounts);
+    // the maps of the test rows' leaves get their room before any chain draws,
+    // so that a failed allocation leaves every chain as it was
+    if (numSamples > 0)
+      for (size_t c = 0; c < numChains; ++c)
+        chains_[c]->provideTestLeaves(chainResults[c]);
     // a sweep hook's view may draw the shared level, which allocates nothing
     // only once each chain's buffers are sized, here, before any worker starts
     if (onSweep.fn != nullptr)
