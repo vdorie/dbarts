@@ -7254,6 +7254,21 @@ Under [dec-B717], [dec-B296], [dec-B302] and [dec-B1124], in dbarts and stan4bar
 Reviewed by an independent agent, whose shorter form calls 1 and 3 are. Landed: dbarts pull request 255 (4f808c370), stan4bart pull request 79 (6a4e2ec).
 Record: R/spec.R (`zeroWhereOut`), R/utility.R (`refuseUnsplittableFit`); stan4bart's R/stan4bart.R, R/lme4_functions.R; scratch/weightless-rows/. See also: [dec-A697], [dec-A422], [dec-B717], [dec-B296], [dec-B302], [dec-B309], [dec-B1124]. Marked: blank. [dec-A774]
 
+**A hazard fit says how many subjects it has, and `at()` works on its sampler: the calls made building it**
+Board item "Say how many people a hazard fit has, with four small mends beside it" (its fifth part waits for the release candidate). The work also fixed a sampler slip found on the way: on a hazard sampler `$setTestPredictor(at())`, `$setTestPredictorAndOffset`, `$predict(at())` and `$samplePriorPredictive(at())` took the person-period rows for subjects, with no message. No draw moves. Each call with its alternative and its cost:
+1. [Builder] The data printout says "subjects", "periods" and "person-period rows", the words of the hazard family's help. The alternative was "people"; it costs a change of words only.
+2. [Builder] The row count is a line of its own, so that the first line keeps room for predictor names. The alternative was the same line in parentheses; names would be cut sooner.
+3. [Builder] `print()` and `summary()` of the fit and `print()` of the sampler get no count, since no other family shows one there. The alternative was the same line on both, about 10 lines.
+4. [Builder] Nothing new is stored: the sampler's model frame records the count of periods of the grid where it recorded TRUE. The alternative was a slot of its own, 4 more lines and a new slot on every data object.
+5. [Builder] `bart()`'s `na.action` still does not apply to test rows; the refusal sends the user to `predict()`. The alternative was to apply it, new behavior in every family.
+6. [Coordinator] The refusal names `keepTrees = TRUE` and `predict()`, and from `predict()` the argument alone, one function making both. The alternative was one text for both, which read as an argument of the fit. `bartBT()` spells the argument `keeptrees`, so there the advice as typed stops with "unused argument"; naming it too costs a few words in every refusal.
+7. [Builder] `samplerAtSet` reads the periods from the sampler's model. The alternative was to pass them at each caller, which is how three callers came to miss them.
+8. [Builder] On a hazard sampler `at()` takes each subject's values from its first row. Rows made from subjects hold one value a subject, but person-period rows built by hand and given to `$setData` may not, and their later values are not used. The help of `at()` did not say so and now does, in one sentence. The alternative was to refuse `at()` where a predictor changes within a subject, about 10 lines.
+9. [Builder] A sampler made without test rows still gets no test weights from `$setTestPredictor(at())`, where `dbarts(weights = , test = at())` copies the training weights; this holds for every family and is left as it was. The alternative is to copy them, a change to every sampler's setter.
+10. [Builder] `tools/local-checks.sh` runs `tools::checkDocFiles()` as a part of its own, `rd`; fault m52 of the mutation battery moved to `rowsAtPeriods`, its old line being gone.
+Reviewed by an independent agent; landed: dbarts pull request 257 (8f210c600).
+Record: R/atTest.R, R/at.R, R/forestBasis.R, R/objectPrint.R, R/data.R, R/dbarts.R, R/bart.R, man/at.Rd, tools/local-checks.sh; scratch/hazard-people/. See also: [dec-A772]. Marked: blank. [dec-A775]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
