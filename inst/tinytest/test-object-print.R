@@ -209,6 +209,11 @@ if (requireNamespace("survival", quietly = TRUE)) {
     family = "aft"
   )
   expect_identical(printed(aft$data), dataLines(uOnly, named, none))
+  aft$setResponse(log(times$time), status = rep_len(c(0, 1), n))
+  expect_identical(
+    printed(aft$data)[2L],
+    "  response: Surv(time, status), 25 of 50 censored"
+  )
   rm(Surv)
 }
 
@@ -220,7 +225,7 @@ forests <- dbarts(
 )
 expect_identical(
   printed(forests$data),
-  dataLines(uvData, "  response: y", none, "  2 forests, 1 with a basis (z)")
+  dataLines(uvData, "  response: y", none, "  2 forests, 1 with a basis")
 )
 
 ## control
@@ -262,12 +267,31 @@ changed <- dbartsControl(
   printEvery = 7L,
   storage = "single"
 )
+# a long list takes more lines, broken only between settings
 expect_identical(
-  printed(changed)[4L],
-  paste0(
-    "  not at default: treeShift = \"never\", keepTrees = TRUE, ",
-    "storage = \"single\", ..."
+  printed(changed)[4:5],
+  c(
+    paste0(
+      "  not at default: treeShift = \"never\", keepTrees = TRUE, ",
+      "storage = \"single\","
+    ),
+    "    printEvery = 7"
   )
+)
+options(width = 40L)
+expect_identical(
+  printed(changed)[4:7],
+  c(
+    "  not at default: treeShift = \"never\",",
+    "    keepTrees = TRUE,",
+    "    storage = \"single\", printEvery = 7",
+    "  str() gives every slot"
+  )
+)
+options(width = 80L)
+expect_identical(
+  printed(suppressWarnings(dbartsControl(n.cuts = 50L)))[4L],
+  "  not at default: n.cuts = 50"
 )
 expect_identical(
   printed(forests$control)[2L],
@@ -279,14 +303,15 @@ modelLines <- function(
   family = "gaussian",
   split = "  split.probs: every predictor alike",
   leaf = "normal(k = 2)",
-  sigma = "  sigma = chisq(3, 0.9)",
+  sigma = "  sigma: chisq(3, 0.9)",
   more = NULL
 ) {
   c(
-    paste0("dbarts model: family = ", family),
+    "dbarts model",
+    paste0("  family: ", family),
     "  tree prior: power = 2, base = 0.95",
     split,
-    paste0("  leaf.prior = ", leaf),
+    paste0("  leaf.prior: ", leaf),
     sigma,
     more,
     "  str() gives every slot"
@@ -309,8 +334,12 @@ expect_identical(
   modelLines("multinomial", sigma = noSigma)
 )
 expect_identical(
-  printed(build(family = dbartsFamilies$student()))[1L],
-  "dbarts model: family = student, df drawn"
+  printed(build(family = dbartsFamilies$student()))[2L],
+  "  family: student()"
+)
+expect_identical(
+  printed(build(family = dbartsFamilies$student(df = 5)))[2L],
+  "  family: student(df = 5)"
 )
 expect_identical(
   printed(build(
@@ -318,13 +347,21 @@ expect_identical(
     split.probs = c(u = 2, v = 1)
   )),
   modelLines(
-    split = "  split.probs = c(u = 0.6667, v = 0.3333)",
+    split = "  split.probs: c(u = 0.6667, v = 0.3333)",
     leaf = "linear(columns = 2, k = 2)"
   )
 )
 expect_identical(
   printed(build(split.probs = dart(), leaf.prior = normal(sd = 0.3))),
-  modelLines(split = "  split.probs = dart()", leaf = "normal(sd = 0.3)")
+  # a sampler fills update.delay in from n.burn
+  modelLines(
+    split = "  split.probs: dart(update.delay = 100)",
+    leaf = "normal(sd = 0.3)"
+  )
+)
+expect_identical(
+  printed(build(split.probs = dart(a = 1, update.delay = 10)))[4L],
+  "  split.probs: dart(a = 1, update.delay = 10)"
 )
 inverseChi <- dbarts(
   y ~ u + v,
@@ -347,27 +384,69 @@ expect_identical(
       "    1 forest1: n.trees = 20, base = 0.95, power = 2",
       paste0(
         "    2 z: basis = z, sd = 1, n.trees = 50, base = 0.25, power = 3, ",
-        "vars: 1 column"
+        "1 predictor"
       )
     )
   )
 )
+# a basis replaced by numbers is named by no text, on either printout
+forests$setForestBasis(2L, d$u)
+expect_identical(
+  printed(forests$model)[9L],
+  paste0(
+    "    2 z: with a basis, sd = 1, n.trees = 50, base = 0.25, power = 3, ",
+    "1 predictor"
+  )
+)
+expect_identical(printed(forests$data)[4L], "  2 forests, 1 with a basis")
+
+# a forest's stated settings, over as many lines as they take
+stated <- dbarts(
+  y ~ forest(u + v, treeShift = "never") +
+    forest(
+      u + v,
+      basis = z,
+      amplitude = fixed(),
+      interactions = interactions(max.order = 1L),
+      n.perturb.cuts = 3,
+      proposal.probs = c(
+        birth_death = 0.5,
+        swap = 0.1,
+        change = 0.4,
+        birth = 0.5
+      )
+    ),
+  d,
+  control = control
+)
+expect_identical(
+  printed(stated$model)[8:11],
+  c(
+    "    1 forest1: n.trees = 75, base = 0.95, power = 2, treeShift = \"never\"",
+    "    2 z: basis = z, n.trees = 50, base = 0.25, power = 3, amplitude = fixed(),",
+    "      interactions, proposal.probs, n.perturb.cuts = 3",
+    "  str() gives every slot"
+  )
+)
+expect_identical(
+  printed(build(
+    variance = varianceForest(vars = "u", n.perturb.cuts = 2)
+  ))[7:8],
+  c(
+    "  variance: n.trees = 40, base = 0.95, power = 2, 1 predictor,",
+    "    n.perturb.cuts = 2"
+  )
+)
 expect_identical(
   printed(build(variance = varianceForest())),
-  modelLines(
-    more = c(
-      "  variance = varianceForest(n.trees = 40, base = 0.95, power = 2)"
-    )
-  )
+  modelLines(more = "  variance: n.trees = 40, base = 0.95, power = 2")
 )
 expect_identical(
   printed(build(
     monotone = c(u = 1),
     interactions = interactions(max.order = 1L)
   )),
-  modelLines(
-    more = "  constraints: monotone, interactions"
-  )
+  modelLines(more = "  constraints: monotone, interactions")
 )
 
 options(oldOptions)
