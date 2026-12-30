@@ -24,14 +24,20 @@ latentControl <- function(fresh = TRUE) {
     freshLatentsAfterChange = fresh
   )
 }
-sampler <- dbarts::dbarts(
+# at every fit's settings rows this large take no Polya-Gamma latent; the setting
+# that has them take one is not carried by a copy or a reload
+polyaGammaAlone <- function(sampler) {
+  dbarts:::setGammaRowTestSettings(sampler, leastTotal = Inf)
+  sampler
+}
+sampler <- polyaGammaAlone(dbarts::dbarts(
   x,
   y,
   weights = w,
   family = "logistic",
   n.trees = 5L,
   control = latentControl()
-)
+))
 stepsOver <- function(sampler, sweeps = 8L) {
   before <- sampler$getLatentStepCounts()[1L, "steps"]
   for (i in seq_len(sweeps)) {
@@ -49,14 +55,14 @@ sampler$setControl(latentControl(fresh = FALSE))
 expect_true(stepsOver(sampler) > 0)
 
 # set off at creation, rows step after a change
-off <- dbarts::dbarts(
+off <- polyaGammaAlone(dbarts::dbarts(
   x,
   y,
   weights = w,
   family = "logistic",
   n.trees = 5L,
   control = latentControl(fresh = FALSE)
-)
+))
 invisible(off$run(1L, 1L))
 off$setWeights(replace(w, 5L, 1001))
 expect_true(stepsOver(off) > 0)
@@ -67,14 +73,14 @@ expect_true(stepsOver(off) > 0)
 # The counts and the shapes keep the log-odds near 0, where a large row steps:
 # far out it takes a fresh draw of its own.
 sized <- function(y, family, weights = NULL) {
-  dbarts::dbarts(
+  polyaGammaAlone(dbarts::dbarts(
     x,
     y,
     weights = weights,
     family = family,
     n.trees = 5L,
     control = latentControl(fresh = FALSE)
-  )
+  ))
 }
 shaped <- function(shape) dbarts::dbartsFamilies$nbinom(shape = shape)
 ones <- rep(1, n)
@@ -124,20 +130,20 @@ largeWeights <- rep(1000, n)
 largeSampler <- function(fresh = TRUE, weights = largeWeights) {
   control <- latentControl(fresh)
   control@n.chains <- 2L
-  dbarts::dbarts(
+  polyaGammaAlone(dbarts::dbarts(
     x,
     y,
     weights = weights,
     family = "logistic",
     n.trees = 5L,
     control = control
-  )
+  ))
 }
 continuations <- list(
-  copy = function(sampler) sampler$copy(),
+  copy = function(sampler) polyaGammaAlone(sampler$copy()),
   reload = function(sampler) {
     sampler$storeState()
-    reloadOf(sampler)
+    polyaGammaAlone(reloadOf(sampler))
   },
   setState = function(sampler) {
     sampler$storeState()
@@ -337,4 +343,15 @@ rm(n, x, y, w, latentControl, sampler, off, stepsOver, largeWeights)
 rm(largeSampler, continuations, sweepOf, mask, changes, fresh, change, how)
 rm(swept, original, other, label, sweep, a, b, blocksOf, held, stored, small)
 rm(withBlocks, older, state, changed, rows, counted, size, marked)
-rm(steps, active, masked, sized, shaped, ones, routes, route, resized)
+rm(
+  polyaGammaAlone,
+  steps,
+  active,
+  masked,
+  sized,
+  shaped,
+  ones,
+  routes,
+  route,
+  resized
+)

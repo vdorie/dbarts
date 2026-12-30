@@ -193,12 +193,12 @@ logisticFit <- widenedFit(do.call(
 expect_identical(length(logisticFit$warnings), 1L)
 expect_true(logisticFit$value$close.calls > 0)
 expect_equal(logisticFit$warnings[[1L]]$count, logisticFit$value$close.calls)
-# a size of 1000 against means of a few puts every row far from even odds, where
+# a size of 60 against means of a few puts every row far from even odds, where
 # it takes rejection draws
 yCount <- rpois(n, 3 + 2 * x[, 1L])
 nbinomFit <- widenedFit(do.call(
   dbarts::bart,
-  c(fitArgs, list(yCount, family = dbarts::dbartsFamilies$nbinom(shape = 1000)))
+  c(fitArgs, list(yCount, family = dbarts::dbartsFamilies$nbinom(shape = 60)))
 ))
 expect_identical(length(nbinomFit$warnings), 1L)
 expect_true(nbinomFit$value$close.calls > 0)
@@ -271,7 +271,8 @@ rm(fit)
 # rows of 400 at log-odds near 0 step from their values, keeping a cache per
 # row, in every sweep but the first; a copy goes on from them, and setOffset and
 # setData each mark every row, whose next draws are fresh. The rescaling of the
-# trees is off: a sweep that rescales draws every row fresh, so the counts would
+# trees is off, and so are the gamma latents that rows this large take at every
+# fit's settings: a sweep that rescales draws every row fresh, so the counts would
 # not be exact, and with 400 like outcomes a row it can reach log-odds in the
 # thousands, where forced steps are slow: some seeds then take minutes.
 stepping <- dbarts::dbarts(
@@ -283,10 +284,12 @@ stepping <- dbarts::dbarts(
   control = latentControl(rescaleTrees = FALSE)
 )
 dbarts:::setLatentMethod(stepping, "step")
+dbarts:::setGammaRowTestSettings(stepping, leastTotal = Inf)
 invisible(stepping$run(0L, 20L))
 expect_true(all(stepping$getLatentStepCounts()[, "steps"] == 19 * n))
 copied <- stepping$copy()
 dbarts:::setLatentMethod(copied, "step")
+dbarts:::setGammaRowTestSettings(copied, leastTotal = Inf)
 invisible(copied$run(0L, 20L))
 expect_true(all(copied$getLatentStepCounts()[, "steps"] == 20 * n))
 stepping$setOffset(rep(0.1, n))

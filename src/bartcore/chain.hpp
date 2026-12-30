@@ -16,11 +16,13 @@
 #include <memory>
 #include <numbers>
 #include <numeric>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <external/random.h>
@@ -1415,6 +1417,8 @@ public:
     case ResponseKind::logistic:
       response_ = std::make_unique<LogisticResponse>(
         y, offset, weights, data.numObservations, options.trials);
+      // a block over the trees of one forest is all that a sweep decides
+      response_->gammaRows()->turnOff();
       break;
     case ResponseKind::gaussian:
     case ResponseKind::studentT:
@@ -2367,7 +2371,9 @@ public:
   /// A normalized leaf's order count also polls shouldCancel, every few
   /// down-sets, and can stop the run in the middle of a sweep: the move puts
   /// its tree back at T0, and the fits are rebuilt from the trees, so the
-  /// state is valid though the sweep's earlier trees keep their new draws. A
+  /// state is valid though the sweep's earlier trees keep their new draws,
+  /// except in a sweep whose trees are one block (TreeBlock), which goes back to
+  /// its start, as it does at an allocation failure. A
   /// cancel returns true. An allocation failure anywhere in a sweep is
   /// rethrown after settleAfterAllocationFailure has made the totals those
   /// of the trees. The sweep check's NonFiniteSweep (checkSweep) leaves with
@@ -2433,7 +2439,7 @@ public:
   /// its trees, and every row marked.
   void settleAfterAllocationFailure() noexcept {
     response_->markEveryRow();
-    if (treeInFlight_ != noTreeInFlight) {
+    if (treeInFlight_ != noTree) {
       size_t f = forestInFlight_;
       settleMeanTree(f, treeInFlight_, treeInFlightRegrown_);
       if (restUnreached_) {
@@ -2444,10 +2450,10 @@ public:
             settleMeanTree(g, t, true);
         varianceTreeInFlight_ = 0;
       }
-      treeInFlight_ = noTreeInFlight;
+      treeInFlight_ = noTree;
     }
     treeInFlightRegrown_ = false;
-    if (varianceForest_ && varianceTreeInFlight_ != noTreeInFlight) {
+    if (varianceForest_ && varianceTreeInFlight_ != noTree) {
       VarianceForest& vf = *varianceForest_;
       size_t n = data_.numObservations;
       size_t last = restUnreached_ ? vf.numTrees : varianceTreeInFlight_ + 1;
@@ -2463,7 +2469,7 @@ public:
         vf.combinedVariance[i] = product;
       }
     }
-    varianceTreeInFlight_ = noTreeInFlight;
+    varianceTreeInFlight_ = noTree;
     restUnreached_ = false;
     rebuildTotalFitsFromTrees();
   }
@@ -2589,16 +2595,16 @@ public:
   }
   /// markRebuildAt for variance tree j.
   void markVarianceRebuildAt(size_t j) noexcept {
-    treeInFlight_ = noTreeInFlight;
+    treeInFlight_ = noTree;
     treeInFlightRegrown_ = false;
     varianceTreeInFlight_ = j;
     restUnreached_ = true;
   }
   /// Clears a rebuild's marks once every tree is through.
   void clearRebuildMarks() noexcept {
-    treeInFlight_ = noTreeInFlight;
+    treeInFlight_ = noTree;
     treeInFlightRegrown_ = false;
-    varianceTreeInFlight_ = noTreeInFlight;
+    varianceTreeInFlight_ = noTree;
     restUnreached_ = false;
   }
 
@@ -2646,6 +2652,14 @@ public:
       vector.reserve(std::max(size, 2 * vector.capacity()));
   }
 
+  /// Each live tree's leaf values by node, a constant leaf's or a vector
+  /// leaf's blocks.
+  static std::vector<std::vector<double>>& leafTables(
+    Forest<L, ResidT>& forest) {
+    if constexpr (leafIsConstant) return forest.muByTree;
+    else return forest.paramsByTree;
+  }
+
   /// Every write that may lengthen a tree's leaf table goes through these two,
   /// which make the room first: an assignment past a vector's capacity may
   /// free its block before it has the new one, and a table left without a
@@ -2659,6 +2673,77 @@ public:
     reserveAtLeast(table, size);
     table.assign(size, 0.0);
   }
+
+  /// What the draws of a forest's trees change, as a TreeBlock found it.
+  struct BlockStart {
+    std::vector<Tree> trees;
+    std::vector<std::vector<double>> leafTables;
+    std::vector<double> totalFits;
+    std::vector<std::uint8_t> hasMoved; // whether a tree has moved since
+  };
+
+  /// The draws of a forest's trees in one sweep, kept or undone as one. Made
+  /// ahead of the first, it copies what they change; unless keep() is called
+  /// its end puts all of it back, an exception's way out included, the chain
+  /// then having no tree in flight. Allocates only where it is made, nothing
+  /// being changed there. What it leaves as it is: the generator, the marks of
+  /// the test rows to be routed again, which are right to be too many, and a
+  /// linear leaf's word that a draw was inaccurate.
+  class TreeBlock {
+  public:
+    TreeBlock(Chain& chain, Forest<L, ResidT>& forest)
+      : chain_(chain), forest_(forest), start_(chain.blockStart_) {
+      start_.trees = forest.trees;
+      // a copied vector has no room to spare
+      for (Tree& tree : start_.trees)
+        reserveAtLeast(tree.bottomScratch, tree.nodes.size());
+      start_.leafTables = leafTables(forest);
+      start_.totalFits = forest.totalFits;
+      start_.hasMoved.assign(forest.numTrees, 0);
+    }
+    ~TreeBlock() {
+      if (isOpen_) undo();
+    }
+    TreeBlock(const TreeBlock&) = delete;
+    TreeBlock& operator=(const TreeBlock&) = delete;
+
+    /// Tree \p t took a step, so its rows are to be placed again if it is undone.
+    void noteMove(size_t t) noexcept { start_.hasMoved[t] = 1; }
+
+    void keep() noexcept { isOpen_ = false; }
+
+    void undo() noexcept {
+      isOpen_ = false;
+      // a tree a throw stopped may have moved unnoted
+      if (chain_.treeInFlight_ != noTree) noteMove(chain_.treeInFlight_);
+      chain_.treeInFlight_ = noTree;
+      forest_.kSumSquaredParams = 0.0;
+      forest_.kNumLeaves = 0.0;
+      for (size_t t = 0; t < forest_.numTrees; ++t) {
+        Tree& tree = forest_.trees[t];
+        std::swap(tree, start_.trees[t]);
+        std::swap(leafTables(forest_)[t], start_.leafTables[t]);
+        if (start_.hasMoved[t] != 0)
+          chain_.treeRows(forest_, t).place(chain_.data_, tree);
+        if constexpr (!leafIsConstant)
+          chain_.setTreeFitsFromParameterBlocks(forest_, t,
+                                                forest_.paramsByTree[t]);
+        tree.bottomScratch.clear();
+        tree.fillBottom(0, tree.bottomScratch);
+        chain_.addToKStatistic(forest_, t);
+      }
+      // the trees give out marks they gave before, and what is held for a
+      // leaf is found by its mark
+      if constexpr (L::hasVectorParams) forest_.leaf.invalidateStatistics();
+      std::swap(forest_.totalFits, start_.totalFits);
+    }
+
+  private:
+    Chain& chain_;
+    Forest<L, ResidT>& forest_;
+    BlockStart& start_;
+    bool isOpen_ = true;
+  };
 
   /// The cancel function of a run, a prior draw or a grow from the root, held
   /// for the call: it lives in the caller's frame, so every way out puts back
@@ -2802,6 +2887,24 @@ public:
   void setLatentTestSettings(const LatentTestSettings& settings) {
     if (PolyaGammaRows* rows = polyaGammaRows())
       rows->setTestSettings(settings);
+  }
+
+  /// GammaRowSet::setTestSettings on this chain's rows; nothing for a family
+  /// without such rows. Where the last refresh drew some of them every row is
+  /// marked, since one that goes back to a Polya-Gamma latent has none to step
+  /// from.
+  void setGammaRowTestSettings(const GammaRowTestSettings& settings) {
+    if (GammaRowSet* rows = response_->gammaRows()) {
+      rows->setTestSettings(settings);
+      if (!rows->empty()) response_->markEveryRow();
+    }
+  }
+
+  /// How many sweeps of this chain were a block, and how many of them it
+  /// refused.
+  GammaBlockCounts gammaBlockCounts() const {
+    const GammaRowSet* rows = response_->gammaRows();
+    return rows != nullptr ? rows->counts() : GammaBlockCounts{};
   }
 
   /// This chain's slow-count tally since its last run began, summed over
@@ -3045,13 +3148,28 @@ public:
           misc_setVectorToConstant(forest.totalTestFits.data(),
                                    data_.numTestObservations, 0.0);
 
+        // rows of large totals make the trees' draws one block, which is kept
+        // or refused once they are all done
+        GammaRowSet* const gammaRows = response_->gammaRows();
+        const bool isBlock = gammaRows != nullptr && !gammaRows->empty();
+        if (isBlock && forest.direction == SweepDirection::undrawn)
+          forest.direction = ext_rng_simulateBernoulli(rng_, 0.5) != 0
+                               ? SweepDirection::backward
+                               : SweepDirection::forward;
+        const bool backward =
+          isBlock && forest.direction == SweepDirection::backward;
+        std::optional<TreeBlock> block;
+        if (isBlock) block.emplace(*this, forest);
+
         // treeY carries a running residual across the sweep: entering tree
         // t's body it holds y minus every other tree's current fits (new for
         // trees already drawn, old for the rest) - exactly the residual tree
         // t owns - so the draw can overwrite the slab in place. One fused
         // pass per tree retires the previous tree's new fits and admits this
         // tree's old ones; totalFits is stale until rebuilt after the loop.
-        for (size_t t = 0; t < forest.numTrees; ++t) {
+        size_t previous = noTree;
+        for (size_t step = 0; step < forest.numTrees; ++step) {
+          const size_t t = backward ? forest.numTrees - 1 - step : step;
           // the tree's group scale under blocks() of unequal counts, for its
           // moves and its draw
           TreeLeafScale<L, ResidT> treeScale(forest, t);
@@ -3060,8 +3178,9 @@ public:
             treeFits = forest.treeFits.data() + t * n;
 
           // a run's first sweep sums the weights, whatever changed before it
-          rollAndSetNodeAverages(forest, t, forestY, forestWeights,
+          rollAndSetNodeAverages(forest, t, previous, forestY, forestWeights,
                                  weightsStand && iteration > 0);
+          previous = t;
 
           bool stepTaken = false;
           StepType stepType = StepType::change;
@@ -3070,6 +3189,14 @@ public:
           // is settled for this tree (settleAfterAllocationFailure)
           forestInFlight_ = f;
           treeInFlight_ = t;
+
+          // the reverse of a move and a draw of the leaves one after another,
+          // each given the others, is that draw the other way round and then
+          // the move; leaves drawn at once given the tree need no turning
+          constexpr bool leavesTakeTurns = TreeDrawLeafModel<L>;
+          if (leavesTakeTurns && backward)
+            sampleParametersAndSetFits(forest, t, treeFits, true);
+
           if (!structureFrozen) {
             reserveForMove(forest, t);
             // move-census scaffolding: the record's location, nothing else
@@ -3084,7 +3211,10 @@ public:
             metropolisJumpForTree(ctx, forest.leaf, rng_, forest.trees[t], rows,
                                   forest.treeY.data(), sigma_, &stepTaken,
                                   &stepType, &changedNode);
-            if (stepTaken) forest.testLeaves.markStale(t);
+            if (stepTaken) {
+              forest.testLeaves.markStale(t);
+              if (block) block->noteMove(t);
+            }
             // move-census scaffolding: the settled shape, nothing else
             BARTCORE_CENSUS_TREE(forest.trees[t]);
             // accepted changes and deaths strand pooled mask words; no rule
@@ -3097,33 +3227,47 @@ public:
           // (frozen neighbors) and its draw updates the block in place, so it
           // must stay sized and feasible across a birth or a death. A birth
           // draws its two children and a death its merged leaf from their exact
-          // constrained conditionals; the draw then redraws every leaf.
+          // constrained conditionals; in a forward sweep the draw then redraws
+          // every leaf.
           if constexpr (TreeDrawLeafModel<L>)
-            if (stepTaken)
-              maintainMonotoneLeafStore(forest, t, stepType, changedNode);
+            maintainMonotoneLeafStore(forest, t, stepTaken, stepType,
+                                      changedNode);
 
           // the draw writes this tree's new leaf values: the constant leaf's mu
           // table, or the dense slab
-          sampleParametersAndSetFits(forest, t, treeFits);
-          treeInFlight_ = noTreeInFlight;
-
-          // flatten while the freshly drawn parameters are live
-          if (record && forest.savedTreeCapacity > 0)
-            storeSavedTreeRecord(
-              forest, t,
-              (forest.savedSlotBase + sampleNum) % forest.savedTreeCapacity);
+          if (!(leavesTakeTurns && backward))
+            sampleParametersAndSetFits(forest, t, treeFits);
+          treeInFlight_ = noTree;
         }
 
-        // in one pass over the test rows, the leaf values being as each tree's
-        // draw left them: a coupling moves them only once every forest is drawn
-        if (predictTest) addTestFits(forest);
-
         // rebuild the running total for the latent/sigma updates and recording
-        if ((sweepCount_ + 1) % totalFitsSumInterval == 0 ||
-            response_->workingResponseIsFar())
+        const bool sumsTrees = (sweepCount_ + 1) % totalFitsSumInterval == 0 ||
+                               response_->workingResponseIsFar();
+        if (sumsTrees)
           rebuildForestTotalFits(forest);
         else
-          finalizeTotalFits(forest, forestY);
+          finalizeTotalFits(forest, previous, forestY);
+
+        if (block) {
+          if (gammaRows->keepsBlock(forest.totalFits.data(), rng_)) {
+            block->keep();
+          } else {
+            block->undo();
+            forest.direction =
+              backward ? SweepDirection::forward : SweepDirection::backward;
+            if (sumsTrees) rebuildForestTotalFits(forest);
+          }
+        }
+
+        // The trees and leaf values stand from here on: a coupling moves the
+        // values only once every forest is drawn.
+        if (record && forest.savedTreeCapacity > 0) {
+          const size_t slot =
+            (forest.savedSlotBase + sampleNum) % forest.savedTreeCapacity;
+          for (size_t t = 0; t < forest.numTrees; ++t)
+            storeSavedTreeRecord(forest, t, slot);
+        }
+        if (predictTest) addTestFits(forest);
       }
 
       // a single forest reports its own fits; BCF the a mu + b_z tau blend,
@@ -3758,7 +3902,7 @@ public:
               " drew leaves outside the monotone prior's cone)");
         }
         resetPriorTreeParameters(forest, t);
-        treeInFlight_ = noTreeInFlight;
+        treeInFlight_ = noTree;
         treeInFlightRegrown_ = false;
       }
       resetPriorForestTotals(forest);
@@ -3961,7 +4105,7 @@ public:
             resetPriorTreeParameters(forest, t);
           else
             resetTreeToBareRoot(forest, t);
-          treeInFlight_ = noTreeInFlight;
+          treeInFlight_ = noTree;
           treeInFlightRegrown_ = false;
           if (!held) {
             accepted = false;
@@ -4075,7 +4219,7 @@ public:
             chargeRows(data_.numObservations * data_.numPredictors,
                        growStopped);
             TreeLeafScale<L, ResidT> treeScale(forest, t);
-            rollTreeResidual(forest, t, forestY);
+            rollTreeResidual(forest, t, t - 1, forestY);
 
             // grow a fresh tree from the root against tree t's residual, in
             // place of metropolisJumpForTree; the reset returns it to a single
@@ -4100,7 +4244,7 @@ public:
             if constexpr (TreeDrawLeafModel<L>)
               zeroLeafTable(forest.muByTree[t], forest.trees[t].nodes.size());
             sampleParametersAndSetFits(forest, t, nullptr);
-            treeInFlight_ = noTreeInFlight;
+            treeInFlight_ = noTree;
             treeInFlightRegrown_ = false;
           }
 
@@ -4203,7 +4347,7 @@ public:
         leafValues[static_cast<size_t>(b)] = vf.leaf.drawFromPrior(rng_);
       treeRows(vf, j).place(data_, tree);
       vf.spreadFactors(j, leafValues);
-      varianceTreeInFlight_ = noTreeInFlight;
+      varianceTreeInFlight_ = noTree;
     }
     for (size_t i = 0; i < n; ++i) {
       double product = 1.0;
@@ -5581,9 +5725,8 @@ public:
     return forest.savedTreeMasks[slot * forest.numTrees + t];
   }
 
-  /// Flatten live tree t into saved slot `slot` while its freshly drawn
-  /// parameters are live. A throw leaves the slot's tree whole, the record it
-  /// held.
+  /// Flatten live tree t into saved slot `slot`. A throw leaves the slot's tree
+  /// whole, the record it held.
   void storeSavedTreeRecord(Forest<L, ResidT>& forest, size_t t, size_t slot) {
     std::vector<std::uint64_t>* masks = data_.hasPooledCategorical
       ? &forest.savedTreeMasks[slot * forest.numTrees + t] : nullptr;
@@ -6419,7 +6562,7 @@ public:
       settleAfterAllocationFailure();
       throw;
     }
-    if (!installed && treeInFlight_ != noTreeInFlight)
+    if (!installed && treeInFlight_ != noTree)
       settleAfterAllocationFailure();
     return installed;
   }
@@ -6465,7 +6608,7 @@ public:
         *altered = true;
       setTreeFits(forest, t, params);
       addTreeFitsToTotal(forest, t);
-      treeInFlight_ = noTreeInFlight;
+      treeInFlight_ = noTree;
       treeInFlightRegrown_ = false;
     }
     return true;
@@ -7071,7 +7214,7 @@ private:
         Tree& tree(forest.trees[t]);
         entering.assign(forest.treeY.begin(), forest.treeY.end());
 
-        rollTreeResidual(forest, t, forestY);
+        rollTreeResidual(forest, t, t - 1, forestY);
         sumLeaves(forest, t, forest.treeY.data(), forestWeights);
         stockResid.assign(forest.treeY.begin(), forest.treeY.end());
         stockSumWeights.clear();
@@ -7084,7 +7227,7 @@ private:
         }
 
         std::copy(entering.begin(), entering.end(), forest.treeY.begin());
-        rollAndSetNodeAverages(forest, t, forestY, forestWeights, false);
+        rollAndSetNodeAverages(forest, t, t - 1, forestY, forestWeights, false);
         for (size_t i = 0; i < n; ++i)
           if (forest.treeY[i] != stockResid[i])
             result.residualsAgreeBitwise = false;
@@ -8059,7 +8202,7 @@ private:
       settleAfterAllocationFailure();
       throw;
     }
-    if (!installed && varianceTreeInFlight_ != noTreeInFlight)
+    if (!installed && varianceTreeInFlight_ != noTree)
       settleAfterAllocationFailure();
     return installed;
   }
@@ -8101,7 +8244,7 @@ private:
       vf.spreadFactors(j, leafValues);
       const double* factor = vf.factorByTree.data() + j * n;
       for (std::size_t i = 0; i < n; ++i) vf.combinedVariance[i] *= factor[i];
-      varianceTreeInFlight_ = noTreeInFlight;
+      varianceTreeInFlight_ = noTree;
     }
     return true;
   }
@@ -8211,41 +8354,42 @@ private:
       });
   }
 
-  /// Forms the residual tree t owns, admitting fit, tree t's old fits as
-  /// fitOf(t) gives them (withTreeFits), and (t > 0) retiring tree t - 1's new
-  /// fits, and hands it to the consumers, StoreRow into treeY among them: tree
-  /// t + 1 rolls on from it. The arithmetic is double, rounded once, to ResidT.
+  /// Forms the residual a tree owns, admitting fit, its old fits as fitOf()
+  /// gives them (withTreeFits), and retiring the new fits of \p previous, the
+  /// tree the sweep drew before it, noTree at the first, and hands it to the
+  /// consumers, StoreRow into treeY among them: the next tree rolls on from it.
+  /// The arithmetic is double, rounded once, to ResidT.
   ///
   /// Inlined into its callers: out of line clang cannot see that the consumers
   /// write the array the values are read from, pairs a batch's rows unevenly
   /// and runs the fused pass a tenth slower.
   template <typename FitOf, typename Fit, typename... Consume>
   BARTCORE_ALWAYS_INLINE void rollPass(const Forest<L, ResidT>& forest,
-                                       size_t t, const double* forestY,
+                                       size_t previous, const double* forestY,
                                        const FitOf& fitOf, const Fit& fit,
                                        const Consume&... consume) const {
     const size_t n = data_.numObservations;
-    if (t == 0)
+    if (previous == noTree)
       forEachRow<ResidT>(
         n, ResponseLess{forestY, forest.totalFits.data(), fit}, consume...);
     else
       forEachRow<ResidT>(n,
                          ResidualRolled{forest.treeY.data(), fit,
-                                        fitOf(t - 1)},
+                                        fitOf(previous)},
                          consume...);
   }
 
-  /// treeY <- the residual tree t owns.
-  void rollTreeResidual(Forest<L, ResidT>& forest, size_t t,
+  /// treeY <- the residual tree t owns, \p previous drawn before it (rollPass).
+  void rollTreeResidual(Forest<L, ResidT>& forest, size_t t, size_t previous,
                         const double* forestY) {
     withTreeFits(forest, [&](const auto& fitOf) {
-      rollPass(forest, t, forestY, fitOf, fitOf(t),
+      rollPass(forest, previous, forestY, fitOf, fitOf(t),
                StoreRow{forest.treeY.data()});
     });
   }
 
-  /// treeY <- the residual tree t owns, and its leaves' sums of it where the
-  /// leaf reads them.
+  /// treeY <- the residual tree t owns, \p previous drawn before it (rollPass),
+  /// and its leaves' sums of it where the leaf reads them.
   ///
   /// The constant leaf and the linear one take both in one pass: each row, as it
   /// is rolled, is added to the sums of the node its map names, few enough to
@@ -8257,16 +8401,16 @@ private:
   /// The linear leaf holds its own, and knows whether those of the weights
   /// stand (LinearGaussianLeaf::sumLeaves).
   void rollAndSetNodeAverages(Forest<L, ResidT>& forest, size_t t,
-                              const double* forestY,
+                              size_t previous, const double* forestY,
                               const double* forestWeights,
                               bool weightSumsStand) {
     if constexpr (leafIsConstant) {
       if (forestWeights != nullptr && weightSumsStand)
-        rollAndSumLeaves(forest, t, forestY,
+        rollAndSumLeaves(forest, t, previous, forestY,
                          RowWeights<LeafSum::weightedResponse>{forestWeights});
       else
         withRowWeights(forestWeights, [&](auto weights) {
-          rollAndSumLeaves(forest, t, forestY, weights);
+          rollAndSumLeaves(forest, t, previous, forestY, weights);
         });
     } else {
       (void) weightSumsStand;
@@ -8278,7 +8422,7 @@ private:
           forest.leaf.sumLeaves(
             tree, tree.bottomScratch, LeafOfRow{rowsOf(t)}, forestWeights,
             [&](const auto&... add) BARTCORE_ALWAYS_INLINE {
-              rollPass(forest, t, forestY, fitOf, fitOf(t),
+              rollPass(forest, previous, forestY, fitOf, fitOf(t),
                        StoreRow{forest.treeY.data()}, add...);
             });
         });
@@ -8291,7 +8435,7 @@ private:
   /// sum at both widths in one function takes the analyzer CRAN runs (rchk) more
   /// than 16 GB.
   template <LeafSum kind>
-  void rollAndSumLeaves(Forest<L, ResidT>& forest, size_t t,
+  void rollAndSumLeaves(Forest<L, ResidT>& forest, size_t t, size_t previous,
                         const double* forestY, RowWeights<kind> weights) {
     BARTCORE_COUNT_PATH(L, Path::leafSumsInRoll);
     if constexpr (kind == LeafSum::weightAndResponse)
@@ -8313,7 +8457,8 @@ private:
                tree.at(static_cast<int32_t>(fit.leafOf(i))).isBottom());
 #endif
 
-      rollPass(forest, t, forestY, fitOf, fit, StoreRow{forest.treeY.data()},
+      rollPass(forest, previous, forestY, fitOf, fit,
+               StoreRow{forest.treeY.data()},
                AddToNode{fit.leafOf, weights, sums});
     });
 
@@ -8350,16 +8495,18 @@ private:
   }
 #endif
 
-  /// Rebuild totalFits after the sweep loop: the last tree's new fits retire
-  /// here instead of in a pass of their own. The rounding the total came into
-  /// the sweep with stays in it, and the sweep's own is added; only a sum of
-  /// the trees (rebuildForestTotalFits) clears them.
-  void finalizeTotalFits(Forest<L, ResidT>& forest, const double* forestY) {
-    if (forest.numTrees == 0) return;
+  /// Rebuild totalFits after the sweep loop: the new fits of \p last, the tree
+  /// drawn last, noTree where there is none, retire here instead of in a pass of
+  /// their own. The rounding the total came into the sweep with stays in it, and
+  /// the sweep's own is added; only a sum of the trees (rebuildForestTotalFits)
+  /// clears them.
+  void finalizeTotalFits(Forest<L, ResidT>& forest, size_t last,
+                         const double* forestY) {
+    if (last == noTree) return;
     withTreeFits(forest, [&](const auto& fitOf) {
       forEachRow<double>(data_.numObservations,
                          ResponseLess{forestY, forest.treeY.data(),
-                                      fitOf(forest.numTrees - 1)},
+                                      fitOf(last)},
                          StoreRow{forest.totalFits.data()});
     });
   }
@@ -8477,26 +8624,25 @@ private:
     });
   }
 
-  /// Keep the constrained leaf's mu block consistent with an accepted move so
-  /// the following draw sweeps a feasible, correctly sized state. A birth grows
-  /// the block and draws the two children from their exact constrained
-  /// conditional, never reading their slots, which a recycled node id leaves
-  /// stale; a death draws the merged leaf inside its neighbor bounds.
+  /// Keep the constrained leaf's mu block consistent with a move, \p stepTaken
+  /// or not, so that what reads it next has a feasible, correctly sized state: a
+  /// move not taken may leave the tree room for more nodes. A birth draws the
+  /// two children from their exact constrained conditional, never reading their
+  /// slots, which a recycled node id leaves stale; a death draws the merged leaf
+  /// inside its neighbor bounds.
   void maintainMonotoneLeafStore(Forest<L, ResidT>& forest, size_t t,
-                                 StepType stepType, int32_t changedNode)
+                                 bool stepTaken, StepType stepType,
+                                 int32_t changedNode)
     requires TreeDrawLeafModel<L>
   {
     Tree& tree(forest.trees[t]);
     std::vector<double>& mu(forest.muByTree[t]);
+    mu.resize(tree.nodes.size(), 0.0);
+    if (!stepTaken) return;
     if (stepType == StepType::birth) {
-      // grow the block to the new node count, then draw the two children
-      // from their exact constrained conditional, which writes both slots
-      // before reading either
-      mu.resize(tree.nodes.size(), 0.0);
       forest.leaf.redrawAfterBirth(rng_, tree, changedNode, forest.k,
                                    sigma_ * sigma_, mu.data());
     } else if (stepType == StepType::death) {
-      mu.resize(tree.nodes.size(), 0.0);
       forest.leaf.redrawAfterDeath(rng_, tree, changedNode, forest.k,
                                    sigma_ * sigma_, mu.data());
     }
@@ -8568,8 +8714,7 @@ private:
   /// enter: the move writes the leaf values, the total fit and the offset, all
   /// double, and the next sweep forms the residual from them. A logistic row's
   /// augmented term reads its forest and offset through their sum, beside its
-  /// held Polya-Gamma latent, and an offset write rebuilds the working response
-  /// from the held latents and draws none, so the latents stay a draw from
+  /// held latents, and an offset write draws none, so they stay a draw from
   /// their conditional across the move.
   bool sharedLevelShiftApplies() const {
     if constexpr (!leafIsConstant) {
@@ -9041,15 +9186,38 @@ private:
     response_->restoreRowMarks(undo.rowMarks);
   }
 
-  /// Draws tree t's leaf parameters and writes its fits. Where k is drawn each
-  /// occupied leaf's square enters the k statistic over its tree's factor
-  /// squared (treeScaleFactor), so the statistic stands on the forest's leaf
-  /// scale, the one the k draw divides by.
-  void sampleParametersAndSetFits(Forest<L, ResidT>& forest, size_t t,
-                                  double* fits) {
-    Tree& tree(forest.trees[t]);
+  /// Adds tree t's leaves to the k statistic where k is drawn: each occupied
+  /// leaf's square over its tree's factor squared (treeScaleFactor), so the
+  /// statistic stands on the forest's leaf scale, the one the k draw divides by.
+  /// An empty leaf's 0 is not a draw from the k-scaled prior and carries no
+  /// information about k. A vector leaf's coordinates share the prior sd, so
+  /// each is counted. The tree's bottomScratch lists its leaves.
+  void addToKStatistic(Forest<L, ResidT>& forest, size_t t) {
+    if (!forest.updateK) return;
+    const Tree& tree(forest.trees[t]);
+    size_t numParams = 1;
+    if constexpr (!leafIsConstant) numParams = forest.leaf.numParams();
     const bool factored = !forest.blockScaleFactor.empty();
     const double factor = treeScaleFactor(forest, t);
+    for (int32_t leaf : tree.bottomScratch) {
+      if (tree.leafIsEmpty(leaf)) continue;
+      const double* params =
+        leafTables(forest)[t].data() + static_cast<size_t>(leaf) * numParams;
+      for (size_t j = 0; j < numParams; ++j) {
+        const double standardized = factored ? params[j] / factor : params[j];
+        forest.kSumSquaredParams += standardized * standardized;
+      }
+      forest.kNumLeaves += static_cast<double>(numParams);
+    }
+  }
+
+  /// Draws tree t's leaf parameters, adds them to the k statistic
+  /// (addToKStatistic) and writes the tree's fits. Under \p reversed a leaf that
+  /// is drawn given its tree's others takes its turn in the reverse of the
+  /// order it otherwise has.
+  void sampleParametersAndSetFits(Forest<L, ResidT>& forest, size_t t,
+                                  double* fits, bool reversed = false) {
+    Tree& tree(forest.trees[t]);
     std::vector<int32_t>& bottoms(tree.bottomScratch);
     bottoms.clear();
     tree.fillBottom(0, bottoms);
@@ -9065,32 +9233,20 @@ private:
         // sweep updates every leaf in place. Fixed k only, the truncated draw
         // carries no clean chi-k statistic
         mu.resize(tree.nodes.size(), 0.0);
+        if (reversed) std::reverse(bottoms.begin(), bottoms.end());
         forest.leaf.drawParametersForTree(rng_, tree, bottoms, forest.k,
                                           sigma_ * sigma_, mu.data());
       } else {
+        (void) reversed;
         zeroLeafTable(mu, tree.nodes.size());
-        for (int32_t i : bottoms) {
-          const Node& node(tree.at(i));
-          double param = node.numObservations == 0
-            ? 0.0
-            : forest.leaf.drawFromPosteriorForNode(rng_, tree, forest.k,
-                                                   sigma_ * sigma_, i);
-          mu[static_cast<size_t>(i)] = param;
-
-          // a forced-zero empty leaf is not a draw from the k-scaled prior, so
-          // it carries no information about k
-          if (forest.updateK && node.numObservations > 0) {
-            if (factored) {
-              double standardized = param / factor;
-              forest.kSumSquaredParams += standardized * standardized;
-            } else {
-              forest.kSumSquaredParams += param * param;
-            }
-            forest.kNumLeaves += 1.0;
-          }
-        }
+        for (int32_t i : bottoms)
+          if (!tree.leafIsEmpty(i))
+            mu[static_cast<size_t>(i)] = forest.leaf.drawFromPosteriorForNode(
+              rng_, tree, forest.k, sigma_ * sigma_, i);
+        addToKStatistic(forest, t);
       }
     } else {
+      (void) reversed;
       size_t numParams = forest.leaf.numParams();
       // draws land in the tree's persistent blocks: they are the source of
       // truth for flatten, state, prediction, and the mutation flows
@@ -9107,23 +9263,6 @@ private:
           forest.leaf.drawFromPosteriorForNode(
             rng_, tree, rows, forest.treeY.data(), response_->workingWeights(),
             forest.k, sigma_ * sigma_, leaf, params);
-
-        // a forced-zero empty leaf is not a draw from the k-scaled prior, so
-        // it carries no information about k
-        if (forest.updateK && count > 0) {
-          // every coordinate shares the scale / k prior sd, so the scaled-chi
-          // posterior accumulates them all, the leaf count scaled to match
-          if (factored) {
-            for (size_t j = 0; j < numParams; ++j) {
-              double standardized = params[j] / factor;
-              forest.kSumSquaredParams += standardized * standardized;
-            }
-          } else {
-            for (size_t j = 0; j < numParams; ++j)
-              forest.kSumSquaredParams += params[j] * params[j];
-          }
-          forest.kNumLeaves += static_cast<double>(numParams);
-        }
       };
       if (readsRowsBelow(forest.leaf, tree, 0, forest.k, sigma_ * sigma_)) {
         BARTCORE_COUNT_PATH(L, Path::leafSumsByLeaf);
@@ -9133,6 +9272,7 @@ private:
           drawLeaf(leaf, nullptr, tree.at(leaf).numObservations);
       }
       forest.leaf.endTreeDraw();
+      addToKStatistic(forest, t);
       setFitsFromParameterBlocks(forest, t, treeParams, fits);
     }
   }
@@ -9944,16 +10084,17 @@ private:
   // Sampler::run, written and read on the chain's own thread or after the join
   bool kDiverged_ = false;
   double kDivergedDf_ = 0.0;
+  // in place of a tree's number where there is none; the first tree's less 1
+  static constexpr size_t noTree = static_cast<size_t>(-1);
   // the tree a sweep is moving and drawing, or a grow, a prior draw, an
-  // install or a re-route is building, noTreeInFlight outside that stretch;
+  // install or a re-route is building, noTree outside that stretch;
   // settleAfterAllocationFailure reads it
-  static constexpr size_t noTreeInFlight = static_cast<size_t>(-1);
-  size_t forestInFlight_ = 0, treeInFlight_ = noTreeInFlight;
+  size_t forestInFlight_ = 0, treeInFlight_ = noTree;
   // whether the tree in flight was reset to be regrown, installed or
   // re-routed, which the settle then leaves a single leaf; and the variance
   // tree a prior draw, an install or a re-route is building
   bool treeInFlightRegrown_ = false;
-  size_t varianceTreeInFlight_ = noTreeInFlight;
+  size_t varianceTreeInFlight_ = noTree;
   // whether every tree after the one in flight, mean or variance, is one a
   // rebuild of them all, in order, had not reached
   bool restUnreached_ = false;
@@ -9991,6 +10132,8 @@ private:
     std::vector<double> leaves, totalFits, ks, latents;
     std::vector<std::uint8_t> rowMarks;
   } collapsedUndo_;
+  // lent to the sweep's TreeBlock; empty in a chain that never makes one
+  BlockStart blockStart_;
   // the map's anchor s, and the response units in one s, which a stated sd is
   // divided by; both are creation's and no mutation moves either
   double nodeScaleAnchor_ = 1.0;

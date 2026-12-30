@@ -1077,6 +1077,7 @@ void testCancelMarks() {
     ConstantLeafSampler sampler(x.data(), c.y, n, 1, c.w, nullptr, c.family,
                                 1.0, 3.0, 1.0, options, &rng);
     sampler.setLatentMethod(LatentMethod::split);
+    sampler.setGammaRowTestSettings(everyRowPolyaGamma);
     Results none;
     sampler.run(1, 0, none);
     bool cleared = everyChainMarks(sampler, {});
@@ -1215,6 +1216,9 @@ const std::map<std::string, std::pair<Entry, const char*>>& entryTable() {
      {E::noRow, "how a row's latent is drawn, not its conditional"}},
     {"dbarts_bartcore_setLatentTestSettings",
      {E::noRow, "test settings of the draws' decisions and rule"}},
+    {"dbarts_bartcore_setGammaRowTestSettings",
+     {E::marks, "Chain::setGammaRowTestSettings"}},
+    {"dbarts_bartcore_getGammaBlockCounts", {E::reads, ""}},
     {"dbarts_bartcore_leafCovariateInfiniteMessage", {E::reads, ""}},
     {"dbarts_bartcore_isValidPointer", {E::reads, ""}},
     {"dbarts_bartcore_flatSets", {E::reads, ""}},

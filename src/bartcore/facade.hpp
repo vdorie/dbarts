@@ -648,6 +648,12 @@ public:
   virtual void setLatentMethod(LatentMethod method) = 0;
   /// Sampler::setLatentTestSettings.
   virtual void setLatentTestSettings(const LatentTestSettings& settings) = 0;
+  /// Sampler::setGammaRowTestSettings.
+  virtual void setGammaRowTestSettings(
+    const GammaRowTestSettings& settings) = 0;
+  /// Sampler::gammaBlockCounts.
+  virtual GammaBlockCounts gammaBlockCounts(std::size_t chainNum) const
+    noexcept = 0;
   /// Sampler::setFreshLatentsAfterChange.
   virtual void setFreshLatentsAfterChange(bool fresh) = 0;
   virtual void setTreeStorage(bool keepTrees, std::size_t numSamplesToStore) = 0;

@@ -1,0 +1,594 @@
+// The sweep whose rows of large totals make the draws of its trees one block,
+// kept or refused (GammaRowSet, Chain's TreeBlock). A refusal is rare at the
+// shipped settings, so most of this runs with worse normals (excess).
+//
+// A sweep is held to a twin: a sampler built alike, so with the same draws,
+// that is taken through the sweep's steps ahead of the trees by hand. What it
+// holds is what a refused sweep must go back to. Each case owns its generators.
+
+#include "common.hpp"
+
+#include <array>
+#include <numeric>
+
+namespace {
+
+constexpr std::size_t n = 90, p = 3;
+
+/// What a sampler here is built with. The defaults give rows that all take
+/// gamma latents, their normals so far off that many sweeps are refused.
+struct Setting {
+  ResponseFamily family = ResponseFamily::nbinom;
+  std::size_t numTrees = 3;
+  bool drawsK = false;
+  bool useDart = false;
+  LevelGibbsMode levelGibbs = LevelGibbsMode::automatic;
+  double shape = 300.0; ///< the negative binomial's r
+  GammaRowTestSettings rows{.leastTotal = 1.0, .excess = 0.07};
+};
+
+struct Data {
+  std::vector<double> x, counts, successes, trials, weights, mask;
+  Data() : x(n * p), counts(n), successes(n), trials(n), weights(n, 1.0),
+           mask(n, 1.0) {
+    for (std::size_t i = 0; i < n; ++i) {
+      const double u = static_cast<double>(i) / static_cast<double>(n);
+      x[i] = u;
+      x[n + i] = static_cast<double>((i * 37) % n) / static_cast<double>(n);
+      x[2 * n + i] = static_cast<double>(i % 5);
+      counts[i] = std::floor(
+        400.0 * std::exp(0.4 * std::sin(6.0 * u) + (x[n + i] > 0.5 ? 0.3 : 0)));
+      trials[i] = static_cast<double>(500 + (i * 13) % 200);
+      successes[i] = std::floor(trials[i] * (0.3 + 0.3 * u));
+    }
+  }
+};
+
+template <typename L>
+constexpr const char* nameOf() {
+  if constexpr (std::is_same_v<L, LinearGaussianLeaf>) return "linear leaf";
+  else if constexpr (std::is_same_v<L, MonotoneConstantGaussianLeaf>)
+    return "monotone leaf";
+  else return "constant leaf";
+}
+
+/// A sampler with the generator it draws from.
+template <typename L>
+struct Built {
+  ext_rng* rng;
+  std::unique_ptr<Sampler<L>> sampler;
+
+  Built(const Data& data, const Setting& setting, std::uint32_t seed)
+    : rng(ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL)) {
+    ext_rng_setSeed(rng, seed);
+    static const std::size_t covariates[] = {0};
+    static const std::int8_t directions[] = {1, 0, 0};
+    SamplerOptions options;
+    options.numTrees = setting.numTrees;
+    options.updateK = setting.drawsK;
+    options.useDart = setting.useDart;
+    options.levelGibbs = setting.levelGibbs;
+    const bool isBinomial = setting.family == ResponseFamily::logistic;
+    if (isBinomial) options.trials = data.trials.data();
+    else options.shape = setting.shape;
+    if constexpr (std::is_same_v<L, LinearGaussianLeaf>) {
+      options.leafCovariateColumns = covariates;
+      options.numLeafCovariates = 1;
+    }
+    if constexpr (std::is_same_v<L, MonotoneConstantGaussianLeaf>) {
+      options.monotoneDirections = directions;
+      options.birthOrDeathProbability = 1.0;
+      options.changeProbability = options.swapProbability = 0.0;
+    }
+    options.activeRows = data.mask.data();
+    sampler = std::make_unique<Sampler<L>>(
+      data.x.data(), isBinomial ? data.successes.data() : data.counts.data(),
+      n, p, data.weights.data(), nullptr, setting.family, 1.0, 3.0, 1.0,
+      options, &rng);
+    sampler->setGammaRowTestSettings(setting.rows);
+  }
+  ~Built() {
+    sampler.reset();
+    ext_rng_destroy(rng);
+  }
+  Built(const Built&) = delete;
+  Built& operator=(const Built&) = delete;
+
+  Chain<L>& chain() { return sampler->chain(0); }
+  void sweep(std::size_t numSweeps = 1) {
+    Results none;
+    sampler->run(numSweeps, 0, none);
+  }
+  std::uint64_t refused() { return sampler->gammaBlockCounts(0).refused; }
+};
+
+/// All that the draws of the trees write, and k's sums apart.
+struct Forest0 {
+  std::vector<std::vector<FlatNode>> trees;
+  std::vector<std::vector<double>> leaves;
+  std::vector<std::vector<std::int32_t>> leafOf;
+  std::vector<double> treeFits, totalFits;
+
+  template <typename L>
+  explicit Forest0(Built<L>& from) {
+    auto& chain = from.chain();
+    std::vector<std::uint32_t> counts;
+    for (std::size_t t = 0; t < chain.numTrees(); ++t) {
+      trees.emplace_back();
+      from.sampler->flattenTree(0, t, trees.back(), counts);
+      if constexpr (std::is_same_v<L, LinearGaussianLeaf>)
+        leaves.push_back(TestPeer::forestParamsByTree(chain, 0, t));
+      else leaves.push_back(TestPeer::forestMuByTree(chain, 0, t));
+      leafOf.push_back(TestPeer::leafOfRows(chain, 0, t));
+    }
+    treeFits = TestPeer::treeFits(chain);
+    totalFits = TestPeer::totalFitsInForest(chain, 0);
+  }
+
+  bool operator==(const Forest0& other) const {
+    if (trees.size() != other.trees.size()) return false;
+    for (std::size_t t = 0; t < trees.size(); ++t) {
+      if (trees[t].size() != other.trees[t].size()) return false;
+      for (std::size_t i = 0; i < trees[t].size(); ++i)
+        if (trees[t][i].variable != other.trees[t][i].variable ||
+            trees[t][i].mask != other.trees[t][i].mask ||
+            trees[t][i].flags != other.trees[t][i].flags)
+          return false;
+      if (!sameBits(leaves[t], other.leaves[t])) return false;
+    }
+    return leafOf == other.leafOf && sameBits(treeFits, other.treeFits) &&
+           sameBits(totalFits, other.totalFits);
+  }
+};
+
+/// The largest distance of forest 0's total from the sum of its trees' fits,
+/// and of its running residual from the response less every tree's fits but
+/// those of \p last, the tree the sweep drew last.
+template <typename L>
+double errorOfTheSums(Built<L>& built, std::size_t last) {
+  auto& chain = built.chain();
+  const std::vector<double> fits = TestPeer::treeFits(chain);
+  const std::vector<double>& total = TestPeer::totalFitsInForest(chain, 0);
+  const std::vector<double>& residual = TestPeer::residual(chain);
+  const double* y = TestPeer::workingResponse(chain);
+  double worst = 0.0;
+  for (std::size_t i = 0; i < n; ++i) {
+    double sum = 0.0, others = 0.0;
+    for (std::size_t t = 0; t < chain.numTrees(); ++t) {
+      sum += fits[t * n + i];
+      if (t != last) others += fits[t * n + i];
+    }
+    worst = std::max({worst, std::fabs(total[i] - sum),
+                      std::fabs(residual[i] - (y[i] - others))});
+  }
+  return worst;
+}
+
+/// The set's decision against one made from GammaRows by hand on a generator
+/// at the same place: one coin for all the rows, one uniform a decision.
+void testDecision() {
+  GammaRows rule;
+  GammaRowSet set;
+  const GammaRowTestSettings settings{.leastTotal = 1.0, .excess = 1.0};
+  rule.setTestSettings(settings);
+  set.setTestSettings(settings);
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 71u);
+
+  // rows 1, 2 and 4 of the data; the others are not in the set
+  const std::array<std::size_t, 3> index = {1, 2, 4};
+  const std::array<double, 3> anchor = {0.0, 1.5, -0.7};
+  const std::array<RowTotals, 3> totals = {RowTotals::ofCount(40.0, 9.0),
+                                           RowTotals::ofCount(3.0, 200.0),
+                                           RowTotals::ofTrials(70.0, 1000.0)};
+  const double noNumber = std::numeric_limits<double>::quiet_NaN();
+  long kept = 0, refused = 0;
+  bool agree = true, sameStream = true;
+  for (int round = 0; round < 2000; ++round) {
+    ext_rng* twin = cloneRng(rng);
+    std::vector<double> fits(6, noNumber), proposed(6, noNumber);
+    set.clear();
+    const double longest = GammaRows::drawLongestMove(twin);
+    double ratio = 0.0;
+    for (std::size_t j = 0; j < index.size(); ++j) {
+      const double fit = totals[j].ownOdds > 0.0
+        ? std::log(totals[j].ownOdds) - anchor[j] : 0.0;
+      fits[index[j]] = fit + 0.1 * static_cast<double>(round % 5 - 2);
+      GammaLatent latent;
+      const double overall = 0.3;
+      const GammaRowDraw mine = rule.draw(
+        totals[j], overall, longest, fits[index[j]] + anchor[j], twin, latent);
+      const GammaRowDraw drawn = set.draw(index[j], totals[j], overall,
+                                          anchor[j], fits[index[j]], rng);
+      agree = agree && drawn.weight == mine.weight &&
+              std::fabs(drawn.response + anchor[j] - mine.response) < 1e-12;
+      proposed[index[j]] =
+        drawn.response + ext_rng_simulateStandardNormal(rng) /
+                           std::sqrt(drawn.weight);
+      (void) ext_rng_simulateStandardNormal(twin);
+      ratio += rule.logRatio(latent, proposed[index[j]] + anchor[j]) -
+               mine.logRatio;
+    }
+    const bool isKept = set.keepsBlock(proposed.data(), rng);
+    agree = agree &&
+            isKept == (std::log(ext_rng_simulateContinuousUniform(twin)) < ratio);
+    ++(isKept ? kept : refused);
+    sameStream = sameStream && rngStreamsAgree(rng, twin, 2);
+    ext_rng_destroy(twin);
+  }
+  check(agree && kept > 200 && refused > 200,
+        "gamma block: a set keeps what its rows' ratios say");
+  check(sameStream, "gamma block: a set throws one coin and one uniform");
+  check(set.counts().blocks == 2000 &&
+          set.counts().refused == static_cast<std::uint64_t>(refused),
+        "gamma block: a set counts its blocks and its refusals");
+
+  std::vector<double> none(6, noNumber);
+  check(!set.keepsBlock(none.data(), rng),
+        "gamma block: a ratio that is no number refuses");
+  set.turnOff();
+  check(!set.takes(1e9), "gamma block: a set turned off takes no row");
+  ext_rng_destroy(rng);
+  printf("ok: gamma block, the decision (%ld kept, %ld refused)\n", kept,
+         refused);
+}
+
+/// Both sweeps of three trees leave the total and the residual the trees'.
+template <typename L>
+void testSums() {
+  const Data data;
+  Setting setting;
+  setting.rows.excess = 0.0;
+  double worst[2] = {0.0, 0.0};
+  std::size_t sweeps[2] = {0, 0};
+  bool inOrder = true;
+  Built<L> built(data, setting, 81u);
+  built.sweep();
+  for (int round = 0; round < 120; ++round) {
+    const bool backward = round % 2 == 0;
+    TestPeer::sweepDirection(built.chain()) =
+      backward ? SweepDirection::backward : SweepDirection::forward;
+    const std::uint64_t refusedBefore = built.refused();
+    built.sweep();
+    inOrder = inOrder && TestPeer::monotoneLeavesInOrder(built.chain());
+    if (built.refused() != refusedBefore) continue;
+    ++sweeps[backward];
+    worst[backward] = std::max(
+      worst[backward], errorOfTheSums(built, backward ? 0 : 2));
+  }
+  check(sweeps[0] > 40 && sweeps[1] > 40,
+        "gamma block: sweeps of both directions are kept");
+  check(worst[0] < 1e-9 && worst[1] < 1e-9,
+        "gamma block: after a sweep of either direction the total is the "
+        "trees' and the residual is the last tree's");
+  check(inOrder, "gamma block: a backward sweep keeps a monotone tree's order");
+  printf("ok: gamma block, sums under the %s (%.1e, %.1e)\n", nameOf<L>(),
+         worst[0], worst[1]);
+}
+
+/// Leaves drawn at once given their tree: a backward sweep is the forward one
+/// of the forest with its trees in the reverse order, on the same draws.
+template <typename L>
+void testMirror() {
+  const Data data;
+  Setting setting;
+  setting.drawsK = true;
+  setting.useDart = true;
+  bool same = true;
+  std::uint64_t refused = 0, moved = 0;
+  for (std::uint32_t seed = 91; seed < 97; ++seed) {
+    Built<L> built(data, setting, seed), mirror(data, setting, seed);
+    built.sweep(20);
+    SamplerStateData state;
+    built.sampler->getState(state);
+    check(built.sampler->setState(state, nullptr),
+          "gamma block: a state goes back in");
+    ForestStateData& forest = state.chains[0].forests[0];
+    std::reverse(forest.trees.begin(), forest.trees.end());
+    std::reverse(forest.treeParams.begin(), forest.treeParams.end());
+    std::reverse(forest.treeMasks.begin(), forest.treeMasks.end());
+    check(mirror.sampler->setState(state, nullptr),
+          "gamma block: a state with its trees reversed goes in");
+    TestPeer::sweepDirection(built.chain()) = SweepDirection::backward;
+    TestPeer::sweepDirection(mirror.chain()) = SweepDirection::forward;
+    const Forest0 start(built);
+    const std::uint64_t before = built.refused();
+    for (int s = 0; s < 8; ++s) {
+      built.sweep();
+      mirror.sweep();
+      const Forest0 mine(built), other(mirror);
+      const std::size_t numTrees = mine.trees.size();
+      for (std::size_t t = 0; t < numTrees; ++t) {
+        const auto& a = mine.trees[t];
+        const auto& b = other.trees[numTrees - 1 - t];
+        same = same && a.size() == b.size() &&
+               mine.leafOf[t] == other.leafOf[numTrees - 1 - t];
+        for (std::size_t i = 0; same && i < n; ++i)
+          same = std::fabs(mine.treeFits[t * n + i] -
+                           other.treeFits[(numTrees - 1 - t) * n + i]) < 1e-8;
+      }
+      same = same && std::fabs(TestPeer::forestK(built.chain()) -
+                               TestPeer::forestK(mirror.chain())) < 1e-8;
+    }
+    refused += built.refused() - before;
+    same = same && built.refused() - before == mirror.refused();
+    if (!(Forest0(built) == start)) ++moved;
+  }
+  check(same && moved == 6 && refused > 5,
+        "gamma block: a backward sweep is the forward one of the trees "
+        "reversed");
+  printf("ok: gamma block, a backward sweep under the %s (%lu refused)\n",
+         nameOf<L>(), static_cast<unsigned long>(refused));
+}
+
+/// Takes \p twin through the steps of a sweep ahead of its trees.
+template <typename L>
+void stepAheadOfTheTrees(Built<L>& twin, const Setting& setting) {
+  TestPeer::drawAugmentation(twin.chain());
+  if (setting.levelGibbs == LevelGibbsMode::on)
+    TestPeer::drawForestLevelShift(twin.chain(), 0);
+}
+
+/// k's sums over the leaves the forest holds.
+template <typename L>
+std::pair<double, double> kStatisticOf(Built<L>& built) {
+  auto& chain = built.chain();
+  std::pair<double, double> sums{0.0, 0.0};
+  for (std::size_t t = 0; t < chain.numTrees(); ++t) {
+    std::vector<std::int32_t> bottoms;
+    chain.tree(t).fillBottom(0, bottoms);
+    for (std::int32_t leaf : bottoms) {
+      const std::size_t at = static_cast<std::size_t>(leaf);
+      if constexpr (std::is_same_v<L, LinearGaussianLeaf>) {
+        const std::vector<double>& params =
+          TestPeer::forestParamsByTree(chain, 0, t);
+        for (std::size_t j = 2 * at; j < 2 * at + 2; ++j)
+          sums.first += params[j] * params[j];
+        sums.second += 2.0;
+      } else {
+        const double mu = TestPeer::forestMuByTree(chain, 0, t)[at];
+        sums.first += mu * mu;
+        sums.second += 1.0;
+      }
+    }
+  }
+  return sums;
+}
+
+/// A refused sweep leaves the forest as the steps ahead of the trees did, bit
+/// for bit, turns the direction and only the direction, does not put the
+/// generator back, and takes k's sums and DART's counts over what stands.
+template <typename L>
+void testRefusal(ResponseFamily family, double excess) {
+  const Data data;
+  Setting setting;
+  setting.rows.excess = excess;
+  setting.family = family;
+  setting.useDart = true;
+  setting.drawsK = !std::is_same_v<L, MonotoneConstantGaussianLeaf>;
+  setting.levelGibbs = LevelGibbsMode::on;
+  std::size_t refusals = 0, kept = 0, moved = 0;
+  bool restored = true, drawnOn = true, summed = true, turned = true,
+       tallied = true;
+  for (std::uint32_t seed = 101; seed < 141; ++seed) {
+    Built<L> built(data, setting, seed), twin(data, setting, seed);
+    const std::size_t numBefore = 40 + seed % 7;
+    built.sweep(numBefore);
+    twin.sweep(numBefore);
+    const SweepDirection before = TestPeer::sweepDirection(built.chain());
+    const std::uint64_t refusedBefore = built.refused();
+    built.sweep();
+    stepAheadOfTheTrees(twin, setting);
+    const bool isRefused = built.refused() != refusedBefore;
+    ++(isRefused ? refusals : kept);
+    const Forest0 mine(built), start(twin);
+    if (isRefused) {
+      restored = restored && mine == start;
+      drawnOn = drawnOn && !rngStreamsAgree(built.rng, twin.rng, 1);
+    } else if (!(mine == start)) {
+      ++moved;
+    }
+    turned = turned && before != SweepDirection::undrawn &&
+             (TestPeer::sweepDirection(built.chain()) != before) == isRefused;
+    if (setting.drawsK) {
+      const auto held = TestPeer::kStatistic(built.chain(), 0);
+      const auto fresh = kStatisticOf(built);
+      summed = summed && held.second == fresh.second &&
+               std::fabs(held.first - fresh.first) <= 1e-12 * fresh.first;
+    }
+    DartSplits fresh;
+    std::vector<Tree> trees;
+    for (std::size_t t = 0; t < built.chain().numTrees(); ++t)
+      trees.push_back(built.chain().tree(t));
+    fresh.tally(built.sampler->data(), trees);
+    const DartSplits& counted = TestPeer::dartSplits(built.chain());
+    tallied = tallied && counted.counts == fresh.counts &&
+              counted.columns == fresh.columns &&
+              counted.groups.size() == fresh.groups.size() &&
+              counted.unavailable == fresh.unavailable;
+    // the sweeps after go on from what stands
+    built.sweep(3);
+    restored = restored && TestPeer::treesRouteTheirRows(built.chain());
+  }
+  check(refusals > 8 && kept > 8 && moved == kept,
+        "gamma block: some sweeps are refused and the others move");
+  check(restored, "gamma block: a refused sweep leaves the forest as the steps "
+                  "ahead of its trees did");
+  check(drawnOn, "gamma block: a refusal does not put the generator back");
+  check(turned, "gamma block: a refusal, and nothing else, turns the sweep");
+  check(summed, "gamma block: k's sums are over the leaves that stand");
+  check(tallied, "gamma block: DART counts the trees that stand");
+  printf("ok: gamma block, refusals under the %s (%zu of 40)\n", nameOf<L>(),
+         refusals);
+}
+
+/// A sweep cut short in a monotone tree's order count, by a stop or a failed
+/// allocation, leaves the forest and its direction as the block found them.
+void testCutShort() {
+  const Data data;
+  Setting setting;
+  setting.numTrees = 10;
+  MonotoneCountHooks& hooks = monotoneCountHooks();
+  hooks.pollInterval.store(1);
+  std::size_t cut[2] = {0, 0};
+  bool restored = true, held = true, goesOn = true;
+  for (std::uint32_t seed = 201; seed < 321; ++seed) {
+    const bool byStop = seed % 2 == 0;
+    const SweepDirection direction = seed % 4 < 2 ? SweepDirection::forward
+                                                  : SweepDirection::backward;
+    Built<MonotoneConstantGaussianLeaf> built(data, setting, seed),
+      twin(data, setting, seed);
+    built.sweep(20);
+    twin.sweep(20);
+    TestPeer::sweepDirection(built.chain()) = direction;
+    const std::uint64_t blocks = built.sampler->gammaBlockCounts(0).blocks;
+    // the sweep polls ahead of its trees; the count polls after that are of
+    // the first trees that move and, further on, of the later ones
+    const int stopAt = 2 + static_cast<int>(seed % 5);
+    int calls = 0;
+    std::function<bool()> cancel = [&] { return ++calls >= stopAt; };
+    bool wasCut = false;
+    Results none;
+    if (byStop) {
+      wasCut = built.chain().run(1, 0, none, nullptr, 0, &cancel);
+    } else {
+      hooks.failNextCount.store(true);
+      try {
+        built.sweep();
+      } catch (const std::bad_alloc&) {
+        wasCut = true;
+      }
+      hooks.failNextCount.store(false);
+    }
+    // a stop between the sweep and its first count is not one of these
+    if (!wasCut || built.sampler->gammaBlockCounts(0).blocks != blocks)
+      continue;
+    ++cut[byStop];
+    stepAheadOfTheTrees(twin, setting);
+    // either way out sums the trees anew
+    TestPeer::rebuildTotalFits(twin.chain());
+    restored = restored && Forest0(built) == Forest0(twin);
+    held = held && TestPeer::sweepDirection(built.chain()) == direction;
+    built.sweep(3);
+    goesOn = goesOn && TestPeer::treesRouteTheirRows(built.chain()) &&
+             TestPeer::monotoneLeavesInOrder(built.chain());
+  }
+  hooks.pollInterval.store(std::size_t(1) << 16);
+  check(cut[0] > 3 && cut[1] > 3,
+        "gamma block: sweeps are stopped and fail in a count");
+  check(restored, "gamma block: a sweep cut short in a count leaves the forest "
+                  "as its block found it");
+  check(held, "gamma block: a sweep cut short does not turn");
+  check(goesOn, "gamma block: the sweeps after one cut short are whole");
+  printf("ok: gamma block, sweeps cut short (%zu failed, %zu stopped)\n",
+         cut[0], cut[1]);
+}
+
+/// A row out of the likelihood, masked or of weight 0, is not in the ratio:
+/// what it holds changes no draw.
+void testRowsOut() {
+  Data data, other;
+  for (std::size_t i = 0; i < n; i += 4) {
+    if (i % 8 == 0) data.weights[i] = 0.0;
+    else data.mask[i] = 0.0;
+  }
+  other.weights = data.weights;
+  other.mask = data.mask;
+  for (std::size_t i = 0; i < n; i += 4)
+    other.successes[i] = i % 3 == 0 ? 0.0 : other.trials[i];
+  Setting setting;
+  setting.family = ResponseFamily::logistic;
+  setting.rows.excess = 0.3;
+  Built<ConstantGaussianLeaf> built(data, setting, 301u),
+    twin(other, setting, 301u);
+  built.sweep(60);
+  twin.sweep(60);
+  // a total is formed from the response, so at a row out it differs in rounding
+  Forest0 mine(built);
+  const Forest0 its(twin);
+  mine.totalFits = its.totalFits;
+  check(built.refused() > 5 && built.refused() == twin.refused() &&
+          mine == its &&
+          rngStreamsAgree(built.rng, twin.rng, 1),
+        "gamma block: a row out of the likelihood is not in the ratio");
+  printf("ok: gamma block, rows out of the likelihood\n");
+}
+
+/// A row whose total falls under the least takes a Polya-Gamma latent, and
+/// its first is drawn afresh: the number it held is no latent to step from.
+void testRowsBelow() {
+  const Data data;
+  Setting setting;
+  setting.shape = 500.0;
+  setting.rows = {.leastTotal = 1000.0, .excess = 0.0};
+  Built<ConstantGaussianLeaf> built(data, setting, 311u);
+  built.sampler->setLatentMethod(LatentMethod::step);
+  built.sampler->setFreshLatentsAfterChange(false);
+  built.sweep(5);
+  std::size_t numLarge = 0;
+  for (double y : data.counts) numLarge += y + 500.0 >= 1000.0 ? 1 : 0;
+  auto steps = [&] { return built.sampler->latentStepCounts(0).steps; };
+  const std::uint64_t mixed = steps();
+  const std::uint64_t blocks = built.sampler->gammaBlockCounts(0).blocks;
+  check(built.sampler->setNegativeBinomialShape(100.0),
+        "gamma block: the shape goes in");
+  built.sweep();
+  const std::uint64_t atOnce = steps() - mixed;
+  built.sweep();
+  const std::uint64_t after = steps() - mixed - atOnce;
+  std::size_t stillLarge = 0;
+  for (double y : data.counts) stillLarge += y + 100.0 >= 1000.0 ? 1 : 0;
+  check(numLarge > 10 && numLarge < n - 10 && stillLarge == 0 && blocks == 5 &&
+          built.sampler->gammaBlockCounts(0).blocks == blocks,
+        "gamma block: some rows are large, then none is and no sweep is a "
+        "block");
+  check(mixed > 0 && atOnce == 0 && after == n,
+        "gamma block: a row back under the least total is drawn afresh");
+  printf("ok: gamma block, rows back under the least total\n");
+}
+
+/// A fit with no large total throws no coin, copies nothing and decides
+/// nothing, and chains with one start in either direction.
+void testNoBlock() {
+  const Data data;
+  Setting setting;
+  setting.rows = {.leastTotal = 1e6, .excess = 0.0};
+  Built<ConstantGaussianLeaf> small(data, setting, 321u);
+  small.sweep(10);
+  check(TestPeer::sweepDirection(small.chain()) == SweepDirection::undrawn &&
+          TestPeer::blockCopiesNothing(small.chain()) &&
+          small.sampler->gammaBlockCounts(0).blocks == 0,
+        "gamma block: a fit with no large total has no block");
+  setting.rows = {.leastTotal = 1.0, .excess = 0.0};
+  std::size_t backward = 0;
+  for (std::uint32_t seed = 331; seed < 371; ++seed) {
+    Built<ConstantGaussianLeaf> built(data, setting, seed);
+    built.sweep();
+    const bool turned = built.refused() != 0;
+    backward += (TestPeer::sweepDirection(built.chain()) ==
+                 SweepDirection::backward) != turned;
+  }
+  // 40 fair coins fall outside this less than once in 10^5
+  check(backward > 6 && backward < 34,
+        "gamma block: a chain starts in either direction");
+  printf("ok: gamma block, none without a large total\n");
+}
+
+} // namespace
+
+void runGammablockTests() {
+  testDecision();
+  testSums<ConstantGaussianLeaf>();
+  testSums<LinearGaussianLeaf>();
+  testSums<MonotoneConstantGaussianLeaf>();
+  testMirror<ConstantGaussianLeaf>();
+  testMirror<LinearGaussianLeaf>();
+  testRefusal<ConstantGaussianLeaf>(ResponseFamily::nbinom, 0.75);
+  testRefusal<ConstantGaussianLeaf>(ResponseFamily::logistic, 0.25);
+  testRefusal<LinearGaussianLeaf>(ResponseFamily::nbinom, 0.1);
+  testRefusal<MonotoneConstantGaussianLeaf>(ResponseFamily::logistic, 0.1);
+  testCutShort();
+  testRowsOut();
+  testRowsBelow();
+  testNoBlock();
+}

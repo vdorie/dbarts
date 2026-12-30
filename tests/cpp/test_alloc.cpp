@@ -1011,6 +1011,57 @@ void runLeafArms(const HarnessData& data, SamplerOptions options,
   for (ext_rng* rng : rngs) ext_rng_destroy(rng);
 }
 
+/// A sweep of rows of large totals (GammaRowSet) is one block: an allocation
+/// that fails in it leaves every tree as the block found it, not only the one
+/// whose move or draw failed.
+template <typename L>
+void runGammaBlockArm(const HarnessData& data, SamplerOptions options,
+                      const std::string& leaf, std::uint32_t seed) {
+  options.shape = 5.0;
+  std::vector<ext_rng*> rngs;
+  auto make = [&]() {
+    ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+    ext_rng_setSeed(rng, seed);
+    rngs.push_back(rng);
+    auto sampler = makeHarnessSampler<L>(data, options, &rngs.back(),
+                                         ResponseFamily::nbinom, 12);
+    sampler->setGammaRowTestSettings({.leastTotal = 1.0});
+    return sampler;
+  };
+  auto sweep = [](Sampler<L>& s) {
+    Results none;
+    s.run(1, 0, none);
+  };
+  std::vector<SamplerStateData> start(1);
+  {
+    auto sampler = make();
+    Results none;
+    sampler->run(5, 0, none);
+    sampler->getState(start[0]);
+  }
+  const std::string name =
+    "allocation failure in a block of gamma rows, " + leaf + " leaf";
+  const HarnessTally tally = failEachAllocation(make, start[0], sweep);
+  report(tally, name);
+  // a block that was decided is over, whatever failed after it
+  std::size_t numCut = 0, numPutBack = 0;
+  for (long at = 1; at <= tally.allocations; ++at) {
+    auto sampler = make();
+    sampler->setState(start[0], nullptr);
+    bool otherException = false, reached = false;
+    failsAt(at, [&]() { sweep(*sampler); }, otherException, reached);
+    if (sampler->gammaBlockCounts(0).blocks != 0) continue;
+    ++numCut;
+    SamplerStateData after;
+    sampler->getState(after);
+    if (everyTreeIsOneSwept(after, start)) ++numPutBack;
+  }
+  check(numCut > 3 && numPutBack == numCut,
+        (name + ": a failure ahead of the decision leaves every tree as the "
+                "block found it").c_str());
+  for (ext_rng* rng : rngs) ext_rng_destroy(rng);
+}
+
 /// The predictor paths over a constant leaf, and over a variance forest
 /// when \p options asks for one: setPredictor forced and not, the per-row
 /// update, and a state recorded on another grid installed with its splits
@@ -3055,6 +3106,11 @@ void runAllocTests() {
   monotone.monotoneDirections = directions;
   runLeafArms<MonotoneConstantGaussianLeaf>(data, monotone, "monotone",
                                             20261109u);
+  runGammaBlockArm<ConstantGaussianLeaf>(data, SamplerOptions(), "constant",
+                                         20261110u);
+  runGammaBlockArm<LinearGaussianLeaf>(data, linear, "linear", 20261111u);
+  runGammaBlockArm<MonotoneConstantGaussianLeaf>(data, monotone, "monotone",
+                                                 20261112u);
   runVarianceArms(data);
   SamplerOptions sweptMoves;
   sweptMoves.birthOrDeathProbability = 0.4;

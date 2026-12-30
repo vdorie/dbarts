@@ -160,8 +160,14 @@ interruptedAt <- function(polls, expr) {
     interrupt = function(cond) TRUE
   )
 }
-# one sweep of these takes most of a second, and a run asks again 0.1 seconds
-# after its start
+# one sweep of these by Polya-Gamma latents, which rows this large take under a
+# test setting alone, is most of a second, and a run asks again 0.1 seconds after
+# its start
+polyaGammaAlone <- function(sampler) {
+  dbarts:::setGammaRowTestSettings(sampler, leastTotal = Inf)
+  sampler
+}
+polyaGammaAlone(binomial)
 longer <- trialCounts
 longer[1L, ] <- 10000000L
 binomial$setResponse(longer)
@@ -170,7 +176,7 @@ expect_true(interruptedAt(2L, binomial$run(1L, 1L)))
 expect_identical(binomial$getFitsWithoutOffset(), before)
 binomial$setResponse(trialCounts)
 expect_true(runs(binomial))
-grown <- samplerOf(longer, "logistic")
+grown <- polyaGammaAlone(samplerOf(longer, "logistic"))
 expect_true(interruptedAt(2L, grown$growFromRoot(1L)))
 expect_true(interruptedAt(2L, multinomial$run(0L, 1L)))
 multinomial$setResponse(past)

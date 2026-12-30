@@ -768,6 +768,10 @@ void runNormalTests();
 // The latents of a row of a large total and the Poisson draw they take, against
 // reference values, their likelihood and one row's posterior; own rngs.
 void runGammarowsTests();
+// The sweep whose rows of large totals make its trees' draws a block, kept or
+// refused: its two directions, and what a refusal and a sweep cut short leave;
+// own rngs.
+void runGammablockTests();
 // The pgfreed suite's slow arms, run only when named: small shapes' cold
 // starts, the capped K and the band below the mean draw; own rngs.
 void runPgfreedSmallShapeTests();

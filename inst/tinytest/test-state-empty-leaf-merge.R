@@ -191,17 +191,23 @@ makeLatentSampler <- function(name, seed) {
     )
   )
 }
+# no state holds the gamma latents a row of a large total takes, nor the
+# direction of a sweep given them, so the next draws agree where none takes one
+polyaGammaAlone <- function(sampler) {
+  dbarts:::setGammaRowTestSettings(sampler, leastTotal = Inf)
+  sampler
+}
 for (name in c("logistic", "nbinom", "student")) {
   numDeclined <- 0L
   for (seed in 1:6) {
     info <- paste(name, seed)
-    moved <- makeLatentSampler(name, seed)
+    moved <- polyaGammaAlone(makeLatentSampler(name, seed))
     invisible(moved$run(40L, 3L))
     moved$storeState()
     stale <- moved$state
     moved$setPredictor(xNew, forceUpdate = TRUE)
     invisible(moved$run(0L, 5L))
-    cold <- reloadOf(moved)
+    cold <- polyaGammaAlone(reloadOf(moved))
     # declined only where the stale trees leave a leaf with no rows
     numDeclined <- numDeclined + !moved$setState(stale)
     expect_null(moved$setState(stale, forceUpdate = TRUE), info = info)

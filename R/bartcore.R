@@ -916,6 +916,41 @@ setLatentTestSettings <- function(
   invisible(NULL)
 }
 
+# The test-only settings of the rows of large totals, whose latents make a sweep
+# of the trees a block that is kept or refused: 'leastTotal' is the least total
+# of such a row, NULL for every fit's and Inf for no such row, and 'excess'
+# moves the normals that stand in for the latents by about that many of the
+# latents' sds, so that more blocks are refused, the draws no less exact. The
+# defaults restore every fit's. Not carried by a copy.
+setGammaRowTestSettings <- function(sampler, leastTotal = NULL, excess = 0) {
+  if (
+    !is.null(leastTotal) &&
+      (!is.numeric(leastTotal) ||
+        length(leastTotal) != 1L ||
+        is.na(leastTotal) ||
+        !(leastTotal >= 1))
+  ) {
+    stop("'leastTotal' must be a single number of at least 1 or NULL")
+  }
+  if (!is.numeric(excess) || length(excess) != 1L || !is.finite(excess)) {
+    stop("'excess' must be a single finite number")
+  }
+  .Call(
+    C_dbarts_bartcore_setGammaRowTestSettings,
+    sampler$getPointer(),
+    if (!is.null(leastTotal)) as.double(leastTotal),
+    as.double(excess)
+  )
+  invisible(NULL)
+}
+
+# How many sweeps of each chain were such a block, and how many were refused.
+gammaBlockCounts <- function(sampler) {
+  counts <- .Call(C_dbarts_bartcore_getGammaBlockCounts, sampler$getPointer())
+  dimnames(counts) <- list(NULL, c("blocks", "refused"))
+  counts
+}
+
 # A sweep that leaves a chain's fitted values, sigma, fitted variances or the
 # statistic k is drawn from not finite, or draws a linear leaf at a k too small
 # for its values to be computed accurately, stops the run, and the bridge

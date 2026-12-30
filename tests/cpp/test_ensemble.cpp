@@ -1695,6 +1695,7 @@ void runCollapsedRescaleTests() {
       data.x, successes, nullptr, trials600.data(), nullptr, family, true,
       true, rngs);
     made->setActiveRows(data.mask.data());
+    made->setGammaRowTestSettings(everyRowPolyaGamma);
     return made;
   };
   std::snprintf(label, sizeof label, "%s, binomial under a mask", link);

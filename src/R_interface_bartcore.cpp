@@ -7266,6 +7266,34 @@ SEXP bartcore_setLatentTestSettings(SEXP ptrExpr, SEXP widenExpr,
   return R_NilValue;
 }
 
+// The test-only settings of the rows of large totals: the least total of one,
+// the engine's own where it is NULL, and how far their table of normals is off.
+SEXP bartcore_setGammaRowTestSettings(SEXP ptrExpr, SEXP leastTotalExpr,
+                                      SEXP excessExpr) {
+  BartcoreHolder& holder(holderFromExpression(ptrExpr));
+  bartcore::GammaRowTestSettings settings;
+  if (!Rf_isNull(leastTotalExpr))
+    settings.leastTotal = Rf_asReal(leastTotalExpr);
+  settings.excess = Rf_asReal(excessExpr);
+  holder.sampler->setGammaRowTestSettings(settings);
+  return R_NilValue;
+}
+
+// A chains-by-two matrix of the sweeps that were a block, kept or refused as
+// one, since each chain started, and of those that were refused.
+SEXP bartcore_getGammaBlockCounts(SEXP ptrExpr) {
+  BartcoreHolder& holder(holderFromExpression(ptrExpr));
+  size_t numChains = holder.sampler->shape().numChains;
+  SEXP result = PROTECT(Rf_allocMatrix(REALSXP, static_cast<int>(numChains), 2));
+  for (size_t c = 0; c < numChains; ++c) {
+    bartcore::GammaBlockCounts chain = holder.sampler->gammaBlockCounts(c);
+    REAL(result)[c] = static_cast<double>(chain.blocks);
+    REAL(result)[c + numChains] = static_cast<double>(chain.refused);
+  }
+  UNPROTECT(1);
+  return result;
+}
+
 // The shape r in force on each chain - the mid-sweep read of the scalar
 // the recorded shape channel stores once per kept draw, without
 // serializing state. NULL, rather than a filler value, off a family that

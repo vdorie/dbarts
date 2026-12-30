@@ -51,6 +51,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <vector>
 
 #include <external/nmath.h>
 #include <external/random.h>
@@ -382,6 +384,91 @@ private:
   static constexpr double kLeastRate = 0x1p-1000;
 
   GammaRowTestSettings settings_;
+};
+
+/// How many blocks a chain has drawn given GammaRows' latents, and how many of
+/// them it refused, for tests.
+struct GammaBlockCounts {
+  std::uint64_t blocks = 0;
+  std::uint64_t refused = 0;
+};
+
+/// The rows that a chain's last refresh of the latents drew by GammaRows, and
+/// the decision on the block drawn given them. A refresh calls clear() and then
+/// draw() for each such row, once.
+///
+/// It knows a row by its fit, the total of the trees, which is the row's
+/// log-odds less an anchor that no tree moves.
+class GammaRowSet {
+public:
+  /// Whether a row of \p total takes these latents.
+  bool takes(double total) const { return !isOff_ && rule_.takes(total); }
+
+  /// Has no row take them, for a chain that decides no block.
+  void turnOff() { isOff_ = true; }
+
+  /// Forgets the last refresh's rows.
+  void clear() { rows_.clear(); }
+  bool empty() const { return rows_.empty(); }
+
+  /// Draws row \p row's latents at \p fit and returns it normal in its fit.
+  /// \p totals and \p overallOdds are GammaRows::draw's. The first row drawn
+  /// throws the coin for the longest move of them all.
+  GammaRowDraw draw(
+    std::size_t row,
+    const RowTotals& totals,
+    double overallOdds,
+    double anchor,
+    double fit,
+    ext_rng* rng
+  ) {
+    if (empty()) {
+      longestMove_ = GammaRows::drawLongestMove(rng);
+      logRatio_ = 0.0;
+    }
+    GammaLatent latent;
+    GammaRowDraw drawn =
+      rule_.draw(totals, overallOdds, longestMove_, fit + anchor, rng, latent);
+    latent.origin += latent.slope * anchor;
+    drawn.response -= anchor;
+    rows_.push_back({row, latent});
+    logRatio_ += drawn.logRatio;
+    return drawn;
+  }
+
+  /// Whether the block that began at the fits the rows were drawn at and
+  /// proposes \p fits, one a row of the data, is kept. Takes one uniform
+  /// whatever the ratio; one that is no number refuses.
+  bool keepsBlock(const double* fits, ext_rng* rng) {
+    double proposed = 0.0;
+    for (const Row& row : rows_)
+      proposed += rule_.logRatio(row.latent, fits[row.index]);
+    const bool isKept = std::log(ext_rng_simulateContinuousUniform(rng)) <
+                        proposed - logRatio_;
+    ++counts_.blocks;
+    if (!isKept) ++counts_.refused;
+    return isKept;
+  }
+
+  const GammaBlockCounts& counts() const { return counts_; }
+
+  /// GammaRows::setTestSettings, for the refreshes to come.
+  void setTestSettings(const GammaRowTestSettings& settings) {
+    rule_.setTestSettings(settings);
+  }
+
+private:
+  struct Row {
+    std::size_t index;
+    GammaLatent latent; ///< its x a function of the row's fit
+  };
+
+  GammaRows rule_;
+  bool isOff_ = false;
+  std::vector<Row> rows_;
+  double longestMove_ = 0.0;
+  double logRatio_ = 0.0; ///< the rows' sum at the fits they were drawn at
+  GammaBlockCounts counts_;
 };
 
 } // namespace bartcore

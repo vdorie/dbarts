@@ -402,6 +402,15 @@ public:
     for (auto& chain : chains_) chain->setLatentTestSettings(settings);
   }
 
+  /// Chain::setGammaRowTestSettings on every chain.
+  void setGammaRowTestSettings(const GammaRowTestSettings& settings) override {
+    for (auto& chain : chains_) chain->setGammaRowTestSettings(settings);
+  }
+  /// Chain::gammaBlockCounts of chain \p chainNum.
+  GammaBlockCounts gammaBlockCounts(size_t chainNum) const noexcept override {
+    return chains_[chainNum]->gammaBlockCounts();
+  }
+
   /// Whether chain \p chainNum's k diverged in the last run.
   bool kDiverged(size_t chainNum) const noexcept override {
     return chains_[chainNum]->kDiverged();

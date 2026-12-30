@@ -1870,6 +1870,7 @@ static void testRefreshInterrupt() {
     ConstantLeafSampler sampler(x.data(), c.y, n, 1, c.w, nullptr, c.family,
                                 1.0, 3.0, 1.0, options, &rng);
     sampler.setLatentMethod(LatentMethod::split);
+    sampler.setGammaRowTestSettings(everyRowPolyaGamma);
     Results none;
     sampler.run(1, 0, none);
     std::vector<double> before(sampler.latents(0), sampler.latents(0) + n);
@@ -1942,6 +1943,7 @@ static void testRefreshInterruptScope() {
     ConstantLeafSampler sampler(x.data(), y.data(), n, 1, w.data(), nullptr,
                                 ResponseFamily::logistic, 1.0, 3.0, 1.0,
                                 options, &rng);
+    sampler.setGammaRowTestSettings(everyRowPolyaGamma);
     Results none;
     sampler.run(1, 0, none);
     int calls = 0;
@@ -1979,8 +1981,10 @@ static void testRefreshInterruptScope() {
     ext_rng *rngA, *rngB;
     auto a = make(rngA);
     auto b = make(rngB);
-    a->setLatentMethod(LatentMethod::split);
-    b->setLatentMethod(LatentMethod::split);
+    for (auto* sampler : {a.get(), b.get()}) {
+      sampler->setLatentMethod(LatentMethod::split);
+      sampler->setGammaRowTestSettings(everyRowPolyaGamma);
+    }
     Results none;
     a->run(5, 0, none);
     int calls = 0;

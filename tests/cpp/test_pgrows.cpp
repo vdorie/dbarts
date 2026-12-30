@@ -580,6 +580,8 @@ void testRejectionRows() {
     };
     std::vector<double> nbFits = fits;
     std::unique_ptr<ResponseModel> rule = make(), forced = make();
+    for (ResponseModel* response : {rule.get(), forced.get()})
+      response->gammaRows()->setTestSettings(everyRowPolyaGamma);
     if (arm % 4 == 3)
       for (std::size_t i = 0; i < loopN; ++i)
         nbFits[i] =
@@ -719,6 +721,7 @@ void testMarksThroughTheLoop() {
                            stepping = countsOf(loopN, cell.rejections, 0, 0);
     const std::vector<double> psi = logOdds(cell.psi, true);
     LogisticResponse response(y.data(), nullptr, large.data(), loopN);
+    response.gammaRows()->setTestSettings(everyRowPolyaGamma);
     response.markEveryRow();
     response.refreshLatents(rng, psi.data(), 1.0);
     const bool freshFirst =
@@ -746,6 +749,7 @@ void testMarksThroughTheLoop() {
     // nbinom passes its marks the same way at shapes y + 2,000
     const std::vector<double> counts = cycled({0, 1, 4, 2});
     NBResponse nb(counts.data(), nullptr, loopN, 2000.0);
+    nb.gammaRows()->setTestSettings(everyRowPolyaGamma);
     std::vector<double> nbFits(loopN);
     for (std::size_t i = 0; i < loopN; ++i)
       nbFits[i] = psi[i] - TestPeer::anchor(nb, i);
@@ -809,10 +813,12 @@ void testDrawnShapeDrawsFresh() {
   ext_rng* rng = seeded(71u);
   NBResponse held(counts.data(), nullptr, loopN, 100.0);
   NBResponse drawn(counts.data(), nullptr, loopN, -1.0);
-  for (NBResponse* response : {&held, &drawn})
+  for (NBResponse* response : {&held, &drawn}) {
     response->polyaGammaRows()->setTestSettings(
       LatentTestSettings{.regionScale = kSpreadCountsScale}
     );
+    response->gammaRows()->setTestSettings(everyRowPolyaGamma);
+  }
   held.refreshLatents(rng, fits.data(), 1.0);
   held.refreshLatents(rng, fits.data(), 1.0);
   bool everyRow = true;
@@ -876,6 +882,7 @@ void testCancelOnTheStep() {
   const std::vector<double> y = binaryRows(n), large = cycled({2000}, n);
   std::vector<double> fits(n, 0.5);
   LogisticResponse response(y.data(), nullptr, large.data(), n);
+  response.gammaRows()->setTestSettings(everyRowPolyaGamma);
   ext_rng* rng = seeded(71u);
   response.refreshLatents(rng, fits.data(), 1.0);
   std::vector<double> before(response.latents(), response.latents() + n);
@@ -1315,6 +1322,7 @@ void testCollapsedMoveDrawsFresh() {
     options,
     &rng
   );
+  sampler.setGammaRowTestSettings(everyRowPolyaGamma);
   Results results;
   sampler.run(1, 0, results);
   SweepSteps seen;
@@ -1381,6 +1389,7 @@ void testLevelMoveOnTwoThreads() {
     options,
     rngs.data()
   );
+  sampler.setGammaRowTestSettings(everyRowPolyaGamma);
   Results results;
   sampler.run(1, 0, results);
   // per chain, written by that chain's thread alone
@@ -1537,15 +1546,15 @@ void testSetDataKeepsLatents() {
   printf("ok: pgrows, setData's latents\n");
 }
 
-/// A one-chain logistic sampler on \p data at \p weights, its generator
-/// seeded at \p seed.
+/// A one-chain logistic sampler on \p data at \p weights, its latents
+/// Polya-Gamma whatever the weight and its generator seeded at \p seed.
 std::unique_ptr<ConstantLeafSampler>
 balancedLogistic(const BalancedData& data, const std::vector<double>& weights,
                  ext_rng*& rng, std::uint32_t seed) {
   SamplerOptions options;
   options.numTrees = 5;
   rng = seeded(seed);
-  return std::make_unique<ConstantLeafSampler>(
+  auto sampler = std::make_unique<ConstantLeafSampler>(
     data.x.data(),
     data.y.data(),
     samplerN,
@@ -1559,6 +1568,8 @@ balancedLogistic(const BalancedData& data, const std::vector<double>& weights,
     options,
     &rng
   );
+  sampler->setGammaRowTestSettings(everyRowPolyaGamma);
+  return sampler;
 }
 
 /// The latents setData keeps are a starting value only: setData marks every
@@ -1779,6 +1790,7 @@ void testFreshAfterChange() {
                          options, &rng);
   nb.setLatentTestSettings(
     LatentTestSettings{.regionScale = kSpreadCountsScale});
+  nb.setGammaRowTestSettings(everyRowPolyaGamma);
   check(stepsPerSweep(nb, 30) == std::vector<std::uint64_t>(30, 0),
         "pgrows: at a drawn negative-binomial shape no row steps");
   ext_rng_destroy(rng);
@@ -1965,6 +1977,7 @@ void testCanceledSweepIsNoChange() {
   ConstantLeafSampler sampler(data.x.data(), data.y.data(), samplerN, 2,
                               counts.data(), nullptr, ResponseFamily::logistic,
                               1.0, 3.0, 1.0, options, &rng);
+  sampler.setGammaRowTestSettings(everyRowPolyaGamma);
   stepsPerSweep(sampler, 2);
   Results results;
   bool stopped = false;

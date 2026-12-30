@@ -179,6 +179,12 @@ inline constexpr double forestCacheTolerance = 1.0e-8;
 template <>
 inline constexpr double forestCacheTolerance<float> = 1.0e-5;
 
+/// The order in which a sweep goes over a forest's trees where it is a block
+/// that may be refused (GammaRows): no sweep but the reverse of one undoes it,
+/// so a refusal turns it round. By a fair coin at the first such sweep; any
+/// other sweep goes forward and leaves it.
+enum class SweepDirection : std::uint8_t { undrawn, forward, backward };
+
 /// One ensemble of the backfitting sampler: its trees, their fits and working
 /// residual, the leaf model, the split selector, and the per-forest prior and
 /// options. A Chain holds one-or-more (BCF combines a prognostic and a
@@ -263,6 +269,8 @@ struct Forest {
   double namedSd = std::numeric_limits<double>::quiet_NaN();
   double kSumSquaredParams = 0.0;
   double kNumLeaves = 0.0;
+
+  SweepDirection direction = SweepDirection::undrawn;
 
   std::vector<Tree> trees;
   // the leaf each observation is in, in each tree, and nothing else says where

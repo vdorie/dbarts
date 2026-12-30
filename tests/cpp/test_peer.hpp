@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -18,6 +19,12 @@
 #include <bartcore/model.hpp>
 
 #include "rowed_tree.hpp"
+
+/// Has no row of a large total take gamma latents, for a test of the
+/// Polya-Gamma draws such a row would otherwise not make.
+inline constexpr bartcore::GammaRowTestSettings everyRowPolyaGamma{
+  .leastTotal = std::numeric_limits<double>::infinity()
+};
 
 namespace bartcore {
 
@@ -682,6 +689,23 @@ struct TestPeer {
   template <IntegrableLeafModel L, typename R>
   static DartPrior& dart(Chain<L, R>& chain) {
     return chain.forests_[0].dart;
+  }
+  /// The first forest's count of its splits, as its last DART update took it.
+  template <IntegrableLeafModel L, typename R>
+  static const DartSplits& dartSplits(const Chain<L, R>& chain) {
+    return chain.forests_[0].dartSplits;
+  }
+  /// The direction of the first forest's sweeps that are a block, writable.
+  template <IntegrableLeafModel L, typename R>
+  static SweepDirection& sweepDirection(Chain<L, R>& chain) {
+    return chain.forests_[0].direction;
+  }
+  /// Whether no sweep of the chain has copied its trees for a block.
+  template <IntegrableLeafModel L, typename R>
+  static bool blockCopiesNothing(const Chain<L, R>& chain) {
+    return chain.blockStart_.trees.capacity() == 0 &&
+           chain.blockStart_.leafTables.capacity() == 0 &&
+           chain.blockStart_.totalFits.capacity() == 0;
   }
   /// The family's latents and offset, and a restore of the former that
   /// rebuilds the working response.
