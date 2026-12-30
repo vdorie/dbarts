@@ -59,7 +59,7 @@ differently.
 | rescaled response | [`GaussianResponse::yRescaled_`](../../src/bartcore/model.hpp) | chain | 8 | n | gaussian, aft |
 | latent channels | [`ProbitResponse::latents_`](../../src/bartcore/model.hpp) and its working twin | chain | 8 | 2*n | probit, ordinal, logistic, nbinom |
 | rows of large totals | [`PolyaGammaResponse::precisions_`](../../src/bartcore/model.hpp), [`PolyaGammaResponse::read_`](../../src/bartcore/model.hpp) | chain | 8 | n, and n more from a read of the latents to the next sweep | logistic, nbinom with such a row |
-| their latents | [`GammaRowSet::rows_`](../../src/bartcore/gammarows.hpp) | chain | 40 | the rows of large totals, up to twice as many as it grows | logistic, nbinom, multinomial with such a row |
+| their latents | [`GammaRowSet::rows_`](../../src/bartcore/gammarows.hpp) | chain | 24 | the rows of large totals, up to twice as many as it grows | logistic, nbinom, multinomial with such a row |
 | row mask | [`GaussianResponse::activeRows_`](../../src/bartcore/model.hpp), [`GaussianResponse::composite_`](../../src/bartcore/model.hpp) | chain | 8 | 2*n | an active-row mask installed |
 | variance forest | [`VarianceForest::indexBuffer`](../../src/bartcore/chain.hpp) 4*n*Tv, [`VarianceForest::factorByTree`](../../src/bartcore/chain.hpp) 8*n*Tv, and a bit a row ([`VarianceForest::rowSorter`](../../src/bartcore/chain.hpp)) | chain | 12 | n*Tv | heteroscedastic |
 | variance scratch | [`VarianceForest::combinedVariance`](../../src/bartcore/chain.hpp) and three siblings, plus the chain's mean weights | chain | 8 | 5*n | heteroscedastic |

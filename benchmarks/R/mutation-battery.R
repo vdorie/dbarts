@@ -1333,7 +1333,7 @@ mutations <- c(
     r3(
       "m115",
       "src/bartcore/gammarows.hpp",
-      "                        proposed - standing;",
+      "                        proposed - logRatio_;",
       "                        proposed;",
       kLarge("logistic-reference.R"),
       "rows of large totals: the ratio leaves out the block's start"
@@ -1361,7 +1361,7 @@ mutations <- c(
         "        if (block) {\n",
         "          const double* fits = combiner_ ? combiner_->gammaRowFits(f, forests_)\n",
         "                                         : forest.totalFits.data();\n",
-        "          if (gammaRows->keepsBlock(fits, forestWeights, rng_)) {\n",
+        "          if (gammaRows->keepsBlock(fits, rng_)) {\n",
         "            block->keep();\n",
         "          } else {\n",
         "            block->undo();\n",
@@ -1391,7 +1391,7 @@ mutations <- c(
         "        if (block) {\n",
         "          const double* fits = combiner_ ? combiner_->gammaRowFits(f, forests_)\n",
         "                                         : forest.totalFits.data();\n",
-        "          if (gammaRows->keepsBlock(fits, forestWeights, rng_)) {\n",
+        "          if (gammaRows->keepsBlock(fits, rng_)) {\n",
         "            block->keep();\n",
         "          } else {\n",
         "            block->undo();\n",
@@ -1421,21 +1421,18 @@ mutations <- c(
     r3(
       "m120",
       "src/bartcore/gammarows.hpp",
-      paste0(
-        "    if (isKept)\n",
-        "      for (Row& row : rows_) row.standing = row.proposed;\n"
-      ),
-      "",
+      "      logRatio_ = proposed;\n",
+      "      ;\n",
       c(kLarge("bcf-latent-exact.R"), kCppSuite("gammablock")),
       "rows of large totals: a block's ratio is taken from the fits the rows were drawn at, not from those the last block left"
     ),
     r3(
       "m121",
-      "src/bartcore/gammarows.hpp",
-      "      if (weights[row.index] == 0.0) continue;\n",
-      "",
-      kCppSuite("gammablock"),
-      "rows of large totals: a row that a forest weighs by 0 is in the ratio of its trees"
+      "src/bartcore/chain.hpp",
+      "std::all_of(s, s + n, [](double value) { return value == 1.0; });",
+      "std::all_of(s, s + n, [](double value) { return value == 1.0 || value == 0.0; });",
+      c(kCppSuite("gammablock"), kTests("test-large-totals.R")),
+      "rows of large totals: forest weights of 0 and 1 leave the rows their gamma latents"
     ),
     r3(
       "m122",
@@ -1446,7 +1443,7 @@ mutations <- c(
         "      double* amplitude = glue_.amplitudesOf(f);\n",
         "      if (areBlocks) glue_.standing.assign(amplitude, amplitude + q);\n",
         "      drawForestAmplitude(f, rng, invSigmaSq, y, w, forests);\n",
-        "      if (areBlocks && !gammaRows->keepsBlock(combinedFits(forests), w, rng))\n",
+        "      if (areBlocks && !gammaRows->keepsBlock(combinedFits(forests), rng))\n",
         "        std::copy_n(glue_.standing.data(), q, amplitude);\n"
       ),
       paste0(
@@ -1455,7 +1452,7 @@ mutations <- c(
         "        for (std::size_t g = 0; g < forests.size(); ++g)\n",
         "          if (glue_.prior[g].update)\n",
         "            drawForestAmplitude(g, rng, invSigmaSq, y, w, forests);\n",
-        "        if (areBlocks && !gammaRows->keepsBlock(combinedFits(forests), w, rng))\n",
+        "        if (areBlocks && !gammaRows->keepsBlock(combinedFits(forests), rng))\n",
         "          glue_.amplitudes = glue_.standing;\n",
         "      }\n",
         "      if (!prior.update) continue;\n",
@@ -1467,11 +1464,11 @@ mutations <- c(
     ),
     r3(
       "m123",
-      "src/bartcore/gammarows.hpp",
-      "        return weights == nullptr || weights[row] == 0.0 || weights[row] == 1.0;",
-      "        return weights == nullptr || weights[row] >= 0.0;",
-      kCppSuite("gammablock"),
-      "rows of large totals: a row that a forest weighs by 0.5 takes the gamma latents"
+      "src/bartcore/combiner.hpp",
+      "    return RowTotals::ofTrials(weight * count, weight * (trials_[i] - count));",
+      "    return RowTotals::ofTrials(count, trials_[i] - count);",
+      kTests("test-large-totals.R"),
+      "rows of large totals: a multinomial row's gamma latents leave out its weight"
     ),
     r3(
       "m124",
@@ -1504,6 +1501,39 @@ mutations <- c(
       "",
       kTests("test-state-empty-leaf-merge.R"),
       "rows of large totals: a merge of leaves weighs them by the last sweep's normals"
+    ),
+    r3s(
+      "m129",
+      "src/bartcore/combiner.hpp",
+      paste0(
+        "        std::copy_n(glue_.standing.data(), q, amplitude);\n",
+        "      if (!(prior.mixtureScale > 0.0)) continue;\n",
+        "      double squaredNorm = amplitude[0] * amplitude[0];\n",
+        "      for (std::size_t j = 1; j < q; ++j)\n",
+        "        squaredNorm += amplitude[j] * amplitude[j];\n"
+      ),
+      paste0(
+        "        std::swap_ranges(amplitude, amplitude + q, glue_.standing.data());\n",
+        "      else\n",
+        "        glue_.standing.assign(amplitude, amplitude + q);\n",
+        "      if (!(prior.mixtureScale > 0.0)) continue;\n",
+        "      double squaredNorm = 0.0;\n",
+        "      for (std::size_t j = 0; j < q; ++j)\n",
+        "        squaredNorm += glue_.standing[j] * glue_.standing[j];\n"
+      ),
+      c(kLarge("bcf-latent-exact.R"), kCppSuite("gammablock")),
+      "rows of large totals: a forest's prior variance is drawn from the amplitudes proposed though they are refused; few are, and those lie near the ones that stand, so a statistic made for it moves by 2 percent and reading the code is what holds it"
+    ),
+    r3s(
+      "m130",
+      "src/bartcore/model.hpp",
+      "                       : std::isnan(omega_[i]) ? restingLatent(i)\n",
+      "                       : std::isnan(omega_[i]) ? 1.0\n",
+      c(
+        kCppSuite("gammablock"),
+        kTests("test-state-empty-leaf-merge.R", "test-large-totals.R")
+      ),
+      "rows of large totals: a merge of leaves weighs a row that holds no latent by 1 and not by a quarter of its total; the values it merges are a start and not a draw, so no posterior turns on it, and a sampler and its copy merge alike"
     )
   )
 )

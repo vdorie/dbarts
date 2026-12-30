@@ -70,13 +70,32 @@ expect_equal(
   c(40, 40)
 )
 
-# a row that a forest weighs by a number other than 0 or 1 is not such a row
-sampler <- makeForests()
-sampler$setForestWeights(2L, rep(c(0, 1), 20L))
-expect_equal(blocksOf(sampler), c(30, 30))
-sampler$setForestWeights(2L, rep(0.5, 40L))
-expect_equal(blocksOf(sampler), c(30, 30))
-expect_false(anyNA(sampler$getLatents()))
+# no row is such a row while a forest weighs any by a number other than 1, and
+# they are again once every weight is 1
+control@seed <- 5L
+for (weights in list(rep(c(0, 1), 20L), c(0.5, rep(1, 39L)))) {
+  sampler <- makeForests()
+  other <- makeForests()
+  dbarts:::setGammaRowTestSettings(other, leastTotal = Inf)
+  sampler$setForestWeights(2L, weights)
+  other$setForestWeights(2L, weights)
+  expect_identical(sampler$run(0L, 10L), other$run(0L, 10L))
+  expect_equal(blocksOf(sampler), c(0, 0))
+  sampler$setForestWeights(2L, rep(1, 40L))
+  expect_equal(blocksOf(sampler), c(30, 30))
+  sampler$setForestWeights(2L, weights)
+  expect_equal(blocksOf(sampler), c(30, 30))
+}
+
+# a weight counts copies of a row in every category
+weights <- rep_len(1:3, 40L)
+sampler <- makeSampler(categories, "multinomial", weights = weights)
+copies <- makeCategories(categories * weights)
+for (each in list(sampler, copies)) {
+  dbarts:::setGammaRowTestSettings(each, excess = 0.3)
+}
+expect_equal(sampler$run(0L, 20L), copies$run(0L, 20L))
+expect_true(all(dbarts:::gammaBlockCounts(sampler)[, "refused"] > 0))
 
 # rows that are all successes or all failures let the fit run off, to where few
 # or none of the other are expected; the sweeps there are kept as others are

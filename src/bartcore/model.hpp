@@ -7129,8 +7129,11 @@ public:
     for (std::size_t i = 0; i < numObservations_; ++i) {
       if (!isActive(i)) continue;
       const double shape = polyaGammaShape(i);
-      if (gammaRows_.takes(i, shape)) {
-        if (gammaRows_.empty()) overallOdds = oddsOfRowsIn();
+      if (gammaRows_.takes(shape)) {
+        if (gammaRows_.empty())
+          overallOdds = oddsOfRows(
+            numObservations_, [this](std::size_t j) { return isActive(j); },
+            [this](std::size_t j) { return totalsOf(j); });
         drawGammaRow(i, totalsOf(i), overallOdds, anchor(i), totalFits[i], rng);
       } else {
         drawPolyaGammaRow(i, shape, kappa(i), anchor(i), totalFits[i], false,
@@ -7333,18 +7336,6 @@ private:
     const double weight = weights_ != nullptr ? weights_[i] : 1.0;
     const double trials = trials_ != nullptr ? trials_[i] : 1.0;
     return RowTotals::ofTrials(weight * y_[i], weight * (trials - y_[i]));
-  }
-
-  /// The odds of a success over all the rows in, whatever their offsets.
-  double oddsOfRowsIn() const {
-    double successes = 0.0, failures = 0.0;
-    for (std::size_t i = 0; i < numObservations_; ++i) {
-      if (!isActive(i)) continue;
-      const RowTotals totals = totalsOf(i);
-      successes += totals.successes;
-      failures += totals.failures;
-    }
-    return RowTotals::ofTrials(successes, failures).ownOdds;
   }
 
   /// w (y - n / 2), n = 1 on a binary response. A row of count 0, out of
@@ -8962,7 +8953,7 @@ private:
     for (std::size_t i = 0; i < numObservations_; ++i) {
       if (!isActive(i)) continue;
       const double a = anchor(i), b = polyaGammaShape(i);
-      if (gammaRows_.takes(i, b))
+      if (gammaRows_.takes(b))
         drawGammaRow(i, totalsOf(i), std::exp(a), a, totalFits[i], rng);
       else
         drawPolyaGammaRow(i, b, kappa(i), a, totalFits[i], estimateR_, rng);

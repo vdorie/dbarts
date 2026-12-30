@@ -49,8 +49,9 @@
 /// multiply them, each part's draws are a block of their own, decided before
 /// the next begins and with a direction of its own if it is a sweep.
 ///
-/// A row to which some forest gives a weight of its own other than 0 or 1 has
-/// no one likelihood for the latents to stand for, and takes none of them.
+/// Where a forest gives some row a weight of its own other than 1, the parts'
+/// draws are conditionals of different joint distributions, and a block has no
+/// one likelihood to be held to. No row then takes these latents.
 
 #include <algorithm>
 #include <cmath>
@@ -112,6 +113,20 @@ struct RowTotals {
   /// of their two shares of successes is at most the larger share of failures.
   bool goesUp(double overallOdds) const { return ownOdds * overallOdds <= 1.0; }
 };
+
+/// The odds of a success over those of \p numRows rows that \p isIn holds for,
+/// whatever their offsets. \p totalsOf gives a row's totals, of trials.
+template <typename IsIn, typename TotalsOf>
+double oddsOfRows(std::size_t numRows, IsIn isIn, TotalsOf totalsOf) {
+  double successes = 0.0, failures = 0.0;
+  for (std::size_t i = 0; i < numRows; ++i) {
+    if (!isIn(i)) continue;
+    const RowTotals totals = totalsOf(i);
+    successes += totals.successes;
+    failures += totals.failures;
+  }
+  return RowTotals::ofTrials(successes, failures).ownOdds;
+}
 
 /// a: (1 + c) times x exp(s psi) as \p m tells it.
 inline double centralShape(double m) {
@@ -413,26 +428,18 @@ struct GammaBlockCounts {
 /// no block moves.
 class GammaRowSet {
 public:
-  /// Has the rows weighed by each forest as \p weights, borrowed, says when a
-  /// row is asked about: a forest's n weights, null where it has none.
-  void setForestWeights(const std::vector<const double*>* weights) {
-    forestWeights_ = weights;
-  }
+  /// Whether the refreshes to come may draw rows by these latents, as they may
+  /// until told otherwise.
+  void setIsOn(bool isOn) { isOn_ = isOn; }
 
-  /// Whether row \p row, of \p total, takes these latents.
-  bool takes(std::size_t row, double total) const {
-    if (!rule_.takes(total)) return false;
-    if (forestWeights_ == nullptr) return true;
-    return std::all_of(
-      forestWeights_->begin(), forestWeights_->end(),
-      [row](const double* weights) {
-        return weights == nullptr || weights[row] == 0.0 || weights[row] == 1.0;
-      }
-    );
-  }
+  /// Whether a row of \p total takes these latents.
+  bool takes(double total) const { return isOn_ && rule_.takes(total); }
 
   /// Forgets the last refresh's rows.
-  void clear() { rows_.clear(); }
+  void clear() {
+    rows_.clear();
+    logRatio_ = 0.0;
+  }
   bool empty() const { return rows_.empty(); }
 
   /// Draws row \p row's latents at \p fit and returns it normal in its fit.
@@ -452,30 +459,26 @@ public:
       rule_.draw(totals, overallOdds, longestMove_, fit + anchor, rng, latent);
     latent.origin += latent.slope * anchor;
     drawn.response -= anchor;
-    rows_.push_back({row, latent, drawn.logRatio, drawn.logRatio});
+    rows_.push_back({row, latent});
+    logRatio_ += drawn.logRatio;
     return drawn;
   }
 
   /// Whether the next block, which proposes \p fits, one a row of the data, is
   /// kept. It began at the fits that the last one left, the first at those the
-  /// rows were drawn at. \p weights are what the block's draws weighed the rows
-  /// of the data by: a row of weight 0 there took no part in them, and takes
-  /// none in the decision. Takes one uniform whatever the ratio; one that is no
+  /// rows were drawn at. Takes one uniform whatever the ratio; one that is no
   /// number refuses.
-  bool keepsBlock(const double* fits, const double* weights, ext_rng* rng) {
-    double standing = 0.0, proposed = 0.0;
-    for (Row& row : rows_) {
-      row.proposed = rule_.logRatio(row.latent, fits[row.index]);
-      if (weights[row.index] == 0.0) continue;
-      standing += row.standing;
-      proposed += row.proposed;
-    }
+  bool keepsBlock(const double* fits, ext_rng* rng) {
+    double proposed = 0.0;
+    for (const Row& row : rows_)
+      proposed += rule_.logRatio(row.latent, fits[row.index]);
     const bool isKept = std::log(ext_rng_simulateContinuousUniform(rng)) <
-                        proposed - standing;
-    if (isKept)
-      for (Row& row : rows_) row.standing = row.proposed;
+                        proposed - logRatio_;
     ++counts_.blocks;
-    if (!isKept) ++counts_.refused;
+    if (isKept)
+      logRatio_ = proposed;
+    else
+      ++counts_.refused;
     return isKept;
   }
 
@@ -490,14 +493,13 @@ private:
   struct Row {
     std::size_t index;
     GammaLatent latent; ///< its x a function of the row's fit
-    double standing;    ///< its log(f / g) at the fit that stands
-    double proposed;    ///< and at the one that the last block proposed
   };
 
   GammaRows rule_;
-  const std::vector<const double*>* forestWeights_ = nullptr;
+  bool isOn_ = true;
   std::vector<Row> rows_;
   double longestMove_ = 0.0;
+  double logRatio_ = 0.0; ///< the rows' sum at the fits that stand
   GammaBlockCounts counts_;
 };
 

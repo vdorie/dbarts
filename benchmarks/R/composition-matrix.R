@@ -2847,8 +2847,8 @@ for (v in names(partsOfSweep)) {
           "each part of a sweep kept or refused"
         )
         if (v == "bcf.logistic") {
-          s$setForestWeights(2L, rep(0.5, n))
-          effect(partsRun(s, 3L) == 0, "Polya-Gamma where a forest weighs so")
+          s$setForestWeights(2L, replace(rep(1, n), 1L, 0))
+          effect(partsRun(s, 3L) == 0, "no gamma latent under forest weights")
         }
       },
       setup = function(seed) buildBase(v, seed),

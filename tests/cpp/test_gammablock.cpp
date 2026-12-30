@@ -8,7 +8,9 @@
 
 #include "common.hpp"
 
+#include <algorithm>
 #include <array>
+#include <limits>
 #include <numeric>
 
 namespace {
@@ -189,7 +191,6 @@ void testDecision() {
   for (int round = 0; round < 2000; ++round) {
     ext_rng* twin = cloneRng(rng);
     std::vector<double> fits(6, noNumber), proposed(6, noNumber);
-    std::vector<double> weights(6, noNumber);
     std::array<GammaLatent, 3> latents;
     set.clear();
     const double longest = GammaRows::drawLongestMove(twin);
@@ -204,7 +205,6 @@ void testDecision() {
         set.draw(i, totals[j], overall, anchor[j], fits[i], rng);
       agree = agree && drawn.weight == mine.weight &&
               std::fabs(drawn.response + anchor[j] - mine.response) < 1e-12;
-      weights[i] = drawn.weight;
       proposed[i] = drawn.response + ext_rng_simulateStandardNormal(rng) /
                                        std::sqrt(drawn.weight);
       (void) ext_rng_simulateStandardNormal(twin);
@@ -216,13 +216,11 @@ void testDecision() {
         if (block == 1) {
           proposed[i] = fits[i] + 0.2 * ext_rng_simulateStandardNormal(rng);
           (void) ext_rng_simulateStandardNormal(twin);
-          weights[i] = static_cast<double>(j);
         }
-        if (weights[i] != 0.0)
-          ratio += rule.logRatio(latents[j], proposed[i] + anchor[j]) -
-                   rule.logRatio(latents[j], fits[i] + anchor[j]);
+        ratio += rule.logRatio(latents[j], proposed[i] + anchor[j]) -
+                 rule.logRatio(latents[j], fits[i] + anchor[j]);
       }
-      const bool isKept = set.keepsBlock(proposed.data(), weights.data(), rng);
+      const bool isKept = set.keepsBlock(proposed.data(), rng);
       agree = agree && isKept == (std::log(ext_rng_simulateContinuousUniform(
                                     twin)) < ratio);
       ++(isKept ? kept : refused);
@@ -239,17 +237,8 @@ void testDecision() {
         "gamma block: a set counts its blocks and its refusals");
 
   std::vector<double> none(6, noNumber);
-  const std::vector<double> ones(6, 1.0);
-  check(!set.keepsBlock(none.data(), ones.data(), rng),
+  check(!set.keepsBlock(none.data(), rng),
         "gamma block: a ratio that is no number refuses");
-  const std::vector<double> first = {1.0, 0.0, 1.0}, second = {1.0, 1.0, 0.5};
-  const std::vector<const double*> forests = {first.data(), nullptr,
-                                              second.data()};
-  set.setForestWeights(&forests);
-  check(set.takes(0, 1.0) && set.takes(1, 1.0) && !set.takes(2, 1.0) &&
-          !set.takes(0, 0.5),
-        "gamma block: a set takes no row that a forest weighs otherwise than "
-        "by 0 or 1");
   ext_rng_destroy(rng);
   printf("ok: gamma block, the decision (%ld kept, %ld refused)\n", kept,
          refused);
@@ -965,56 +954,52 @@ void testForestsApart(Coupling coupling) {
          name.c_str(), alone[0], alone[1], alone[2]);
 }
 
-/// A row that a forest gives weight 0 is not in the ratio of its trees and is
-/// in every other; a row that one gives a weight between has a Polya-Gamma
-/// latent, a new one every sweep.
+/// While a forest gives some row a weight of its own, 0 included, every row has
+/// a new Polya-Gamma latent every sweep, and the draws are those of a sampler
+/// whose rows take no other. Weights back at 1 bring the blocks back.
 void testForestWeights() {
   const Data data;
-  const GammaRowTestSettings rows{.leastTotal = 1.0, .excess = 0.4};
-  Several built(data, Coupling::amplitudes, rows, 441u);
-  const std::vector<double> none(n, 0.0);
-  check(built.sampler->setForestWeights(1, none.data()),
-        "gamma block: a forest's weights go in");
-  built.sweep(5);
-  // the second forest reads no row: its trees are draws from their prior
-  std::size_t refused[3] = {0, 0, 0};
-  for (int s = 0; s < 200; ++s) {
-    const SweepDirection first = built.direction(0),
-                         second = built.direction(1);
-    const std::vector<double> amplitudes =
-      TestPeer::amplitudeBlock(built.chain(), 1);
+  const GammaRowTestSettings large{.leastTotal = 1.0, .excess = 0.4};
+  const GammaRowTestSettings none{
+    .leastTotal = std::numeric_limits<double>::infinity()};
+  const std::vector<double> ones(n, 1.0);
+  std::vector<double> weights(ones);
+  weights[7] = 0.0;
+  const std::array<const double*, 2> restored = {ones.data(), nullptr};
+  for (const double* back : restored) {
+    Several built(data, Coupling::amplitudes, large, 441u);
+    Several twin(data, Coupling::amplitudes, none, 441u);
+    bool areFresh = true, areSame = true;
+    for (Several* each : {&built, &twin}) {
+      each->sampler->setLatentMethod(LatentMethod::step);
+      areFresh = areFresh && each->sampler->setForestWeights(1, weights.data());
+    }
+    for (int s = 0; s < 20; ++s) {
+      built.sweep();
+      twin.sweep();
+      const double* latents = TestPeer::latents(built.chain());
+      areFresh = areFresh && std::none_of(latents, latents + n, [](double w) {
+                   return std::isnan(w);
+                 });
+      for (std::size_t f = 0; f < built.numForests(); ++f)
+        areSame = areSame && sameBits(built.fitsOf(f), twin.fitsOf(f)) &&
+                  sameBits(TestPeer::amplitudeBlock(built.chain(), f),
+                           TestPeer::amplitudeBlock(twin.chain(), f));
+    }
+    check(areFresh && built.blocks().blocks == 0 &&
+            built.sampler->latentStepCounts(0).steps == 0,
+          "gamma block: while a forest weighs a row by 0 every row has a new "
+          "Polya-Gamma latent every sweep");
+    check(areSame && rngStreamsAgree(built.rng, twin.rng, 2),
+          "gamma block: forest weights leave the draws of a sampler without "
+          "such rows");
+    built.sampler->setForestWeights(1, back);
     built.sweep();
-    refused[0] += built.direction(0) != first;
-    refused[1] += built.direction(1) != second;
-    refused[2] +=
-      sameBits(amplitudes, TestPeer::amplitudeBlock(built.chain(), 1));
+    check(built.blocks().blocks > 0 &&
+            std::isnan(TestPeer::latents(built.chain())[7]),
+          "gamma block: forest weights back at 1 bring the blocks back");
   }
-  check(refused[0] > 20 && refused[1] == 0 && refused[2] > 20,
-        "gamma block: rows that a forest weighs by 0 are out of its trees' "
-        "ratio and in the others'");
-
-  std::vector<double> some(n, 1.0);
-  some[7] = 0.5;
-  some[9] = 0.0;
-  built.sampler->setLatentMethod(LatentMethod::step);
-  built.sampler->setForestWeights(1, some.data());
-  bool apart = true;
-  auto hasLatent = [&](std::size_t i) {
-    return !std::isnan(TestPeer::latents(built.chain())[i]);
-  };
-  for (int s = 0; s < 5; ++s) {
-    built.sweep();
-    for (std::size_t i = 0; i < n; ++i)
-      apart = apart && hasLatent(i) == (i == 7);
-  }
-  apart = apart && built.sampler->latentStepCounts(0).steps == 0;
-  built.sampler->setForestWeights(1, nullptr);
-  built.sweep();
-  check(apart && !hasLatent(7),
-        "gamma block: a row that a forest weighs by 0.5 has a new Polya-Gamma "
-        "latent every sweep");
-  printf("ok: gamma block, forest weights (%zu, %zu, %zu refused)\n",
-         refused[0], refused[1], refused[2]);
+  printf("ok: gamma block, forest weights\n");
 }
 
 /// A fit with no large total throws no coin, copies nothing and decides

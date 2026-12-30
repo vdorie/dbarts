@@ -1532,8 +1532,6 @@ public:
     combiner_ = std::make_unique<AmplitudeForestCombiner<L, ResidT>>(
       data, spec, amplitudePriors, forests_.size(), startScales);
     forestWeights_.assign(forests_.size(), nullptr);
-    if (GammaRowSet* rows = response_->gammaRows())
-      rows->setForestWeights(&forestWeights_);
     resizeTestStorage();
   }
 
@@ -1910,7 +1908,10 @@ public:
   /// under two precision vectors.
   ///
   /// The call marks every row, being a change between sweeps, and so does each
-  /// sweep that meets a weight other than 1 (composeForestWeights).
+  /// sweep that meets a weight other than 1 (composeForestWeights). While some
+  /// weight of some forest is not 1, no row is drawn as one of a large total
+  /// (GammaRowSet). That is settled here: a caller that writes into s says so by
+  /// calling again.
   ///
   /// Two edges a consumer is misled without: at s_i = 0 with a nonzero
   /// multiplier only the WEIGHT is zeroed - the response stays the
@@ -1922,6 +1923,8 @@ public:
   bool setForestWeights(std::size_t f, const double* s) {
     if (!supportsForestWeights() || f >= forests_.size()) return false;
     forestWeights_[f] = s;
+    if (GammaRowSet* rows = response_->gammaRows())
+      rows->setIsOn(everyForestWeightIsOne());
     response_->markEveryRow();
     return true;
   }
@@ -3261,7 +3264,7 @@ public:
         if (block) {
           const double* fits = combiner_ ? combiner_->gammaRowFits(f, forests_)
                                          : forest.totalFits.data();
-          if (gammaRows->keepsBlock(fits, forestWeights, rng_)) {
+          if (gammaRows->keepsBlock(fits, rng_)) {
             block->keep();
           } else {
             block->undo();
@@ -7703,6 +7706,18 @@ private:
     }
     throw NonFiniteSweep(chainIndex, sweep, grow, found.quantity, found.forest,
                          k, kIsDrawn);
+  }
+
+  /// Whether the forests' own weights, where they have any, leave every row's
+  /// precision as it is.
+  bool everyForestWeightIsOne() const {
+    const std::size_t n = data_.numObservations;
+    return std::all_of(
+      forestWeights_.begin(), forestWeights_.end(), [n](const double* s) {
+        return s == nullptr ||
+               std::all_of(s, s + n, [](double value) { return value == 1.0; });
+      }
+    );
   }
 
   /// Composes forest f's installed per-observation weight into the precisions

@@ -1784,7 +1784,7 @@ private:
       double* amplitude = glue_.amplitudesOf(f);
       if (areBlocks) glue_.standing.assign(amplitude, amplitude + q);
       drawForestAmplitude(f, rng, invSigmaSq, y, w, forests);
-      if (areBlocks && !gammaRows->keepsBlock(combinedFits(forests), w, rng))
+      if (areBlocks && !gammaRows->keepsBlock(combinedFits(forests), rng))
         std::copy_n(glue_.standing.data(), q, amplitude);
       if (!(prior.mixtureScale > 0.0)) continue;
       double squaredNorm = amplitude[0] * amplitude[0];
@@ -2256,8 +2256,11 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
       const double weight = weights_ != nullptr ? weights_[i] : 1.0;
       const double offset = offset_ != nullptr ? offset_[f * n + i] : 0.0;
       const double shape = weight * trials_[i];
-      if (gammaRows_.takes(i, shape)) {
-        if (gammaRows_.empty()) overallOdds = oddsOfCategory(f);
+      if (gammaRows_.takes(shape)) {
+        if (gammaRows_.empty())
+          overallOdds = oddsOfRows(
+            n, [this](std::size_t j) { return isIn(j); },
+            [this, f](std::size_t j) { return totalsOf(j, f); });
         const GammaRowDraw drawn =
           drawGammaRow(gammaRows_, this->refreshPoll_, i, totalsOf(i, f),
                        overallOdds, offset - margins_[i], fits[i], rng);
@@ -2471,19 +2474,6 @@ private:
     const double count =
       static_cast<double>(counts_[f * data_.numObservations + i]);
     return RowTotals::ofTrials(weight * count, weight * (trials_[i] - count));
-  }
-
-  /// The odds of category \p f against the rest over all the rows in, whatever
-  /// their offsets.
-  double oddsOfCategory(std::size_t f) const {
-    double successes = 0.0, failures = 0.0;
-    for (std::size_t i = 0; i < data_.numObservations; ++i) {
-      if (!isIn(i)) continue;
-      const RowTotals totals = totalsOf(i, f);
-      successes += totals.successes;
-      failures += totals.failures;
-    }
-    return RowTotals::ofTrials(successes, failures).ownOdds;
   }
 
   /// The single definition of "the per-observation fit the softmax sees" for
