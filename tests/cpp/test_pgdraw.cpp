@@ -1059,6 +1059,19 @@ void testMeanDraw() {
     pg::meanDraw(3.0, 0x1p300) == 1.5 * 0x1p-300,
     "pgdraw: the mean draw at b 3"
   );
+  // b / 2 times tanh(|psi| / 2) / |psi|, which is 1/2 at a small |psi|
+  const double meanOfOne[][2] = {
+    {1e-90, 0.25},
+    {1.0, 0.23105857863000488},
+    {5.0, 0.098661429815143028},
+    {50.0, 0.01}
+  };
+  bool isMean = true;
+  for (const auto& at : meanOfOne)
+    isMean =
+      isMean &&
+      std::fabs(pg::meanDraw(1e200, at[0]) / 1e200 / at[1] - 1.0) < 1e-15;
+  check(isMean, "pgdraw: the mean draw is PG's mean at a small |psi|");
 }
 
 /// The piece of a shape: a whole number, the largest p with p e^-|psi| at most

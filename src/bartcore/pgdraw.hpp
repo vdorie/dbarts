@@ -49,12 +49,14 @@ inline constexpr double kWholeShapeEdge = 0x1p52;
 /// latent stays positive and finite.
 inline constexpr double kSmallestDraw = 0x1p-1074;
 
-/// The mean draw: b / (2 |psi|) rounded, at least 2^-1074. Within the
-/// rounding standard of an exact draw wherever fl(b |psi|) >= 2^222, where
-/// PG(b, psi) lies within a relative 2^-60 of its mean except with probability
-/// below 2^-99.
+/// The mean draw: b tanh(|psi| / 2) / (2 |psi|) rounded, at least 2^-1074. It
+/// serves where fl(b |psi|) >= 2^222: the variance is at most 2 / (b |psi|) of
+/// the mean's square at any psi, so PG(b, psi) lies within a relative 2^-60 of
+/// its mean except with probability below 2^-99. From |psi| 40 on, and so at
+/// every b below 2^52, the tanh is 1 and the draw is within the rounding standard
+/// of an exact one; below that it is a few roundings off.
 inline double meanDraw(double b, double absPsi) {
-  return std::max((0.5 * b) / absPsi, kSmallestDraw);
+  return std::max(0.5 * b * std::tanh(0.5 * absPsi) / absPsi, kSmallestDraw);
 }
 
 /// Whether the mean draw serves (b, |psi|).

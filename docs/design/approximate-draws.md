@@ -78,7 +78,7 @@ drawn by one rule ([`selectLatentDraw`](../../src/bartcore/pgdraw.hpp), kept per
 marked, never the row's omega, so each row keeps its conditional target. In order:
 
 1. a psi or a b that is not finite gives NaN, as before;
-2. where b |psi| is at least 2^222, omega is PG(b, psi)'s mean, b / (2 |psi|)
+2. where b |psi| is at least 2^222, omega is PG(b, psi)'s mean, b tanh(|psi| / 2) / (2 |psi|)
    ([`meanDraw`](../../src/bartcore/pgdraw.hpp));
 3. at an unmarked row of shape 1,000 to 1e6, the accept-or-keep step from the row's value, where |psi| is below 2.25 or
    case 4 would take more than 400 + b / 20 pieces;
