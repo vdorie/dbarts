@@ -258,8 +258,8 @@ The list has three sizes, each with its own seeds:
 outcomes, whose files are at fixed addresses. The other 14, from 10 sources, all
 with 500 training rows or more, come from files that their publishers replace;
 OpenAlex never gives the same one twice. They need the suite's copies of 2026-12-28.
-[counts-real.md](counts-real.md#where-the-files-are-kept) has the list and will have
-the address of the copies. Without them a full study has 81 real outcomes from 63
+[counts-real.md](counts-real.md#where-the-files-are-kept) has the list; the
+copies are not published. Without them a full study has 81 real outcomes from 63
 sources and says so.
 
 Only versions with a negative binomial's shape can be scored: the log score, the

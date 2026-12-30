@@ -123,7 +123,7 @@ Most addresses are of a fixed version. Seven sets may give another file later, a
 | `collisions` | 57 |
 | `airbnb` | 3 |
 
-The address of the dated copies: none yet. Once they are published, it goes here
-and into `datedCopies` in `counts-real.R`, and `fetch` takes them from there. Until
-then a copy that someone was given goes under `data/<set>/`. A study without them
-leaves those outcomes out, and its report says so.
+The dated copies are not published. If they are, their address goes here and into
+`datedCopies` in `counts-real.R`, and `fetch` takes them from there. Until then a
+copy that someone was given goes under `data/<set>/`. A study without them leaves
+those outcomes out, and its report says so.
