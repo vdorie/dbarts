@@ -43,9 +43,10 @@
 # take them, by a table of normals made worse until 4 to 9 blocks in 10 are
 # refused (setGammaRowTestSettings), which leaves the distribution what it was.
 # Both are fits to a few rows of each cell. One is of one tree with all five kinds
-# of move on. The other is of three trees that stay one leaf each: their sum has a posterior that is an integral in
-# one dimension, and only an order that turns keeps it. Both are judged by the
-# means of the leaf values' sums, by z against batch means, failing above 4.
+# of move on. The other is of three trees that stay one leaf each: their sum has a
+# posterior that is an integral in one dimension, and only an order that turns
+# keeps it. Both are judged by the means of the leaf values' sums, by z against
+# batch means, failing above 4.
 #
 # Part 2 (requires the BART package): posterior mean test probabilities
 # against BART::lbart / BART::pbart at ensemble scale (n.trees = 50/200),

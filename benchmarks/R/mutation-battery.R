@@ -1353,6 +1353,52 @@ mutations <- c(
       "      longestMove_ = kLongestMoves[counts_.refused % 2];",
       kLarge("negbin-exact.R"),
       "rows of large totals: how far a row may move is chosen by the direction of the sweep; what it does to the means is under their errors of 0.005 to 0.02 sds in every arm, so reading the code is what holds it"
+    ),
+    r3(
+      "m118",
+      "src/bartcore/chain.hpp",
+      paste0(
+        "        if (block) {\n",
+        "          if (gammaRows->keepsBlock(forest.totalFits.data(), rng_)) {\n",
+        "            block->keep();\n",
+        "          } else {\n",
+        "            block->undo();\n",
+        "            forest.direction =\n",
+        "              backward ? SweepDirection::forward : SweepDirection::backward;\n",
+        "            if (sumsTrees) rebuildForestTotalFits(forest);\n",
+        "          }\n",
+        "        }\n",
+        "\n",
+        "        // The trees and leaf values stand from here on: a coupling moves the\n",
+        "        // values only once every forest is drawn.\n",
+        "        if (record && forest.savedTreeCapacity > 0) {\n",
+        "          const size_t slot =\n",
+        "            (forest.savedSlotBase + sampleNum) % forest.savedTreeCapacity;\n",
+        "          for (size_t t = 0; t < forest.numTrees; ++t)\n",
+        "            storeSavedTreeRecord(forest, t, slot);\n",
+        "        }"
+      ),
+      paste0(
+        "        if (record && forest.savedTreeCapacity > 0) {\n",
+        "          const size_t slot =\n",
+        "            (forest.savedSlotBase + sampleNum) % forest.savedTreeCapacity;\n",
+        "          for (size_t t = 0; t < forest.numTrees; ++t)\n",
+        "            storeSavedTreeRecord(forest, t, slot);\n",
+        "        }\n",
+        "\n",
+        "        if (block) {\n",
+        "          if (gammaRows->keepsBlock(forest.totalFits.data(), rng_)) {\n",
+        "            block->keep();\n",
+        "          } else {\n",
+        "            block->undo();\n",
+        "            forest.direction =\n",
+        "              backward ? SweepDirection::forward : SweepDirection::backward;\n",
+        "            if (sumsTrees) rebuildForestTotalFits(forest);\n",
+        "          }\n",
+        "        }"
+      ),
+      kTinytest("inst/tinytest/test-large-totals.R"),
+      "rows of large totals: the trees are saved before their block is kept or refused"
     )
   )
 )

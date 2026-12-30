@@ -51,6 +51,28 @@ expect_true(max(abs(run$train)) > 30)
 since <- dbarts:::gammaBlockCounts(sampler) - before
 expect_true(all(since[, "refused"] < 0.1 * since[, "blocks"]))
 
+# after a refused block the saved trees and the test rows go by the trees that
+# stand, as the fits do
+sampler <- dbarts(
+  x,
+  zeroOne,
+  test = x,
+  family = "logistic",
+  n.trees = 5L,
+  control = dbartsControl(
+    n.chains = 2L,
+    n.threads = 1L,
+    n.samples = 100L,
+    keepTrees = TRUE,
+    verbose = FALSE
+  )
+)
+dbarts:::setGammaRowTestSettings(sampler, leastTotal = 1, excess = 0.3)
+run <- sampler$run(0L, 100L)
+expect_true(all(dbarts:::gammaBlockCounts(sampler)[, "refused"] > 0))
+expect_equal(run$test, run$train)
+expect_equal(sampler$predict(x), run$train)
+
 # the settings for tests
 sampler <- makeSampler(zeroOne, "logistic")
 dbarts:::setGammaRowTestSettings(sampler, leastTotal = 1, excess = 0.3)
