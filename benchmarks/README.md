@@ -735,6 +735,9 @@ are `large` of four gates and one more arm of three:
   and, at the shipped normals, k where every leaf's rows are of one kind, which
   fails where more than 1 block in 10 is refused;
 - level-shift-exact `logistic large`: the level move ahead of the block;
+  `logistic-latent large`: a larger sampler that conditions on the draw's latents,
+  drawn after the move and the block, which an engine that hands back the normals'
+  precisions misses by 39 to 675 standard errors;
 - linear-exact, monotone-reference and dart-exact: a linear leaf, a monotone tree,
   whose moves and leaves are drawn in reverse in a sweep back, and `dart()`.
 

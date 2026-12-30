@@ -69,6 +69,9 @@
 # and the larger sampler's step conditions on the forest's fit alone, whichever
 # trees stand. The table of normals is made worse until 4 to 9 blocks in 10 are
 # refused (setGammaRowTestSettings), which leaves the posterior what it was.
+# Under `logistic-latent large` the step conditions on the draw's latents. The
+# sweep has given no row one: the draw takes each from its conditional at the
+# fit that the block and the shift have left.
 #
 # Sizes. One chain, 20 batches; the standard errors are batch-means errors
 # over them, and each statistic must lie within 5 of them: a t_19 tail of
@@ -80,7 +83,7 @@
 # after the trees read 3.7 to 8 standard errors out, not reliably past 5.
 #
 # Usage: Rscript level-shift-exact.R [quick]
-#   [logistic [large] | logistic-latent]
+#   [logistic | logistic-latent [large]]
 
 suppressPackageStartupMessages(library(dbarts))
 source(system.file("common", "capiConsumer.R", package = "dbarts"))
@@ -95,10 +98,10 @@ if (length(arm) == 0L) {
 if (
   length(arm) != 1L ||
     !arm %in% c("logistic", "logistic-latent", "gaussian") ||
-    (large && arm != "logistic")
+    (large && arm == "gaussian")
 ) {
   stop(
-    "usage: level-shift-exact.R [quick] [logistic [large] | logistic-latent]"
+    "usage: level-shift-exact.R [quick] [logistic | logistic-latent [large]]"
   )
 }
 

@@ -202,13 +202,14 @@ jobs:
           #   level-shift-exact logistic, logistic-latent: the level move on
           #     a binomial logistic sampler, the larger sampler on the
           #     likelihood or on the latents, against importance sampling
-          #   negbin-exact, logistic-reference, level-shift-exact logistic,
-          #     each with large: every row taking the gamma latents of rows
-          #     of large totals, with 4 to 9 sweeps in 10 refused
+          #   negbin-exact, logistic-reference, level-shift-exact logistic and
+          #     logistic-latent, each with large: every row taking the gamma
+          #     latents of rows of large totals, 4 to 9 sweeps in 10 refused
           arms="
             negbin-exact.R large
             logistic-reference.R large
             level-shift-exact.R logistic large
+            level-shift-exact.R logistic-latent large
             level-shift-exact.R logistic
             level-shift-exact.R logistic-latent
             perturb-balance.R width=3
