@@ -5,9 +5,10 @@
 ##  columns  for each variable, the names of the columns that new rows need; for
 ##           a held one, its own name
 ##  outside  those of `columns` that are not in `data`, held variables left out
-##  held     the variables whose values belong to the training rows
-##  byRows   those of `held` whose value in a row goes by the other rows, of which
-##           a fit that keeps its trees warns (warnByRows)
+##  held     the variables whose values belong to the training rows, of which a
+##           fit that keeps its trees warns (warnHeld)
+##  byRows   those of `held` that are made of the rows they are given, a value for
+##           each, as x - mean(x) is and rates$v is not
 ##  env      where the variables are evaluated on new rows: the values kept from
 ##           the fit, within `env`
 ## With `once`, for weights, a function of the user's is believed and not run.

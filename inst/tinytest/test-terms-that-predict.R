@@ -201,7 +201,7 @@ fits <- list(
   grouped = quote(rbart_vi(y ~ cut(x, 4), d, group.by = d$g, n.thin = 1L))
 )
 warns <- paste(
-  "predict() will not work for new rows: 'cut(x, 4)' depends on the other rows;",
+  "predict() will not work for new rows: 'cut(x, 4)' depends on the training rows;",
   "to predict, add it to 'data' as a column and fit again"
 )
 saidBy <- function(call, ...) {
@@ -230,12 +230,24 @@ for (name in names(fits)) {
     info = name
   )
 }
-# one that keeps none has nothing to say, nor one of other terms
+# one that keeps none has nothing to say, nor one of an 'offset', which predict()
+# takes again
 result <- saidBy(fits$gaussian, keepTrees = FALSE)
 expect_identical(result$said, character())
 expect_equal(length(fitted(result$fit)), n)
-result <- saidBy(quote(bart(y ~ x + I(rates$v), d)), keepTrees = TRUE)
+result <- saidBy(quote(bart(y ~ x, d, offset = rates$v)), keepTrees = TRUE)
 expect_identical(result$said, character())
+result <- saidBy(
+  quote(bart(y ~ I(x * rates$v) + offset(rates$v), d)),
+  keepTrees = TRUE
+)
+expect_identical(
+  result$said,
+  paste(
+    "predict() will not work for new rows: 'I(x * rates$v)', 'rates$v' depend on",
+    "the training rows; to predict, add them to 'data' as columns and fit again"
+  )
+)
 result <- saidBy(
   quote(bart(y ~ forest(x) + forest(likert, basis = centered(x)), d)),
   keepTrees = TRUE

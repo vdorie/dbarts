@@ -483,7 +483,7 @@ rbart_vi <- function(
     }
   )
   refuseUnsplittableFit(validationSampler$data)
-  warnOtherRows(validationSampler, control@keepTrees)
+  warnHeldTerms(validationSampler, control@keepTrees)
   if (identical(validationSampler$model@family, "ordinal")) {
     stop(
       "a ",

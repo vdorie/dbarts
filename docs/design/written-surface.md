@@ -97,15 +97,19 @@ column, whatever emptied it.
 
 Any other term of a formula or a basis whose value in a row depends on the other rows, such as
 `I(age - mean(age))`, `cut(age, 3)` or `rank(age)`, has the training rows' values alone: at new rows it would be by
-those rows. The fit goes on, `predict` and `test =` refuse the term by name, and a fit that keeps its trees warns
-before it runs ([`warnOtherRows`](../../R/bart.R), dec-B1136). It is found by computing each again on two parts of the
+those rows. The fit goes on, `predict` and `test =` refuse the term by name. `bart` warns before a fit that
+keeps its trees of every term, `offset()` term and basis that has the training rows' values alone, `rates$v` too
+([`warnHeldTerms`](../../R/bart.R), dec-B1136). It is found by computing each again on two parts of the
 rows ([`goesByRows`](../../R/data.R)), chosen without a random draw so that a mean, a median, an extreme and a first
 value are other numbers on one of them ([`partsOfRows`](../../R/data.R)); a factor is compared by its labels.
 
 What new rows need for a term is found the same way ([`storeExpression`](../../R/data.R)), without reading its code
-(dec-B1134). The variables that it names are cut to the parts: the data's columns alone, then with them those from
-outside the data that have a value for each row, then all but one of these. The first that gives the parts the values
-they had is what new rows need; a table that a column looks up is not cut, and is the fit's. Where none does, the
+(dec-B1134). The variables that it names are cut to the parts: the data's columns with those from outside
+the data that have a value for each row, but for vectors with names of their own, which are tables; then all of them,
+all but one, one, and none. The first that gives the parts the values they had is what new rows need; a table that a
+column looks up is not cut, and is the fit's. All come first, since cut without `v` the term `ifelse(is.na(x), v, x)`
+can have the values it had by chance, where few rows read `v`. Of a table in two vectors, `sizes[names == s]`, new
+rows are asked for both. A `v` inside a list, `rates$v`, can still pass by that chance, as it does in `lm`. Where none does, the
 values are the training rows' own, as for `rates$v` and `with(rates, v)`, which have a value for each row however the
 rest is cut. The `offset` and `weights` arguments are looked at in the same way, and `predict` asks for others.
 Weights that have nothing from outside the data but a function of the user's are believed (dec-B1100). The functions

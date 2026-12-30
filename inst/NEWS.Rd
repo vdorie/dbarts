@@ -308,16 +308,19 @@
             when the fit has none; test with \code{is.null} rather than \code{names}.
       \item A fit stores its formula's terms and \code{offset} expression
             with the constants and functions that they use and without
-            their environment, so it predicts the same after a reload and
-            carries no frame of the function it was made in.
+            their environment, so it carries no frame of the function it
+            was made in. After a reload it predicts the same, if what a
+            function of yours reads from elsewhere, such as a variable of
+            the workspace, is there again.
       \item A term of the formula whose value in a row depends on the other
             rows, such as \code{cut(age, 4)}, \code{rank(x)} or
             \code{I(x - mean(x))}, still fits, but \code{predict} and
             \code{test} now stop for it; to predict, add it to \code{data}
-            as a column. A fit that keeps its trees warns of it before it
-            runs. 0.9-34 worked such a term out again from the new rows
-            alone, so its predictions were wrong. \code{scale()},
-            \code{poly()}, \code{ns()} and \code{bs()} do predict.
+            as a column. \code{bart} warns of it before a fit that keeps
+            its trees, and of a term such as \code{rates$v}. 0.9-34 worked
+            \code{cut(age, 4)} out again from the new rows alone, so its
+            predictions were wrong. \code{scale()}, \code{poly()},
+            \code{ns()} and \code{bs()} do predict.
       \item A formula may use a variable that is not a column of the data,
             as \code{v} in \code{bart(y ~ x + v, data)}. If it has a value
             for each training row and the new rows have no column of its

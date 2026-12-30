@@ -301,8 +301,8 @@ forest(
     whose value in a row depends on the other rows, such as
     \code{I(age - mean(age))} or \code{factor(dose > median(dose))}, is fitted
     but cannot be built at new rows, which would be given other values than the
-    fitted rows had: \code{predict} stops, and a fit that keeps its trees warns
-    before it runs. To predict, add it to \code{data} as a column and fit again.
+    fitted rows had: \code{predict} stops, and \code{bart} warns before a fit
+    that keeps its trees. To predict, add it to \code{data} as a column and fit again.
     To find such a basis, each is computed again on two parts of the rows; that
     finds most of them, not every one. A level of a factor that no kept row has gives no
     column. Refused are a missing value in a row the fit keeps, where
