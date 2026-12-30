@@ -547,8 +547,8 @@ void testRowsBelow() {
   printf("ok: gamma block, rows back under the least total\n");
 }
 
-/// What a sampler of \p setting says of its rows' normal in the fit: how far the
-/// log-odds are above the fit, its shape and its kappa.
+/// What a sampler of \p setting says of its rows' normal in the fit: how far
+/// the log-odds are above the fit, its shape and its kappa.
 struct RowFacts {
   std::vector<double> anchor, shape, kappa;
 
@@ -749,7 +749,8 @@ void testStoppedRead() {
   } catch (const Interrupted&) {
     stopped = true;
   }
-  const double *read = built.sampler->latents(0), *its = twin.sampler->latents(0);
+  const double* read = built.sampler->latents(0);
+  const double* its = twin.sampler->latents(0);
   check(stopped && std::equal(read, read + n, its),
         "gamma block: a read that is stopped keeps nothing");
   built.sweep();

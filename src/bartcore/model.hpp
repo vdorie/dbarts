@@ -6934,8 +6934,8 @@ protected:
 
   /// \name A refresh of the latents
   /// startRefresh() and then one of the draws for each row in. A cancel polled
-  /// inside a draw throws RefreshCanceled with that row as it was, so that every
-  /// row holds this sweep's draw or the previous one.
+  /// inside a draw throws RefreshCanceled with that row as it was, so every row
+  /// holds this sweep's draw or the previous one.
   /// @{
   void startRefresh() {
     gammaRows_.clear();
@@ -6943,8 +6943,8 @@ protected:
   }
 
   /// Draws row \p i, whose total gammaRows_ takes, normal in its fit;
-  /// \p totals and \p overallOdds are GammaRowSet::draw's. It counts as one unit
-  /// draw with the poll.
+  /// \p totals and \p overallOdds are GammaRowSet::draw's. It counts as one
+  /// unit draw with the poll.
   void drawGammaRow(std::size_t i, const RowTotals& totals, double overallOdds,
                     double anchor, double fit, ext_rng* rng) {
     if (refreshPoll_.charge(1)) throw RefreshCanceled();
@@ -6983,7 +6983,7 @@ protected:
   std::size_t numObservations_ = 0;
   PolyaGammaRows polyaGammaRows_;
   GammaRowSet gammaRows_;
-  std::vector<double> rowsIn_; // 0 at a row out, 1 at one in; empty when none is
+  std::vector<double> rowsIn_; // 0 at a row out, else 1; empty when none is
   std::vector<double> omega_;  // NaN where the row holds none
   // what the trees weigh the rows by where omega_ does not serve, else empty
   std::vector<double> precisions_;
@@ -6998,7 +6998,7 @@ private:
                                                : omega_[i];
   }
 
-  std::vector<double> read_; // omega_ with its gaps drawn; empty until asked for
+  std::vector<double> read_; // omega_ with its gaps drawn; empty until asked
 };
 
 /// Logistic via Polya-Gamma augmentation (Polson, Scott & Windle 2013):
@@ -7061,8 +7061,8 @@ public:
   /// An inactive row's PG draw is SKIPPED, not drawn and discarded: the
   /// primitive is a rejection sampler whose consumption depends on psi, so a
   /// discard would desynchronize the stream against a sampler built on the
-  /// retained rows. Its omega_ and working_ keep their last values, which are
-  /// finite and positive, and are stale until the row is active again.
+  /// retained rows. Its omega_ and working_ keep their last values, stale until
+  /// the row is active again.
   ///
   /// Each row is drawn by PolyaGammaRows' rule at polyaGammaShape(i). A
   /// cancel polled inside the draws throws RefreshCanceled with the row being
