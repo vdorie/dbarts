@@ -18,7 +18,6 @@
 #include <type_traits> // is_same
 #include <vector>
 
-
 #include "bartcore/interrupted.hpp"
 #include "bridge_core.hpp"
 #include "captured_error.hpp"

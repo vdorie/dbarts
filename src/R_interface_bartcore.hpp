@@ -105,8 +105,7 @@ SEXP bartcore_drawLatents(SEXP family, SEXP fit, SEXP y, SEXP weights,
 SEXP bartcore_workingResponse(SEXP family, SEXP latent, SEXP y, SEXP weights,
                               SEXP offset, SEXP shape);
 SEXP bartcore_predict(SEXP ptr, SEXP x_test, SEXP offset_test,
-                      SEXP n_threads, SEXP current, SEXP combineChains,
-                      SEXP link);
+                      SEXP n_threads, SEXP current, SEXP combineChains);
 SEXP bartcore_predictPerForest(SEXP ptr, SEXP x_test, SEXP offset_test,
                                SEXP n_threads, SEXP current,
                                SEXP combineChains);

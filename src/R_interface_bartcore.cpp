@@ -20,7 +20,6 @@
 #include <external/Rinternals.h>
 #include <R_ext/Random.h> // GetRNGstate, PutRNGstate
 
-#include <external/nmath.h> // ext_pnorm
 #include <external/random.h>
 #include <external/stats.h> // ext_quantileOfChiSquared and its inverse
 
@@ -8343,23 +8342,16 @@ static SEXP allocPrediction(const bartcore::SamplerShape& shape, bool kept,
   return allocWithDims(REALSXP, dims, numDims);
 }
 
-// Applies f to each value of a double vector, in place.
-static void transformInPlace(SEXP valuesExpr, double (*f)(double)) {
-  double* values = REAL(valuesExpr);
-  std::transform(values, values + Rf_xlength(valuesExpr), values, f);
-}
-
-// The shared tail of both predict entrances: allocate the result, replay the
-// borrowed view into it, and take it to the scale asked for. The view's rows
-// are the result's rows either flavor, so the dense and resident-sparse paths
-// differ only in how the view was built. current asks for the current trees of
-// a sampler that keeps its draws' as well. numThreads is the replay's
-// per-call worker count.
+// The shared tail of both predict entrances: allocate the result and replay the
+// borrowed view into it. The view's rows are the result's rows either flavor, so
+// the dense and resident-sparse paths differ only in how the view was built.
+// current asks for the current trees of a sampler that keeps its draws' as well.
+// numThreads is the replay's per-call worker count.
 static SEXP predictFromSource(bartcore::SamplerBase& sampler,
                               const bartcore::SamplerShape& shape,
                               const bartcore::PredictorSource& source,
                               SEXP offsetExpr, size_t numThreads, bool current,
-                              bartcore::DrawLayout layout, SEXP linkExpr) {
+                              bartcore::DrawLayout layout) {
   size_t numTestObservations = source.numRows;
   if (numTestObservations == 0) Rf_error("predict: requires rows");
 
@@ -8405,14 +8397,6 @@ static SEXP predictFromSource(bartcore::SamplerBase& sampler,
   SEXP resultExpr = PROTECT(allocResult());
   sampler.predict(source, numTestObservations, offset, current, numThreads,
                   bartcore_host::userInterrupted, layout, REAL(resultExpr));
-  if (!Rf_isNull(linkExpr)) {
-    if (std::strcmp(CHAR(STRING_ELT(linkExpr, 0)), "probit") == 0)
-      transformInPlace(resultExpr,
-                       [](double x) { return ext_pnorm(x, 0.0, 1.0, 1, 0); });
-    else
-      transformInPlace(resultExpr,
-                       [](double x) { return 1.0 / (1.0 + std::exp(-x)); });
-  }
 
   // heteroscedastic: the variance surface s^2(x) rides alongside f(x) in a
   // named list, same shape (gaussian, single location), from the trees the
@@ -8426,8 +8410,11 @@ static SEXP predictFromSource(bartcore::SamplerBase& sampler,
     surface->predictVariance(source, numTestObservations, current, numThreads,
                              bartcore_host::userInterrupted, layout,
                              REAL(varianceExpr));
-    if (asFit)
-      transformInPlace(varianceExpr, [](double x) { return std::sqrt(x); });
+    if (asFit) {
+      double* variances = REAL(varianceExpr);
+      std::transform(variances, variances + Rf_xlength(varianceExpr), variances,
+                     [](double variance) { return std::sqrt(variance); });
+    }
     const char* names[] = {"mean", asFit ? "s" : "variance", ""};
     SEXP listExpr = PROTECT(Rf_mkNamed(VECSXP, names));
     SET_VECTOR_ELT(listExpr, 0, resultExpr);
@@ -8454,13 +8441,10 @@ static SEXP predictFromSource(bartcore::SamplerBase& sampler,
 // dbartsMixedMatrix all predict; only the dense one is materialized, and it was
 // already.
 //
-// combineChainsExpr gives the layout (drawLayoutFrom); it and linkExpr, which
-// is NULL, "probit" or "logistic" for the probabilities of a binary fit's
-// latent values, are met in the one array of the draws, so that a fit's predict
-// methods hold no second one.
+// combineChainsExpr gives the layout (drawLayoutFrom).
 SEXP bartcore_predict(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
                       SEXP nThreadsExpr, SEXP currentExpr,
-                      SEXP combineChainsExpr, SEXP linkExpr) {
+                      SEXP combineChainsExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   bartcore::SamplerBase& sampler(*holder.sampler);
   bartcore::SamplerShape shape = sampler.shape();
@@ -8493,7 +8477,7 @@ SEXP bartcore_predict(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
                       sampler.data().types.data());
       validateTestContainerAgainstStore(sampler.data(), parsed.view);
       return predictFromSource(sampler, shape, parsed.view, offsetExpr,
-                               numThreads, current, layout, linkExpr);
+                               numThreads, current, layout);
     });
 
   size_t numTestObservations =
@@ -8502,7 +8486,7 @@ SEXP bartcore_predict(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
     sampler, shape,
     bartcore::densePredictorSource(REAL(xTestExpr), numTestObservations,
                                    shape.numPredictors),
-    offsetExpr, numThreads, current, layout, linkExpr);
+    offsetExpr, numThreads, current, layout);
 }
 
 // The allocation/replay tail of bartcore_predictPerForest. It cannot reuse

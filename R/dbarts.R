@@ -3275,18 +3275,15 @@ refuseMissingTestOffset <- function(offset.test) {
 ## validateXTest, so the predict methods that validate newdata themselves
 ## (and resolve its na.action) call this directly, and no warning fires twice.
 ## With 'combineChains' TRUE or FALSE the draws come in a fit's layout,
-## (chains x) draws x rows, a variance forest's as standard deviations 's', and
-## with 'link' as the probabilities of a binary fit's latent values: made in the
-## one array of the draws, where turning or transforming it here would take a
-## second.
+## (chains x) draws x rows, a variance forest's as standard deviations 's': made
+## in the one array of the draws, where turning it here would take a second.
 predictCodedTest <- function(
   sampler,
   x.test,
   offset.test,
   n.threads,
   current = FALSE,
-  combineChains = NULL,
-  link = NULL
+  combineChains = NULL
 ) {
   # a sparse-backed test set rides to the engine as the container
   # validateXTest coded it; the engine routes its rows off that storage
@@ -3333,8 +3330,7 @@ predictCodedTest <- function(
       offset.test,
       n.threads,
       current,
-      combineChains,
-      link
+      combineChains
     )
   })
 }

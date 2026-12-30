@@ -233,9 +233,10 @@ non-negative figure, turning the finished draws into a fit's layout in R, was
 draws at a time.
 
 The serial work predict's threaded region does **not** cover - a binary fit's
-link and, on the heteroscedastic path, the square root of the variances, both
-inside [`predictFromSource`](../../src/R_interface_bartcore.cpp) - is one pass over
-the output per call against `numTrees` passes inside the replay, so the bridge's
+link, which [`probabilityFromLatents`](../../R/generics.R) takes in R, and on the
+heteroscedastic path the square root of the variances, inside
+[`predictFromSource`](../../src/R_interface_bartcore.cpp) - is one pass over the
+output per call against `numTrees` passes inside the replay, so the bridge's
 serial share is structurally `O(1 / numTrees)`: about 0.5% at
 ntree=200, about 1.3% at `bart2`'s default `n.trees = 75L`
 ([`bart2`](../../R/bart.R)). A parallel fraction near 0.98-0.995 gives an Amdahl

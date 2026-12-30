@@ -286,7 +286,6 @@ expect_error(
     NULL,
     0L,
     FALSE,
-    NULL,
     NULL
   ),
   "number of threads"

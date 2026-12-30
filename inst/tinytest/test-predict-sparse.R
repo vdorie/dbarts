@@ -175,7 +175,6 @@ expect_identical(
     NULL,
     1L,
     FALSE,
-    NULL,
     NULL
   ),
   sampler.num$predict(dense.entries)

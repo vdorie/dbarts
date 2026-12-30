@@ -1810,8 +1810,7 @@ predict.bart <- function(
     rows$x,
     offset,
     n.threads,
-    combineChains = combineChains,
-    link = if (type != "bart" && fitIsBinary(object)) fitEngineFamily(object)
+    combineChains = combineChains
   )
   # a heteroscedastic fit returns list(mean, s); s(x) rides back as an
   # attribute on the returned yhat so plain predict callers are unaffected
@@ -1829,6 +1828,9 @@ predict.bart <- function(
       ))
     }
     return(padPredictedRows(s, rows))
+  }
+  if (type != "bart" && fitIsBinary(object)) {
+    result <- probabilityFromLatents(result, object)
   }
   result <- nameObservationMargin(result, rowNames)
 
@@ -5148,11 +5150,13 @@ codedRowDraws <- function(
     offset,
     n.threads,
     # one chain's draws have no margin for it
-    combineChains = component$fit$control@n.chains == 1L,
-    link = if (type == "ev") fitEngineFamily(component)
+    combineChains = component$fit$control@n.chains == 1L
   )
   if (is.list(result)) {
     result <- result$mean
+  }
+  if (type == "ev") {
+    result <- probabilityFromLatents(result, component)
   }
   nameObservationMargin(result, rowNames)
 }

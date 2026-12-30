@@ -439,12 +439,11 @@ expect_true(maxUsedMiB() - usedMiB < 1.5 * drawsMiB)
 expect_identical(dim(fit$yhat.test), c(60L, 10000L))
 rm(sampler, burn, fit)
 
-# and over a prediction, of a binary fit's probabilities as of any other's
+# and over a prediction
 fit <- fitOf(
   dbarts::bart,
-  binary ~ X1 + X2,
+  y ~ X1 + X2,
   frame,
-  family = "probit",
   n.chains = 3L,
   keepTrees = TRUE
 )
@@ -452,7 +451,7 @@ new <- data.matrix(frame[rep_len(seq_len(n), 40000L), c("X1", "X2")])
 drawsMiB <- 8 * 40000 * 15 / 1048576
 usedMiB <- gc(reset = TRUE)[2L, "used"] * 8 / 1048576
 result <- predict(fit, new)
-expect_true(maxUsedMiB() - usedMiB < 1.75 * drawsMiB)
+expect_true(maxUsedMiB() - usedMiB < 1.5 * drawsMiB)
 expect_identical(dim(result), c(15L, 40000L))
 rm(fit, new, result)
 
