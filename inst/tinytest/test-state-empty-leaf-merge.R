@@ -190,6 +190,21 @@ makeLatentSampler <- function(name, seed) {
       control = control,
       n.trees = 20L
     ),
+    forests.large = dbarts(
+      x,
+      cbind(yLarge, 2 * yLarge),
+      family = "binomial",
+      forests = list(forest(), forest(basis = ~ factor(z))),
+      control = control,
+      n.trees = 20L
+    ),
+    multinomial.large = dbarts(
+      x,
+      cbind(yLarge, 2 * yLarge, 500),
+      family = "multinomial",
+      control = control,
+      n.trees = 20L
+    ),
     student = dbarts(
       x,
       y,
@@ -228,16 +243,18 @@ for (name in c("logistic", "nbinom", "student")) {
 
 # where the rows have large counts no state holds what the last sweep weighed
 # them by, and yet a sampler and its copy are forced to the same trees
-for (seed in 1:6) {
-  sampler <- makeLatentSampler("nbinom.large", seed)
-  invisible(sampler$run(40L, 3L))
-  copied <- sampler$copy()
-  for (s in list(sampler, copied)) {
-    s$setPredictor(xNew, forceUpdate = TRUE)
-    s$storeState()
+for (name in c("nbinom.large", "forests.large", "multinomial.large")) {
+  for (seed in 1:6) {
+    sampler <- makeLatentSampler(name, seed)
+    invisible(sampler$run(40L, 3L))
+    copied <- sampler$copy()
+    for (s in list(sampler, copied)) {
+      s$setPredictor(xNew, forceUpdate = TRUE)
+      s$storeState()
+    }
+    statesAgree(sampler$state, copied$state)
+    expect_equal(treeValues(sampler$state), treeValues(copied$state))
   }
-  statesAgree(sampler$state, copied$state)
-  expect_equal(treeValues(sampler$state), treeValues(copied$state))
 }
 
 # a warm start whose donor leaves a leaf with no rows is declined as it
