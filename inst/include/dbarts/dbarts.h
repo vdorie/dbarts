@@ -773,7 +773,8 @@ typedef struct dbarts_sampler_spec_t {
                           ///< 0 or more
   double residualDf;      ///< STUDENT: positive fixes it, 0 estimates it
   size_t numCategories;   ///< ORDINAL: the levels, at least 2
-  double shape;           ///< NBINOM: positive fixes it, else estimated
+  double shape;           ///< NBINOM: positive fixes it, one above 1e15 being
+                          ///< refused; else estimated
 
   /* the leaf prior */
   double k;           ///< the prior's sd of the whole fit is nodeScale over k;
@@ -1536,9 +1537,9 @@ dbarts_status dbarts_sampler_setSweepHook(dbarts_sampler* sampler,
 /// support: 0/1 for probit and logistic, an integer category index in [0, K -
 /// 1] for ordinal (counted from 0 here, as every category code in this header
 /// is; R's $setResponse counts them from 1), a non-negative integer count for
-/// nbinom. A non-finite or out-of-support value is an invalid argument, as it
-/// is at creation; gaussian and aft (log survival times) constrain nothing
-/// beyond finiteness.
+/// nbinom (the time a fit takes can grow with its counts). A non-finite or
+/// out-of-support value is an invalid argument, as it is at creation; gaussian
+/// and aft (log survival times) constrain nothing beyond finiteness.
 /// updateScale re-derives the internal response transform from the new
 /// response, as dbarts_sampler_setOffset's argument does (gaussian and nbinom);
 /// pass false once burned in so fits stay comparable. true is refused on any
