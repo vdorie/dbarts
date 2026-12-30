@@ -373,28 +373,35 @@ leafPriorText <- function(spec) {
   }
 }
 
-## A prior object as the block prints it, chi(1.5, 2) for a chi prior on k
-## and invchi(df, scale) for one on the sd; a number as printedNumber gives it.
-deparsedPrior <- function(prior) {
+## The constructor that writes a prior on a leaf prior's k or sd, NULL for a
+## number.
+priorConstructorName <- function(prior) {
   if (is(prior, "dbartsChiHyperprior")) {
-    paste0(
-      "chi(",
-      printedNumber(prior@degreesOfFreedom),
-      ", ",
-      printedNumber(prior@scale),
-      ")"
-    )
+    "chi"
   } else if (is(prior, "dbartsSdHyperprior")) {
-    paste0(
-      "invchi(",
-      printedNumber(prior@df),
-      ", ",
-      printedNumber(prior@scale),
-      ")"
-    )
-  } else {
-    printedNumber(prior)
+    "invchi"
+  } else if (is(prior, "dbartsHalfCauchyHyperprior")) {
+    "halfcauchy"
+  } else if (is(prior, "dbartsHalfTHyperprior")) {
+    "halft"
   }
+}
+
+## A prior on a leaf prior's k or sd as the call that writes it, chi(1.5, 2),
+## its numbers and a fixed one written by `number`.
+deparsedPrior <- function(prior, number = printedNumber) {
+  name <- priorConstructorName(prior)
+  if (is.null(name)) {
+    return(number(prior))
+  }
+  df <- switch(
+    name,
+    invchi = prior@df,
+    halfcauchy = NULL,
+    prior@degreesOfFreedom
+  )
+  values <- vapply(c(df, prior@scale), number, "")
+  paste0(name, "(", paste(values, collapse = ", "), ")")
 }
 
 ## Whether a fit's weights are counts of identical rows (the frequency

@@ -131,11 +131,13 @@ methods::setValidity("dbartsDartPrior", function(object) {
 
 # this is a prior over k
 methods::setClass("dbartsLeafHyperprior")
+# the priors k is drawn under; dbartsFixedHyperprior holds k instead
 methods::setClass(
-  "dbartsChiHyperprior",
-  contains = "dbartsLeafHyperprior",
+  "dbartsDrawnHyperprior",
+  contains = c("dbartsLeafHyperprior", "VIRTUAL"),
   slots = list(degreesOfFreedom = "numeric", scale = "numeric")
 )
+methods::setClass("dbartsChiHyperprior", contains = "dbartsDrawnHyperprior")
 methods::setValidity("dbartsChiHyperprior", function(object) {
   refusal <- c(
     priorScalarRefusal(
@@ -153,6 +155,27 @@ methods::setValidity("dbartsChiHyperprior", function(object) {
   )
   if (length(refusal) > 0L) refusal[1L] else TRUE
 })
+# The prior under which the leaf prior's sd is half-t. As a normal()'s sd its
+# scale is the sd's; as a model's leaf hyperprior it is k's, (k / scale)^2 being
+# F(df, 1), so 'k' takes it at one degree of freedom alone, the half-Cauchy,
+# where that is k's own half-Cauchy. halfcauchy() leaves the scale empty where
+# none is given, until normal() reads which of the two it is on.
+methods::setClass("dbartsHalfTHyperprior", contains = "dbartsDrawnHyperprior")
+methods::setValidity("dbartsHalfTHyperprior", function(object) {
+  kind <- "positive finite number"
+  refusal <- c(
+    priorScalarRefusal(object@degreesOfFreedom, "df", isPositiveFinite, kind),
+    if (length(object@scale) > 0L) {
+      priorScalarRefusal(object@scale, "scale", isPositiveFinite, kind)
+    }
+  )
+  if (length(refusal) > 0L) refusal[1L] else TRUE
+})
+methods::setClass(
+  "dbartsHalfCauchyHyperprior",
+  contains = "dbartsHalfTHyperprior",
+  prototype = list(degreesOfFreedom = 1)
+)
 methods::setClass(
   "dbartsFixedHyperprior",
   contains = "dbartsLeafHyperprior",
@@ -218,9 +241,10 @@ methods::setValidity("dbartsLeafPrior", function(object) {
 })
 # k and prior.sd hold the raw user specification: k is a positive scalar, a
 # dbartsLeafHyperprior, or NULL for the family-dependent default; prior.sd is
-# NULL (unnamed), a positive scalar, or a dbartsSdHyperprior. At most one is
-# non-NULL. Both become the model's leaf.hyperprior and prior.scale when a
-# sampler is built, and a sampler reports a named sd from here, as named.
+# NULL (unnamed), a positive scalar, a dbartsSdHyperprior or a
+# dbartsHalfTHyperprior. At most one is non-NULL. Both become the model's
+# leaf.hyperprior and prior.scale when a sampler is built, and a sampler
+# reports a named sd from here, as named.
 methods::setClass(
   "dbartsNormalPrior",
   contains = "dbartsLeafPrior",
@@ -841,7 +865,7 @@ methods::setClass(
   slots = list(
     leaf.scale = "numeric",
     # A named leaf-prior sd, encoded beside leaf.hyperprior's reference k:
-    # this slot over a fixed k, or over a chi prior's scale, is the sd named,
+    # this slot over a fixed k, or over a k prior's scale, is the sd named,
     # in response units, and NA says the prior is written with k. It records
     # the named intent, which setLeafPrior rewrites; the engine holds the sd
     # itself, as k against the data's scale, and restates it whenever the

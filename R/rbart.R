@@ -874,8 +874,8 @@ rbart_vi_fit <- function(chain.num, seed, samplerArgs, rbartArgs) {
     vapply(g.sel, function(sel) sum(weights[sel]), 0)
   }
   spec <- sampler$getLeafPrior()$leaf.prior
-  kIsModeled <- is(spec@k, "dbartsChiHyperprior") ||
-    is(spec@prior.sd, "dbartsSdHyperprior")
+  kIsModeled <- is(spec@k, "dbartsDrawnHyperprior") ||
+    isSdPrior(spec@prior.sd)
   data <- namedList(
     w.g,
     weights,

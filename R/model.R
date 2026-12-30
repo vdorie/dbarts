@@ -1841,11 +1841,12 @@ validateForestSd <- function(sd, who = NULL) {
   if (isSingleNA(sd) || (is.numeric(sd) && length(sd) == 1L && is.nan(sd))) {
     stop(forestOwner(who), "'sd' must not be NA; leave it out for the default")
   }
-  if (is(sd, "dbartsSdHyperprior")) {
+  if (isSdPrior(sd)) {
     stop(
       forestOwner(who),
-      "'sd' must be a number, not invchi(): a hyperprior on a forest's ",
-      "sd is not supported yet"
+      "'sd' must be a number, not ",
+      priorConstructorName(sd),
+      "(): a hyperprior on a forest's sd is not supported yet"
     )
   }
   kind <- sdKindRefused(sd)
@@ -2976,32 +2977,65 @@ validateLiveScale <- function(value, name) {
   validateNamedScale(value, name)
 }
 
-## A leaf prior's 'sd': NULL, a positive number, or an invchi() distribution
-## on it. A distribution on k and the string forms k keeps for 0.9-x are
+## Whether a value is a distribution on a leaf prior's sd.
+isSdPrior <- function(value) {
+  is(value, "dbartsSdHyperprior") || is(value, "dbartsHalfTHyperprior")
+}
+
+## A leaf prior's 'sd': NULL, a positive number, or a distribution on it
+## (isSdPrior). A distribution on k and the string forms k keeps for 0.9-x are
 ## refused by name.
 validateLeafSd <- function(sd) {
-  if (is.null(sd) || is(sd, "dbartsSdHyperprior")) {
+  if (is(sd, "dbartsHalfTHyperprior") && length(sd@scale) == 0L) {
+    stop(
+      "halfcauchy() needs a 'scale' on 'sd', in the units of sd, as in ",
+      "sd = halfcauchy(1.5)"
+    )
+  }
+  if (is.null(sd) || isSdPrior(sd)) {
     return(sd)
   }
   if (!is(sd, "dbartsLeafHyperprior") && !is.character(sd) && !isSingleNA(sd)) {
     kind <- sdKindRefused(sd)
     if (!is.null(kind)) {
-      stop("'sd' must be a number or invchi(), not ", kind)
+      stop("'sd' must be a number or ", sdPriorNames, ", not ", kind)
     }
   }
   if (is(sd, "dbartsLeafHyperprior")) {
     stop(
-      "'sd' takes a number or invchi(), a hyperprior on the sd itself; a ",
-      "hyperprior on k is spelled k = chi(), and the same prior on the sd is ",
-      "sd = invchi(df, k.scale / scale)"
+      "'sd' takes a number or a hyperprior on the sd itself, ",
+      sdPriorNames,
+      "; chi() is a hyperprior on k and is spelled k = chi(), and the same ",
+      "prior on the sd is sd = invchi(df, k.scale / scale)"
     )
   }
   if (is.character(sd)) {
     stop(
-      "'sd' must be a number or invchi(); unlike 'k' it takes no string form"
+      "'sd' must be a number or ",
+      sdPriorNames,
+      "; unlike 'k' it takes no string form"
     )
   }
   validateNamedScale(sd, "sd")
+}
+
+## The distributions 'sd' takes, as a message lists them.
+sdPriorNames <- "invchi(), halfcauchy() or halft()"
+
+## A half-t prior given as k: a halfcauchy(), at a scale of 2 where it has none.
+## One of other degrees of freedom is no half-t on k, so it is refused.
+halfTOnK <- function(k) {
+  if (!is(k, "dbartsHalfCauchyHyperprior")) {
+    stop(
+      "halft() is a prior on the sd, not on k; write leaf.prior = normal(sd = ",
+      "halft(df, scale)), with scale in the units of sd",
+      call. = FALSE
+    )
+  }
+  if (length(k@scale) == 0L) {
+    k@scale <- 2.0
+  }
+  k
 }
 
 ## Refuses an sd whose leaf scale, twice it, is not a finite number: at creation
@@ -3029,16 +3063,17 @@ refuseInvalidLeafPrior <- function(leaf.prior) {
 
 ## The model's encoding of a leaf prior, its prior.scale and its leaf
 ## hyperprior, from whichever of 'k' and 'sd' it names. A named sd rides a
-## reference k of 2: a fixed sd x is prior.scale 2x beside k fixed at 2, and
-## invchi(df, c) is prior.scale 2c beside chi(df, 2). The pair is an encoding,
-## not what the engine runs: the bridge divides it back to the sd, exactly,
-## and the engine states that sd as k against the data's scale - a fixed k of
-## k.scale / x, or k ~ chi(df, k.scale / c) started there, so the chain starts
-## at the named spread - and restates it whenever the response mapping moves.
-## Every k spelling leaves prior.scale NA and reaches the engine as written.
-## invchi(df, 0) is the improper limit, which no scale can state and
-## chi(df, Inf) is. A multi-forest fit refuses a named sd before any of this:
-## each of its forests states its size on the forest.
+## reference k of 2: a fixed sd x is prior.scale 2x beside k fixed at 2,
+## invchi(df, c) is prior.scale 2c beside chi(df, 2), and a half-t prior of
+## scale c is prior.scale 2c beside itself at a scale of 2. The pair is an
+## encoding, not what the engine runs: the bridge divides it back to the sd,
+## exactly, and the engine states that sd as k against the data's scale - a
+## fixed k of k.scale / x, or a prior on k of scale k.scale / c started there,
+## so the chain starts at the named spread - and restates it whenever the
+## response mapping moves. Every k spelling leaves prior.scale NA and reaches
+## the engine as written. invchi(df, 0) is the improper limit, which no scale
+## can state and chi(df, Inf) is. A multi-forest fit refuses a named sd before
+## any of this: each of its forests states its size on the forest.
 resolveLeafPrior <- function(
   leaf.prior,
   binary,
@@ -3087,7 +3122,11 @@ resolveLeafPrior <- function(
   }
   list(
     prior.scale = 2.0 * sd@scale,
-    leaf.hyperprior = chi(sd@df, 2.0)
+    leaf.hyperprior = if (is(sd, "dbartsHalfTHyperprior")) {
+      methods::initialize(sd, scale = 2.0)
+    } else {
+      chi(sd@df, 2.0)
+    }
   )
 }
 
@@ -3107,6 +3146,9 @@ normal <- function(k = NULL, sd = NULL) {
   if (is.function(k)) {
     k <- k()
   } # normal(chi)
+  if (is(k, "dbartsHalfTHyperprior")) {
+    k <- halfTOnK(k)
+  }
   if (
     !is.null(k) &&
       !is(k, "dbartsLeafHyperprior") &&
@@ -3115,8 +3157,8 @@ normal <- function(k = NULL, sd = NULL) {
     refuseQuotedK(k)
     if (is(k, "dbartsSdHyperprior")) {
       stop(
-        "'k' takes a number or chi(), a hyperprior on k; invchi() is a ",
-        "hyperprior on the sd and is spelled sd = invchi()"
+        "'k' takes a number or a hyperprior on k, chi() or halfcauchy(); ",
+        "invchi() is a hyperprior on the sd and is spelled sd = invchi()"
       )
     }
     stop("'k' must be a positive scalar or a hyperprior specification")
@@ -3291,6 +3333,27 @@ invchi <- function(df = 1.5, scale) {
   newValidated(
     "dbartsSdHyperprior",
     df = as.double(df),
+    scale = as.double(scale)
+  )
+}
+
+halfcauchy <- function(scale) {
+  if (missing(scale)) {
+    return(new("dbartsHalfCauchyHyperprior"))
+  }
+  refusePriorScalar(scale, "scale", isPositiveFinite, "positive finite number")
+  new("dbartsHalfCauchyHyperprior", scale = as.double(scale))
+}
+
+halft <- function(df, scale) {
+  if (missing(df) || missing(scale)) {
+    stop("halft() needs both 'df' and 'scale', as in halft(3, 1.5)")
+  }
+  refusePriorScalar(df, "df", isPositiveFinite, "positive finite number")
+  refusePriorScalar(scale, "scale", isPositiveFinite, "positive finite number")
+  new(
+    "dbartsHalfTHyperprior",
+    degreesOfFreedom = as.double(df),
     scale = as.double(scale)
   )
 }
@@ -3821,6 +3884,8 @@ dbartsPriors <- list(
   fixed = fixed,
   chi = chi,
   invchi = invchi,
+  halfcauchy = halfcauchy,
+  halft = halft,
   student = studentPrior
 )
 
@@ -3840,7 +3905,7 @@ dbartsForests <- list(
 ## which stay under dbartsPriors for the caller who names them outside.
 forestConstructors <- c(
   dbartsForests,
-  dbartsPriors[c("fixed", "student", "invchi", "normal")]
+  dbartsPriors[PRIOR_NAMES]
 )
 
 ## Each door argument taking a forest constructor, and the vocabulary it
@@ -3851,10 +3916,7 @@ FOREST_ARGUMENT_VOCABULARIES <- list(
     "forest",
     "interactions",
     "blocks",
-    "fixed",
-    "student",
-    "invchi",
-    "normal"
+    PRIOR_NAMES
   ),
   interactions = "interactions",
   blocks = "blocks",

@@ -245,7 +245,7 @@ levelLeafPrior <- function(sampler, given, stored, givenSds, door) {
       return(list(model = stored, install = FALSE))
     }
     refuseMultinomialLeafPrior(given@leaf.prior)
-    if (is(given@leaf.hyperprior, "dbartsChiHyperprior")) {
+    if (is(given@leaf.hyperprior, "dbartsDrawnHyperprior")) {
       stop(
         multinomialLeafPriorMessage,
         "a 'k' hyperprior is not supported on a multinomial sampler, at ",

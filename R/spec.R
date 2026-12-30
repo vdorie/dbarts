@@ -1755,7 +1755,7 @@ resolveSamplerSpec <- function(
         (("leaf.prior" %in%
           names(stated) &&
           is(priors$leaf.prior, "dbartsNormalPrior")) ||
-          is(priors$leaf.hyperprior, "dbartsChiHyperprior") ||
+          is(priors$leaf.hyperprior, "dbartsDrawnHyperprior") ||
           (is(priors$leaf.hyperprior, "dbartsFixedHyperprior") &&
             priors$leaf.hyperprior@k != 2.0))
     ) {
@@ -1774,7 +1774,7 @@ resolveSamplerSpec <- function(
       # a forest with no basis stating no sd takes the fitting function's
       # leaf prior as one forest does; with none it has no forest
       "a 'k' hyperprior" = !shares &&
-        is(priors$leaf.hyperprior, "dbartsChiHyperprior"),
+        is(priors$leaf.hyperprior, "dbartsDrawnHyperprior"),
       "a non-default 'k'" = !shares &&
         is(priors$leaf.hyperprior, "dbartsFixedHyperprior") &&
         priors$leaf.hyperprior@k != 2.0,
