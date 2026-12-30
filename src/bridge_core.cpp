@@ -852,6 +852,19 @@ bool allOnes(const double* weights, size_t n) {
   return true;
 }
 
+void sumMultinomialTrials(const std::vector<int>& counts, size_t n,
+                          size_t numCategories, std::vector<double>& trials) {
+  trials.assign(n, 0.0);
+  for (size_t k = 0; k < numCategories; ++k)
+    for (size_t i = 0; i < n; ++i) {
+      const int y = counts[k * n + i];
+      if (y < 0)
+        refuse(DBARTS_INVALID_ARGUMENT,
+               "multinomial counts must be non-negative");
+      trials[i] += y;
+    }
+}
+
 void enforceMultinomialWeightPolicy(const double* weights, size_t n) {
   if (weights == NULL) return;
   for (size_t i = 0; i < n; ++i)

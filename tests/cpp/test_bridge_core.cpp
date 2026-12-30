@@ -1664,11 +1664,27 @@ void testCreationRefusals(const Samplers& samplers) {
                "creation: a composition the factory does not build");
 }
 
+/// A row's total of counts past the largest int, and the refusal of a count
+/// below 0.
+void testMultinomialTrials() {
+  const int largest = std::numeric_limits<int>::max();
+  std::vector<double> trials;
+  bartcore_bridge::sumMultinomialTrials({largest, 1, largest, 0, 5, 2}, 2, 3,
+                                        trials);
+  check(trials == std::vector<double>{4294967299.0, 3.0},
+        "multinomial trials: a row's total passes an int");
+  checkRefused(
+    [&] { bartcore_bridge::sumMultinomialTrials({1, -1}, 1, 2, trials); },
+    DBARTS_INVALID_ARGUMENT, "multinomial counts must be non-negative",
+    "multinomial trials: a count below 0");
+}
+
 }  // namespace
 
 void runBridgeCoreTests() {
   testRefuse();
   testAdoptVector();
+  testMultinomialTrials();
   testTranslatedCells();
   testTranslateRefusals();
   Samplers samplers;

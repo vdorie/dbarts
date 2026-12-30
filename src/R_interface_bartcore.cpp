@@ -3857,22 +3857,6 @@ static void refuseMultinomialFlatOffsets(const ParsedData& data) {
              "($setCategoryTestOffset)");
 }
 
-// The per-row trial totals n_i = sum_k Y_ik of a category-major n x K count
-// matrix, the rule creation and $setResponse share: every count non-negative
-// (NA_INTEGER is INT_MIN, so this catches NA too). The totals are doubles, as a
-// sum of ints may pass an int.
-static void sumMultinomialTrials(const std::vector<int>& counts, size_t n,
-                                 size_t numCategories,
-                                 std::vector<double>& trials) {
-  trials.assign(n, 0.0);
-  for (size_t k = 0; k < numCategories; ++k)
-    for (size_t i = 0; i < n; ++i) {
-      int y = counts[k * n + i];
-      if (y < 0) Rf_error("multinomial counts must be non-negative");
-      trials[i] += y;
-    }
-}
-
 // The n x K count matrix at countsExpr, copied category-major into counts, its
 // trials summed into trials (sumMultinomialTrials): the one parse creation,
 // $setResponse and $setData share. The strict integer TYPE is kept rather

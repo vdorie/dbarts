@@ -987,6 +987,14 @@ void refuseInvalidSurvivalStatus(const double* status,
 bool dropsUnitWeights(bartcore::ResponseKind kind);
 bool allOnes(const double* weights, std::size_t numObservations);
 
+/// Sums each row of the category-major \p numObservations x \p numCategories
+/// \p counts into \p trials, as doubles, since a sum of ints may pass an int.
+/// Errors on a negative count, R's missing integer among them.
+void sumMultinomialTrials(const std::vector<int>& counts,
+                          std::size_t numObservations,
+                          std::size_t numCategories,
+                          std::vector<double>& trials);
+
 /// Errors on a multinomial weight that is not a finite non-negative whole
 /// number, a row of count w being w identical rows and one of 0 out of the
 /// likelihood. Null weights are a no-op.
