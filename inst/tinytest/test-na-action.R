@@ -694,8 +694,8 @@ once(of(twoKinds[c("x1", "x2")], times, family = "aft"))
 once(dbarts::dbarts(y ~ x1 + x2, twoKinds, na.action = action))
 once(xbartAt(twoKinds, na.action = action))
 
-# the rows of the data that a fit's rows are: by the names kept, in place where
-# no value that was there changed, else not told
+# the rows of the data that a fit's rows are: those of the names kept, and
+# without the names not told
 rowsOf <- function(na.action, ...) {
   data <- dbarts::dbartsData(y ~ x1 + x2, holed, na.action = na.action, ...)
   expect_equal(data@rows.total, if (is.null(data@rows)) NULL else n)
@@ -709,16 +709,20 @@ expect_identical(
   completeRows
 )
 expect_identical(rowsOf(asAction(returns$sorted)), order(holed$x2))
-expect_null(rowsOf(asAction(rebuiltFill)))
 expect_identical(rowsOf(asAction(complete), subset = 100:11), {
   (100:11)[100:11 %in% completeRows]
 })
-for (name in c("sorted, unnamed", "changed, unnamed", "repeated", "twice")) {
-  expect_true(all(is.na(rowsOf(asAction(returns[[name]])))), info = name)
+untold <- list(rebuiltFill, function(object) renamed(na.omit(object)))
+untold <- c(
+  untold,
+  returns[c("sorted, unnamed", "changed, unnamed", "repeated", "twice")]
+)
+for (i in seq_along(untold)) {
+  expect_true(all(is.na(rowsOf(asAction(untold[[i]])))), info = i)
 }
 
-# its record of the rows left out is the fit's; without one the row names make
-# it, and without those there is none
+# the row names make the record of the rows left out, and without them there is
+# none
 recordOf <- function(change) {
   dbarts::dbartsData(y ~ x1 + x2, holed, na.action = asAction(change))@na.action
 }
@@ -727,9 +731,8 @@ expect_inherits(recordOf(complete), "omit")
 expect_null(recordOf(returns[["changed, unnamed"]]))
 expect_null(recordOf(returns$repeated))
 
-# the rows are those of the names, a new count of them as text too; where the
-# names say nothing, those whose values were kept, or else they are not told.
-# stan4bart and bartCause test the same functions
+# a new count of the rows as text is the names of the first ones, and a record of
+# the function's own is not read
 asText <- function(object) {
   rownames(object) <- as.character(seq_len(nrow(object)))
   object
@@ -740,17 +743,9 @@ recorded <- function(object, rows) {
 backwards <- function(object) object[rev(seq_len(nrow(object))), ]
 outRows <- setdiff(seq_len(n), completeRows)
 placed <- list(
-  "recorded, unnamed" = list(
-    function(object) renamed(na.omit(object)),
-    completeRows
-  ),
   "recorded, as text" = list(
     function(object) asText(na.omit(object)),
     seq_along(completeRows)
-  ),
-  "own record, unnamed" = list(
-    function(object) recorded(renamed(complete(object)), rev(outRows)),
-    completeRows
   ),
   "wrong record, named" = list(
     function(object) recorded(complete(object), seq_along(outRows)),
@@ -776,14 +771,6 @@ placed <- list(
     function(object) asText(backwards(na.omit(object))),
     seq_along(completeRows)
   ),
-  "recorded, backwards, unnamed" = list(
-    function(object) renamed(backwards(na.omit(object))),
-    NULL
-  ),
-  "wrong record, unnamed" = list(
-    function(object) recorded(renamed(complete(object)), seq_along(outRows)),
-    NULL
-  ),
   "sorted, as text" = list(
     function(object) asText(object[order(object$x2)[-(1:3)], ]),
     seq_len(n - 3L)
@@ -792,17 +779,13 @@ placed <- list(
 for (name in names(placed)) {
   change <- asAction(placed[[name]][[1L]])
   rows <- placed[[name]][[2L]]
-  if (is.null(rows)) {
-    expect_true(all(is.na(rowsOf(change))), info = name)
-  } else {
-    left <- setdiff(seq_len(n), rows)
-    expect_identical(rowsOf(change), rows, info = name)
-    expect_identical(
-      recordOf(change),
-      structure(left, names = rownames(holed)[left], class = "omit"),
-      info = name
-    )
-  }
+  left <- setdiff(seq_len(n), rows)
+  expect_identical(rowsOf(change), rows, info = name)
+  expect_identical(
+    recordOf(change),
+    structure(left, names = rownames(holed)[left], class = "omit"),
+    info = name
+  )
 }
 
 # what the function is not given is cut by the rows, where something tells them,
@@ -844,7 +827,6 @@ for (i in seq_along(doors)) {
   told <- function(change, rows) {
     expect_equal(doors[[i]](counted(change)), dose[rows], info = i)
   }
-  told(rebuiltFill, seq_len(n))
   told(returns$sorted, order(holed$x2))
   told(function(object) object[c(9:2, 30:60), ], c(9:2, 30:60))
   told(placed[["as text"]][[1L]], seq_along(completeRows))
@@ -854,6 +836,7 @@ for (i in seq_along(doors)) {
     head(which(complete.cases(holed)), 30L)
   )
   for (change in list(
+    rebuiltFill,
     returns[["sorted, unnamed"]],
     returns$repeated
   )) {
@@ -1425,16 +1408,6 @@ expect_error(
   "must return a data frame, but it returned an object of class \"matrix\""
 )
 
-# na.exclude's record pads also where the names were lost
-unnamedPadding <- function(object, ...) {
-  object <- na.exclude(object)
-  row.names(object) <- NULL
-  object
-}
-expect_equal(
-  which(is.na(residuals(own(xWhole, yHoled, na.action = unnamedPadding)))),
-  which(is.na(yHoled))
-)
 # a matrix's row names go with its rows
 expect_identical(
   names(fitted(own(
@@ -1762,7 +1735,7 @@ expect_error(
     na.action = unnamedRescaled,
     basis = ~ I(x2 * other)
   ),
-  "it should keep the row names, leave rows out with na.omit(), and not repeat",
+  "it should keep the row names and not repeat rows",
   fixed = TRUE
 )
 # code computed across rows reads every row where the function changed none of
