@@ -620,9 +620,8 @@ them.
 After that, nothing a sampler does advances R's stream. Sweeps, prior draws,
 grow-from-root and the
 per-observation update's scan order all draw from the chains' generators (the
-scan order from chain 0's). Several bridge entries still bracket those calls
-with `GetRNGstate()`/`PutRNGstate()`; the brackets draw nothing. The one
-bridge entry that does draw from R's stream is `dbartsDrawLatents`, which
+scan order from chain 0's), so their entries carry no such bracket. The one
+other bridge entry that draws from R's stream is `dbartsDrawLatents`, which
 draws a family's augmentation variables for a caller's fit rather than for a
 sampler; its logistic and negative-binomial draws take one number of the
 stream, the seed of a generator made for the call.
