@@ -7199,6 +7199,17 @@ Board items dart-split-rule and constant-columns; branch dart-split-rule, slices
 10. The calibration arms keep one draw in 500 and in 1,000 sweeps, and the sparse arm has rho 4: at rho .5 a chain can stay on one set of columns for thousands of sweeps. 6,000 chains started at the truth at rho .5 stayed there, where the old step did not. The alternative was the old spacing, which flags a right sampler.
 Record: docs/design/dart-split-weights.md, docs/design/cut-grid.md; benchmarks/baselines/MANIFEST; scratch/dart-split-rule/. See also: [dec-B1126], [dec-B1127], [dec-B1129]. Marked: blank. [dec-A770]
 
+**A factor level that no row has held costs no splits: the calls made building it**
+Board item unused-levels; branch unused-levels-r2; the prior uniform over the splits that can be made (Chipman, George and McCulloch 1998), as constant-columns has it for whole columns ([dec-A770]). An agent's calls. Draws move where a factor has a level that no row has: 59 of 61 equivalence scenarios are identical, `ordfactor` and `sparsefactor` move. Each call with its alternative:
+1. The engine records which levels each factor column has held since the data were given, and the data object carries them (`levels.seen`), judged, raised, rolled back and copied as `varied` is. The alternative was to drop the levels in R, with which `predict()` at a declared level is refused and a level cannot gain rows later ([dec-A115]).
+2. An unordered factor's levels that no row has held go left together at every split, so they are predicted alike. Left is a fair side: no code makes a side canonical, and a posterior enumerated for 3 levels in use of 6 gives .5701 at an empty level where the sampler gives .5697 (standard error .0018). The alternative was a side of its own for each, as before; the fits would then agree in distribution only.
+3. An ordered factor is cut from the first level seen to the last. A gap inside keeps its weight, as a numeric column's does, so with uneven gaps the fit is not the one of `droplevels()`; the help says so. The alternative was to count distinct cuts alone, 60 to 100 lines more, with a middle empty level always on its upper neighbor's side.
+4. A `monotone` fit holds its order at the empty levels of an unordered factor too, since a prediction can be asked for there, and can differ from the fit without them. The alternative could break the order that the user asked for.
+5. An ordered factor with one level in use beside missing values counts one neighbor of that level as seen, so that missing can be split from present. The alternatives were all levels, which lost splits as before, and none, with which no split is left.
+6. A state with an ordered split past the levels seen is declined by `setState` unless `forceUpdate` merges it; an unordered rule keeps its side for a level unseen here. The alternative was to refuse neither and hold a split that the prior gives no weight.
+7. No NEWS entry: 0.9-34 dropped such levels from a data frame. The alternative was to state it.
+Record: docs/design/cut-grid.md, docs/design/state-frame-prior.md, man/dbartsData.Rd; benchmarks/baselines/MANIFEST; scratch/unused-levels/. See also: [dec-A115], [dec-A770], [dec-B1127]. Marked: blank. [dec-A771]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
