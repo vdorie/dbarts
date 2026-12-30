@@ -315,7 +315,7 @@ RescaleConstants rescaleConstantsOf(ConstantLeafSampler& sampler,
     constants.residualSquares += residual * residual;
     constants.offsetCross += offset[i] * residual;
   }
-  const ChiKHyperprior& prior = TestPeer::kHyperprior(chain);
+  const KHyperprior& prior = TestPeer::kHyperprior(chain);
   double k = TestPeer::forestK(chain);
   constants.kTerm = k * k / (2.0 * prior.scale * prior.scale);
   constants.degreesOfFreedom = prior.degreesOfFreedom;
@@ -812,7 +812,7 @@ void runForestRescaleTests() {
   TestPeer::forestK(chain) = HUGE_VAL;
   check(rescaleDeclinesWithoutDraw(chain), "rescaling declines at infinite k");
   frozen.moveTo(1.0);
-  ChiKHyperprior savedPrior = TestPeer::kHyperprior(chain);
+  KHyperprior savedPrior = TestPeer::kHyperprior(chain);
   TestPeer::kHyperprior(chain).scale = HUGE_VAL;
   TestPeer::kHyperprior(chain).degreesOfFreedom = constants.numActive;
   check(rescaleDeclinesWithoutDraw(chain),
@@ -957,7 +957,7 @@ CollapsedTarget collapsedTargetOf(const FrozenForest& frozen,
     target.trials.push_back(data.trials[i]);
     target.count.push_back(data.counts[i]);
   }
-  const ChiKHyperprior& prior = TestPeer::kHyperprior(frozen.chain);
+  const KHyperprior& prior = TestPeer::kHyperprior(frozen.chain);
   double chainK = TestPeer::forestK(frozen.chain);
   target.kTerm = chainK * chainK / (2.0 * prior.scale * prior.scale);
   target.degreesOfFreedom = prior.degreesOfFreedom;
@@ -1462,7 +1462,7 @@ void runCollapsedRescaleTests() {
   check(collapsedDeclinesWithoutDraw(chain),
         "the collapsed move declines at a k of zero");
   frozen.moveTo(1.0);
-  const ChiKHyperprior savedPrior = TestPeer::kHyperprior(chain);
+  const KHyperprior savedPrior = TestPeer::kHyperprior(chain);
   TestPeer::kHyperprior(chain).scale = HUGE_VAL;
   check(collapsedDeclinesWithoutDraw(chain),
         "the collapsed move declines under an infinite k scale");

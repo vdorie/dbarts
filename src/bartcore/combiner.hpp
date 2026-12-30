@@ -202,7 +202,7 @@ struct Forest {
   // when this forest takes the level step; read every sweep
   LevelGibbsMode levelGibbs = LevelGibbsMode::automatic;
   bool updateK = false;
-  ChiKHyperprior kHyperprior;
+  KHyperprior kHyperprior;
   bool useDart = false;
 
   L leaf;

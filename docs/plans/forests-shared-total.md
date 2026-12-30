@@ -420,7 +420,7 @@ the model is `blocks()` with `trees.per.group` at every count.
    differ in rounding, which would move bcf-equivalence's held scenario and every `fixed()` pin for no gain.
 5. The pooled k. The k draw after each sweep draws one k for the group from the sum over sharers of each forest's
    sum of squared leaves over its own leaf scale squared, and the sum of their leaf counts, on unit scale
-   ([`ChiKHyperprior`](../../src/bartcore/chain.hpp)), and writes it to every sharer. Each sharer has its own leaf
+   ([`KHyperprior`](../../src/bartcore/chain.hpp)), and writes it to every sharer. Each sharer has its own leaf
    scale (dec-B505), so each forest's sum enters standardized by its own scale, never by one shared scale; with
    equal counts the scales are equal and this is the single-forest draw over M trees. Any other forest draws as
    now.

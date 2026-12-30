@@ -319,7 +319,7 @@ struct SamplerOptions {
 
   // k is fixed at .k unless updateK, in which case .k is the starting value
   bool updateK = false;
-  ChiKHyperprior kHyperprior;
+  KHyperprior kHyperprior;
 
   // gaussian responses only: sigma holds at the constructor's sigmaEstimate
   // and is never drawn (the R-level fixed() residual prior); binary families
@@ -425,7 +425,7 @@ struct ModelParameters {
   // k is fixed at .k unless updateK, matching SamplerOptions
   double k = 2.0;
   bool updateK = false;
-  ChiKHyperprior kHyperprior;
+  KHyperprior kHyperprior;
   // variance prior, anchored to the original-scale sigma estimate exactly
   // as construction is; rawScale is qchisq(1 - quantile, df) / df. With
   // sigmaIsFixed, sigmaEstimate is instead the fixed original-scale sd and
@@ -444,7 +444,7 @@ struct ModelParameters {
 struct FittingLeafPrior {
   double k = 2.0;
   bool updateK = false;
-  ChiKHyperprior kHyperprior;
+  KHyperprior kHyperprior;
   double namedSd = std::numeric_limits<double>::quiet_NaN();
 };
 
@@ -1750,7 +1750,7 @@ public:
   double leafPriorSize(const FittingLeafPrior& prior) const {
     if (std::isfinite(prior.namedSd))
       return prior.namedSd / forestSdUnit_ /
-             (prior.updateK ? prior.kHyperprior.medianOfChi() : 1.0);
+             (prior.updateK ? prior.kHyperprior.medianAtUnitScale() : 1.0);
     const double k = prior.updateK ? prior.kHyperprior.median() : prior.k;
     return options_.nodeScale / k / nodeScaleAnchor_;
   }
@@ -2820,7 +2820,7 @@ public:
 
   /// Whether a sweep of the current or last run left a forest's k with no
   /// finite draw while its leaves were counted: under a k prior of infinite
-  /// scale, every leaf exactly 0 (ChiKHyperprior::hasNoFiniteDraw). The df is
+  /// scale, every leaf exactly 0 (KHyperprior::hasNoFiniteDraw). The df is
   /// that forest's prior's, read only where kDiverged holds.
   bool kDiverged() const { return kDiverged_; }
   double kDivergedDf() const { return kDivergedDf_; }
@@ -3831,7 +3831,7 @@ public:
   /// one independent draw of the prior the sampler runs:
   ///
   /// - each forest's k where it carries a chi hyperprior, from that prior
-  ///   (ChiKHyperprior::draw with no leaves);
+  ///   (KHyperprior::draw with no leaves);
   /// - a Student-t df where it is drawn, from ResidualDfPrior's grid weights;
   ///   a negative-binomial shape where it is drawn, from NBShapePrior's; an
   ///   ordinal family's cutpoints, gamma_1 = 0 and each gap log-normal
@@ -6117,7 +6117,7 @@ public:
   /// forest's k not negative, 0 and +Inf included under any prior: a draw
   /// writes 0 once k^2 underflows (as leaves fit to a huge offset make it) and
   /// +Inf under an infinite scale, and the sweep draws k afresh from either
-  /// wherever its conditional is proper (ChiKHyperprior::update); the DART
+  /// wherever its conditional is proper (KHyperprior::update); the DART
   /// split weights well formed and positive on every column the forest may
   /// split on, and the concentration positive and finite; weights that are 0
   /// on a column the forest may split on are not a refusal here
@@ -7354,7 +7354,7 @@ private:
   }
 
   /// Forest f's k draw at the end of a sweep, from the leaves the sweep just
-  /// drew (ChiKHyperprior::update) and the statistic kStatisticOf reads: the
+  /// drew (KHyperprior::update) and the statistic kStatisticOf reads: the
   /// sharers draw one k, at the first of them, and write it to every sharer.
   /// A draw left with no finite value under an infinite scale with leaves
   /// counted marks the chain's k as diverged for the run.
@@ -8922,7 +8922,7 @@ private:
   /// prior's r^-M and the k prior's r^-(nu - 1). The density reads no leaf
   /// scale, the group leaving every standardized leaf invariant whatever its
   /// tree's or its sharer's scale. Its first two terms are
-  /// ChiKHyperprior::logDensityOfRescale. v is moved by one slice step from 0,
+  /// KHyperprior::logDensityOfRescale. v is moved by one slice step from 0,
   /// a reversible kernel on the marginal of the trees, leaves and k that never
   /// reads a latent; the sweep's augmentation draw, which follows, draws the
   /// latents from their conditional at the scaled fit before anything reads
@@ -8956,7 +8956,7 @@ private:
         others = orbitOthers_.data();
       }
       const ResponseModel& response = *response_;
-      const ChiKHyperprior& prior = kForest.kHyperprior;
+      const KHyperprior& prior = kForest.kHyperprior;
       const double k = kForest.k;
       auto logDensityAt = [=, &prior, &response](double v) {
         return prior.logDensityOfRescale(k, v) +

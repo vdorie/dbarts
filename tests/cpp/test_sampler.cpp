@@ -16852,7 +16852,7 @@ static void testForestsSharedTotal() {
       // the target read off the leaves, the latents or the response, and the
       // offset: the sharers' summed fit scaled, every other forest's fit and
       // the offset held, and k's prior along the orbit
-      const ChiKHyperprior& prior = TestPeer::kHyperpriorAt(chain, 0);
+      const KHyperprior& prior = TestPeer::kHyperpriorAt(chain, 0);
       const double k = TestPeer::forestKAt(chain, 0);
       const double* z = TestPeer::latents(chain);
       std::vector<double> scaledFit(n), heldFit(n), zBefore(z, z + n);
@@ -17119,7 +17119,7 @@ static void testForestsSharedTotal() {
     named.updateK = true;
     auto namedDrawn = beside(ResponseFamily::gaussian, named, statement, 6706);
     check(ulps(namedDrawn->forestCalibration(0, 0).mapSd,
-               0.7 / named.kHyperprior.medianOfChi(), 4.0),
+               0.7 / named.kHyperprior.medianAtUnitScale(), 4.0),
           "median: and under a drawn k");
 
     // a prior on k with no median gives no size
@@ -17560,7 +17560,7 @@ static void testSharerLeave() {
       residualSquares += residual * residual;
       offsetCross += (combined[i] - scaled[i]) * residual;
     }
-    const ChiKHyperprior& prior = TestPeer::kHyperpriorAt(chain, 2);
+    const KHyperprior& prior = TestPeer::kHyperpriorAt(chain, 2);
     double k = TestPeer::forestKAt(chain, 2);
     double kTerm = k * k / (2.0 * prior.scale * prior.scale);
     double power = static_cast<double>(n) - prior.degreesOfFreedom;

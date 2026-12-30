@@ -41,7 +41,7 @@ for the name in open question (d); the implementer substitutes it everywhere.
 - The design being replaced: [nameable-calibration.md](nameable-calibration.md), whose `prior.scale` is
   the forest total's prior sd at k = 1. The rename to leaf vocabulary: [leaf-vocabulary.md](leaf-vocabulary.md).
 - Only the ratio of anchor to k enters a draw distribution. Under k ~ s * chi_nu (the engine's
-  [`ChiKHyperprior`](../../src/bartcore/model.hpp) draws k^2 from a gamma with shape (M + nu) / 2 and a
+  [`KHyperprior`](../../src/bartcore/model.hpp) draws k^2 from a gamma with shape (M + nu) / 2 and a
   rate term 1 / (2 s^2)), the spread is sd = (anchor / s) / chi_nu: a scaled inverse chi on the sd
   scale, or equivalently sd^2 ~ scaled inverse chi-square with nu degrees of freedom. A named anchor and
   the hyperprior's own scale are not separately identified; only anchor / s is. That is why `scale`

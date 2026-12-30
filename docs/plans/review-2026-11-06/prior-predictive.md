@@ -31,7 +31,7 @@ prior on the latent was a normal at one k rather than its t mixture, and DART's 
 Now: each sample first calls `Chain::sampleHyperparametersFromPrior` through
 `bartcore_sampleHyperparametersFromPrior`, then the existing tree and leaf entries:
 
-- k for each forest whose k carries a chi hyperprior, `ChiKHyperprior::draw` at no leaves (shape
+- k for each forest whose k carries a chi hyperprior, `KHyperprior::draw` at no leaves (shape
   df / 2, rate 1 / (2 scale^2)). A forest with neither a k prior nor DART draws nothing and consumes
   no variate.
 - Under DART, `DartPrior::drawFromPrior`: alpha from the grid's prior weights alone (a new
@@ -350,7 +350,7 @@ The exact draw's cost, up to 50 accepted draws or 150 s per case, on other data 
     Alternative: record the response's form at creation.
 12. No floor on a drawn k (amendment 12, decided): a gamma draw that underflows to 0 at a df near 0.01
     gives non-finite draws in that share. Alternative: floor k at DBL_MIN in the prior draw.
-13. The k draw passes the forest's leaf scale as `ChiKHyperprior::draw`'s scale argument rather than
+13. The k draw passes the forest's leaf scale as `KHyperprior::draw`'s scale argument rather than
     1.0, the plan's; at no leaves it multiplies 0, so the draw is the same either way.
 14. Only the first forest's DART weights are reported; on a multinomial sampler each category forest
     draws its own. Alternative: a list of every forest's weights, which nothing reads.

@@ -671,7 +671,7 @@ struct TestPeer {
     return chain.forests_[0].updateK;
   }
   template <IntegrableLeafModel L, typename R>
-  static ChiKHyperprior& kHyperprior(Chain<L, R>& chain) {
+  static KHyperprior& kHyperprior(Chain<L, R>& chain) {
     return chain.forests_[0].kHyperprior;
   }
   /// The family's response model, and the first forest's DART prior.
@@ -823,8 +823,8 @@ struct TestPeer {
     return chain.forests_[f].updateK;
   }
   template <IntegrableLeafModel L, typename R>
-  static const ChiKHyperprior& kHyperpriorAt(const Chain<L, R>& chain,
-                                             std::size_t f) {
+  static const KHyperprior& kHyperpriorAt(const Chain<L, R>& chain,
+                                          std::size_t f) {
     return chain.forests_[f].kHyperprior;
   }
   /// Forest f's obs-to-leaf map for tree t.
@@ -968,8 +968,8 @@ struct TestPeer {
   }
   /// Forest f's k prior, writable, as a change to the model writes it.
   template <IntegrableLeafModel L, typename R>
-  static ChiKHyperprior& mutableKHyperpriorAt(Chain<L, R>& chain,
-                                              std::size_t f) {
+  static KHyperprior& mutableKHyperpriorAt(Chain<L, R>& chain,
+                                           std::size_t f) {
     return chain.forests_[f].kHyperprior;
   }
   /// Whether forest f's k draw reads a statistic of its own (kStatisticOf).

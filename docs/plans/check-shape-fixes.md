@@ -41,7 +41,7 @@ Ran, on the tip with the installed package, one R process at a time, two cores a
 - k's autocorrelation under the arm's own prior draws (ACF 0.1 at lags 113 to 619 over five datasets);
 - every exact gate's full mode, timed (below); the enumeration gate in quick mode for one prior.
 
-Only read: the engine's k update (`ChiKHyperprior`: k^2 | leaves is gamma with shape (M + nu) / 2, which makes the
+Only read: the engine's k update (`KHyperprior`: k^2 | leaves is gamma with shape (M + nu) / 2, which makes the
 prior k = scale * sqrt(chisq(nu)), the median 1.906 for chi(1.5, 2) the help states), and, in the first
 draft, a rule that `schedule` and `workflow_dispatch` bind to the default branch: true of `schedule` only
 (revdep-smoke.yaml records a dispatch from bartcore with the file absent from main).
