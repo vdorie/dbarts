@@ -2808,7 +2808,9 @@ static void testPriorDrawInterrupt() {
 }
 
 static void testPredictThreadPartition() {
-  const size_t n = 200, nTest = 40, numChains = 2, numSamples = 11;
+  // enough draws that a worker holds several, and that some counts below end a
+  // worker's share with a part of a block, inside a chain
+  const size_t n = 200, nTest = 40, numChains = 2, numSamples = 25;
   const size_t numSlabs = numChains * numSamples;
   std::vector<double> x, y;
   makeMutationData(x, y, n);

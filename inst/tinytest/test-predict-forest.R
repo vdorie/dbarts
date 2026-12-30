@@ -127,6 +127,14 @@ split <- predict(fit2, xNew, type = "forest", combineChains = FALSE)
 expect_equal(dim(combined), c(2L * n.samples, nNew, 2L))
 expect_equal(dim(split), c(2L, n.samples, nNew, 2L))
 expect_equal(split[1L, , , ], combined[seq_len(n.samples), , ])
+splitSecond <- predict(
+  fit2,
+  xNew,
+  type = "forest",
+  forest = 2L,
+  combineChains = FALSE
+)
+expect_identical(splitSecond, split[,,, 2L, drop = FALSE])
 
 # --- refusals ---
 # an offset shifts the recombination, never one forest's own total
