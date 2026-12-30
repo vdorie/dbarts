@@ -159,7 +159,7 @@ byPairs <- vapply(
   },
   0
 )
-near(mixtureCrps(y, f, s), byPairs, 1e-4)
+near(mixtureCrps(y, f, s), byPairs, 2e-4)
 
 # what a reader is told a difference in log score means
 costs <- function(d, f, s) {

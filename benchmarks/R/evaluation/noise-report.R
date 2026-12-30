@@ -349,7 +349,8 @@ firstLegend <- c(
   "percent; below 0 it is lower. Coverage: of each in turn, 95 being nominal. Log",
   "score: above 0 the first version's is better. After a number: + the first did",
   "better, - worse, ? their coverage differs and which is farther from 95 was not",
-  "told, x no word for want of fits; none, no difference was detected."
+  "told, x no word is given: fits failed, or the interval has no bound. No mark: no",
+  "difference was detected."
 )
 
 # The mean and the signed ranks, and then every outcome, from the fewest training
@@ -515,9 +516,9 @@ noiseReport <- function(
     cat("\n")
     paragraph(scoreAid)
   } else {
-    cat("Real outcomes: this size has none\n")
+    cat("Real outcomes: this size has none\n\n")
   }
-  cat("\nWhat was found\n")
+  cat("What was found\n")
   for (i in seq_len(nrow(pairs))) {
     arm <- pairs$arm[i]
     against <- pairs$against[i]

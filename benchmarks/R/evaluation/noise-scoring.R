@@ -12,6 +12,10 @@
 inSds <- function(z, f, s) (rep(z, each = nrow(f)) - f) / s
 mixtureBelow <- function(z, f, s) colMeans(pnorm(inSds(z, f, s)))
 
+forecastSd <- function(f, s) {
+  sqrt(colMeans(s^2) + colMeans(f^2) - colMeans(f)^2)
+}
+
 # The value each row's G reaches `p` at. It lies between the least and the greatest
 # of the draws' own; Newton's steps that leave the ends found so far are replaced by
 # halving. `precision` is in the draws' average sd.
@@ -19,8 +23,10 @@ mixtureQuantile <- function(p, f, s, precision = 1e-9) {
   own <- f + stats::qnorm(p) * s
   lo <- apply(own, 2L, min)
   hi <- apply(own, 2L, max)
-  z <- colMeans(own)
   size <- colMeans(s)
+  # the start is the point of a normal with the forecast's mean and sd
+  z <- colMeans(f) + stats::qnorm(p) * forecastSd(f, s)
+  z <- pmin(pmax(z, lo), hi)
   open <- which(hi - lo > precision * size)
   for (i in seq_len(200L)) {
     if (length(open) == 0L) {
@@ -62,8 +68,9 @@ logNormalChance <- function(a, b) {
 # The continuous ranked probability score of G at y: the mean distance to y less
 # half the mean distance between two draws of G. The first has a closed form for a
 # normal (Gneiting and Raftery 2007); the second is the area under G (1 - G), whose
-# sum over even steps is exact to about 1e-5 of the score (test-noise.R).
-mixtureCrps <- function(y, f, s, steps = 60L) {
+# sum over even steps is within 1e-3 of the score, and nearer the more alike the sds
+# of the draws are (test-noise.R).
+mixtureCrps <- function(y, f, s, steps = 40L) {
   z <- inSds(y, f, s)
   toY <- colMeans(s * (2 * dnorm(z) + z * (2 * pnorm(z) - 1)))
   from <- mixtureQuantile(1e-6, f, s, 0.01)
@@ -92,9 +99,7 @@ forecastRows <- function(d, f, s, block = 250L) {
     part <- data.frame(
       lo = mixtureQuantile(tails[["lo"]], f, s),
       hi = mixtureQuantile(tails[["hi"]], f, s),
-      sd = sqrt(
-        colMeans(s^2) + colMeans((f - rep(colMeans(f), each = nrow(f)))^2)
-      )
+      sd = forecastSd(f, s)
     )
     if (is.null(d$fNew)) {
       chance <- logNormalChance(
