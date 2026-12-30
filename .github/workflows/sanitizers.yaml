@@ -22,6 +22,7 @@ on:
       - '.github/run-parallel.sh'
       - '.github/test-shard.R'
       - '.github/check-test-counts.R'
+      - '.github/install-packages.R'
       - '.github/workflows/sanitizers.yaml'
   workflow_call:
   workflow_dispatch:
@@ -72,10 +73,7 @@ jobs:
         run: grep -m1 'model name' /proc/cpuinfo
 
       - name: Install test dependencies
-        shell: Rscript {0}
-        run: |
-          need <- setdiff(c("tinytest", "Matrix", "survival"), rownames(installed.packages()))
-          if (length(need)) install.packages(need, repos = "https://cloud.r-project.org")
+        run: Rscript .github/install-packages.R tinytest Matrix survival
 
       - name: Install dbarts under sanitizers
         run: R CMD INSTALL --preclean .

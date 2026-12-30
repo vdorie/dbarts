@@ -193,7 +193,7 @@ jobs:
           use-public-rspm: true
 
       - name: Install tinytest
-        run: Rscript -e 'install.packages("tinytest", repos = "https://cloud.r-project.org")'
+        run: Rscript .github/install-packages.R tinytest
 
       - name: Build and install dbarts
         # bash, not the default pwsh: PowerShell aliases R to Invoke-History

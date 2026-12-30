@@ -45,6 +45,7 @@ on:
       - '.github/valgrind-shard.sh'
       - '.github/test-shard.R'
       - '.github/run-parallel.sh'
+      - '.github/install-packages.R'
 
 # A pull request's newer push supersedes its older run; every other run keeps
 # its own group.
@@ -102,10 +103,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Install test dependencies
-        shell: Rscript {0}
-        run: |
-          need <- setdiff(c("tinytest", "Matrix", "survival"), rownames(installed.packages()))
-          if (length(need)) install.packages(need, repos = "https://cloud.r-project.org")
+        run: Rscript .github/install-packages.R tinytest Matrix survival
 
       - name: Install dbarts
         run: R CMD INSTALL --preclean .
