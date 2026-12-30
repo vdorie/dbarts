@@ -15,8 +15,8 @@
 # Thirty-two rows in four cells of one ordinal predictor, one tree,
 # n.cuts = 3, so the tree space is enumerated under the CGM prior: every tree
 # times every gamma on the grid -1, -0.5, ..., 4, the leaves integrated by
-# quadrature and k by quadrature under its chi(1.5, 2) prior. Six arms, all
-# with k drawn, so the probit rescaling step runs, the last two only where
+# quadrature and k by quadrature under its chi(1.5, 2) prior. Seven arms, all
+# with k drawn, so the probit rescaling step runs, the last three only where
 # they are named:
 #   probit-integrated    probit, outer step integrating z out;
 #   probit-conditional   probit, outer step conditioning on z;
@@ -27,7 +27,12 @@
 #                        uniform on (0.2, 0.8), each row's likelihood raised
 #                        to its weight: every row's shape is below 1, so each
 #                        sweep draws it by one exact rejection draw, and the
-#                        rows setOffset changes are drawn afresh.
+#                        rows setOffset changes are drawn afresh;
+#   logistic-conditional-large
+#                        the logistic conditional arm with every row drawn as
+#                        one of a large total is: the sweep makes it normal
+#                        without a latent, and the read draws the latent that
+#                        the outer step conditions on.
 # One broken arm runs only where it is named and must fail:
 #   logistic-conditional-fractional-stale
 #                        the fractional conditional arm reading the latents
@@ -73,7 +78,8 @@ allArms <- c(
   defaultArms,
   "logistic-integrated-fractional",
   "logistic-conditional-fractional",
-  "logistic-conditional-fractional-stale"
+  "logistic-conditional-fractional-stale",
+  "logistic-conditional-large"
 )
 armNames <- intersect(allArms, args)
 if (length(armNames) == 0L) {
@@ -264,7 +270,7 @@ makeSampler <- function(family, seed, weights = NULL) {
 # kappa is w (y - 1/2)
 logConditional <- function(arm, f, latent, w) {
   switch(
-    sub("-fractional.*", "", arm),
+    sub("-(fractional|large).*", "", arm),
     "probit-integrated" = colSums(pnorm(
       sgn * (f + offsetMatrix),
       log.p = TRUE
@@ -286,6 +292,9 @@ runChain <- function(arm, seed) {
   stale <- grepl("stale", arm)
   w <- armWeights(arm)
   sampler <- makeSampler(family, seed, if (grepl("fractional", arm)) w)
+  if (grepl("large", arm)) {
+    dbarts:::setGammaRowTestSettings(sampler, leastTotal = 1)
+  }
   set.seed(seed + 1000000L)
   # the bridge entries $run, $setOffset and the reads call, without the
   # per-call argument handling, which at one sweep a call is most of the run

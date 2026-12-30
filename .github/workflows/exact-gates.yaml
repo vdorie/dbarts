@@ -468,15 +468,15 @@ jobs:
 
       # Two lists, which exact-gates-weekly.yaml reads: it runs the latentArms of
       # this file in a job of their own. On one x86 core the arms take 3.3
-      # minutes (probit), 0.8 (the fractional arms), 2.4 (counts-rule) and 3.9
-      # (logistic-reference).
+      # minutes (probit), 0.8 (the fractional arms, the large one adding as much),
+      # 2.4 (counts-rule) and 3.9 (logistic-reference).
       - name: Run the long gates
         env:
           GATE_ARG: ${{ !(github.event_name == 'workflow_dispatch' && inputs.mode == 'full') && 'quick' || '' }}
         run: |
           arms="
             probit-k-scale-exact.R probit
-            outer-step-exact.R logistic-integrated-fractional logistic-conditional-fractional
+            outer-step-exact.R logistic-integrated-fractional logistic-conditional-fractional logistic-conditional-large
           "
           latentArms="
             probit-k-scale-exact.R logistic counts-rule

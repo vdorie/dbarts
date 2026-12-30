@@ -599,6 +599,14 @@ response at the old offset). The draw-first build passes all four; the draw
 after the rescaling step fails the probit integrated arm alone, the one arm
 that sees the rescaling step (logistic has none).
 
+The arm logistic-conditional-large, which a pull request runs by name, is the
+logistic conditional arm with every row drawn as one of a large total is: the
+sweep makes the row normal and gives it no omega, and `$getLatents()` draws the
+one that the outer step conditions on. It holds that read to its conditional: an
+engine that hands back the normal's precision for it puts P(gamma) on other
+points of the grid altogether (z past 40 at every point tested), the right one
+reads 0.8.
+
     Rscript benchmarks/R/outer-step-exact.R quick probit-integrated
 
 blocks-exact is the gate for the `blocks()` prior, each group an equal part of
