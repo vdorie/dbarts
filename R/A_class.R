@@ -1158,6 +1158,9 @@ methods::setClass(
     # object that keeps its frame holds omitted alone, the rest read again
     # from the response
     survival = "listOrNULL",
+    # the count of periods on a hazard sampler's data, whose rows are its
+    # subjects' periods, for print(); NULL on every other
+    n.periods = "numericOrNULL",
     # whether the response holds an ordinal sampler's codes, 1 to K, where a
     # factor's are held from 0
     ordinal.codes = "logical",
@@ -1276,6 +1279,7 @@ methods::setClass(
     status = NULL,
     time = NULL,
     survival = NULL,
+    n.periods = NULL,
     ordinal.codes = FALSE,
     useQuantiles = NA,
     written = NULL,

@@ -2636,6 +2636,7 @@ bartcoreSamplerSetData <- function(
     newData <- takeDataCounts(sampler, newData)
   }
   newData <- restateCount(newData, !is.null(sampler$model@hazard.periods))
+  newData <- stateHazardPeriods(newData, sampler$model)
   newData <- alignDataFactorLevels(newData, sampler$data)
   # the columns are the sampler's once aligned, by name or else by position,
   # so a standardization is matched to its leaf covariates by the sampler's

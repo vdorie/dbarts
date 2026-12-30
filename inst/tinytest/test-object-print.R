@@ -472,4 +472,33 @@ expect_identical(
   modelLines(more = "  constraints: monotone, interactions")
 )
 
+## a hazard sampler counts its subjects and periods, and its rows beside them
+survival <- cbind(c(1, 2, 3, 3, 2), c(1, 0, 1, 1, 0))
+x5 <- cbind(u = 1:5 / 5)
+hazard <- dbarts(x5, survival, family = "hazard", control = control)
+hazardLines <- function(subjects, rows, response) {
+  dataLines(
+    paste0(
+      "dbarts data: ",
+      subjects,
+      " over 3 periods, 2 predictors (u, period)"
+    ),
+    paste0("  ", rows, " person-period rows"),
+    paste0("  response: ", response),
+    none
+  )
+}
+expect_identical(
+  printed(hazard$data),
+  hazardLines("5 subjects", 11, "(event)")
+)
+if (requireNamespace("survival", quietly = TRUE)) {
+  later <- data.frame(u = x5[1:3, 1L], t = survival[1:3, 1L], e = c(1, 0, 1))
+  hazard$setData(dbartsData(survival::Surv(t, e) ~ u, later))
+  expect_identical(
+    printed(hazard$data),
+    hazardLines("3 subjects", 6, "e")
+  )
+}
+
 options(oldOptions)

@@ -503,6 +503,12 @@ fitCountWords <- function(door, model, data, forests) {
   )
 }
 
+## A data object with the count of periods of the model that takes it.
+stateHazardPeriods <- function(data, model) {
+  periods <- model@hazard.periods
+  putSlot(data, "n.periods", if (!is.null(periods)) length(periods))
+}
+
 ## The model and data a sampler takes from a control, a model and a data
 ## object handed to it. A model that records no count takes the control's. A
 ## count or rule written on the control is used where the model or the data
@@ -523,6 +529,7 @@ takeControlReadings <- function(control, model, data) {
   }
   refuseUnnamedPeriod(data, !is.null(model@hazard.periods), "new")
   data <- restateCount(data, !is.null(model@hazard.periods))
+  data <- stateHazardPeriods(data, model)
   if (!identical(model@family, "aft")) {
     data@status <- NULL
   }
