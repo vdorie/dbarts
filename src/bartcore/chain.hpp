@@ -1417,8 +1417,6 @@ public:
     case ResponseKind::logistic:
       response_ = std::make_unique<LogisticResponse>(
         y, offset, weights, data.numObservations, options.trials);
-      // a block over the trees of one forest is all that a sweep decides
-      response_->gammaRows()->turnOff();
       break;
     case ResponseKind::gaussian:
     case ResponseKind::studentT:
@@ -1534,6 +1532,8 @@ public:
     combiner_ = std::make_unique<AmplitudeForestCombiner<L, ResidT>>(
       data, spec, amplitudePriors, forests_.size(), startScales);
     forestWeights_.assign(forests_.size(), nullptr);
+    if (GammaRowSet* rows = response_->gammaRows())
+      rows->setForestWeights(&forestWeights_);
     resizeTestStorage();
   }
 
@@ -2895,17 +2895,25 @@ public:
       rows->setTestSettings(settings);
   }
 
+  /// This chain's rows of large totals: the response's, or those of a coupling
+  /// that draws its own; null for a family without such rows.
+  GammaRowSet* gammaRows() const {
+    if (combiner_)
+      if (GammaRowSet* rows = combiner_->gammaRows())
+        return rows;
+    return response_->gammaRows();
+  }
+
   /// GammaRowSet::setTestSettings on this chain's rows; nothing for a family
   /// without such rows.
   void setGammaRowTestSettings(const GammaRowTestSettings& settings) {
-    if (GammaRowSet* rows = response_->gammaRows())
+    if (GammaRowSet* rows = gammaRows())
       rows->setTestSettings(settings);
   }
 
-  /// How many sweeps of this chain were a block, and how many of them it
-  /// refused.
+  /// How many blocks this chain drew, and how many of them it refused.
   GammaBlockCounts gammaBlockCounts() const {
-    const GammaRowSet* rows = response_->gammaRows();
+    const GammaRowSet* rows = gammaRows();
     return rows != nullptr ? rows->counts() : GammaBlockCounts{};
   }
 
@@ -3152,7 +3160,7 @@ public:
 
         // rows of large totals make the trees' draws one block, which is kept
         // or refused once they are all done
-        GammaRowSet* const gammaRows = response_->gammaRows();
+        GammaRowSet* const gammaRows = this->gammaRows();
         const bool isBlock = gammaRows != nullptr && !gammaRows->empty();
         if (isBlock && forest.direction == SweepDirection::undrawn)
           forest.direction = ext_rng_simulateBernoulli(rng_, 0.5) != 0
@@ -3251,7 +3259,9 @@ public:
           finalizeTotalFits(forest, previous, forestY);
 
         if (block) {
-          if (gammaRows->keepsBlock(forest.totalFits.data(), rng_)) {
+          const double* fits = combiner_ ? combiner_->gammaRowFits(f, forests_)
+                                         : forest.totalFits.data();
+          if (gammaRows->keepsBlock(fits, forestWeights, rng_)) {
             block->keep();
           } else {
             block->undo();
@@ -3284,7 +3294,7 @@ public:
         sigma_ = response_->drawSigma(rng_, combined, sigma_);
 
       if (combiner_) {
-        combiner_->drawGlue(rng_, sigma_, y, weights, forests_);
+        combiner_->drawGlue(rng_, sigma_, y, weights, forests_, gammaRows());
         combiner_->afterCombine(forests_, record, sampleNum, rng_);
       }
 
@@ -4279,7 +4289,8 @@ public:
           sigma_ = response_->drawSigma(rng_, combinedFits(), sigma_);
 
         if (combiner_) {
-          combiner_->drawGlue(rng_, sigma_, y, weights, forests_);
+          // as with the trees, a start is not a block
+          combiner_->drawGlue(rng_, sigma_, y, weights, forests_, nullptr);
           combiner_->afterCombine(forests_, false, 0, rng_);
         }
 

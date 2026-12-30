@@ -4393,10 +4393,9 @@ static SEXP setBinomialCounts(BartcoreHolder& holder,
 // every forest allocation is sized by it, and only $setData moves it. A shape
 // mismatch is refused naming both (parseMultinomialCounts).
 //
-// COST: the sweep draws n_i Polya-Gamma variates per observation per category
-// (combiner.hpp drawForestGlue sums n_i PG(1, psi)), so a swap to large row
-// sums multiplies sweep cost by mean(n_i) - a data property, not a defect, but
-// one a caller replacing single-trial labels with grouped counts should know.
+// COST: a row's latents, one a category (combiner.hpp drawForestGlue), take
+// longer the more trials it has, up to the total at which GammaRowSet draws
+// them (kLeastLargeTotal), and from there on the same whatever it is.
 //
 // Validation is total before anything is installed: the combiner BORROWS
 // ownedCounts.data(), so an in-place write would BE the mutation and an error

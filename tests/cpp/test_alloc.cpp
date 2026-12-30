@@ -1011,24 +1011,23 @@ void runLeafArms(const HarnessData& data, SamplerOptions options,
   for (ext_rng* rng : rngs) ext_rng_destroy(rng);
 }
 
-/// A sweep of rows of large totals (GammaRowSet) is one block: an allocation
-/// that fails in it leaves every tree as the block found it, not only the one
-/// whose move or draw failed.
-template <typename L>
-void runGammaBlockArm(const HarnessData& data, SamplerOptions options,
-                      const std::string& leaf, std::uint32_t seed) {
-  options.shape = 5.0;
+/// A sweep of a forest over rows of large totals (GammaRowSet) is one block: an
+/// allocation that fails in it leaves every tree of the forest as the block
+/// found it, not only the one whose move or draw failed. \p build(rng) makes a
+/// sampler.
+template <typename Build>
+void runGammaBlockArm(Build&& build, const std::string& kind,
+                      std::uint32_t seed) {
   std::vector<ext_rng*> rngs;
   auto make = [&]() {
     ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
     ext_rng_setSeed(rng, seed);
     rngs.push_back(rng);
-    auto sampler = makeHarnessSampler<L>(data, options, &rngs.back(),
-                                         ResponseFamily::nbinom, 12);
+    auto sampler = build(&rngs.back());
     sampler->setGammaRowTestSettings({.leastTotal = 1.0});
     return sampler;
   };
-  auto sweep = [](Sampler<L>& s) {
+  auto sweep = [](auto& s) {
     Results none;
     s.run(1, 0, none);
   };
@@ -1040,26 +1039,83 @@ void runGammaBlockArm(const HarnessData& data, SamplerOptions options,
     sampler->getState(start[0]);
   }
   const std::string name =
-    "allocation failure in a block of gamma rows, " + leaf + " leaf";
+    "allocation failure in a block of gamma rows, " + kind;
   const HarnessTally tally = failEachAllocation(make, start[0], sweep);
   report(tally, name);
   // a block that was decided is over, whatever failed after it
+  const std::size_t numForests = start[0].chains[0].forests.size();
   std::size_t numCut = 0, numPutBack = 0;
   for (long at = 1; at <= tally.allocations; ++at) {
     auto sampler = make();
     sampler->setState(start[0], nullptr);
     bool otherException = false, reached = false;
     failsAt(at, [&]() { sweep(*sampler); }, otherException, reached);
-    if (sampler->gammaBlockCounts(0).blocks != 0) continue;
+    const std::size_t numDecided = sampler->gammaBlockCounts(0).blocks;
+    if (numDecided >= numForests) continue;
     ++numCut;
     SamplerStateData after;
     sampler->getState(after);
-    if (everyTreeIsOneSwept(after, start)) ++numPutBack;
+    std::vector<SamplerStateData> before(start);
+    for (SamplerStateData* state : {&after, &before[0]}) {
+      auto& forests = state->chains[0].forests;
+      forests.erase(forests.begin(),
+                    forests.begin() + static_cast<std::ptrdiff_t>(numDecided));
+    }
+    if (everyTreeIsOneSwept(after, before)) ++numPutBack;
   }
   check(numCut > 3 && numPutBack == numCut,
-        (name + ": a failure ahead of the decision leaves every tree as the "
-                "block found it").c_str());
+        (name + ": a failure ahead of a forest's decision leaves its trees as "
+                "the block found them").c_str());
   for (ext_rng* rng : rngs) ext_rng_destroy(rng);
+}
+
+/// runGammaBlockArm over one forest of negative binomial counts.
+template <typename L>
+void runOneForestBlockArm(const HarnessData& data, SamplerOptions options,
+                          const std::string& leaf, std::uint32_t seed) {
+  options.shape = 5.0;
+  runGammaBlockArm(
+    [&](ext_rng** rng) {
+      return makeHarnessSampler<L>(data, options, rng, ResponseFamily::nbinom,
+                                   12);
+    },
+    leaf + " leaf", seed);
+}
+
+/// runGammaBlockArm over the forests of a sum of them, each times amplitudes
+/// that are drawn, and of a multinomial.
+void runForestsBlockArms(const HarnessData& data) {
+  using S = Sampler<ConstantGaussianLeaf>;
+  constexpr std::size_t n = HarnessData::n, p = HarnessData::p, K = 3;
+  AmplitudeSpec spec;
+  spec.family = ResponseFamily::logistic;
+  spec.mu.numTrees = spec.tau.numTrees = 6;
+  spec.z = data.yBinary.data();
+  std::vector<int> counts(n * K, 0);
+  std::vector<double> successes(n), trials(n, 9.0);
+  for (std::size_t i = 0; i < n; ++i) {
+    successes[i] = static_cast<double>(i % 9);
+    for (std::size_t j = 0; j < 9; ++j) ++counts[(i + j * j) % K * n + i];
+  }
+  SamplerOptions options;
+  runGammaBlockArm(
+    [&](ext_rng** rng) {
+      SamplerOptions grouped;
+      grouped.trials = trials.data();
+      return std::make_unique<S>(data.x.data(), successes.data(), n, p, nullptr,
+                                 nullptr, 1.0, 3.0, 1.0, grouped, spec, rng);
+    },
+    "two forests", 20270102u);
+  MultinomialSpec categories;
+  categories.numCategories = K;
+  categories.counts = counts.data();
+  categories.trials = trials.data();
+  categories.forest.numTrees = 6;
+  runGammaBlockArm(
+    [&](ext_rng** rng) {
+      return std::make_unique<S>(data.x.data(), n, p, options, categories, rng);
+    },
+    "multinomial", 20270103u);
 }
 
 /// The predictor paths over a constant leaf, and over a variance forest
@@ -3106,11 +3162,12 @@ void runAllocTests() {
   monotone.monotoneDirections = directions;
   runLeafArms<MonotoneConstantGaussianLeaf>(data, monotone, "monotone",
                                             20261109u);
-  runGammaBlockArm<ConstantGaussianLeaf>(data, SamplerOptions(), "constant",
-                                         20261110u);
-  runGammaBlockArm<LinearGaussianLeaf>(data, linear, "linear", 20261111u);
-  runGammaBlockArm<MonotoneConstantGaussianLeaf>(data, monotone, "monotone",
-                                                 20261112u);
+  runOneForestBlockArm<ConstantGaussianLeaf>(data, SamplerOptions(),
+                                             "constant", 20261110u);
+  runOneForestBlockArm<LinearGaussianLeaf>(data, linear, "linear", 20261111u);
+  runOneForestBlockArm<MonotoneConstantGaussianLeaf>(data, monotone, "monotone",
+                                                     20261112u);
+  runForestsBlockArms(data);
   runVarianceArms(data);
   SamplerOptions sweptMoves;
   sweptMoves.birthOrDeathProbability = 0.4;

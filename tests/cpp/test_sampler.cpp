@@ -6923,7 +6923,7 @@ static void testBCFCombinerSeam() {
       zeroForests(forests);
       ext_rng* live = makeSeamRng();
       ext_rng* reference = makeSeamRng();
-      combiner.drawGlue(live, 1.0, y.data(), nullptr, forests);
+      combiner.drawGlue(live, 1.0, y.data(), nullptr, forests, nullptr);
 
       // with no fits a's variance is the mixture's start, 1 / 2^2
       double refA = 0.5 * ext_rng_simulateStandardNormal(reference);
@@ -6956,7 +6956,7 @@ static void testBCFCombinerSeam() {
       zeroForests(forests);
       ext_rng* live = makeSeamRng();
       ext_rng* reference = makeSeamRng();
-      combiner.drawGlue(live, 1.0, y.data(), nullptr, forests);
+      combiner.drawGlue(live, 1.0, y.data(), nullptr, forests, nullptr);
       double refB0 = ext_rng_simulateStandardNormal(reference);
       double refB1 = ext_rng_simulateStandardNormal(reference);
       ChainStateData drawn;
@@ -6976,7 +6976,7 @@ static void testBCFCombinerSeam() {
       zeroForests(forests);
       ext_rng* live = makeSeamRng();
       ext_rng* reference = makeSeamRng();
-      combiner.drawGlue(live, 1.0, y.data(), nullptr, forests);
+      combiner.drawGlue(live, 1.0, y.data(), nullptr, forests, nullptr);
       // with no fits a's variance is the mixture's start, 1 / 2^2
       double refA = 0.5 * ext_rng_simulateStandardNormal(reference);
       double rate =
@@ -7338,7 +7338,7 @@ static void testForestBasisOrdering() {
       check(combiner.setForestBasis(1, basis.data(), 2),
             "the grouped basis installs");
       ext_rng* rng = makeSeamRng();
-      combiner.drawGlue(rng, 1.0, drawY.data(), nullptr, drawForests);
+      combiner.drawGlue(rng, 1.0, drawY.data(), nullptr, drawForests, nullptr);
       ext_rng_destroy(rng);
       double aOut = 0.0;
       check(TestPeer::bcfGlue(combiner, aOut, out0, out1),
@@ -7381,7 +7381,7 @@ static void testForestBasisOrdering() {
         check(combiner.setForestBasis(1, treatment->data(), 2),
               "the continuous width-2 basis installs");
       ext_rng* rng = makeSeamRng();
-      combiner.drawGlue(rng, 1.0, y.data(), weights.data(), forests);
+      combiner.drawGlue(rng, 1.0, y.data(), weights.data(), forests, nullptr);
       ext_rng_destroy(rng);
       ChainStateData drawn;
       combiner.serializeGlue(drawn);
@@ -7487,7 +7487,7 @@ static void testGeneralAmplitudeConditional() {
     ext_rng* rng = makeSeamRng();
     double aOut = 0.0, b0Out = 0.0, b1Out = 0.0;
     for (size_t d = 0; d < draws; ++d) {
-      combiner.drawGlue(rng, sigma, y.data(), w.data(), forests);
+      combiner.drawGlue(rng, sigma, y.data(), w.data(), forests, nullptr);
       TestPeer::bcfGlue(combiner, aOut, b0Out, b1Out);
       sum0 += b0Out; sum1 += b1Out;
       sq0 += b0Out * b0Out; sq1 += b1Out * b1Out; cross += b0Out * b1Out;
@@ -7549,7 +7549,7 @@ static void testGeneralAmplitudeConditional() {
     ChainStateData before;
     combiner.serializeGlue(before);
     ext_rng* rng = makeSeamRng();
-    combiner.drawGlue(rng, 1.0, yE.data(), wE.data(), forests);
+    combiner.drawGlue(rng, 1.0, yE.data(), wE.data(), forests, nullptr);
     ext_rng_destroy(rng);
     ChainStateData out;
     combiner.serializeGlue(out);
@@ -7630,7 +7630,7 @@ static void testGeneralAmplitudeConditional() {
     forests[1].totalFits = tau;
     ext_rng* rng = makeSeamRng();
     for (size_t sweep = 0; sweep < 40; ++sweep)
-      combiner.drawGlue(rng, sigma, y.data(), w.data(), forests);
+      combiner.drawGlue(rng, sigma, y.data(), w.data(), forests, nullptr);
     ChainStateData out;
     combiner.serializeGlue(out);
     ext_rng_destroy(rng);
@@ -7658,7 +7658,7 @@ static void testGeneralAmplitudeConditional() {
     forests[2].totalFits = other;
 
     ext_rng* rng = makeSeamRng();
-    combiner.drawGlue(rng, sigma, y.data(), w.data(), forests);
+    combiner.drawGlue(rng, sigma, y.data(), w.data(), forests, nullptr);
     ext_rng_destroy(rng);
 
     const double* combined = combiner.combinedFits(forests);
@@ -13247,7 +13247,7 @@ static void testNumericMultiplierRule() {
     double sum = 0.0, sumSquares = 0.0;
     std::vector<double> amplitudes(combiner.totalAmplitudes());
     for (size_t d = 0; d < numDraws; ++d) {
-      combiner.drawGlue(rng, sigma, response.data(), nullptr, forests);
+      combiner.drawGlue(rng, sigma, response.data(), nullptr, forests, nullptr);
       combiner.amplitudes(amplitudes.data());
       sum += amplitudes[1];
       sumSquares += amplitudes[1] * amplitudes[1];
@@ -14593,7 +14593,7 @@ static void testForestAmplitudeStudent() {
       ChainStateData before;
       combiner.serializeGlue(before);
       ext_rng* rng = makeSeamRng(4100u + sweep);
-      combiner.drawGlue(rng, sigma, y.data(), w.data(), fits);
+      combiner.drawGlue(rng, sigma, y.data(), w.data(), fits, nullptr);
       ext_rng_destroy(rng);
       ChainStateData out;
       combiner.serializeGlue(out);
@@ -14651,7 +14651,7 @@ static void testForestAmplitudeStudent() {
     ext_rng* rng = makeSeamRng(4200u);
     bool finite = true;
     for (size_t sweep = 0; sweep < 10000 && finite; ++sweep) {
-      heavy.drawGlue(rng, sigma, y.data(), w.data(), fits);
+      heavy.drawGlue(rng, sigma, y.data(), w.data(), fits, nullptr);
       ChainStateData out;
       heavy.serializeGlue(out);
       for (double value : out.amplitudes) finite &= std::isfinite(value);

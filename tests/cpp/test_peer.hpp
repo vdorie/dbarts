@@ -697,8 +697,8 @@ struct TestPeer {
   }
   /// The direction of the first forest's sweeps that are a block, writable.
   template <IntegrableLeafModel L, typename R>
-  static SweepDirection& sweepDirection(Chain<L, R>& chain) {
-    return chain.forests_[0].direction;
+  static SweepDirection& sweepDirection(Chain<L, R>& chain, std::size_t f = 0) {
+    return chain.forests_[f].direction;
   }
   /// Whether no sweep of the chain has copied its trees for a block.
   template <IntegrableLeafModel L, typename R>

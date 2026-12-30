@@ -5207,6 +5207,22 @@ private:
   long untilPoll_ = pollDraws;
 };
 
+/// GammaRowSet::draw of \p rows, counted as one unit draw with \p poll. Where
+/// the run asked to stop, throws RefreshCanceled with nothing drawn.
+inline GammaRowDraw drawGammaRow(
+  GammaRowSet& rows,
+  InterruptPoll& poll,
+  std::size_t row,
+  const RowTotals& totals,
+  double overallOdds,
+  double anchor,
+  double fit,
+  ext_rng* rng
+) {
+  if (poll.charge(1)) throw RefreshCanceled();
+  return rows.draw(row, totals, overallOdds, anchor, fit, rng);
+}
+
 /// Numerically stable log(1 + exp(x)): the logistic log-likelihood's building
 /// block, guarding against overflow for large x.
 inline double logOnePlusExp(double x) {
@@ -6979,14 +6995,12 @@ protected:
   }
 
   /// Draws row \p i, whose total gammaRows_ takes, normal in its fit;
-  /// \p totals and \p overallOdds are GammaRowSet::draw's. It counts as one
-  /// unit draw with the poll.
+  /// \p totals and \p overallOdds are GammaRowSet::draw's.
   void drawGammaRow(std::size_t i, const RowTotals& totals, double overallOdds,
                     double anchor, double fit, ext_rng* rng) {
-    if (refreshPoll_.charge(1)) throw RefreshCanceled();
     if (precisions_.empty()) fillPrecisions();
-    const GammaRowDraw drawn =
-      gammaRows_.draw(i, totals, overallOdds, anchor, fit, rng);
+    const GammaRowDraw drawn = bartcore::drawGammaRow(
+      gammaRows_, refreshPoll_, i, totals, overallOdds, anchor, fit, rng);
     omega_[i] = std::numeric_limits<double>::quiet_NaN();
     precisions_[i] = drawn.weight;
     weighsByNormals_ = true;
@@ -7115,7 +7129,7 @@ public:
     for (std::size_t i = 0; i < numObservations_; ++i) {
       if (!isActive(i)) continue;
       const double shape = polyaGammaShape(i);
-      if (gammaRows_.takes(shape)) {
+      if (gammaRows_.takes(i, shape)) {
         if (gammaRows_.empty()) overallOdds = oddsOfRowsIn();
         drawGammaRow(i, totalsOf(i), overallOdds, anchor(i), totalFits[i], rng);
       } else {
@@ -8948,7 +8962,7 @@ private:
     for (std::size_t i = 0; i < numObservations_; ++i) {
       if (!isActive(i)) continue;
       const double a = anchor(i), b = polyaGammaShape(i);
-      if (gammaRows_.takes(b))
+      if (gammaRows_.takes(i, b))
         drawGammaRow(i, totalsOf(i), std::exp(a), a, totalFits[i], rng);
       else
         drawPolyaGammaRow(i, b, kappa(i), a, totalFits[i], estimateR_, rng);

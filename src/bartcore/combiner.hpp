@@ -911,12 +911,11 @@ struct MultinomialForestSpec {
 /// category forests over the shared design, the borrowed grouped-count response,
 /// and the leaf-scale calibration. The K forests couple through a softmax
 /// likelihood with an interleaved one-vs-rest Polya-Gamma augmentation.
-/// counts is an n x K nonnegative integer matrix,
-/// category-major (column k contiguous, at k*n) to match the combiner's omega_
-/// layout; trials is the per-observation trial count n_i = sum_k counts[k*n + i]
-/// (>= 0; a row with n_i = 0 enters no likelihood). Single-trial labels enter
-/// as a one-hot counts matrix with every trial 1, the exact n_i = 1 reduction
-/// the bridge builds.
+/// counts is an n x K nonnegative integer matrix, category-major (column k
+/// contiguous, at k*n); trials is the per-observation trial count
+/// n_i = sum_k counts[k*n + i] (>= 0; a row with n_i = 0 enters no likelihood).
+/// Single-trial labels enter as a one-hot counts matrix with every trial 1, the
+/// exact n_i = 1 reduction the bridge builds.
 struct MultinomialSpec {
   std::size_t numCategories = 0;      // K
   const int* counts = nullptr;        // borrowed n x K count matrix, category-major
@@ -1015,6 +1014,8 @@ struct AmplitudeState {
   // place), its q-vector of moments (the draw in place), and the row of the
   // weighted design the two accumulate from
   std::vector<double> crossproduct, moments, designRow;
+  // a forest's amplitudes as a block of their draws began
+  std::vector<double> standing;
 
   double* amplitudesOf(std::size_t f) {
     return amplitudes.data() + amplitudeOffset[f];
@@ -1164,7 +1165,10 @@ struct ForestCombiner {
   }
 
   /// The coupling draw and its likelihood-invariant post-combine move, fired at
-  /// the fixed sweep points; inert unless a subclass couples the forests.
+  /// the fixed sweep points; inert unless a subclass couples the forests. Where
+  /// drawGlue is given rows of large totals, which made the weights it reads,
+  /// each part of it that they hold a likelihood of is a block of theirs, kept
+  /// or put back; null, or none of them, and every draw stands.
   ///
   /// An afterCombine that writes leaf values owns every cache derived from
   /// them: a forest's totalFits may leave the sweep differing from its leaves
@@ -1172,7 +1176,7 @@ struct ForestCombiner {
   /// one that multiplies them multiplies it. Chain checks this under !NDEBUG at
   /// the end of every sweep, grow-from-root included.
   virtual void drawGlue(ext_rng*, double, const double*, const double*,
-                        const std::vector<Forest<L, ResidT>>&) {}
+                        const std::vector<Forest<L, ResidT>>&, GammaRowSet*) {}
   virtual void afterCombine(std::vector<Forest<L, ResidT>>&, bool, std::size_t,
                             ext_rng*) {}
 
@@ -1293,6 +1297,15 @@ struct ForestCombiner {
   /// What draws the Polya-Gamma rows of a coupling that owns them, its counts,
   /// method and test settings; null for one that leaves them to the response.
   virtual PolyaGammaRows* polyaGammaRows() { return nullptr; }
+  /// The rows of large totals of such a coupling, likewise.
+  virtual GammaRowSet* gammaRows() { return nullptr; }
+  /// The fits by which the chain's rows of large totals know themselves while
+  /// forest f's trees are drawn: the combined ones, which the response's were
+  /// drawn at, unless the coupling draws its own. Valid until the next call.
+  virtual const double*
+  gammaRowFits(std::size_t, const std::vector<Forest<L, ResidT>>& forests) {
+    return combinedFits(forests);
+  }
 
   /// ResponseModel::setRefreshCancel, for a Polya-Gamma glue draw.
   void setRefreshCancel(const std::function<bool()>* cancel) {
@@ -1621,9 +1634,14 @@ struct AmplitudeForestCombiner : ForestCombiner<L, ResidT> {
   /// forest 0 alone. Together those are why no basis-shape predicate is
   /// needed: there is no shape this conditional must be routed around, and
   /// none it reads as anything but a design matrix.
+  ///
+  /// Given \p gammaRows each forest's amplitudes are a block, their mixture's
+  /// variance no part of it. Two forests' in one block would be drawn in a
+  /// fixed order, whose reverse is another.
   void drawGlue(ext_rng* rng, double sigma, const double* y, const double* w,
-                const std::vector<Forest<L, ResidT>>& forests) override {
-    drawAmplitudes(rng, sigma, y, w, forests);
+                const std::vector<Forest<L, ResidT>>& forests,
+                GammaRowSet* gammaRows) override {
+    drawAmplitudes(rng, sigma, y, w, forests, gammaRows);
   }
 
   /// BCF reports the prognostic forest (forest 0, the base default) but leaves
@@ -1755,15 +1773,20 @@ private:
   /// contraction of multiply-adds.
   void drawAmplitudes(ext_rng* rng, double sigma, const double* y,
                       const double* w,
-                      const std::vector<Forest<L, ResidT>>& forests) {
+                      const std::vector<Forest<L, ResidT>>& forests,
+                      GammaRowSet* gammaRows) {
     double invSigmaSq = 1.0 / (sigma * sigma);
+    const bool areBlocks = gammaRows != nullptr && !gammaRows->empty();
     for (std::size_t f = 0; f < forests.size(); ++f) {
       ForestAmplitudePrior& prior = glue_.prior[f];
       if (!prior.update) continue;
-      drawForestAmplitude(f, rng, invSigmaSq, y, w, forests);
-      if (!(prior.mixtureScale > 0.0)) continue;
       std::size_t q = glue_.numAmplitudes(f);
-      const double* amplitude = glue_.amplitudesOf(f);
+      double* amplitude = glue_.amplitudesOf(f);
+      if (areBlocks) glue_.standing.assign(amplitude, amplitude + q);
+      drawForestAmplitude(f, rng, invSigmaSq, y, w, forests);
+      if (areBlocks && !gammaRows->keepsBlock(combinedFits(forests), w, rng))
+        std::copy_n(glue_.standing.data(), q, amplitude);
+      if (!(prior.mixtureScale > 0.0)) continue;
       double squaredNorm = amplitude[0] * amplitude[0];
       for (std::size_t j = 1; j < q; ++j)
         squaredNorm += amplitude[j] * amplitude[j];
@@ -1984,7 +2007,8 @@ inline void softmaxLocationMajor(const double* raw, std::size_t n,
 /// exp(f_ij) is the log-sum-exp margin: omega_ik ~ PG(n_i, eta_ik) and forest k
 /// sees working response (y_ik - n_i/2)/omega_ik + C_ik under precision
 /// omega_ik (the shipped logistic PG machinery, one binomial per category),
-/// each omega_ik drawn by PolyaGammaRows' rule. The augmentation is
+/// each omega_ik drawn by PolyaGammaRows' rule, a row of large total taking
+/// GammaRowSet's latents in its place. The augmentation is
 /// INTERLEAVED, not joint: omega_ik is a temporary latent valid only for
 /// category k's conditional, so it is drawn against the CURRENT margins in
 /// drawForestGlue(k) immediately before forest k's tree update, cycling the
@@ -2031,10 +2055,6 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
     // the raw slab exists only under an offset; off it every read resolves to
     // the forests' own totalFits and this stays empty
     if (offset_ != nullptr) raw_.resize(n * numCategories_);
-    // n x K omega scratch, cold-started at PG(1, 0)'s mean 1/4 (the logistic
-    // seed); drawForestGlue overwrites category k's column each sweep before it
-    // is read, so the cold value is only a fallback.
-    omega_.assign(n * numCategories_, 0.25);
     margins_.resize(n);
     shift_.resize(n);
     above_.resize(n * numCategories_);
@@ -2055,8 +2075,8 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
 
   /// The response IS the count matrix here, so it is replaceable at fixed K,
   /// and at fixed n between whole-data replacements (resizeRows): every
-  /// quantity derived from it (the margins, omega, the working
-  /// response) is per-sweep scratch the next sweep rebuilds, and the leaf
+  /// quantity derived from it (the margins, the working response and its
+  /// precisions) is per-sweep scratch the next sweep rebuilds, and the leaf
   /// calibration is the data-independent pi*sqrt(3)/sqrt(2) anchor, so nothing
   /// carries an old count forward. The trees do carry over, fitted to the
   /// previous counts, exactly as a single-forest setResponse leaves them.
@@ -2070,11 +2090,9 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
   /// re-enters it. The next sweep re-reads them: the
   /// trials are the shapes of the Polya-Gamma draws and the counts enter the
   /// working response, and no scratch is invalidated - a sweep's first category
-  /// adds every category's exponential anew, and every omega column is written
-  /// before it is read.
-  /// omega_ is deliberately NOT re-seeded: it holds no count-derived value
-  /// between sweeps. A later setState restores trees against WHATEVER counts
-  /// the sampler holds then, as a single-forest restore does against the
+  /// adds every category's exponential anew, and every latent is drawn before
+  /// its forest reads it. A later setState restores trees against WHATEVER
+  /// counts the sampler holds then, as a single-forest restore does against the
   /// current y - the counts are data and ride no wire block.
   void setCounts(const int* counts, const double* trials) override {
     counts_ = counts;
@@ -2082,16 +2100,13 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
     composeEffectiveRows();
   }
 
-  /// The per-row scratch sized to the new n: omega at creation's 1/4 on every
-  /// row, since formForestResponse divides by the omega of a row whose
-  /// precision is 0, and the margins, their sums, the blend and the per-forest
-  /// handoffs. The mask, the effective mask and the borrowed weights, offset
-  /// and test offset go, as they name the old rows; setCounts installs the
-  /// new trials before setWeights recomposes against them. raw_ is sized by
-  /// setCategoryOffset, and the test slabs on first use.
+  /// The per-row scratch sized to the new n: the margins, their sums, the blend
+  /// and the per-forest handoffs. The mask, the effective mask and the borrowed
+  /// weights, offset and test offset go, as they name the old rows; setCounts
+  /// installs the new trials before setWeights recomposes against them. raw_ is
+  /// sized by setCategoryOffset, and the test slabs on first use.
   void resizeRows() override {
     std::size_t n = data_.numObservations;
-    omega_.assign(n * numCategories_, 0.25);
     margins_.resize(n);
     shift_.resize(n);
     above_.resize(n * numCategories_);
@@ -2164,10 +2179,9 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
   /// Clearing it does not re-admit a zero-trial row, which stays out through
   /// the composed effective mask.
   ///
-  /// A row the mask switches back in needs no redraw here: omega is per-sweep
-  /// scratch, each category's column drawn against the current margins by
-  /// drawForestGlue immediately before that forest reads it, so no tree update
-  /// ever sees a latent drawn while the row was out.
+  /// A row the mask switches back in needs no redraw here: each category's
+  /// latents are drawn against the current margins by drawForestGlue
+  /// immediately before that forest reads them.
   void setActiveRows(const double* active) override {
     copyOrClear(activeRows_, active, data_.numObservations);
     composeEffectiveRows();
@@ -2180,138 +2194,95 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
   /// Installs the whole counts, borrowed and sized to the current n, or
   /// clears them at a null pointer: the next sweep draws PG(w_i n_i, .) and
   /// forms kappa w_i (y_if - n_i/2), and a count of 0 is composed into the
-  /// effective mask beside the zero-trial rows. omega is per-sweep scratch, so
-  /// nothing else is rebuilt.
+  /// effective mask beside the zero-trial rows. Nothing else is rebuilt.
   void setWeights(const double* weights) override {
     weights_ = weights;
     composeEffectiveRows();
   }
 
   PolyaGammaRows* polyaGammaRows() override { return &polyaGammaRows_; }
+  GammaRowSet* gammaRows() override { return &gammaRows_; }
+  /// Each category's rows are drawn at its own trees' total, its margin and
+  /// offset their anchor.
+  const double*
+  gammaRowFits(std::size_t f,
+               const std::vector<Forest<L, ResidT>>& forests) override {
+    return forests[f].totalFits.data();
+  }
 
-  /// Interleaved PG draw for category f: form the current margin C_if and draw
-  /// omega_if ~ PG(n_i, f_if - C_if) against it (PG(w_i n_i, .) under counts
-  /// w_i) by PolyaGammaRows' rule for a row owed a fresh draw, storing both so
-  /// formForestResponse(f), called immediately after, reads the SAME margin and
-  /// precision. margins_ and omega_'s f-th column are the f-specific handoff.
-  /// At n_i = 0 the distribution is PG(0, .), the point mass at 0, and the row
-  /// is out of the effective mask, so the skip below is its exact draw and
-  /// consumes no variate; the 0 itself lives in the composed precision, never
-  /// in omega.
+  /// Interleaved draw of category f's latents, given the margin C_if formed
+  /// from the fits as they stand, and of the working response and precision
+  /// they give, which formForestResponse(f) hands on. With counts w_i, 1 where
+  /// there are none, a row's is omega_if ~ PG(w_i n_i, f_if - C_if), drawn by
+  /// PolyaGammaRows' rule for a row owed a fresh draw, and it asks the forest
+  /// for w_i (y_if - n_i/2)/omega_if + C_if under precision omega_if. A row of
+  /// large total is drawn normal in f_if by GammaRowSet, and the forest's trees
+  /// are then a block, decided before the next category's rows replace these.
+  ///
+  /// Under a category offset the latent is f_if + o_if and the forest is asked
+  /// for f_if alone, so o_if comes off the response again; it keeps totalFits
+  /// offset-free, on which the offset fits are built.
+  ///
+  /// A row out of the effective mask is skipped, not drawn and discarded: a
+  /// draw's consumption depends on psi, so a discard would desynchronize the
+  /// stream from the compacted model the mask is meant to reproduce. At n_i = 0
+  /// the skip is the exact draw, PG(0, .) being the point mass at 0. Its
+  /// precision is 0, which drops the row from every leaf sufficient statistic,
+  /// branch score and leaf draw of the forest, and its response is a 0 that
+  /// nothing reads but by that weight.
   ///
   /// A cancel polled inside the draws throws RefreshCanceled before forest
-  /// f's tree update, leaving omega's f-th column part this sweep's draw and
-  /// part the last, and margins_ category f's. Neither is state of the chain:
-  /// formForestResponse(f), their only reader, is skipped, and the next sweep
-  /// writes every column before it reads it. What stands is the tree updates of
+  /// f's tree update. What was drawn is no state of the chain:
+  /// formForestResponse(f), its only reader, is skipped, and the next sweep
+  /// draws every category's anew. What stands is the tree updates of
   /// the categories before f, each a valid Gibbs step, as a cancel between
   /// sweeps leaves; lastF_ = f routes the next f == 0 call through the full
   /// rebuild.
   void drawForestGlue(std::size_t f, ext_rng* rng,
                       const std::vector<Forest<L, ResidT>>& forests) override {
     formMargins(f, forests);
+    gammaRows_.clear();
 
-    std::size_t n = data_.numObservations;
-    const double* fFits = rawFits(f, forests);
-    double* omega = omega_.data() + f * n;
-    const double* active =
-      effectiveRows_.empty() ? nullptr : effectiveRows_.data();
+    const std::size_t n = data_.numObservations;
+    const double* fits = forests[f].totalFits.data();
+    const double* offsetFits = rawFits(f, forests);
+    double overallOdds = 0.0;
     for (std::size_t i = 0; i < n; ++i) {
-      // An inactive row's K latents are SKIPPED, not drawn and discarded: the
-      // Polya-Gamma sampler is a rejection sampler whose consumption depends on
-      // psi, so a discard would desynchronize the stream from the compacted
-      // model this channel is meant to reproduce. omega keeps its last drawn
-      // (or cold-started) value, which is STALE and strictly positive -
-      // formForestResponse divides by it, so the zero goes into the composed
-      // precision and never in here.
-      if (active != nullptr && active[i] == 0.0) continue;
-      double shape = trials_[i];
-      if (weights_ != nullptr)
-        shape *= weights_[i];
-      double draw;
-      if (!polyaGammaRows_.drawFresh(
-            i,
-            shape,
-            fFits[i] - margins_[i],
-            rng,
-            this->refreshPoll_,
-            draw
-          ))
+      if (!isIn(i)) {
+        forestResponse_[i] = 0.0;
+        forestWeights_[i] = 0.0;
+        continue;
+      }
+      const double weight = weights_ != nullptr ? weights_[i] : 1.0;
+      const double offset = offset_ != nullptr ? offset_[f * n + i] : 0.0;
+      const double shape = weight * trials_[i];
+      if (gammaRows_.takes(i, shape)) {
+        if (gammaRows_.empty()) overallOdds = oddsOfCategory(f);
+        const GammaRowDraw drawn =
+          drawGammaRow(gammaRows_, this->refreshPoll_, i, totalsOf(i, f),
+                       overallOdds, offset - margins_[i], fits[i], rng);
+        forestResponse_[i] = drawn.response;
+        forestWeights_[i] = drawn.weight;
+        continue;
+      }
+      double omega;
+      if (!polyaGammaRows_.drawFresh(i, shape, offsetFits[i] - margins_[i], rng,
+                                     this->refreshPoll_, omega))
         throw RefreshCanceled();
-      omega[i] = draw;
+      const double count = static_cast<double>(counts_[f * n + i]);
+      forestResponse_[i] =
+        weight * (count - trials_[i] * 0.5) / omega + margins_[i] - offset;
+      forestWeights_[i] = omega;
     }
   }
 
-  /// Category f's PG working response (y_if - n_i/2)/omega_if + C_if under weight
-  /// omega_if, formed from the count matrix the combiner owns (the passed chain y
-  /// is ignored). Reads the margin and omega drawForestGlue(f) just stored. At
-  /// n_i = 1 the one-hot y_if is in {0, 1} and trials * 0.5 is exactly 0.5, so
-  /// this is the byte-identical single-trial reduction. Under counts w_i the
-  /// numerator is w_i (y_if - n_i/2), in loops of their own.
-  ///
-  /// INVARIANT: drawForestGlue(f) immediately precedes this call, for the same
-  /// f, on the same fits. margins_ and omega_'s f-th column are that call's
-  /// handoff, and nothing else writes them, so a caller that reordered the pair
-  /// would form category f's response against another category's margin. Both
-  /// sweep loops (Chain::run and growForestFromRoot) fire the pair adjacently.
-  /// Not asserted: drawForestGlue sets lastF_ = f unconditionally, so a
-  /// lastF_ == f check here is tautological.
-  ///
-  /// Under a category offset the response carries an extra - o_if: the latent
-  /// is f_if + o_if, so the forest is asked for the residual part. This is the
-  /// one train-side reader that cannot go through the offset fits, since it
-  /// SUBTRACTS the offset rather than adding it. The branch is hoisted out of
-  /// the loop, so INVARIANT: the offset-free arm carries neither a per-row test
-  /// nor an offset term - its arithmetic is the plain PG reduction, with no
-  /// residual dependence on offset_. The subtraction also keeps totalFits
-  /// offset-free (finalizeTotalFits sums this response's own tree fits), which
-  /// is the invariant the offset fits are built on.
-  ForestResponse formForestResponse(std::size_t f,
-      const std::vector<Forest<L, ResidT>>& forests, const double* /*y*/,
-      const double* /*w*/) override {
-    (void) forests;
-    std::size_t n = data_.numObservations;
-    const double* omega = omega_.data() + f * n;
-    const double* w = weights_;
-    if (w != nullptr && offset_ == nullptr) {
-      for (std::size_t i = 0; i < n; ++i) {
-        double yif = static_cast<double>(counts_[f * n + i]);
-        forestResponse_[i] =
-          w[i] * (yif - trials_[i] * 0.5) / omega[i] + margins_[i];
-        forestWeights_[i] = omega[i];
-      }
-    } else if (w != nullptr) {
-      const double* o = offset_ + f * n;
-      for (std::size_t i = 0; i < n; ++i) {
-        double yif = static_cast<double>(counts_[f * n + i]);
-        forestResponse_[i] =
-          w[i] * (yif - trials_[i] * 0.5) / omega[i] + margins_[i] - o[i];
-        forestWeights_[i] = omega[i];
-      }
-    } else if (offset_ == nullptr) {
-      for (std::size_t i = 0; i < n; ++i) {
-        double yif = static_cast<double>(counts_[f * n + i]);
-        forestResponse_[i] = (yif - trials_[i] * 0.5) / omega[i] + margins_[i];
-        forestWeights_[i] = omega[i];
-      }
-    } else {
-      const double* o = offset_ + f * n;
-      for (std::size_t i = 0; i < n; ++i) {
-        double yif = static_cast<double>(counts_[f * n + i]);
-        forestResponse_[i] =
-          (yif - trials_[i] * 0.5) / omega[i] + margins_[i] - o[i];
-        forestWeights_[i] = omega[i];
-      }
-    }
-    // The mask composes into the PRECISION, in a pass of its own so the
-    // unmasked loops above stay the statement they were: a_i = 0 zeroes the
-    // row's precision in every category, which is what drops it from every
-    // leaf sufficient statistic, branch score and leaf draw of forest f. The
-    // response is left at its stale-omega value rather than zeroed - nothing
-    // reads a zero-precision row's response, and a NaN there would propagate.
-    if (!effectiveRows_.empty())
-      for (std::size_t i = 0; i < n; ++i)
-        forestWeights_[i] *= effectiveRows_[i];
+  /// Category f's working response and precisions, which drawForestGlue(f)
+  /// formed with its latents and which hold for the fits it read alone: the
+  /// sweep loops (Chain::run and growForestFromRoot) call the two one after the
+  /// other. The chain's own response and weights are not this model's.
+  ForestResponse formForestResponse(std::size_t,
+      const std::vector<Forest<L, ResidT>>&, const double*,
+      const double*) override {
     return {forestResponse_.data(), forestWeights_.data()};
   }
 
@@ -2488,6 +2459,33 @@ private:
       if (out(i)) effectiveRows_[i] = 0.0;
   }
 
+  /// Whether row \p i is in the likelihood.
+  bool isIn(std::size_t i) const {
+    return effectiveRows_.empty() || effectiveRows_[i] != 0.0;
+  }
+
+  /// Row \p i's trials that fell in category \p f and those that did not, each
+  /// times its count.
+  RowTotals totalsOf(std::size_t i, std::size_t f) const {
+    const double weight = weights_ != nullptr ? weights_[i] : 1.0;
+    const double count =
+      static_cast<double>(counts_[f * data_.numObservations + i]);
+    return RowTotals::ofTrials(weight * count, weight * (trials_[i] - count));
+  }
+
+  /// The odds of category \p f against the rest over all the rows in, whatever
+  /// their offsets.
+  double oddsOfCategory(std::size_t f) const {
+    double successes = 0.0, failures = 0.0;
+    for (std::size_t i = 0; i < data_.numObservations; ++i) {
+      if (!isIn(i)) continue;
+      const RowTotals totals = totalsOf(i, f);
+      successes += totals.successes;
+      failures += totals.failures;
+    }
+    return RowTotals::ofTrials(successes, failures).ownOdds;
+  }
+
   /// The single definition of "the per-observation fit the softmax sees" for
   /// category k: forest k's own totalFits off an offset, and the offset column
   /// f_k + o_k under one. Every train-side reader goes through it - the
@@ -2662,7 +2660,7 @@ private:
   std::vector<double> raw_;  // n x K fits + offset; empty and unread off one
   std::vector<double> rawTest_;  // nTest x K test fits + test offset; likewise
   PolyaGammaRows polyaGammaRows_;
-  std::vector<double> omega_;          // n x K, category-major (column k at k*n)
+  GammaRowSet gammaRows_; // the category's whose trees are being drawn
   std::vector<double> margins_;        // n; the current forest's C_if handoff
   std::vector<double> shift_; // n; each row's largest fit as the sweep began
   // sums of exp(fit - shift_): over j > f, old fits, n x K; over j < f, new
