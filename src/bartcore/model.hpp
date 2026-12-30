@@ -8105,6 +8105,57 @@ private:
   double atR_;  // the log-gamma at r, or its series' tail
 };
 
+/// (y, mu) -> what a negative-binomial row of a large count y and mean mu brings
+/// to the log density at one shape r > 0, less a part free of r:
+///   log[Gamma(y + r) / (Gamma(r) r^y)] - (y + r) log(1 + mu / r)
+///     - y log(y / mu) + y + log(y) / 2 - log(2 pi) / 2.
+/// The first two are each near y log(y / r), so their rounding grows with the
+/// count, where their sum need not. By Stirling's series for Gamma(y + r), with
+/// s = y + r, the whole is
+///   s log(s / (mu + r)) - y log(y / mu) - log(1 + r / y) / 2 + tail(s)
+///     + [r log r - r - log Gamma(r)],
+/// whose first two terms are each near y - mu. Where r is below |y - mu| the
+/// logs' own r-free part is taken out by hand,
+///   s [log(1 + r / y) - log(1 + r / mu)] + r log(y / mu),
+/// each term of which is near r. So a row's error is some 2^-53 of the smaller of
+/// r and |y - mu|, or of the value itself where that is larger.
+class NBLargeCountTerm {
+public:
+  /// Whether a row of \p count, standing for \p weight rows, is served: one
+  /// whose units pass a million, at a count Stirling's series takes.
+  static bool serves(double count, double weight) {
+    return weight * count > 1.0e6 && count >= misc::kStirlingFrom;
+  }
+
+  explicit NBLargeCountTerm(double r)
+    : r_(r),
+      atR_(r >= misc::kStirlingFrom
+             ? 0.5 * std::log(r) - kHalfLogTwoPi - misc::stirlingTail(r)
+             : r * std::log(r) - r - misc_logGamma(r)) {}
+
+  /// log(y / mu), which operator() takes from its caller since no r enters it;
+  /// near 0 it keeps the digits the quotient's rounding would lose.
+  static double logRatio(double y, double mu) {
+    const double excess = (y - mu) / mu;
+    return std::fabs(excess) < 0.5 ? std::log1p(excess) : std::log(y / mu);
+  }
+
+  double operator()(double y, double mu, double logRatio) const {
+    const double sum = y + r_, excess = y - mu, log1pOverY = std::log1p(r_ / y);
+    const double body =
+      r_ < std::fabs(excess)
+        ? sum * (log1pOverY - std::log1p(r_ / mu)) + r_ * logRatio
+        : sum * std::log1p(excess / (mu + r_)) - y * logRatio;
+    return body - 0.5 * log1pOverY + misc::stirlingTail(sum) + atR_;
+  }
+
+private:
+  static constexpr double kHalfLogTwoPi = 0x1.d67f1c864beb5p-1;
+
+  double r_;
+  double atR_;  // r log r - r - log Gamma(r)
+};
+
 /// The rows a negative-binomial shape is drawn given: counts y over the log
 /// means eta_i = fits_i + shift + offset_i.
 struct NBRows {
@@ -8139,7 +8190,9 @@ struct NBRows {
 ///
 /// The first sum runs over the distinct positive counts, gathered when the
 /// counts, the rows in or their weights change (tallyCounts); the second is a
-/// product or two a row (LogProductSum), the means taken once a draw.
+/// product or two a row (LogProductSum), the means taken once a draw. The two
+/// cancel, to an error that grows with w_i y_i, so a row where that is large is
+/// in neither and brings its NBLargeCountTerm.
 class NBShapeConditional {
 public:
   /// Room for \p numObservations rows, after which tallyCounts allocates
@@ -8147,14 +8200,18 @@ public:
   void reserve(std::size_t numObservations) { tally_.reserve(numObservations); }
 
   /// Gathers the distinct positive counts of the rows \p active keeps (null:
-  /// all), each with its rows, a row standing for \p weights of them (null:
-  /// one). Owed before a draw whenever any of the three changes.
+  /// all) that NBLargeCountTerm does not serve, each with its rows, a row
+  /// standing for \p weights of them (null: one). Owed before a draw whenever any
+  /// of the three changes.
   void tallyCounts(const double* y, std::size_t numObservations,
                    const double* active, const double* weights) {
     tally_.clear();
-    for (std::size_t i = 0; i < numObservations; ++i)
-      if (y[i] > 0.0 && (active == nullptr || active[i] != 0.0))
-        tally_.push_back({y[i], weights != nullptr ? weights[i] : 1.0});
+    for (std::size_t i = 0; i < numObservations; ++i) {
+      const double weight = weights != nullptr ? weights[i] : 1.0;
+      if (y[i] > 0.0 && (active == nullptr || active[i] != 0.0) &&
+          !NBLargeCountTerm::serves(y[i], weight))
+        tally_.push_back({y[i], weight});
+    }
     std::sort(tally_.begin(), tally_.end(),
               [](const Tally& a, const Tally& b) { return a.count < b.count; });
     std::size_t numDistinct = 0;
@@ -8191,6 +8248,11 @@ private:
     double count, rows;
   };
 
+  /// A row in that NBLargeCountTerm serves, with what the term reads.
+  struct LargeRow {
+    double count, mean, logRatio, weight;
+  };
+
   /// The slice's width on log r, whose conditional sd runs from about 0.05 at
   /// thousands of rows to 0.7 at 50.
   static constexpr double sliceWidth = 1.0;
@@ -8209,25 +8271,40 @@ private:
 
   void takeMeans(const NBRows& rows) {
     means_.resize(rows.numObservations);
-    for (std::size_t i = 0; i < rows.numObservations; ++i)
-      if (rows.isIn(i)) means_[i] = std::exp(rows.logMean(i));
+    largeRows_.clear();
+    for (std::size_t i = 0; i < rows.numObservations; ++i) {
+      if (!rows.isIn(i)) continue;
+      const double y = rows.y[i], weight = rows.weight(i);
+      const double mean = means_[i] = std::exp(rows.logMean(i));
+      if (NBLargeCountTerm::serves(y, weight))
+        largeRows_.push_back(
+          {y, mean, NBLargeCountTerm::logRatio(y, mean), weight});
+    }
   }
 
   /// The log density of log r at \p r, up to a constant, over the rows whose
   /// means are taken; minus infinity where the prior's is. Up to productsEnd
-  /// the rows' sum is taken in two, sum_i w_i y_i log(1 + mu_i / r) and r sum_i
-  /// w_i log(1 + mu_i / r), so that both multiply by whole numbers, except at a
-  /// row whose mu_i / r overflows, which reads eta_i.
+  /// the sum over the rows not in largeRows_ is taken in two,
+  /// sum_i w_i y_i log(1 + mu_i / r) and r sum_i w_i log(1 + mu_i / r), so that
+  /// both multiply by whole numbers, except at a row whose mu_i / r overflows,
+  /// which reads eta_i. A row in largeRows_ has no such reading: where no double
+  /// holds its mean the density is not finite, and draw() keeps r.
   double logDensity(double r, const NBRows& rows) const {
     const double logR = std::log(r), inverse = 1.0 / r;
     double sum = NBShapePrior::logDensityOfLog(r, logR);
     if (!(sum > -HUGE_VAL)) return sum;
     const LogRisingRatio risingRatio(r, logR);
     for (const Tally& t : tally_) sum += t.rows * risingRatio(t.count);
+    if (!largeRows_.empty()) {
+      const NBLargeCountTerm term(r);
+      for (const LargeRow& row : largeRows_)
+        sum += row.weight * term(row.count, row.mean, row.logRatio);
+    }
     LogProductSum<1> overCounts, overRows;
     for (std::size_t i = 0; i < rows.numObservations; ++i) {
       if (!rows.isIn(i)) continue;
       const double weight = rows.weight(i), factor = 1.0 + means_[i] * inverse;
+      if (NBLargeCountTerm::serves(rows.y[i], weight)) continue;
       if (factor <= DBL_MAX && r > productsEnd) {
         sum -= weight * (rows.y[i] + r) * std::log1p(means_[i] * inverse);
       } else if (factor <= DBL_MAX) {
@@ -8242,6 +8319,7 @@ private:
 
   std::vector<Tally> tally_;   // by count, ascending
   std::vector<double> means_;  // mu_i, unset at a row out
+  std::vector<LargeRow> largeRows_;  // taken with the means
 };
 
 /// Negative-binomial counts by the Polya-Gamma augmentation (Polson-Scott-Windle
@@ -8526,12 +8604,16 @@ public:
   /// log-odds form with psi = log mu - log r:
   ///   lgamma(y+r) - lgamma(r) - lgamma(y+1) + y log p + r log(1 - p),
   /// using the stable log p = -log(1 + e^{-psi}), log(1 - p) = -log(1 + e^psi),
-  /// and LogRisingRatio for the first two, which cancel at a large r, times the
-  /// row's count: its copies' sum. A row out, masked or of count 0, is NaN.
+  /// and LogRisingRatio for the first two, which cancel at a large r. At a count
+  /// past a million, where these terms cancel each other, it is the
+  /// NBLargeCountTerm less log y and lgamma(y + 1)'s Stirling tail. Either is
+  /// times the row's weight, its copies' sum. A row out, masked or of weight 0,
+  /// is NaN.
   void computeLogLikelihood(const double* totalFits, double,
                             std::size_t numObservations,
                             double* out) const override {
     const LogRisingRatio risingRatio(r_, logR_);
+    const NBLargeCountTerm largeTerm(r_);
     for (std::size_t i = 0; i < numObservations; ++i) {
       if (!isActive(i)) {
         out[i] = std::numeric_limits<double>::quiet_NaN();
@@ -8539,8 +8621,14 @@ public:
       }
       double psi = totalFits[i] + anchor(i);
       double y = y_[i];
-      out[i] = risingRatio(y) + y * logR_ - misc_logGamma(y + 1.0) -
-               y * logOnePlusExp(-psi) - r_ * logOnePlusExp(psi);
+      if (NBLargeCountTerm::serves(y, 1.0)) {
+        const double mean = std::exp(psi + logR_);
+        out[i] = largeTerm(y, mean, NBLargeCountTerm::logRatio(y, mean)) -
+                 std::log(y) - misc::stirlingTail(y);
+      } else {
+        out[i] = risingRatio(y) + y * logR_ - misc_logGamma(y + 1.0) -
+                 y * logOnePlusExp(-psi) - r_ * logOnePlusExp(psi);
+      }
       if (weights_ != nullptr) out[i] *= weights_[i];
     }
   }

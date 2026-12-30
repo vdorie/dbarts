@@ -122,6 +122,12 @@ One slice update of x = log r a sweep, given the log means eta_i, the Polya-Gamm
   gammas is taken from Stirling's series, which does not lose the digits the difference of two log-gammas would
   ([`LogRisingRatio`](../../src/bartcore/model.hpp)). Past r = 1e6 each row's log(1 + mu / r) is taken by itself: the
   product's factors are rounded near 1, and r times the logarithm of that is an error of r 2^-53 a row, 1e-4 at 1e12.
+- **A large count.** The two sums cancel: each is near w y log(y / r), so their rounding grows with the counts. Over 200 rows
+  it made the posterior sd of r 1.6 times too wide at counts near 1e12 and 70 times at 1e15. So a row with
+  w y past a million is in neither sum and brings a term of its own, written as the terms that are left once
+  Stirling's series has taken the cancelling parts out ([`NBLargeCountTerm`](../../src/bartcore/model.hpp)): two logarithms
+  a row an evaluation, and an error of 2^-53 of the smaller of r and |y - mu|, or of the term itself where that is larger.
+  The log-likelihood takes the same form.
 - **The prior** is stated once, with its draw, its end and the start of a chain, 2, near its median
   ([`NBShapePrior`](../../src/bartcore/model.hpp)).
 

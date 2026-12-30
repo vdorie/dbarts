@@ -814,8 +814,8 @@ mutations <- c(
     r3(
       "m61",
       mh,
-      "      if (y[i] > 0.0 && (active == nullptr || active[i] != 0.0))",
-      "      if (y[i] > 0.0)",
+      "      if (y[i] > 0.0 && (active == nullptr || active[i] != 0.0) &&",
+      "      if (y[i] > 0.0 &&",
       c(kTests("test-nbinom.R", "test-active-rows-pins.R"), kCpp()),
       "nbinom shape step: the tally of counts ignores the active-row mask"
     ),

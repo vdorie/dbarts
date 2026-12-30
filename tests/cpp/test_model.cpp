@@ -10458,6 +10458,182 @@ static void testNBShapeDensityMatchesRowSums() {
   printf("ok: nb shape density against the rows' own logs\n");
 }
 
+/// Counts of 1e9 to 1e15 mixed with small ones: the density a drawn shape's step
+/// reads, less that at a shape of 2, within 1e-6 of references taken in 60-digit
+/// decimals, or within a relative 1e-13 of one past 1e7, where no draw goes. A
+/// relative 1e-14 is what one math library gives; another's log, log1p or exp may
+/// round the last digit the other way, which moves the gaps a few times over.
+/// Each size is tried with counts far from their means, where the counts bound
+/// the shape, and with counts a Poisson's width from them, where the prior does;
+/// the last case has counts near 1e5 that stand for 1e9 rows each.
+static void testNBLargeCountDensity() {
+  const std::vector<double> shapes = {2.0, 0.5, 7.0, 40.0, 1e4,
+                                      1e6, 1e9, 1e12, 1e15};
+  // the rows every case has beside its large ones, one row each
+  const std::vector<double> smallCounts = {0.0, 1.0, 7.0, 300.0};
+  const std::vector<double> smallFits = {0.25, 0.5, 1.5, 5.75};
+  struct Case {
+    double weight;
+    std::vector<double> counts, fits, expected;
+  };
+  const std::vector<Case> cases = {
+    {1.0,
+     {1.1e+08, 4.2e+08, 9.7e+08, 1.63e+09, 2.9e+09},
+     {20.6179, 20.9056, 20.5001, 20.8186, 20.7233},
+     {-1.4969223968530503, -9.1317935871110727, -89.281237665611314,
+      -25649.155682069042, -2562800.6662207991, -1087526402.5889013,
+      -2210818193.7287078, -2213388083.9840307}},
+    {1.0,
+     {9e+08, 1.2e+09, 8e+08, 1.1e+09, 1e+09},
+     {20.617895321288586, 20.905622034756515, 20.500094001360953,
+      20.818524759822157, 20.72327848605705},
+     {-5.3482380910077918, 3.7059252399379652, 8.2854194985058989,
+      20.675118422440175, 30.346048457801817, 41.848518729873568,
+      39.459185182871252, 36.69575528828598}},
+    {1.0,
+     {1.1e+11, 4.2e+11, 9.7e+11, 1.63e+12, 2.9e+12},
+     {27.5257, 27.8133, 27.4079, 27.7263, 27.631},
+     {-1.4967341622175199, -9.1324211892094702, -89.286013357092997,
+      -25650.88192950753, -2567629.0823175414, -2562961449.4415197,
+      -1087587688659.0922, -2210937067884.4331}},
+    {1.0,
+     {9e+11, 1.2e+12, 8e+11, 1.1e+12, 1e+12},
+     {27.525660284042957, 27.813343768167616, 27.407876670187147,
+      27.726329674846472, 27.63102151592855},
+     {-5.3482380984934332, 3.7059252648901038, 8.2854196881421487,
+      20.675168316370922, 30.351035219468809, 44.852384334525397,
+      56.354804881717087, 53.965452720837966}},
+    {1.0,
+     {1.1e+14, 4.2e+14, 9.7e+14, 1.63e+15, 2.9e+15},
+     {34.4334, 34.7211, 34.3156, 34.6341, 34.5388},
+     {-1.4969054997542399, -9.131850064240389, -89.281672813243674,
+      -25649.74037934118, -2567519.574958724, -2567550293.7871428,
+      -2562847393773.8174, -1087532008460780.8}},
+    {1.0,
+     {9e+14, 1.2e+15, 8e+14, 1.1e+15, 1e+15},
+     {34.433415869252855, 34.72109798634566, 34.315632815312206,
+      34.63408652345809, 34.538776407559794},
+     {-5.3482380985009188, 3.7059252649150558, 8.2854196883317837,
+      20.675168366265034, 30.351040209864408, 44.857371087704934,
+      59.35867047087919, 70.861091037228022}},
+    {1e9,
+     {90000, 120000, 80000, 110000, 100000},
+     {11.406564949312402, 11.69871112337932, 11.286953486531273,
+      11.60310995191673, 11.514190376034296},
+     {-4026089514.4607058, 3278877502.009264, 7683719316.2224026,
+      21033718577.770538, 24639195731.509411, 24622757465.810883,
+      24622725092.28793, 24622725057.135868}},
+  };
+  double worst = 0.0;
+  for (const Case& c : cases) {
+    std::vector<double> y(c.counts), fits(c.fits);
+    std::vector<double> weights(y.size(), c.weight);
+    y.insert(y.end(), smallCounts.begin(), smallCounts.end());
+    fits.insert(fits.end(), smallFits.begin(), smallFits.end());
+    weights.resize(y.size(), 1.0);
+    const NBRows rows{y.data(), fits.data(), nullptr, 0.0, y.size(), nullptr,
+                      c.weight != 1.0 ? weights.data() : nullptr};
+    NBShapeConditional conditional;
+    conditional.tallyCounts(y.data(), y.size(), nullptr, rows.weights);
+    const std::vector<double> density =
+      TestPeer::logDensity(conditional, rows, shapes);
+    for (std::size_t k = 0; k < c.expected.size(); ++k) {
+      const double gap =
+        std::fabs(density[k + 1] - density[0] - c.expected[k]) /
+        std::max(1e-6, 1e-13 * std::fabs(c.expected[k]));
+      if (!(gap <= worst)) worst = gap;
+    }
+  }
+  printf("  nb shape density at large counts: largest gap %.3g of allowed\n",
+         worst);
+  check(worst < 1.0, "nb shape density: counts of 1e9 to 1e15 keep its digits");
+  printf("ok: nb shape density at large counts\n");
+}
+
+/// A large row the mask takes out is out of the density, and none is left from
+/// the draw before: one conditional read with every row in, then with two large
+/// rows masked, is to the bit one that never had the two.
+static void testNBLargeRowsOut() {
+  const std::vector<double> shapes = {0.5, 2.0, 40.0, 1e6};
+  const std::vector<double> y = {1e9, 3e9, 5.0, 2e12};
+  const std::vector<double> fits = {20.6, 21.9, 1.4, 28.2};
+  const std::vector<double> active = {1.0, 0.0, 1.0, 0.0};
+  const std::vector<double> yIn = {1e9, 5.0}, fitsIn = {20.6, 1.4};
+  auto density = [&](NBShapeConditional& conditional, const NBRows& rows) {
+    conditional.tallyCounts(rows.y, rows.numObservations, rows.active,
+                            rows.weights);
+    return TestPeer::logDensity(conditional, rows, shapes);
+  };
+  NBShapeConditional conditional, without;
+  const std::vector<double> every = density(
+    conditional,
+    {y.data(), fits.data(), nullptr, 0.0, y.size(), nullptr, nullptr});
+  const std::vector<double> masked = density(
+    conditional,
+    {y.data(), fits.data(), nullptr, 0.0, y.size(), active.data(), nullptr});
+  const std::vector<double> absent = density(
+    without,
+    {yIn.data(), fitsIn.data(), nullptr, 0.0, yIn.size(), nullptr, nullptr});
+  check(masked == absent && masked != every,
+        "nb shape density: a large row masked out is out at the next draw");
+  printf("ok: nb shape density, large rows out\n");
+}
+
+/// The log-likelihood of counts past a million, to 1e15, against log dnbinom in
+/// 60-digit decimals: to 1e-12 of its size and 2^-49 of the shape. A count near
+/// its mean shows the shape's own rounding, 2^-52 with one math library and a few
+/// times that where another rounds a logarithm's last digit the other way.
+static void testNBLargeCountLogLikelihood() {
+  const std::vector<double> shapes = {0.6, 12.0, 5e5};
+  struct Row {
+    double count, logMean;
+    std::vector<double> expected;
+  };
+  const std::vector<Row> rows = {
+    {1.6e+06, 15.2971, {-15.815380161665393, -18.471659766539389,
+     -160768.51341942215}},
+    {1.2e+07, 15.0964, {-18.282824867577094, -29.537382768902336,
+     -513458.93577780988}},
+    {4e+06, 15.202054919084164, {-16.506534245161426, -14.885234842467487,
+     -9.6323414391088473}},
+    {4e+08, 20.8186, {-21.336855860461132, -23.993433545441228,
+     -187513.9720538744}},
+    {3e+09, 20.6179, {-23.804231124953454, -35.057781390099251,
+     -564475.89369587833}},
+    {1e+09, 20.723281648334712, {-22.027995069650242, -20.406693892864286,
+     -15.081335254073164}},
+    {4e+12, 30.0289, {-30.547180817081617, -33.203465679546383,
+     -187636.78550474055}},
+    {3e+13, 29.8282, {-33.014628019982531, -44.269252347256135,
+     -564758.94233988842}},
+    {1e+13, 29.93360636703648, {-31.238335441251461, -29.617034257341228,
+     -24.291363251341767}},
+    {4e+14, 34.6341, {-35.152362386591832, -37.808863535983804,
+     -187650.88947151689}},
+    {3e+15, 34.4334, {-37.619756464518218, -48.87358770420844,
+     -564728.78542766138}},
+    {1e+15, 34.53877641072207, {-35.843505627239516, -34.222204443328572,
+     -28.896533406392361}},
+  };
+  double worst = 0.0;
+  for (const Row& row : rows)
+    for (std::size_t k = 0; k < shapes.size(); ++k) {
+      const NBResponse response(&row.count, nullptr, 1, shapes[k]);
+      const double fit = row.logMean - response.fitShift();
+      double logLikelihood;
+      response.computeLogLikelihood(&fit, 1.0, 1, &logLikelihood);
+      const double gap =
+        std::fabs(logLikelihood - row.expected[k]) /
+        (1e-12 * std::fabs(row.expected[k]) + 0x1p-49 * shapes[k]);
+      if (!(gap <= worst)) worst = gap;
+    }
+  printf("  nb log-likelihood at large counts: largest gap %.3g of allowed\n",
+         worst);
+  check(worst < 1.0,
+        "nb log-likelihood: counts past a million are log dnbinom's");
+  printf("ok: nb log-likelihood at large counts\n");
+}
+
 /// The product of units log[Gamma(r + c) / (Gamma(r) r^c)] at a whole \p c,
 /// sum_{j < c} log(1 + j / r), summed with the additions' errors carried.
 static double logRisingRatioByUnits(double r, double c) {
@@ -12988,6 +13164,9 @@ void runModelTests(ext_rng* rng) {
   testLogProductSumError();
   testLogProductSumEdges();
   testNBShapeDensityMatchesRowSums();
+  testNBLargeCountDensity();
+  testNBLargeRowsOut();
+  testNBLargeCountLogLikelihood();
   testLogRisingRatio();
   testNBLogLikelihoodAcrossShapes();
   testLogisticScaledLikelihoodRange();
