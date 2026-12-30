@@ -41,8 +41,12 @@ suppressPackageStartupMessages(library(dbarts))
 
 args <- commandArgs(trailingOnly = TRUE)
 quick <- "quick" %in% args
-ndpost <- if (quick) 10000L else 50000L
-n.seeds <- if (quick) 1L else 3L
+# The tolerance is at least 5 standard deviations of every estimate. Over 2,000
+# seeds of 10,000 draws the largest of a run's estimate, at any level, was
+# 0.0059 with unused levels and 0.0039 in the other arms, so 0.0019 for the
+# 100,000 draws of a quick run and 0.0009 for the 400,000 of a full one.
+ndpost <- 100000L
+n.seeds <- if (quick) 1L else 4L
 tolerance <- if (quick) 0.01 else 0.005
 
 set.seed(1001L)
