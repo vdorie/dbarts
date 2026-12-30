@@ -193,6 +193,26 @@ responseHasSingleClass <- function(y) {
   length(values) == 1L && values %in% c(0, 1)
 }
 
+## The data with 0 as the response of a row out of the likelihood that holds
+## neither 0 nor 1, in a fit that is binary by its family or, under "auto", by
+## its other rows: no draw reads it there, and glm() stores 0 too. With
+## 'refuse' it is refused, for a sampler whose caller can bring the row in.
+zeroWhereOut <- function(data, family, refuse = FALSE) {
+  y <- dataResponse(data)
+  rowsIn <- rowsInLikelihood(dataWeights(data), dataActive(data), length(y))
+  out <- which(!rowsIn & y != 0 & y != 1)
+  binary <- isBinaryFamily(family) ||
+    (family == "auto" && setequal(y[rowsIn], c(0, 1)))
+  numeric <- data@response.type == "numeric" && is.null(dataCounts(data))
+  if (binary && numeric && length(out) > 0L) {
+    if (refuse) {
+      refuseNonBinaryResponse(sub("auto", "probit", family), y)
+    }
+    dataResponse(data)[out] <- 0
+  }
+  data
+}
+
 ## The one warning an ordinal or multinomial fit gives when its response shows
 ## one category: the model is defined, its priors proper, and the prior alone
 ## places the probabilities, as with a binary fit to one class.
@@ -891,7 +911,8 @@ resolveSamplerSpec <- function(
   treePrior = NULL,
   weightsType = NA_character_,
   door = "dbarts()",
-  copies
+  copies,
+  refuseWhereOut = FALSE
 ) {
   # a data object handed in whole is held to its own record here, at
   # dbarts() and at dbartsSpec() alike
@@ -912,6 +933,7 @@ resolveSamplerSpec <- function(
   # its auto-branch message lists every single-forest entry point instead of
   # naming itself. probit/logistic on a 2-level categorical response proceed
   # as binary.
+  data <- zeroWhereOut(data, family, refuseWhereOut)
   autoDescription <- if (identical(requestedFamily, "auto")) {
     describeAutoResponse(data, survivalStatus)
   }

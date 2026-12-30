@@ -2101,6 +2101,7 @@ bart <- function(
     priors,
     sigest = sigest
   )
+  samplerCall$control@samplerOnly <- samplerOnly
 
   # where no regression was defined the starting sigma is the sd of the
   # response, which the fit records for its summary
@@ -5570,6 +5571,7 @@ bartBT <- function(
     factors = "indicators",
     na.action = stats::na.omit
   )
+  args$control@samplerOnly <- sampleronly
   # the split probabilities only where the caller gave them, as the call
   # wrote them (they may name numvars, which only dbarts() resolves) and read
   # from the argument itself so that keepcall = FALSE keeps them: the default,

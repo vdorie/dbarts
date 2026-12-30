@@ -372,6 +372,7 @@ rbart_vi <- function(
   if (!is.null(data@survival) || !is.null(data@counts)) {
     stop("'rbart_vi' fits a continuous or binary response only")
   }
+  data <- zeroWhereOut(data, "auto")
   if (
     all(dataResponse(data) %in% c(0, 1)) &&
       !is.null(dataWeights(data)) &&

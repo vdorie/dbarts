@@ -398,13 +398,15 @@ methods::setClass(
 ## The control one fitting function hands to dbarts(), with what the first read
 ## of its caller's arguments beside it: `stated`, plainForestStated's value, and
 ## `carried`, releaseCarriedControl's, empty where the caller gave no control.
-## Made in the call to dbarts(), which takes it apart before anything else.
+## `samplerOnly` says that the sampler goes to the caller, unrun. Made in the
+## call to dbarts(), which takes it apart before anything else.
 methods::setClass(
   "dbartsHandedControl",
   slots = list(
     control = "dbartsControl",
     stated = "character",
-    carried = "list"
+    carried = "list",
+    samplerOnly = "logical"
   )
 )
 

@@ -318,6 +318,7 @@ xbart <- function(
   # a factor/logical/character response is a classification; xbart cross-
   # validates the 2-level (probit) case only, never multinomial. A numeric
   # response takes the 0/1-vs-continuous path.
+  data <- zeroWhereOut(data, family)
   autoDescription <- if (family == "auto") describeAutoResponse(data)
   family <- resolveClassificationFamily(
     data,

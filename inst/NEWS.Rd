@@ -476,6 +476,11 @@
             \code{xbart} counts, under \code{verbose}, the folds that took
             the scale over every training row because the rows of positive
             weight held fewer than two distinct values of the response.
+      \item With no family named, a fit is binary where the observations of
+            positive weight have a response of 0s and 1s. A response such as
+            999 where the weight is zero made the fit continuous in 0.9-34;
+            it is now taken as 0, as in \code{glm}, and \code{dbarts}, whose
+            weights can change later, refuses it.
       \item A probit or logistic fit whose response holds one class is
             fitted, with one warning saying so; 0.9-34 stopped on it with
             an unrelated message.

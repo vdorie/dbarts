@@ -1162,6 +1162,7 @@ dbarts <- function(
     handed <- matchedCall[["control"]]
     matchedCall$control <- control <- handed@control
   }
+  toCaller <- is.null(handed) || isTRUE(handed@samplerOnly)
   refuseAtAsData(formula, data)
   # a data object as handed over, which a forest's basis is read against
   dataObject <- NULL
@@ -2206,7 +2207,8 @@ dbarts <- function(
       sigestRule = sigestRule,
       treePrior = retiredTreePrior$record,
       weightsType = validateWeightsType(weights.type),
-      copies = copies
+      copies = copies,
+      refuseWhereOut = toCaller
     ),
     dbartsScaleFallbackWarning = function(w) {
       heldWarning <<- w
