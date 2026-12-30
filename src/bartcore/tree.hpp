@@ -35,6 +35,13 @@ constexpr int32_t invalidNode = -1;
 /// no stored state can carry it.
 constexpr int32_t unplacedVariable = -2;
 
+/// A view of all of \p values. libc++ 14's std::span is not made from a
+/// container.
+template <typename T>
+std::span<const T> spanOf(const std::vector<T>& values) {
+  return {values.data(), values.size()};
+}
+
 // Multi-word mask helpers for pooled categorical rules, beside maskTestBit
 // (rowtest.hpp): position b lives at bit b % 64 of word b / 64.
 inline void maskSetBit(std::uint64_t* words, std::uint32_t bit) {

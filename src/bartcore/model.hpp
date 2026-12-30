@@ -4053,7 +4053,7 @@ private:
                 int32_t nodeIndex) const {
     OpenAt open{openColumns_, 0, {}};
     if (!openColumns_.empty())
-      open.numUsedUp = tree.usedUpColumns(data, nodeIndex, openColumns_,
+      open.numUsedUp = tree.usedUpColumns(data, nodeIndex, spanOf(openColumns_),
                                           open.usedUp.data(), OpenAt::maxDepth);
     assert(open.count() == 0 || isWhatTheWalkFinds(open, tree, data, nodeIndex));
     return open;
@@ -4221,10 +4221,10 @@ struct DartSplits {
   std::vector<std::uint32_t> counts;     // the splits on each predictor
 
   std::span<const int32_t> columnsOf(const Group& group) const {
-    return std::span(columns).subspan(group.first, group.last - group.first);
+    return spanOf(columns).subspan(group.first, group.last - group.first);
   }
   std::span<const std::size_t> unavailableOf(const Short& splits) const {
-    return std::span(unavailable)
+    return spanOf(unavailable)
       .subspan(splits.first, splits.last - splits.first);
   }
 
@@ -4476,7 +4476,7 @@ private:
     for (const DartSplits::Group& group : splits.groups)
       drawWithin(rng, splits.columnsOf(group), splits.counts);
     if (updateAlpha && !splits.shorts.empty()) drawAlphaGivenWeights(rng, splits);
-    drawWithin(rng, neverAvailable_, splits.counts);
+    drawWithin(rng, spanOf(neverAvailable_), splits.counts);
     drawShares(rng, splits);
     for (std::size_t j = 0; j < logWeights.size(); ++j)
       if (columnIsAllowed_[j] == 0) logWeights[j] = -HUGE_VAL;
@@ -4596,7 +4596,7 @@ private:
   }
   std::span<const std::size_t> lackersOf(std::size_t place) const {
     const std::size_t first = place == 0 ? 0 : lackersEnd_[place - 1];
-    return std::span(lackers_).subspan(first, lackersEnd_[place] - first);
+    return spanOf(lackers_).subspan(first, lackersEnd_[place] - first);
   }
 
   /// Calls \p use for each of 0, ..., \p size - 1 but those \p except lists,
@@ -4641,7 +4641,7 @@ private:
   void drawShares(ext_rng* rng, const DartSplits& splits) {
     const auto columnsOf = [&](std::size_t g) {
       return g < splits.groups.size() ? splits.columnsOf(splits.groups[g])
-                                      : std::span<const int32_t>(neverAvailable_);
+                                      : spanOf(neverAvailable_);
     };
     const std::size_t numGroups =
       splits.groups.size() + (neverAvailable_.empty() ? 0 : 1);

@@ -464,8 +464,8 @@ void testLogGammas() {
         }
       }
       const double kernels =
-        DirichletKernel(columns, uneven).at(x) -
-        DirichletKernel(columns, equal).at(x);
+        DirichletKernel(spanOf(columns), uneven).at(x) -
+        DirichletKernel(spanOf(columns), equal).at(x);
       worstFall = worseOf(worstFall, std::fabs(kernels - fall.value()));
     }
   check(worstFall < 1e-6, "log gammas: the kernel's dependence on the weights");
@@ -480,7 +480,7 @@ void testLogGammas() {
       std::lgamma(5.0 * x) - 5.0 * std::lgamma(x) +
       x * std::accumulate(logWeights.begin(), logWeights.end(), 0.0);
     worstLevel = worseOf(worstLevel, std::fabs(
-      DirichletKernel(columns, logWeights).at(x) +
+      DirichletKernel(spanOf(columns), logWeights).at(x) +
         DirichletKernel::constantAt(5.0, x, std::lgamma(x)) - direct));
   }
   check(worstLevel < 1e-10, "log gammas: the kernel's level");
