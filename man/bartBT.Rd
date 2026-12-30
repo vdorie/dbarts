@@ -220,7 +220,7 @@ extract(object, \dots)
    }
 }
 \details{
-  A fit in which every predictor holds one value on the rows kept is refused, naming the columns, as by \code{\link{bart}}; \code{sampleronly = TRUE} returns the sampler without the check.
+  A fit in which every predictor holds one value on the rows kept, those of weight 0 left out, is refused, naming the columns, as by \code{\link{bart}}; \code{sampleronly = TRUE} returns the sampler without the check.
 
   BART is an Bayesian MCMC method. At each MCMC interation, we produce a draw from the joint posterior \eqn{(f, \sigma) \mid (x, y)}{(f, \sigma) | (x, y)} in the numeric \eqn{y} case and just \eqn{f} in the binary \eqn{y} case.
 

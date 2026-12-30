@@ -2823,11 +2823,11 @@ quoteInNamespace <- function(name, character.only = FALSE) {
   result
 }
 
-## Whether column j of a data object's x holds one value on the rows kept, a
-## missing value counting as a value.
-isConstantPredictor <- function(x, j) {
+## Whether column j of a data object's x holds one value on the rows where
+## 'rows' is TRUE, a missing value counting as a value.
+isConstantPredictor <- function(x, j, rows) {
   if (is.matrix(x)) {
-    return(length(unique(x[, j])) <= 1L)
+    return(length(unique(x[rows, j])) <= 1L)
   }
   # a sparse column holds an implicit value (a categorical column's reference
   # code, else zero) wherever it stores fewer entries than rows
@@ -2835,7 +2835,7 @@ isConstantPredictor <- function(x, j) {
   sparseMatrix <- x
   if (inherits(x, "dbartsMixedMatrix")) {
     if (x$map[[j]] > 0L) {
-      return(length(unique(x$dense[[x$map[[j]]]])) <= 1L)
+      return(length(unique(x$dense[[x$map[[j]]]][rows])) <= 1L)
     }
     j <- -x$map[[j]]
     if (!is.na(x$sparseReference[[j]])) {
@@ -2844,15 +2844,17 @@ isConstantPredictor <- function(x, j) {
     sparseMatrix <- x$sparse
   }
   start <- sparseMatrix@p[[j]]
-  count <- sparseMatrix@p[[j + 1L]] - start
-  stored <- sparseValues(sparseMatrix)[seq_len(count) + start]
-  length(unique(c(stored, if (count < nrow(x)) implicit))) <= 1L
+  entries <- seq_len(sparseMatrix@p[[j + 1L]] - start) + start
+  entries <- entries[rows[sparseMatrix@i[entries] + 1L]]
+  stored <- sparseValues(sparseMatrix)[entries]
+  length(unique(c(stored, if (length(stored) < sum(rows)) implicit))) <= 1L
 }
 
 ## The one-shot fitting functions refuse a fit in which every predictor holds
-## one value on the rows kept and no forest has a basis: no tree has a cut
-## point, so the fit would be an intercept-only model. dbarts() and new() take
-## such a sampler, for code that gives the column its values later.
+## one value on the rows in the likelihood, or on every row where fewer than two
+## are in, and no forest has a basis: no split tells two of those rows apart, so
+## the fit would be an intercept-only model. dbarts() and new() take such a
+## sampler, for code that gives the column its values later.
 refuseUnsplittableFit <- function(data) {
   if (!is.null(dataBases(data)) && !all(vapply(dataBases(data), is.null, NA))) {
     return(invisible())
@@ -2862,16 +2864,21 @@ refuseUnsplittableFit <- function(data) {
   if (p < 1L) {
     return(invisible())
   }
+  rows <- rowsInLikelihood(dataWeights(data), dataActive(data), nrow(x))
+  if (sum(rows) < 2L) {
+    rows[] <- TRUE
+  }
   # one column that varies settles it, and a column's values are copied to look
   for (j in seq_len(p)) {
-    if (!isConstantPredictor(x, j)) return(invisible())
+    if (!isConstantPredictor(x, j, rows)) return(invisible())
   }
   names <- colnames(x)
   if (is.null(names)) {
     names <- paste0("column ", seq_len(p))
   }
   stop(
-    "every predictor holds one value on the rows in the fit (",
+    "every predictor holds one value on the rows ",
+    if (all(rows)) "in the fit (" else "of positive weight (",
     paste0("'", names, "'", collapse = ", "),
     "), so no tree can split; add a predictor with more than one value, ",
     "drop the term, or use dbarts() to build a sampler whose predictor ",

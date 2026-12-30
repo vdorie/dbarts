@@ -83,6 +83,46 @@ expect_error(
   "every predictor holds one"
 )
 
+# rows of weight 0 are not in the fit, so a predictor that varies in them alone
+# is refused too, whether dense, sparse or a sparse factor; one row back in
+# that differs is enough
+out <- 1:6
+w <- replace(rep(1, n), out, 0)
+onlyOut <- replace(cst, out, 2:7)
+expect_error(fitWith(cbind(a = onlyOut, b = 2), y, weights = w), "'a', 'b'")
+expect_error(
+  fitWith(y ~ onlyOut, data.frame(y = y, onlyOut = onlyOut), weights = w),
+  "one value on the rows of positive weight ('onlyOut')",
+  fixed = TRUE
+)
+expect_error(fitWith(mixedFrame(onlyOut, out), y, weights = w), "'zero', 's'")
+expect_inherits(fitWith(mixedFrame(cst, 6:7), y, weights = w), "bart")
+expect_inherits(
+  fitWith(cbind(onlyOut), y, weights = replace(w, 1L, 1)),
+  "bart"
+)
+# with fewer than two rows in, every row is read, as for the response's scale
+for (rowsIn in 0:1) {
+  expect_inherits(
+    suppressWarnings(
+      fitWith(cbind(onlyOut), y, weights = as.numeric(seq_len(n) <= rowsIn))
+    ),
+    "bart"
+  )
+}
+expect_error(
+  dbarts::xbart(
+    cbind(onlyOut),
+    y,
+    weights = w,
+    n.trees = 5L,
+    n.reps = 2L,
+    n.threads = 1L,
+    verbose = FALSE
+  ),
+  "every predictor holds one"
+)
+
 # the sampler door keeps taking it, as does samplerOnly
 sampler <- dbarts::dbarts(
   matrix(cst, ncol = 1L),

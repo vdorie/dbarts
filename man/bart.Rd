@@ -460,7 +460,7 @@ bart(
    }
 }
 \section{Fits with nothing to split}{
-  \code{bart}, \code{\link{bartBT}}, \code{\link{xbart}} and \code{\link{rbart_vi}} refuse a fit in which every predictor holds one value on the rows kept and no forest has a basis, naming the columns: a tree splits a predictor between its values, so the fit would be an intercept-only model under a normal prior. Add a predictor that varies, or drop the term. \code{\link{dbarts}} takes such a sampler, for code that gives a column its values later with \code{$setPredictor}, and so does \code{bart(samplerOnly = TRUE)}. A fit with a basis forest is not refused.
+  \code{bart}, \code{\link{bartBT}}, \code{\link{xbart}} and \code{\link{rbart_vi}} refuse a fit in which every predictor holds one value on the rows kept, those of weight 0 left out, and no forest has a basis, naming the columns: a tree splits a predictor between its values, so the fit would be an intercept-only model under a normal prior. Add a predictor that varies, or drop the term. \code{\link{dbarts}} takes such a sampler, for code that gives a column its values later with \code{$setPredictor}, and so does \code{bart(samplerOnly = TRUE)}. A fit with a basis forest is not refused.
 }
 \section{Number of Trees}{
   The number of trees is a tuning parameter. The prior standard deviation of the leaf values is proportional to \eqn{1 / \sqrt{m}}{1 / sqrt(m)}, where \eqn{m} is \code{n.trees}, so that the prior variance of the sum is approximately the same for any number of trees. What changes is how the fit is divided: among a few trees that each explain a substantial part of the response, or among many trees that each explain a small part. Computation time is approximately proportional to the number of trees.

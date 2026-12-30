@@ -232,8 +232,8 @@
             probabilities and no message.
       \item Predictors that cannot split. \code{bart}, \code{bartBT},
             \code{xbart} and \code{rbart_vi} refuse a fit in which every predictor holds one
-            value on the rows kept and no forest has a basis, naming the
-            columns; \code{dbarts} still creates such a sampler. 0.9-34's
+            value on the rows kept, those of weight 0 left out, and no
+            forest has a basis, naming the columns; \code{dbarts} still creates such a sampler. 0.9-34's
             \code{bart} fit a matrix call silently, as an intercept-only model.
       \item Test data frames. A data frame given as test data
             (\code{test}, \code{predict}'s \code{newdata},

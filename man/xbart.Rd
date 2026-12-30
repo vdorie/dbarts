@@ -140,7 +140,7 @@ xbart(
    }
 }
 \details{
-  A fit in which every predictor holds one value on the rows kept, with no forest having a basis, is refused, naming the columns, as by \code{\link{bart}}.
+  A fit in which every predictor holds one value on the rows kept, those of weight 0 left out,, with no forest having a basis, is refused, naming the columns, as by \code{\link{bart}}.
 
   Crossvalidates \code{n.reps} replications against the crossproduct of given hyperparameter vectors \code{n.trees} \eqn{\times}{*} \code{k} \eqn{\times}{*} \code{power} \eqn{\times}{*} \code{base}. For each fit, either one fold is withheld as test data and \code{n.test - 1} folds are used as training data or \code{n * n.test} observations are withheld as test data and \code{n * (1 - n.test)} used as training. A replication corresponds to fitting all \eqn{K} folds in \code{"k-fold"} crossvalidation or a single fit with \code{"random subsample"}. The training data is used to fit a model and make predictions on the test data which are used together with the test data itself to evaluate the \code{loss} function.
 
