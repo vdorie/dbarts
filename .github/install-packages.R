@@ -7,4 +7,6 @@ for (repo in c("https://cloud.r-project.org", "https://cran.r-project.org")) {
   if (length(need)) install.packages(need, repos = repo)
 }
 need <- setdiff(pkgs, rownames(installed.packages()))
-if (length(need)) stop("not installed: ", toString(need))
+if (length(need)) {
+  stop("not installed: ", toString(need))
+}
