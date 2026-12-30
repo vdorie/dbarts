@@ -7283,6 +7283,23 @@ Board items memory-footprint-prediction-copy, test-leaf-map-late and bridge-rng-
 Reviewed by an independent agent, with planted faults; landed: dbarts pull request 258 (383ae5451).
 Record: src/bartcore/sampler.hpp; src/R_interface_bartcore.cpp; src/C_interface.cpp; R/generics.R; docs/design/threaded-predict.md; scratch/small-engine/. See also: [dec-B792], [dec-A426]. Marked: blank. [dec-A776]
 
+**`$setResponseRange()` states the range a sampler scales the response by: the calls made building it**
+Built from dec-B880. A sampler takes the range from the response it is given; code that runs a sampler inside its own can now state it once. The call does what `setResponse(updateScale = TRUE)` does with the range it reads: sigma, its prior and a named `sd` keep their values in the response's units, saved draws predict what they did, and the current trees move to the new range. No draw of an existing call moves. Each call with its alternative and its cost:
+1. [Builder] One check of the range: its width is finite and above 0. A finite pair whose width overflows is refused with it. The alternative was to check the two ends only; that pair then gives a fit of NaN with no message.
+2. [Builder] It goes in through the bridge's `bartcore_anchor`, by which a re-created sampler takes its recorded range. The alternative was an entry of its own, a second route to one engine call.
+3. [Builder] The engine's move to a transform restates the saved draws. The alternative was to do it in the new method alone, two paths that must agree.
+4. [Builder] Every family without a range is refused in one sentence, negative binomial included, which records a center. The alternative was a sentence for each.
+5. [Builder] A sampler of several forests under amplitudes is refused, as `setResponse(updateScale = TRUE)` is. The alternative was to move its leaf priors with the range, statistical work not asked for.
+6. [Builder] It is taken while a sweep hook has written the chains' offsets, where `setResponse(updateScale = TRUE)` is refused: a stated range is computed from no offset. The alternative was to refuse alike.
+7. [Builder] Afterward `setResponse` and `setOffset` keep the stated range; `updateScale = TRUE` reads the response's again; `setData` keeps it unless the new data carry a record of their own. The alternative was a stated range that `updateScale = TRUE` cannot move, an argument that does nothing in silence.
+8. [Builder] A copy, a saved state and a reload go by the recorded range. The alternative was a mark that it was stated, a new field in saved objects for no difference in behavior.
+9. [Builder] For an `aft` fit the range is that of the log times less the offset. The alternative was times, a second unit beside the one `getLeafPrior()` reports.
+10. [Builder] dbarts.h is unchanged: stan4bart builds its sampler in R and states the range there. The alternative was a C function no package calls.
+11. [Coordinator, on the review] The help says that a range much narrower than the response and far from it can leave the trees short of the response, `sigma` taking up the difference. The alternative was a warning in code; the prior is the one the user stated.
+12. [Coordinator, on the review] `Chain::changeTransform` holds the steps that `setOffset`, `setResponse` and `moveScale` each wrote. `applyNewData` keeps its own, since it replaces the rows between them. The alternative was to leave three copies.
+Reviewed by an independent agent, with planted faults; landed: dbarts pull request 259 (ae8cb7cfb). GitHub's memory check was run a second time, CRAN's mirror having answered 404 for tinytest at the first.
+Record: src/bartcore/chain.hpp; src/bartcore/sampler.hpp; R/bartcore.R; man/dbartsSampler-class.Rd; inst/tinytest/test-response-range.R; scratch/response-range/. See also: [dec-B880], [dec-B778]. Marked: blank. [dec-A777]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
@@ -11273,8 +11290,8 @@ Record: board items stan4bart-student-t-low-df (rescoped to the df-below-1 refus
 
 **A sampler call states the response range**
 A BART sampler maps the response onto a fixed range, which sets the scale of the leaf prior; dbarts takes it from the response it is given. stan4bart runs a sampler per chain and every chain must run under one range, so it hands each sampler a made-up response that spans the range, lets dbarts take the range from it, hands back the real response with the range kept, toggles the weights when fewer than two rows are in, and checks that dbarts put the middle where it expected, allowing 4 units in the last digit, since it copies dbarts' arithmetic. About 40 lines, and on reload the route refuses data that carry an offset. dec-A475 item 2 closed the board item response-range-door as an agent call, on dec-B778 ("Keep the scale."), dec-A437 call 4 and forest(sd =); the maintainer was not asked. 0.9-34 had no such call; BART's wbart takes the response's center and scale as arguments. Shown: (a) no call, stan4bart's route; (b) a sampler call that states the range, kept for the sampler's life as the scale is, about 40 to 80 lines of R and bridge code, recommended; (c) a range argument on dbartsData() or dbarts(). The maintainer, 2026-12-03: "(b)"
-The rule: (b); a sampler call, setResponseRange, states the response range, and the engine installs it directly and keeps it for the life of the sampler. stan4bart's route moves to it after it lands. Rejects dec-A475 item 2. The alternatives were (a) and (c). The cost is about 40 to 80 lines with help and tests, and no draw moves except possibly the middle of the range by one unit in the last digit. Not built.
-See also: [dec-A475], [dec-B778], [dec-A437].
+The rule: (b); a sampler call, setResponseRange, states the response range, and the engine installs it directly and keeps it for the life of the sampler. stan4bart's route moves to it after it lands. Rejects dec-A475 item 2. The alternatives were (a) and (c). The cost is about 40 to 80 lines with help and tests, and no draw moves except possibly the middle of the range by one unit in the last digit. Built in dbarts (dec-A777); stan4bart's branch lands after it.
+See also: [dec-A475], [dec-B778], [dec-A437], [dec-A777].
 Record: board item response-range-door (reopened to Backlog); scratch/close-out-2026-12-03/iscreen-b/I27.md and rulings.md. Marked: ruled by the maintainer, 2026-12-03. [dec-B880]
 
 **The data object keeps weights as given on every family; the all-ones shortcut moves to the engine handoff**
