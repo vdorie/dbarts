@@ -1823,12 +1823,22 @@ nobs(object, ...)
   column. A variable that is part of a list, `rates$v`, has no name that
   a column could have, so make it a column of the data before fitting.
   The call also stops where a term makes values for the training rows
-  itself, as `x + rep(0:1, each = 30)` does. `test` is read the same
+  itself, as `x + rep(0:1, each = 30)` does, or where a row's value
+  depends on the other rows, as that of `cut(x, 4)` does. A variable
+  reached by a string, `get("k")`, is not found. `test` is read the same
   way. For the training rows leave `newdata` out.
 
   New rows need every variable that a term names, whether or not a row
   uses it: `ifelse(is.na(x), v, x)` needs `v` even where no `x` is
-  missing.
+  missing. A vector that is part of a list is not always found out in
+  such a term: if few of the training rows read it,
+  `ifelse(is.na(x), rates$v, x)` may fill new rows with the training
+  rows' values without a message, as in
+  [`lm`](https://rdrr.io/r/stats/lm.html), so make it a column of the
+  data. A table in two vectors as long as the data,
+  `state.area[match(state, state.name)]`, looks like such variables, and
+  new rows need both: write it as a vector with names, `area[state]`, or
+  as a data frame, `tab$area[match(state, tab$state)]`.
 
   In `weights`, a function you wrote is run on the new rows and what it
   returns is used, whatever variables of yours it is given or reads.
@@ -2165,8 +2175,8 @@ and say so. See ‘Value’ below, and
 centered, scaled or spanned by what it computed on the fitted rows,
 which are every row of `data` whatever `subset` keeps. A basis whose
 value in a row depends on the other rows in another way, such as
-`I(w - mean(w))`, is an error, as it is for a predictor (see
-[`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)'s
+`I(w - mean(w))`, has no value at the new rows, as a predictor has none
+(see [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)'s
 `formula` item). For a variable of yours that the basis uses, see “New
 rows” in
 [`forest`](https://vdorie.github.io/dbarts/reference/forest.md). So
@@ -2841,7 +2851,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001131
+#> total seconds in loop: 0.000863
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 2 2 1 3 3 3 2 1 2 2 3 2 3 
@@ -2878,7 +2888,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000673
+#> total seconds in loop: 0.000504
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 1 1 2 3 1 3 1 1 1 1 1 1 2 1 1 
@@ -2913,7 +2923,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.002023
+#> total seconds in loop: 0.001372
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 3 3 2 3 3 1 3 2 2 3 2 2 2 2 3 2 2 
@@ -2967,7 +2977,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001594
+#> total seconds in loop: 0.001167
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 2 3 3 2 4 3 

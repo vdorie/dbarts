@@ -343,11 +343,12 @@ The constructor is not exported: it resolves by bare name inside the
     <code>ns()</code> and <code>bs()</code> compute across rows is computed on every row of
     <code>data</code>, as in <code>lm</code>, whatever <code>subset</code> keeps. Any other basis
     whose value in a row depends on the other rows, such as
-    <code>I(age - mean(age))</code> or <code>factor(dose &gt; median(dose))</code>, is an error,
-    since <code>predict</code> would give new rows other values than the fitted rows
-    had: add it to <code>data</code> as a column. To find such a basis, each is
-    computed again on two parts of the rows; that finds most of them, not
-    every one. A level of a factor that no kept row has gives no
+    <code>I(age - mean(age))</code> or <code>factor(dose &gt; median(dose))</code>, is fitted
+    but cannot be built at new rows, which would be given other values than the
+    fitted rows had: <code>predict</code> stops, and <code>bart</code> warns before a fit
+    that keeps its trees. To predict, add it to <code>data</code> as a column and fit again.
+    To find such a basis, each is computed again on two parts of the rows; that
+    finds most of them, not every one. A level of a factor that no kept row has gives no
     column. Refused are a missing value in a row the fit keeps, where
     <code>lm</code> would drop the row; a factor, a character column or a logical
     column with one level on the rows kept; and a numeric column that is zero
@@ -358,9 +359,8 @@ The constructor is not exported: it resolves by bare name inside the
     <code>ns()</code> and <code>bs()</code>, and the levels of a factor. A variable outside
     <code>data</code> that holds one number, <code>k</code> in <code>I(dose * k)</code>, keeps
     its value from the fit, and so do a table that a column looks up,
-    <code>rate[g]</code>, and a function of your own, which is run on the new rows and
-    what it returns is used, unless that is one value for each fitted row
-    whatever rows it is given, which is an error. An option, and a variable that
+    <code>rate[g]</code>, and a function of your own, which is run on the new
+    rows. An option, and a variable that
     your function finds outside itself, are read when <code>predict</code> is
     called. Every column of <code>data</code> the basis
     names must be among the new rows, and so must a variable that is not a
@@ -972,7 +972,7 @@ The constructor is not exported: it resolves by bare name inside the
 <span class="r-out co"><span class="r-pr">#&gt;</span>   2 scale(w): numeric basis, mean 0, sd 1, range -2.666 to 1.923; sd 1.139 per unit, 1.139 per sd (default)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   trees: 10, 10; 20 in all</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000556</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000420</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 3 2 2 2 3 2 2 3 3 2 </span>

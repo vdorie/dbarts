@@ -43,21 +43,27 @@ dbarts(
   and on `predict`'s `newdata` from the training values, as
   [`predict.lm`](https://rdrr.io/r/stats/predict.lm.html) rebuilds it.
   Any other term whose value in a row depends on the other rows, such as
-  `cut(x, 4)`, `rank(x)` or `I(x - mean(x))`, is an error, since new
-  rows would be given other values than the training rows were: add it
-  to `data` as a column, or, for a center and scale, use `scale(x)`. To
-  find such terms, each term is computed again on two parts of the rows;
-  that finds most of them, not every one. An
-  [`offset()`](https://rdrr.io/r/stats/offset.html) term of this kind
-  fits, as such an `offset` does, but has no value for new rows; nor has
-  a term that takes a value for each training row from somewhere else,
-  such as `rates$v` or `with(rates, v)`. For a variable of the formula
-  that is not a column of `data`, see `newdata` in
-  [`bart`](https://vdorie.github.io/dbarts/reference/bart.md). A fit
-  stores its terms, and the `offset` expression, without an environment,
-  so it carries no frame of the function that made it. A formula calling
-  a function from no package, such as one defined in the session, is
-  refused, naming it. For backwards compatibility, can also be the
+  `cut(x, 4)`, `rank(x)` or `I(x - mean(x))`, is fitted but has no value
+  for new rows, which would be given other values than the training rows
+  were: `predict` and `test` stop and name it. To predict, add it to
+  `data` as a column and fit again, or, for a center and scale, use
+  `scale(x)`. To find such terms, each term is computed again on two
+  parts of the rows; that finds most of them, not every one. Nor has a
+  term a value for new rows that takes one for each training row from
+  somewhere else, such as `rates$v` or `with(rates, v)`.
+  [`bart`](https://vdorie.github.io/dbarts/reference/bart.md) warns of
+  both kinds before a fit that keeps its trees. For a variable of the
+  formula that is not a column of `data`, see `newdata` in
+  [`bart`](https://vdorie.github.io/dbarts/reference/bart.md). A
+  function you wrote may be used in a term, `bmi(weight, height)`, or in
+  `offset`: the values it returns are the column that the trees split
+  on, and it is run again on new rows. What it reads from elsewhere,
+  such as a variable of the workspace, has to be there then, in a new
+  session too. A fit stores its terms, and the `offset` expression, with
+  the functions and constants that they use and without the environment
+  they were written in. A function that was made inside another function
+  brings that function's variables with it, which can make a saved fit
+  large. For backwards compatibility, can also be the
   [`bartBT`](https://vdorie.github.io/dbarts/reference/bartBT.md) matrix
   `x.train`, whose integer and logical values are taken as numbers, as
   in a data frame, including a sparse `Matrix::dgCMatrix` (any other

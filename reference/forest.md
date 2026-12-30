@@ -327,14 +327,16 @@ forest(
   compute across rows is computed on every row of `data`, as in `lm`,
   whatever `subset` keeps. Any other basis whose value in a row depends
   on the other rows, such as `I(age - mean(age))` or
-  `factor(dose > median(dose))`, is an error, since `predict` would give
-  new rows other values than the fitted rows had: add it to `data` as a
-  column. To find such a basis, each is computed again on two parts of
-  the rows; that finds most of them, not every one. A level of a factor
-  that no kept row has gives no column. Refused are a missing value in a
-  row the fit keeps, where `lm` would drop the row; a factor, a
-  character column or a logical column with one level on the rows kept;
-  and a numeric column that is zero on all of them.
+  `factor(dose > median(dose))`, is fitted but cannot be built at new
+  rows, which would be given other values than the fitted rows had:
+  `predict` stops, and `bart` warns before a fit that keeps its trees.
+  To predict, add it to `data` as a column and fit again. To find such a
+  basis, each is computed again on two parts of the rows; that finds
+  most of them, not every one. A level of a factor that no kept row has
+  gives no column. Refused are a missing value in a row the fit keeps,
+  where `lm` would drop the row; a factor, a character column or a
+  logical column with one level on the rows kept; and a numeric column
+  that is zero on all of them.
 
   **New rows.** `predict` builds the basis again from the new rows, as
   `predict` does for `lm`. Taken from the fitted rows are the center,
@@ -343,15 +345,14 @@ forest(
   the levels of a factor. A variable outside `data` that holds one
   number, `k` in `I(dose * k)`, keeps its value from the fit, and so do
   a table that a column looks up, `rate[g]`, and a function of your own,
-  which is run on the new rows and what it returns is used, unless that
-  is one value for each fitted row whatever rows it is given, which is
-  an error. An option, and a variable that your function finds outside
-  itself, are read when `predict` is called. Every column of `data` the
-  basis names must be among the new rows, and so must a variable that is
-  not a column of `data` and had a value for each fitted row. A factor's
-  columns keep the order of the fit's levels, and a level the fit did
-  not have is refused. A basis given as a value cannot be built again:
-  give it at the new rows through `predict`'s `bases` argument.
+  which is run on the new rows. An option, and a variable that your
+  function finds outside itself, are read when `predict` is called.
+  Every column of `data` the basis names must be among the new rows, and
+  so must a variable that is not a column of `data` and had a value for
+  each fitted row. A factor's columns keep the order of the fit's
+  levels, and a level the fit did not have is refused. A basis given as
+  a value cannot be built again: give it at the new rows through
+  `predict`'s `bases` argument.
 
   **Where a name is found.** It depends on who wrote the code.
 
@@ -1005,7 +1006,7 @@ fit <- bart(y ~ forest(x1 + x3) +
 #>   2 scale(w): numeric basis, mean 0, sd 1, range -2.666 to 1.923; sd 1.139 per unit, 1.139 per sd (default)
 #>   trees: 10, 10; 20 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.000556
+#> total seconds in loop: 0.000420
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 2 2 2 3 2 2 3 3 2 

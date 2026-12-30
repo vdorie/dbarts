@@ -65,7 +65,8 @@ response, `y`, each predictor in a column under its own name, and
 `(weights)` and `(offset)` where there are any. It must return those
 columns. The results are in the order of the rows returned.
 `na.action(fit)` is a record of the rows it left out, made from the row
-names or, where those were lost, from the function's own record.
+names or, where those were lost, from the function's own record, as
+`na.omit` leaves one; with neither it is `NULL`.
 
 Something the function is not given, such as a forest's `basis` given as
 a vector or an `offset` given as a list, is matched to the rows returned
@@ -75,9 +76,9 @@ them back on rows it has sorted or left out, leave rows out with
 `rownames(d) <- seq(1, nrow(d), 1)` sets them, are read as the names of
 the data's rows. If the rows were numbered again with whole numbers, as
 `rownames(d) <- NULL` does, they are taken to be the ones that the
-function's record leaves, as `na.omit` makes one, or all of them if none
-is gone, in order. That needs every value that was there to be
-unchanged; otherwise the call stops.
+function's record leaves, or all of them if none is gone, in the order
+of the data, if every value in them is unchanged. Otherwise, or if a row
+is repeated, the call stops.
 
 A forest's `basis` that names a predictor the function changed uses the
 values it returned.

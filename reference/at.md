@@ -95,10 +95,8 @@ name that is not in the data:
     by <- 0.5
     at(x = x + by)
 
-A fit or a sampler keeps its test rows and does not keep a function you
-wrote yourself, so there a value may call only functions of packages.
-Work out the values first and use them, or give the `at` to `predict`,
-which takes any function.
+A value may call a function of your own. A fit or a sampler whose test
+rows the `at` gives keeps the function with them.
 
 ### What cannot be changed
 
