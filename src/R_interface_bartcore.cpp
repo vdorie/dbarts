@@ -374,7 +374,7 @@ struct ParsedData {
   bool useQuantiles = false;
   // the data object's records of the columns its sampler has seen missing and
   // of those that have varied, a byte per predictor; empty where it carries
-  // none. Read at creation only: a setData takes neither from its argument.
+  // none. A setData takes the second alone from its argument.
   std::vector<std::uint8_t> missingSeen, varied;
   // the cut grids and weights the data object records for its sampler, one
   // entry per predictor, empty where the column derives its own; both empty
@@ -6324,6 +6324,7 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
         Rf_error("$setData: the data carry no 'cutPoints' record");
       replacement.suppliedGrid = suppliedCutGridOf(data);
     }
+    replacement.varied = dataOrNull(data.varied);
     // the record R chose for the sampler: what the grid is derived at, now and
     // by any later refresh
     replacement.maxNumCuts = data.maxNumCuts.data();

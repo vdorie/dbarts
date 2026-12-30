@@ -1464,9 +1464,13 @@ alignDataFactorLevels <- function(newData, held) {
     if (length(grids) == length(order)) {
       newData@cutPoints <- grids[order]
     }
-    # and so does a count
+    # and so do a count and the record of the columns that have varied
     if (length(newData@n.cuts) == length(order)) {
       newData@n.cuts <- newData@n.cuts[order]
+    }
+    varied <- recordedSlot(newData, "varied")
+    if (length(varied) == length(order)) {
+      newData <- putSlot(newData, "varied", varied[order])
     }
     newNames <- names
   }

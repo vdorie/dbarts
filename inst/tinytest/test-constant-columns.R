@@ -210,16 +210,40 @@ sampler <- open(wide, y)
 sampler$setCutPoints(max(wide[, "k"]) + 1, "k")
 expect_continued(sampler, "setCutPoints")
 
-# new data start the record again, whatever the object handed over says; one
-# saved before there was a record has none, and is read as its values are
+# a sampler handed its own data goes on as one that is not, the record matched
+# to the columns by name where they stand in another order
+for (prior in list(NULL, quote(dart()))) {
+  samplers <- list(
+    eval(bquote(open(wide, y, split.probs = .(prior)))),
+    eval(bquote(open(wide, y, split.probs = .(prior))))
+  )
+  for (sampler in samplers) {
+    invisible(sampler$run(50L, 5L))
+    sampler$setPredictor(zeros, "k", forceUpdate = TRUE)
+  }
+  samplers[[1L]]$setData(samplers[[1L]]$data)
+  expect_identical(samplers[[1L]]$data@varied, c(TRUE, TRUE, TRUE))
+  expect_equal(
+    samplers[[1L]]$run(0L, 100L),
+    samplers[[2L]]$run(0L, 100L),
+    tolerance = 1e-10
+  )
+}
+donor <- open(as.matrix(cbind(k = 0, l = x$a, x["b"])), y)
+donor$setPredictor(zeros, "l", forceUpdate = TRUE)
+expect_identical(donor$data@varied, c(FALSE, TRUE, TRUE))
+sampler <- open(as.matrix(cbind(l = x$a, x["b"], k = 0)), y)
+sampler$setData(donor$data)
+expect_identical(sampler$data@varied, c(TRUE, TRUE, FALSE))
+
+# an object that records nothing is read as its values are, one saved before
+# there was a record among them
 none <- dbartsData(as.matrix(cbind(x, k = 0)), y)
-stale <- none
-stale@varied <- c(TRUE, TRUE, TRUE)
-sampler$setData(stale)
+sampler <- open(wide, y)
+sampler$setData(none)
 expect_identical(sampler$data@varied, c(TRUE, TRUE, FALSE))
 expect_true(all(sampler$run(0L, 20L)$varcount[3L, ] == 0))
 draws <- open(none)$run(0L, 100L)
-expect_false(identical(open(stale)$run(0L, 100L), draws))
 old <- none
 attr(old, "varied") <- NULL
 expect_false(methods::.hasSlot(old, "varied"))

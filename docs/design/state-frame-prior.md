@@ -31,7 +31,8 @@ Two values already live on `dbartsData` and show the pattern this note extends: 
 `setData` carries over, and `missing.seen`, written from the engine after each predictor change and read when
 a sampler is created, so a copy and a reload see what their source saw ([`dataMissingSeen`](../../R/data.R)).
 `varied`, the columns that have held more than one value since the data were given, is written and read beside
-it ([`recordColumnFlags`](../../R/data.R)); `setData` starts it afresh, where `missing.seen` stays.
+it ([`recordColumnFlags`](../../R/data.R)). `setData` keeps the sampler's `missing.seen` and takes `varied` from the
+object it is given, or from the values where that has none, so `setData(sampler$data)` keeps both.
 
 A gp sampler that holds kept draws refuses `setData` outright
 ([`bartcore_setData`](../../src/R_interface_bartcore.cpp)), since the call always re-derives the

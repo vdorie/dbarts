@@ -223,11 +223,12 @@ enum class DerivedValueChoice { derive, keep, supply };
 /// new y, borrowed for the sampler's life as y is and non-null exactly where
 /// the response holds trials; categoryCounts are a multinomial coupling's new
 /// rows, their int trials among them, non-null exactly where the coupling owns
-/// its counts.
+/// its counts. varied, the host's record of these rows, is SamplerOptions'.
 struct DataReplacement {
   DerivedValueChoice grid = DerivedValueChoice::derive;
   SplitPlacement placement = SplitPlacement::byValue;
   SuppliedCutGrid suppliedGrid;
+  const std::uint8_t* varied = nullptr;
   DerivedValueChoice standardization = DerivedValueChoice::derive;
   SuppliedStandardization suppliedStandardization;
   DerivedValueChoice range = DerivedValueChoice::derive;
@@ -1186,12 +1187,13 @@ struct ColumnStore {
   std::vector<std::uint8_t> hasMissing;
   // per column, whether its training rows have held more than one code at a
   // time since they were given: judged by a build, a view's gather or setData
-  // on the rows it takes, raised by the record of the sampler this one is made
-  // again from (SamplerOptions::varied), and only raised by every later write.
-  // While it is down every row has one code, so each rule on the column sends
-  // all rows one way, and no tree may split on it (Tree::variableAvailable). It
-  // does not follow the content down: where a column is drawn given the trees,
-  // the trees' prior must not depend on the values it holds.
+  // on the rows it takes, raised by the host's record of those rows
+  // (SamplerOptions::varied, DataReplacement::varied), and only raised by every
+  // later write. While it is down every row has one code, so each rule on the
+  // column sends all rows one way, and no tree may split on it
+  // (Tree::variableAvailable). It does not follow the content down: where a
+  // column is drawn given the trees, the trees' prior must not depend on the
+  // values it holds.
   std::vector<std::uint8_t> hasVaried;
   // categorical tier flag, fixed once category counts are (they never change
   // after build): pooled columns (> 63 levels) need the per-tree mask pool
@@ -2137,6 +2139,14 @@ struct ColumnStore {
       return;
     }
     for (size_t i = 0; i < numObservations; ++i) gathered[i] = column.at(i);
+  }
+
+  /// Raises the \p flags that \p given, a byte per column, marks; null marks
+  /// none.
+  static void raiseFlags(std::vector<std::uint8_t>& flags,
+                         const std::uint8_t* given) {
+    if (given == nullptr) return;
+    for (size_t j = 0; j < flags.size(); ++j) flags[j] |= given[j] != 0 ? 1 : 0;
   }
 
   /// Raises hasVaried[j] where the codes just written to training column j
@@ -3269,9 +3279,10 @@ struct ColumnStore {
   /// that grid and its weights, and every other column derives. A factor
   /// column's level count stays fixed whichever kind it is. The missing-value
   /// flags carry over, raised further by the new values: the store is the same
-  /// sampler's, and its trees keep their directions. Whether a column varies is
-  /// judged on the new rows alone. gatherColumns is build's, the designation of
-  /// the leaves that read this store.
+  /// sampler's, and its trees keep their directions. Whether a column has varied
+  /// is read from the new rows and from replacement.varied, what the host
+  /// recorded of them. gatherColumns is build's, the designation of the leaves
+  /// that read this store.
   ///
   /// False REFUSES the replacement: some cell of a factor column is not a
   /// level code of that column's table (levelCodesAreValid).
@@ -3313,6 +3324,7 @@ struct ColumnStore {
       return false;
     for (size_t j = 0; j < numPredictors; ++j)
       next.hasMissing[j] |= hasMissing[j];
+    raiseFlags(next.hasVaried, replacement.varied);
     *this = std::move(next);
     return true;
   }

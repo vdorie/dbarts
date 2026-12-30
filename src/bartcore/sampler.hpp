@@ -3882,15 +3882,9 @@ private:
   /// ones the build read from the data. Runs before any chain is built: no tree
   /// holds a rule yet, so no direction is owed a draw.
   void adoptColumnFlags() {
-    const auto adopt = [](std::vector<std::uint8_t>& flags,
-                          const std::uint8_t*& given) {
-      if (given != nullptr)
-        for (size_t j = 0; j < flags.size(); ++j)
-          flags[j] |= given[j] != 0 ? 1 : 0;
-      given = nullptr;  // borrowed
-    };
-    adopt(data_.hasMissing, options_.missingSeen);
-    adopt(data_.hasVaried, options_.varied);
+    ColumnStore::raiseFlags(data_.hasMissing, options_.missingSeen);
+    ColumnStore::raiseFlags(data_.hasVaried, options_.varied);
+    options_.missingSeen = options_.varied = nullptr;  // borrowed
   }
 
   /// A first-sight draw across the chains, each from its own generator
