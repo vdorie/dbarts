@@ -38,7 +38,8 @@ batchMeanSE <- function(v, nBatches = 200L) {
 # ---- shared design helpers -------------------------------------------------
 
 # The leaf counts and the fits at testX of one chain. excess, where given, has
-# every row take gamma latents, by a table so much worse.
+# every row take gamma latents, by a table so much worse; growth is the prior on
+# the tree.
 runSampler <- function(
   y,
   x,
@@ -48,7 +49,8 @@ runSampler <- function(
   nKept,
   batch,
   seed,
-  excess = NULL
+  excess = NULL,
+  growth = list(base = base, power = power)
 ) {
   ctl <- dbartsControl(
     n.chains = 1L,
@@ -65,8 +67,8 @@ runSampler <- function(
     y,
     test = testX,
     control = ctl,
-    power = power,
-    base = base,
+    power = growth$power,
+    base = growth$base,
     leaf.prior = normal(k),
     family = family,
     monotone = monotone(directions, prior = "leaf"),
@@ -416,17 +418,24 @@ cat("\npart (b), binomial rows of gamma latents\n")
   set.seed(914L)
   trials <- rep_len(c(1, 2, 3, 6), length(cell))
   successes <- rbinom(length(cell), trials, c(0.4, 0.35, 0.7)[cell])
-  runs <- lapply(seq_len(if (quick) 1L else 3L), function(s) {
+  # A chain keeps the cut its tree's root has, there being no way to the other but
+  # by one leaf, which these rows rule out; under both cuts the three leaves are
+  # the three cells. Three chains, in quick mode too, have both.
+  runs <- lapply(1:3, function(s) {
     runSampler(
       cbind(successes, trials - successes),
       x,
       x[c(1L, nPer + 1L, 2L * nPer + 1L), , drop = FALSE],
       binomial,
       nBurn,
-      ndpost,
+      if (quick) 400000L else 1000000L,
       batch,
       910L + s,
-      excess = 1
+      excess = 1,
+      # The leaves are read where there are three, whatever the prior on that, so
+      # one that favors them. Under an order of theirs that does not turn the
+      # middle one is off by 0.03, 10 of quick mode's errors.
+      growth = list(base = 0.95, power = 0.1)
     )
   })
   grid <- seq(-14, 14, by = if (quick) 0.002 else 0.0005)
