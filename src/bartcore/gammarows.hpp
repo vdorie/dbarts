@@ -64,8 +64,8 @@ inline constexpr double kLeastLargeTotal = 100.0;
 /// tightly as without m; a smaller c tells the size of x exp(s psi) less well.
 inline constexpr double kPoissonShare = 0.5;
 /// The least that m counts as in a: an m of 0 says only that x exp(s psi) is
-/// small. A smaller one lets a leaf of few rows move further where they are
-/// counts of small shapes, and has blocks of many rows refused more often.
+/// small. A smaller one lets a leaf move further where its rows are counts of
+/// small shapes, and has blocks of many rows refused more often.
 inline constexpr double kLeastPoissonNumber = 0.5;
 /// The most of its own sds that a row is let move in a sweep, one for all rows
 /// by a fair coin. The longer brings a row home in few sweeps; the shorter
@@ -103,11 +103,10 @@ struct RowTotals {
   bool goesUp(double overallOdds) const { return ownOdds * overallOdds <= 1.0; }
 };
 
-/// a: (1 + c) times x exp(s psi) as \p m tells it, an m under \p leastNumber
-/// counting as that.
-inline double
-centralShape(double m, double leastNumber = kLeastPoissonNumber) {
-  return (1.0 + kPoissonShare) / kPoissonShare * std::max(m, leastNumber);
+/// a: (1 + c) times x exp(s psi) as \p m tells it.
+inline double centralShape(double m) {
+  return (1.0 + kPoissonShare) / kPoissonShare *
+         std::max(m, kLeastPoissonNumber);
 }
 static_assert(
   (1.0 + kPoissonShare) / kPoissonShare * kLeastPoissonNumber >=
@@ -226,9 +225,6 @@ struct GammaRowTestSettings {
   /// Makes every mixture worse (LogGammaMixture), so that blocks are refused
   /// often enough for a test to see what a refusal does.
   double excess = 0.0;
-  /// The least number a center takes (centralShape), at least
-  /// kLeastPoissonNumber.
-  double leastNumber = kLeastPoissonNumber;
 };
 
 /// The rows of a chain that have large totals: their latents, and the ratio
@@ -266,7 +262,7 @@ public:
                         (root + 1.0 / root);
     const double m = ext_rng_simulatePoisson(rng, kPoissonShare * rate);
 
-    const double a = centralShape(m, settings_.leastNumber);
+    const double a = centralShape(m);
     const double tilt = (up ? totals.successes : totals.failures) + m - a;
     const double held = heldPrecision(tilt, a, longestMove);
 

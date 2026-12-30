@@ -1222,6 +1222,17 @@ mutations <- c(
       "return 400.0;",
       c(kCppSuite("pgstep"), kCppSuite("pgrows")),
       "per-row rule: the step's limit on the pieces does not grow with the shape"
+    ),
+    r3(
+      "m105",
+      "src/bartcore/gammarows.hpp",
+      "const double a = centralShape(m);",
+      paste0(
+        "const double a = std::max(centralShape(m), 1.5 * totals.total() / ",
+        "(1.0 + std::exp(-sign * psi)));"
+      ),
+      kCppSuite("gammarows"),
+      "rows of large totals: the center of a row's latent follows the fit it is drawn at; killed by the chains of one row against quadrature"
     )
   )
 )

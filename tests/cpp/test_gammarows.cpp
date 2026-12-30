@@ -356,7 +356,7 @@ void testKernels() {
 }
 
 /// What a chain does with a row, right or wrong in one way.
-enum class Fault { none, directionFollowsFit, centerFollowsFit, keepsAll };
+enum class Fault { none, directionFollowsFit, keepsAll };
 
 /// How far a chain of one row under a normal prior is from the posterior.
 struct ChainResult {
@@ -419,14 +419,6 @@ ChainResult runChain(
       if (fault == Fault::directionFollowsFit)
         // up under the posterior's mean, down over it
         overallOdds = std::exp(psi - wanted[0]) / row.totals.ownOdds;
-      if (fault == Fault::centerFollowsFit) {
-        // the expected number of successes at the fit, for a row that goes up
-        settings.leastNumber = std::max(
-          row.totals.total() / (1.0 + std::exp(-psi)),
-          bartcore::kLeastPoissonNumber
-        );
-        rows.setTestSettings(settings);
-      }
       GammaLatent latent;
       const GammaRowDraw drawn =
         rows.draw(row.totals, overallOdds, GammaRows::drawLongestMove(rng),
@@ -505,7 +497,6 @@ void testChains() {
     Fault fault;
   } faults[] = {
     {"a direction by the fit", 0.0, Fault::directionFollowsFit},
-    {"a center by the fit", 0.0, Fault::centerFollowsFit},
     {"every move kept", 0.7, Fault::keepsAll},
   };
   for (const auto& f : faults) {
