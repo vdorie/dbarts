@@ -147,17 +147,19 @@ re-anchor it (`updateScale = FALSE`, the default), so that the sweeps
 are comparable - which also means a sampler built on a cold-start vector
 keeps that vector's range as its prior scale for the whole run, and its
 midrange as the prior's center (read back as
-`$getLeafPrior()$prior.mean`, which no setter writes except through the
-offset). State the prior instead of inheriting it:
+`$getLeafPrior()$prior.mean`). State the prior instead of inheriting it:
 `leaf.prior = normal(sd = )` at creation (see
 [`dbartsPriors`](https://vdorie.github.io/dbarts/reference/dbartsPriors.md)),
 or `$setLeafPrior(normal(sd = ))` afterward, with `$getLeafPrior()`
-reporting what is actually in force. A caller whose rows enter and leave
-the likelihood asks for the scale to be taken again from the rows then
-in with `updateScale = TRUE` on `$setWeights` or `$setActiveRows`, in
-burn-in only, and a `linear` leaf's covariate center and scale with
-`updateStandardization = TRUE` on the same call; `FALSE` after burn-in
-holds both, so every kept draw comes from one prior (see
+reporting what is actually in force. Or state the range itself:
+`$setResponseRange(c(lower, upper))` sets the prior's center and scale
+by it, whatever the response is then, and the sampler keeps it. A caller
+whose rows enter and leave the likelihood asks for the scale to be taken
+again from the rows then in with `updateScale = TRUE` on `$setWeights`
+or `$setActiveRows`, in burn-in only, and a `linear` leaf's covariate
+center and scale with `updateStandardization = TRUE` on the same call;
+`FALSE` after burn-in holds both, so every kept draw comes from one
+prior (see
 [`updateStandardization`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)).
 A named sd is absolute: a channel that does re-anchor the transform
 leaves it where it was.

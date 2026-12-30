@@ -55,6 +55,8 @@ setResponse(
   y, updateScale = FALSE, updateState = NULL, status = NULL
 )
 # S4 method for class 'dbartsSampler'
+setResponseRange(range, updateState = NULL)
+# S4 method for class 'dbartsSampler'
 setOffset(offset, updateScale = FALSE, updateState = NULL)
 # S4 method for class 'dbartsSampler'
 setWeights(
@@ -210,10 +212,10 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   method that takes this argument - `run`, `sampleTreesFromPrior`,
   `sampleLeafParametersFromPrior`, `sampleVarianceForestFromPrior`,
   `growFromRoot`, and every mutator (`setData`, `setResponse`,
-  `setOffset`, `setWeights`, `setCategoryOffset`, `setActiveRows`,
-  `setForestWeights`, `setForestBasis`, `setSigma`, `setLeafPrior`,
-  `setPredictor`, and `setCutPoints`): `NULL` (the default) resolves to
-  the sampler's
+  `setResponseRange`, `setOffset`, `setWeights`, `setCategoryOffset`,
+  `setActiveRows`, `setForestWeights`, `setForestBasis`, `setSigma`,
+  `setLeafPrior`, `setPredictor`, and `setCutPoints`): `NULL` (the
+  default) resolves to the sampler's
   [`control`](https://vdorie.github.io/dbarts/reference/dbartsControl.md)
   object's `updateState`, and an explicit `TRUE` or `FALSE`, or a single
   number read as `as.logical` reads it (0 is `FALSE`), overrides it.
@@ -780,6 +782,30 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   positionally (`setResponse(y, TRUE)`) rather than by name warns once
   per session - it is the second argument, where a caller porting code
   written before this order had `updateState` there instead.
+
+- range:
+
+  For `setResponseRange`, `c(lower, upper)`, two finite numbers, the
+  lower first: the range the sampler scales the response by, stated
+  instead of read from the response. The leaf prior is centered on its
+  middle, and a prior given as `k` has its spread in proportion to its
+  width; `getLeafPrior` reports both. The range need not hold the
+  response, but the prior pulls the fit toward its middle: with a range
+  much narrower than the response and far from it, the trees may not
+  reach the response, and `sigma` takes up the difference. For an `aft`
+  sampler it is a range of log times; with an offset, one of the
+  response less the offset. The call does what `setResponse` with
+  `updateScale = TRUE` does with the range it reads: `sigma`, its prior
+  and a named `sd` stay what they are in the response's units, saved
+  draws predict what they did, and the current trees' fit moves to the
+  new range, so call it before the draws to be kept. The range is then
+  kept as the one set at creation is, through `setResponse`,
+  `setOffset`, `setWeights`, `setActiveRows`, `setData` with fresh data,
+  a copy and a reload, until a call with `updateScale = TRUE` reads the
+  range of the response again, `setData` is given data that record
+  another, or `setResponseRange` is called again. Gaussian, Student-t
+  and `aft` samplers take the call. Those of the other families, which
+  have no response range, and those of several forests refuse it.
 
 - offset.test:
 
@@ -2222,8 +2248,9 @@ a `k`-named prior is anchored to, and which every leaf value is stored
 relative to, is not in the state either: it is derived from the data
 when the sampler is created and when `setResponse` or `setOffset` at
 `updateScale = TRUE`, `setWeights` or `setActiveRows` at
-`updateScale = TRUE`, or a `setData` that derives it, re-anchors it, and
-recorded as the `response.range` of the sampler's data object (see
+`updateScale = TRUE`, or a `setData` that derives it, re-anchors it, or
+stated by `setResponseRange`, and recorded as the `response.range` of
+the sampler's data object (see
 [`dbartsData`](https://vdorie.github.io/dbarts/reference/dbartsData.md)),
 so a `copy` or a reload is re-created in it. A state goes in as stored:
 its trees, leaf values, linear slopes, `k`, `sigma` and kept draws are
@@ -2312,7 +2339,7 @@ value with them.
 | cut points | `setCutPoints`; `setPredictor(updateCutPoints = )`; a `setData` that derives them | `setCutPoints(d@cutPoints)`, the whole set; or `setData(d)` |
 | their weights | the same | `setPredictor(x[, j], j, updateCutPoints = "value")` while column `j` holds the values they came from; or `setData(d)` |
 | leaf center, scale | `updateStandardization = TRUE` on `setPredictor`, `setWeights` or `setActiveRows`; a `setData` that derives them | `setPredictor` of the old values with `updateStandardization = TRUE`, under the weights and mask they were read over; or `setData(d)` |
-| response range | `updateScale = TRUE` on `setResponse`, `setOffset`, `setWeights` or `setActiveRows`; a `setData` that derives it | the same setter on the old response, offset, weights or mask with `updateScale = TRUE`; or `setData(d)` |
+| response range | `setResponseRange`; `updateScale = TRUE` on `setResponse`, `setOffset`, `setWeights` or `setActiveRows`; a `setData` that derives it | the same setter on the old response, offset, weights or mask with `updateScale = TRUE`; `setResponseRange(d@response.range)` on a gaussian or `aft` sampler; or `setData(d)` |
 | forest anchor and unit | nothing | \- |
 
 Then `setState(st)` of a state `st` stored before the change installs it
@@ -3277,16 +3304,16 @@ This is the authoritative reader of the prior in force. A named `sd` is
 absolute: the sampler holds it as `k = k.scale / sd`, or as the `chi`
 prior on `k` at that scale, and restates it whenever the response
 transform is re-anchored - `setResponse`, `setOffset`, `setWeights` or
-`setActiveRows` at `updateScale = TRUE`, `setData`, and `setResponse`
-and `setOffset` made by compiled code through `dbarts.h`, which has no
-entry for the other two - so a fixed sd, and the prior on a drawn one,
-keep their meaning in response units. A drawn sd's current value is
-`k`'s: at a re-anchor it stays where it was on the internal scale,
-stretching with the leaves, and lags until the next draw, as a drawn `k`
-does. A `k` is relative to the response transform recorded at creation
-or at the last re-anchor, and moves only with it. A state install
-(`setState`, `installTrees`, `copy`, a reload) leaves the prior as it
-was.
+`setActiveRows` at `updateScale = TRUE`, `setResponseRange`, `setData`,
+and `setResponse` and `setOffset` made by compiled code through
+`dbarts.h`, which has no entry for the others - so a fixed sd, and the
+prior on a drawn one, keep their meaning in response units. A drawn sd's
+current value is `k`'s: at a re-anchor it stays where it was on the
+internal scale, stretching with the leaves, and lags until the next
+draw, as a drawn `k` does. A `k` is relative to the response transform
+recorded at creation or at the last re-anchor, and moves only with it. A
+state install (`setState`, `installTrees`, `copy`, a reload) leaves the
+prior as it was.
 
 For `setLeafPrior`, `NULL` invisibly. It changes the leaf prior's spread
 or the hyperprior it is drawn under, on every chain, and nothing else:

@@ -374,10 +374,10 @@ derives the response-based values from its response: `response.range`,
 states one), so `dbarts(sampler$data)` after `sampler$setResponse()`
 calibrates to the new response, as a fresh fit does, and
 `sampler$copy()` is the way to the same model again. A data object made
-afresh from the same rows derives its own. No door states a response
-range: the records are read only from a sampler's own data. A sampler's
-`setData` does the same, except that it keeps its own response range
-where the object records none, unless its `updateCutPoints`,
+afresh from the same rows derives its own. A new fit takes no response
+range from its data; `sampler$setResponseRange()` states one. A
+sampler's `setData` does the same, except that it keeps its own response
+range where the object records none, unless its `updateCutPoints`,
 `updateScale` or `updateStandardization` says to derive a value or to
 keep the sampler's (see
 [`dbartsSampler-class`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)),

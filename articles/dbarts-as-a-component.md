@@ -314,6 +314,8 @@ c(composed = cor(rowMeans(total), fTrue),
 `setResponse` leaves the response transform where creation put it
 (`updateScale = FALSE`, the default), which is what makes a per-sweep
 swap coherent: every sweep’s partial residual is read on one scale.
+Where the response at creation is a poor guide to that scale,
+`$setResponseRange(c(lower, upper))` states it.
 
 This is the case where every forest enters the response with a
 multiplier of one.
