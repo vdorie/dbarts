@@ -143,6 +143,12 @@ to a penalized complexity prior, which starts from the Poisson
 ([his case study](https://users.aalto.fi/~ave/casestudies/Priors/negbinomial_shape_prior.html)). Half of it is below
 2.1, 90 percent between 0.18 and 640, and 1 percent above 22,000. It replaced an exponential with mean 10.
 
+**It stays after a study of twelve priors** (dec-B1140, the maintainer, 2026-12-30): four exponentials, four inverse gammas and four
+penalized complexity priors on the evaluation suite's count list. None was detectably better on the average error of the log
+expected count or on the prediction of new counts over 54 real sources. The exponentials predict worse on Poisson counts of large
+average, and priors that favor a large shape on 200 rows of rare, very scattered counts. That the default is the best was not
+shown, and few rows of rare, nearly Poisson counts were not run.
+
 **It is cut at a million,** the largest shape a saved state or a user may hold, which leaves out 0.3 percent of it. So no such
 shape lies outside of the prior, where a chain would never move, and a fit can always be restored from its own state. A
 bound that follows the counts, 30 times the largest and at least 1,000, was compared with it, and so was none, on counts Poisson or nearly so
@@ -467,7 +473,7 @@ the omega latents.
 
 - **Real r.** CLOSED: it is the shipped model (section 2, dec-B1068).
 
-- **The default prior of r.** CLOSED: brms's (section 2C, dec-B1087). There is no argument for another prior.
+- **The default prior of r.** CLOSED: brms's (section 2C, dec-B1087, dec-B1140).
 
 - **Log-mean surface.** CLOSED: it is the shipped model (section 1,
   dec-B170).
