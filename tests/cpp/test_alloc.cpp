@@ -1254,6 +1254,63 @@ void runVarianceSweepArms(const HarnessData& data, SamplerOptions options,
   }
 }
 
+/// The first run to record test fits refused as it takes the room for any of
+/// the chains' maps of the test rows' leaves: no chain has drawn, so the
+/// sampler stays bit for bit one never asked.
+void runTestLeafRoomArm(const HarnessData& data) {
+  SamplerOptions options;
+  options.numChains = 2;
+  options.numVarianceTrees = 3;
+  std::vector<ext_rng*> rngs;
+  auto started = [&]() {
+    for (std::uint32_t c = 0; c < 2; ++c) {
+      rngs.push_back(ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL));
+      ext_rng_setSeed(rngs.back(), 20261230u + 1000u * c);
+    }
+    auto sampler = makeHarnessSampler<ConstantGaussianLeaf>(
+      data, options, &rngs[rngs.size() - 2]);
+    Results none;
+    sampler->run(3, 0, none);
+    return sampler;
+  };
+  auto mapsHeld = [](auto& sampler) {
+    std::size_t held = 0;
+    for (std::size_t c = 0; c < sampler.numChains(); ++c)
+      TestPeer::eachTestLeafMap(sampler.chain(c), [&](const auto& map,
+                                                      const auto&) {
+        held += map.leafOf().numRows() > 0 ? 1 : 0;
+      });
+    return held;
+  };
+  const Twin twin(*started());
+  const std::size_t numMaps = 4;
+  std::vector<long> refused(numMaps, 0);
+  long failed = 0, twins = 0;
+  bool otherException = false, reached = true;
+  for (long n = 1; reached; ++n) {
+    auto sampler = started();
+    std::vector<double> fits(2 * HarnessData::numTest), variances(fits.size());
+    Results results;
+    results.testFits = fits.data();
+    results.varianceTestFits = variances.data();
+    if (!failsAt(n, [&]() { sampler->run(0, 1, results); }, otherException,
+                 reached))
+      continue;
+    const std::size_t held = mapsHeld(*sampler);
+    if (held == numMaps) continue;
+    ++refused[held];
+    ++failed;
+    twins += isTheTwin(*sampler, twin) ? 1 : 0;
+  }
+  check(!otherException &&
+          std::all_of(refused.begin(), refused.end(),
+                      [](long times) { return times > 0; }),
+        "allocation failure at the test rows' maps: each of them is refused");
+  check(twins == failed,
+        "allocation failure at the test rows' maps: no chain has drawn");
+  for (ext_rng* rng : rngs) ext_rng_destroy(rng);
+}
+
 /// The monotone leaf's settle: a grown tree's leaf values put out of the
 /// order, as a move a failure stops part way can leave a new leaf's slot,
 /// then settled with that tree in flight. Its leaves are back in order, the
@@ -3034,6 +3091,7 @@ void runAllocTests() {
   runWideningForestsArm(data, 20270102u);
   runCreationArm();
   runMultinomialTestRowsArm(tested);
+  runTestLeafRoomArm(tested);
   runMonotoneSettleArm(data);
   runMonotoneMessageArm(data);
   runMaskPoolCompactionArm();

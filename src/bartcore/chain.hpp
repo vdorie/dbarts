@@ -661,6 +661,11 @@ struct Results {
   std::size_t logLikelihoodStride = naturalStride;
   std::size_t ordinalThresholdsStride = naturalStride;
 
+  /// Whether a recorded draw forms the forests' fits at the test rows.
+  bool wantsTestFits() const {
+    return testFits != nullptr || forestTestFits != nullptr;
+  }
+
   /// Resolves one stride field against the channel's natural per-draw extent.
   static std::size_t strideOr(std::size_t stride, std::size_t natural) {
     return stride == naturalStride ? natural : stride;
@@ -2308,7 +2313,8 @@ public:
   void setNumThreads(size_t numThreads) { options_.numThreads = numThreads; }
 
   /// Called after the shared store's test data changes. Allocates nothing
-  /// where the store holds no test row.
+  /// where the store holds no test row; the maps of the test rows' leaves get
+  /// their room from provideTestLeaves().
   void resizeTestStorage() {
     const size_t numTest = data_.numTestObservations;
     for (Forest<L, ResidT>& forest : forests_) {
@@ -2321,6 +2327,19 @@ public:
       varianceForest_->combinedVarianceTest.assign(numTest, 1.0);
       varianceForest_->testLeaves.resize(numTest, varianceForest_->numTrees);
     }
+  }
+
+  /// Gives the maps of the test rows' leaves their room where a run recording
+  /// into \p results forms the test fits they are for, so a sampler that never
+  /// records those holds none. Draws nothing: called before a run's first draw,
+  /// a throw leaves the chain as it was.
+  void provideTestLeaves(const Results& results) {
+    const size_t numTest = data_.numTestObservations;
+    if (results.wantsTestFits())
+      for (Forest<L, ResidT>& forest : forests_)
+        forest.testLeaves.provideFor(numTest, forest.trees);
+    if (varianceForest_ && results.varianceTestFits != nullptr)
+      varianceForest_->testLeaves.provideFor(numTest, varianceForest_->trees);
   }
 
   /// One run of (numBurnIn + numSamples) * numThin sweeps, recording the
@@ -2863,8 +2882,7 @@ public:
       // them to an observer, whose named channels Sampler::run has given
       // buffers by now
       const bool predictTest = record && data_.numTestObservations > 0 &&
-                               (results.testFits != nullptr ||
-                                results.forestTestFits != nullptr);
+                               results.wantsTestFits();
       const bool predictVarianceTest = record &&
                                        data_.numTestObservations > 0 &&
                                        results.varianceTestFits != nullptr;
@@ -7671,7 +7689,7 @@ private:
   template <typename Fold>
   void foldOverTestRows(TestLeafMap& map, const std::vector<Tree>& trees,
                         const Fold& fold) {
-    map.provideFor(trees);
+    map.provideFor(data_.numTestObservations, trees);
     splitTestRows([&](size_t begin, size_t end) {
       map.route(data_, trees, begin, end);
       map.leafOf().withRows(
