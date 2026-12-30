@@ -321,6 +321,36 @@ samplerBasisTerms <- function(sampler) {
   setNames(terms, vapply(records, methods::slot, "", "label"))
 }
 
+## Warns, before the run of a fit that keeps its trees, of the terms whose value
+## in a row goes by the other rows (goesByRows), so that the run can be stopped.
+warnOtherRows <- function(sampler, keepTrees) {
+  terms <- c(
+    list(predictorAttr(sampler$data, "terms")),
+    lapply(unname(samplerBasisTerms(sampler)), `[[`, "terms")
+  )
+  names <- lapply(terms, function(x) attr(x, "needs")$byRows)
+  names <- sub("^offset\\((.*)\\)$", "\\1", unique(unlist(names)))
+  if (keepTrees && length(names) > 0L) {
+    several <- length(names) > 1L
+    warning(
+      "predict() will not work for new rows: ",
+      paste0("'", names, "'", collapse = ", "),
+      if (several) " depend" else " depends",
+      " on the other rows; to predict, add ",
+      if (several) "them" else "it",
+      " to 'data' as ",
+      if (several) "columns" else "a column",
+      " and fit again",
+      call. = FALSE,
+      immediate. = TRUE
+    )
+  }
+}
+
+isOtherRowsWarning <- function(w) {
+  startsWith(conditionMessage(w), "predict() will not work for new rows: ")
+}
+
 # The fit of a sampler of one location, from its draws in a fit's layout
 # (fitLayout): each array is stored as the run made it, so its draws are held
 # once. A change of an array here, its names included, would copy it.
@@ -2129,6 +2159,7 @@ bart <- function(
     return(sampler)
   }
   refuseUnsplittableFit(sampler$data)
+  warnOtherRows(sampler, keepTrees)
   # read ahead of the run, so a test frame's columns that are not counts are
   # refused before the fit
   binomialTrials <- if (
@@ -2333,15 +2364,8 @@ extractMultinomialFormulaData <- function(
       lifted$sparseTerms
     )
   }
-  tellsRows <- !isFALSE(rowCount$intact) && !anyNA(rows)
   attr(x, "dbartsTerms") <- withLiftedVariables(
-    predictorTerms(
-      modelTerms,
-      data,
-      frame = if (tellsRows) modelFrame,
-      rows = if (tellsRows) rows,
-      total = if (is.null(rows)) nrow(modelFrame) else rowCount$total
-    ),
+    predictorTerms(modelTerms, data),
     lifted
   )
   weights <- model.weights(modelFrame)
@@ -2892,6 +2916,7 @@ bart2Multinomial <- function(
     return(sampler)
   }
   refuseUnsplittableFit(sampler$data)
+  warnOtherRows(sampler, control@keepTrees)
   initializeForests(sampler, warm.start, n.grow.sweeps, fromPrior = FALSE)
 
   samples <- bartcoreSamplerRun(
@@ -3005,6 +3030,7 @@ bart2MultinomialCounts <- function(
     return(sampler)
   }
   refuseUnsplittableFit(sampler$data)
+  warnOtherRows(sampler, control@keepTrees)
   initializeForests(sampler, warm.start, n.grow.sweeps, fromPrior = FALSE)
 
   samples <- bartcoreSamplerRun(
@@ -3215,6 +3241,7 @@ bart2Ordinal <- function(
     return(sampler)
   }
   refuseUnsplittableFit(sampler$data)
+  warnOtherRows(sampler, control@keepTrees)
   initializeForests(sampler, warm.start, n.grow.sweeps, fromPrior = FALSE)
 
   # one run drives the whole chain, so there is no burn-in channel to keep; the
@@ -3398,6 +3425,7 @@ bart2Negbin <- function(
     return(sampler)
   }
   refuseUnsplittableFit(sampler$data)
+  warnOtherRows(sampler, control@keepTrees)
   initializeForests(sampler, warm.start, n.grow.sweeps, fromPrior = FALSE)
 
   samples <- bartcoreSamplerRun(
@@ -4560,6 +4588,7 @@ bart2Hurdle <- function(
           warning = function(w) {
             if (
               isExcessThreadsWarning(w) ||
+                isOtherRowsWarning(w) ||
                 inherits(w, "dbartsControlNotUsedWarning")
             ) {
               invokeRestart("muffleWarning")
@@ -5617,6 +5646,7 @@ bartBT <- function(
     return(sampler)
   }
   refuseUnsplittableFit(sampler$data)
+  warnOtherRows(sampler, keeptrees)
 
   control <- sampler$control
 

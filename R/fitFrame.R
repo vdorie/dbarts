@@ -471,7 +471,6 @@ refuseOtherRows <- function(what, expr, data, rows, env) {
     structure(list(expr), names = what),
     data,
     env,
-    isArgument = what == "weights"
   )
   isHeld <- length(needs$held) > 0L
   lacking <- if (!isHeld) setdiff(needs$columns[[what]], names(rows))

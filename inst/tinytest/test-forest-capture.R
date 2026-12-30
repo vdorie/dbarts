@@ -826,8 +826,8 @@ expect_error(
 rm(heldLate)
 # Reading leaves the caller's formula a working formula: identical to a copy
 # taken before, in the same environment, with nothing assigned where it
-# looks; and what a forest and a fit keep of it are ordinary formulas, on
-# which terms() and model.frame() work and whose names resolve.
+# looks; what a fit keeps of it has the number as a value and no environment
+# of the caller's.
 watched <- function(env) {
   names <- ls(env, all.names = TRUE)
   list(names = names, values = mget(names, envir = env))
@@ -863,12 +863,8 @@ for (form in names(keptForests)) {
   expect_identical(watched(madeIn), placeBefore, info = form)
   expect_true(isWorkingFormula(keptFormula, frame), info = form)
   keptRecord <- keptFit$model@forests[[2L]]@basis.term
-  expect_true(isWorkingFormula(keptRecord$terms, frame), info = form)
-  expect_identical(
-    get("k", envir = environment(keptRecord$terms)),
-    30,
-    info = form
-  )
+  expect_identical(attr(keptRecord$terms, "needs")$values$k, 30, info = form)
+  expect_identical(environment(keptRecord$terms), baseenv(), info = form)
   expect_identical(
     basisOf(keptFit),
     column(frame$dose / 30, "I(dose/k)"),
@@ -877,8 +873,7 @@ for (form in names(keptForests)) {
 }
 # the formula a variable held is kept as the caller made it
 expect_identical(keptForests$held$basis$value$held, keptFormula)
-# a tilde written in place assigns nothing where forest() is called either,
-# and its fit's record is such a formula
+# a tilde written in place assigns nothing where forest() is called either
 tildePlace <- new.env()
 assign("k", 30, envir = tildePlace)
 tildeBefore <- watched(tildePlace)
@@ -886,9 +881,8 @@ tildeForest <- evalq(forest(basis = ~ I(dose / k)), tildePlace)
 tildeFit <- builtFit(list(forest(), tildeForest), frame)
 expect_identical(watched(tildePlace), tildeBefore)
 tildeRecord <- tildeFit$model@forests[[2L]]@basis.term
-expect_true(isWorkingFormula(tildeRecord$terms, frame))
-expect_false(identical(environment(tildeRecord$terms), tildePlace))
-expect_identical(get("k", envir = environment(tildeRecord$terms)), 30)
+expect_identical(attr(tildeRecord$terms, "needs")$values$k, 30)
+expect_identical(environment(tildeRecord$terms), baseenv())
 # the list's own record rebuilds the basis at new rows with the call's number
 k <- 10
 listRescaled <- builtFit(list(forest(), forest(basis = I(dose / k))), frame)

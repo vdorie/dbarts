@@ -707,12 +707,10 @@ readForestBasis <- function(
       call. = FALSE
     )
   }
-  # code read against the data can have a column by a string, get("x")
-  byWays <- !isTRUE(code$atCall) && readsByWays(code$expr, code$env)
   list(
     frame = frame,
     label = code$label,
-    data = if (length(atColumns) > 0L || byWays) data
+    data = if (length(atColumns) > 0L || !isTRUE(code$atCall)) data
   )
 }
 
@@ -1444,8 +1442,6 @@ basisRecord <- function(read, levels) {
   terms <- storeTerms(
     attr(read$frame, "terms"),
     read$data,
-    frame = read$frame,
-    total = nrow(read$frame),
     columns = as.character(names(read$data))
   )
   training <- attr(terms, "training")

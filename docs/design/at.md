@@ -41,7 +41,7 @@ its name had when `at()` was written
 ([`keepOutsideNames`](../../R/at.R)), with no environment kept. There is no way to
 say which, as `transform()` has none: a user renames the variable. A function that keeps its test rows, which is all but the
 `predict` ones, refuses a function from no package
-([`refuseAtFunctions`](../../R/at.R)), as a formula does.
+([`refuseAtFunctions`](../../R/at.R)).
 
 A variable that a formula reads only in something computed, `x` in `log(x)`, an
 offset or a basis, has no column of its own. The data object keeps its values at

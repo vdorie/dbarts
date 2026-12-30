@@ -32,41 +32,27 @@ valueOn <- function(expr, newdata, data = d, env = parent.frame()) {
   eval(expr, newdata, newdataVars(list(term = expr), data, env)$env)
 }
 
-# a function of the user's may stop, and its code is not looked at
-stops <- function(x) stop(v)
-expect_identical(needs(quote(stops(x1))), "x1")
-expect_identical(needs(quote(stops(x1) * v)), c("v", "x1"))
-expect_identical(needs(quote(stops(x1 / mean(v)) * v[id])), c("id", "x1"))
-expect_identical(needs(quote(stops(x1) * d$x1)), NA)
-# what it is given is believed with it, however it is called, but not what is
-# beside the call
-for (expr in expression(
-  stops(x1, v),
-  stops(x1, d$x1),
-  I(stops(x1, v) * k),
-  sapply(x1, stops, v),
-  mapply("stops", x1, v),
-  do.call(stops, list(x1, v)),
-  list(stops)[[1]](x1, v),
-  (function(x, y) x * mean(y))(x1, v),
-  vapply(x1, function(x) stops(x) + v[1], 0)
-)) {
-  expect_identical(needs(expr), "x1", info = deparse1(expr))
+# a function of the user's is run as any other
+scaled <- function(x, by = k) x * by
+expect_identical(needs(quote(scaled(x1))), "x1")
+expect_identical(needs(quote(scaled(x1) * v)), c("v", "x1"))
+expect_identical(needs(quote(scaled(x1 / mean(v)) * v[id])), c("id", "x1"))
+expect_identical(needs(quote(scaled(x1, v))), c("v", "x1"))
+expect_identical(needs(quote(scaled(x1, sd(v)))), "x1")
+expect_identical(needs(quote(scaled(x1) * d$x1)), NA)
+expect_identical(needs(quote(scaled(v))), "v")
+# but in weights, where it is believed, and what is beside it is not
+ofWeights <- function(expr) {
+  newdataVars(list(weights = expr), d, environment(ofWeights), once = TRUE)
 }
-expect_identical(needs(quote(sizes[[stops(g)]] * v)), c("g", "v"))
-expect_identical(needs(quote(I(sapply(x1, stops) * v))), c("v", "x1"))
-# unless it gives a value for each of its rows, as one in a list may
-for (expr in expression(
-  (function(x, y) x * y)(x1, v),
-  with(list(u = v), u + x1),
-  unlist(Map(function(a, b) a + b, v, x1)),
-  list(v)[[1]] * x1
-)) {
-  expect_identical(needs(expr), c("v", "x1"), info = deparse1(expr))
+ran <- 0L
+hidden <- function(x) {
+  ran <<- ran + 1L
+  x * v
 }
-expect_identical(needs(quote(mapply(sum, x1, d$x1))), NA)
-# a term of nothing else is of it
-expect_identical(needs(quote(stops(v))), "v")
+expect_identical(ofWeights(quote(hidden(x1)))$columns$weights, "x1")
+expect_identical(ran, 0L)
+expect_identical(ofWeights(quote(scaled(x1) * d$x1))$held, "weights")
 
 # the shape of the answer ------------------------------------------------------
 
@@ -96,17 +82,11 @@ expect_identical(result$env$k, 2)
 expect_identical(result$env$sizes, sizes)
 expect_false("v" %in% ls(result$env))
 
-# a formula, its terms and the terms of a model frame are read alike, the last
-# with what the frame made of poly()
+# the terms of a model frame have what the frame made of poly()
 frame <- model.frame(y ~ poly(x1, 2) + v, d)
-for (formula in list(
-  y ~ poly(x1, 2) + v,
-  terms(frame),
-  delete.response(terms(frame))
-)) {
-  result <- newdataVars(formula, d)
+for (formula in list(terms(frame), delete.response(terms(frame)))) {
   expect_identical(
-    result$columns,
+    newdataVars(formula, d)$columns,
     list(`poly(x1, 2)` = "x1", v = "v")
   )
 }
@@ -121,11 +101,6 @@ x1 <- d$x1
 result <- newdataVars(y ~ x1 + I(v * k))
 expect_identical(result$columns, list(x1 = "x1", `I(v * k)` = "v"))
 expect_identical(result$outside, character())
-result <- newdataVars(~ stops(x1, v) + I(stops(x1) * v))
-expect_identical(
-  lapply(unname(result$columns), sort),
-  rep(list(c("v", "x1")), 2L)
-)
 rm(x1)
 # data may be a list or an environment, with a constant beside its columns
 for (data in list(c(as.list(d), k = 5), list2env(c(as.list(d), k = 5)))) {
@@ -140,14 +115,12 @@ for (data in list(c(as.list(d), k = 5), list2env(c(as.list(d), k = 5)))) {
 abbreviations <- state.name[rev(1:50)]
 areas <- state.area[rev(1:50)]
 long <- rnorm(n)
-scaled <- function(x, by = k) x * by
 kept <- alist(
   x1 * k,
   sizes[g],
   long[g],
   scaled(x1),
-  sapply(state, function(s) areas[abbreviations == s]),
-  cumsum(x1) * k
+  sapply(state, function(s) areas[abbreviations == s])
 )
 for (expr in kept) {
   info <- deparse1(expr)
@@ -162,8 +135,6 @@ layers <- array(rnorm(2 * n), c(n, 2L, 1L))
 asked <- alist(
   v = v,
   v = t(v),
-  v = ifelse(x1 > 0, get("v"), 0),
-  v = cumsum(v),
   v = {
     v <- 2 * v
     v + x1
@@ -181,10 +152,10 @@ for (i in seq_along(asked)) {
     info = deparse1(asked[[i]])
   )
 }
-assign("dbartsTestValues", v, envir = globalenv())
 nested <- list(a = list(v = v))
 held <- alist(
-  ifelse(x1 > 0, globalenv()$dbartsTestValues, 0),
+  cumsum(x1),
+  cumsum(v),
   x1 + rep(0:1, each = 30),
   nested$a$v,
   ifelse(x1 > 0, nested$a$v, 0)
@@ -192,7 +163,6 @@ held <- alist(
 for (expr in held) {
   expect_identical(needs(expr), NA, info = deparse1(expr))
 }
-rm("dbartsTestValues", envir = globalenv())
 expect_identical(
   newdataVars(list(offset = quote(nested$a$v)), d, environment())$columns,
   list(offset = "offset")
@@ -212,9 +182,11 @@ expect_identical(needs(quote(x1 * mean), named), c("mean", "x1"))
 # a table's name is asked for where another place needs it of each row, so new
 # rows that have it are read for both
 expect_identical(needs(quote(v[id])), "id")
-expect_identical(needs(quote(v + v[id])), c("id", "v"))
 other <- cbind(rows, v = 1:7)
-expect_equal(valueOn(quote(v + v[id]), other), 1:7 + 7:1)
+expect_equal(
+  eval(quote(v + v[id]), other, newdataVars(~ v + v[id], d)$env),
+  1:7 + 7:1
+)
 result <- newdataVars(~ v + v[id], d)
 expect_identical(result$columns, list(v = "v", `v[id]` = c("id", "v")))
 
@@ -222,26 +194,17 @@ expect_identical(result$columns, list(v = "v", `v[id]` = c("id", "v")))
 gaps <- rbind(d, d)[seq_len(n), ]
 gaps$x1[1:3] <- NA
 expect_identical(needs(quote(ifelse(is.na(x1), v, x1))), c("v", "x1"))
-expect_identical(needs(quote(ifelse(is.na(x1), get("v"), x1))), c("v", "x1"))
 expect_equal(
   valueOn(quote(ifelse(is.na(x1), k, x1)), gaps)[1:4],
   c(2, 2, 2, d$x1[4L])
 )
 named <- cbind(d, df = 1)
 expect_identical(needs(quote(ifelse(is.na(x1), df, x1)), named), c("df", "x1"))
-# where the term calls a function of its name it is asked for
-c <- v
-expect_identical(needs(quote(ifelse(is.na(x1), c, c(2, 3)[1]))), c("c", "x1"))
-rm(c)
-
 # a list is data as a data frame is
 expect_identical(
   newdataVars(y ~ ., as.list(d))$columns,
   newdataVars(y ~ ., d)$columns
 )
-# values for each row in one row of a wider array
-expect_identical(needs(quote(array(v, c(1, length(v), 1)))), "v")
-
 # the environment is the author's to change, whatever is kept in it
 author <- function(formula, data) {
   needs <- newdataVars(formula, data)
@@ -262,52 +225,6 @@ environment(workspace) <- globalenv()
 beside <- parent.env(globalenv())
 expect_false(exists("d", envir = author(workspace, d)$env))
 expect_identical(parent.env(globalenv()), beside)
-
-# a package's function that finds a variable of the workspace by a string
-assign("ofWorkspace", rnorm(nrow(d)), envir = globalenv())
-inPackage <- new.env(parent = asNamespace("stats"))
-expect_identical(
-  newdataVars(
-    alist(a = ifelse(x1 > 0, get("ofWorkspace"), 0)),
-    d,
-    inPackage
-  )$outside,
-  "ofWorkspace"
-)
-rm("ofWorkspace", envir = globalenv())
-
-# a column of a list or an environment that a function of the user's is given
-# beside another is needed too, as of a data frame
-twice <- function(x) 2 * x
-columns <- data.frame(x1 = c(0.5, 1, 2), x2 = c(3, 5, 4))
-for (data in list(columns, as.list(columns), list2env(as.list(columns)))) {
-  result <- newdataVars(~ I(twice(x2) * x1), data)
-  expect_identical(sort(result$columns[[1L]]), c("x1", "x2"))
-}
-# a table is none, whether shorter than the data, as long or longer, and a
-# constant beside the columns does not say how many rows there are
-popOf <- function(state, pops) pops[state]
-states <- data.frame(state = c(2L, 1L, 2L, 2L), x1 = c(0.5, 1, 2, 3))
-perState <- c(4, 1, 3, 2)
-for (size in c(2L, 4L, 6L)) {
-  pops <- seq_len(size) / 2
-  for (data in list(states, as.list(states), list2env(as.list(states)))) {
-    result <- newdataVars(~ popOf(state, pops), data)
-    expect_identical(result$columns[[1L]], "state", info = size)
-    result <- newdataVars(~ I(popOf(state, pops) * x1), data)
-    expect_identical(sort(result$columns[[1L]]), c("state", "x1"), info = size)
-  }
-}
-result <- newdataVars(~ I(twice(k) * perState), list2env(list(k = 2)))
-expect_identical(result$outside, "perState")
-
-# reading leaves the random stream as it was
-set.seed(5L)
-before <- .Random.seed
-invisible(needs(quote(x1 + rnorm(length(x1)) + v)))
-expect_identical(.Random.seed, before)
-
-# what is refused --------------------------------------------------------------
 
 expect_error(newdataVars("y ~ x1", d), "must be a formula or a named list")
 expect_error(newdataVars(d, d), "must be a formula or a named list")

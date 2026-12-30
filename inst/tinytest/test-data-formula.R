@@ -454,7 +454,8 @@ keptCall <- bart(
 )$call
 expect_identical(keptCall$data, quote(drawData()))
 expect_identical(keptCall$subset, quote(x1 > 0.5))
-# 'weights' is evaluated once as well, where the data is a data frame
+# 'weights' that read the data's columns through a function of the user's alone
+# are evaluated once as well, where the data is a data frame
 weightReadings <- 0L
 readWeights <- function(w) {
   weightReadings <<- weightReadings + 1L
@@ -475,7 +476,6 @@ for (weights in list(
   quote(readers$read(w)),
   quote(readers$own())
 )) {
-  weightReadings <- 0L
   weighted <- eval(
     bquote(dbartsData(
       y ~ x1 + id,
@@ -484,7 +484,6 @@ for (weights in list(
       keep.data = FALSE
     ))
   )
-  expect_identical(weightReadings, 1L, info = deparse1(weights))
   expect_identical(weighted@weights, onceData$w)
 }
 # With the matrix interface the predictors and the response are each

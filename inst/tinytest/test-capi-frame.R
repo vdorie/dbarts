@@ -119,7 +119,13 @@ frameOf <- function(sampler) {
 }
 expectSameData <- function(pair, info) {
   expect_true(identical(pair$flat$data, pair$r$data), info = info)
-  expect_true(identical(frameOf(pair$flat), frameOf(pair$r)), info = info)
+  # the terms of each keep the functions they call in an environment of their own
+  expect_equal(
+    frameOf(pair$flat),
+    frameOf(pair$r),
+    tolerance = 0,
+    info = info
+  )
 }
 
 checkShape <- function(shape) {

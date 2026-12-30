@@ -8,15 +8,12 @@
 ##  held     the variables whose values belong to the training rows
 ##  env      where the variables are evaluated on new rows: the values kept from
 ##           the fit, within `env`
-## With `once`, for weights, no function of the user's is run. With `isArgument`,
-## for an offset or weights, one whose value in a row goes by the other rows,
-## x - mean(x), is held too.
+## With `once`, for weights, a function of the user's is believed and not run.
 newdataVars <- function(
   formula,
   data = NULL,
   env = environment(formula),
-  once = FALSE,
-  isArgument = once
+  once = FALSE
 ) {
   isList <- is.list(formula) && !is.object(formula)
   if (!isList && !inherits(formula, "formula")) {
@@ -52,13 +49,7 @@ newdataVars <- function(
       exprs <- exprs[-attr(terms, "response")]
     }
   }
-  needs <- storeExpressions(
-    exprs,
-    data,
-    env,
-    once = once,
-    isArgument = isArgument
-  )$needs
+  needs <- storeExpressions(exprs, data, env, once = once)$needs
   place <- storedValues(needs, env)
   if (identical(place, env)) {
     # its parent is for the author to change, not the caller's

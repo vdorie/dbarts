@@ -553,7 +553,6 @@ weightsOf <- list(
   list(quote(rates$v), NULL),
   list(quote(v[1:n]), NULL),
   list(quote(rep(1, n)), NULL),
-  list(quote(get("v")), quote(v)),
   list(quote(v), quote(v)),
   list(quote(twice(w)), quote(2 * w)),
   list(quote(twice(v)), quote(2 * v)),

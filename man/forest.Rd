@@ -299,11 +299,12 @@ forest(
     \code{ns()} and \code{bs()} compute across rows is computed on every row of
     \code{data}, as in \code{lm}, whatever \code{subset} keeps. Any other basis
     whose value in a row depends on the other rows, such as
-    \code{I(age - mean(age))} or \code{factor(dose > median(dose))}, is an error,
-    since \code{predict} would give new rows other values than the fitted rows
-    had: add it to \code{data} as a column. To find such a basis, each is
-    computed again on two parts of the rows; that finds most of them, not
-    every one. A level of a factor that no kept row has gives no
+    \code{I(age - mean(age))} or \code{factor(dose > median(dose))}, is fitted
+    but cannot be built at new rows, which would be given other values than the
+    fitted rows had: \code{predict} stops, and a fit that keeps its trees warns
+    before it runs. To predict, add it to \code{data} as a column and fit again.
+    To find such a basis, each is computed again on two parts of the rows; that
+    finds most of them, not every one. A level of a factor that no kept row has gives no
     column. Refused are a missing value in a row the fit keeps, where
     \code{lm} would drop the row; a factor, a character column or a logical
     column with one level on the rows kept; and a numeric column that is zero
@@ -315,9 +316,8 @@ forest(
     \code{ns()} and \code{bs()}, and the levels of a factor. A variable outside
     \code{data} that holds one number, \code{k} in \code{I(dose * k)}, keeps
     its value from the fit, and so do a table that a column looks up,
-    \code{rate[g]}, and a function of your own, which is run on the new rows and
-    what it returns is used, unless that is one value for each fitted row
-    whatever rows it is given, which is an error. An option, and a variable that
+    \code{rate[g]}, and a function of your own, which is run on the new
+    rows. An option, and a variable that
     your function finds outside itself, are read when \code{predict} is
     called. Every column of \code{data} the basis
     names must be among the new rows, and so must a variable that is not a

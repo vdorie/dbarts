@@ -1,5 +1,5 @@
-# What a formula fits, it predicts: a term or a basis whose value in a row
-# depends on the other rows stops at the fit.
+# A term or a basis whose value in a row depends on the other rows is fitted, and
+# new rows, which cannot have it, are refused by name.
 
 n <- 60L
 set.seed(12L)
@@ -30,7 +30,27 @@ asTerm <- function(term, place) {
   }
   as.formula(text, env = parent.frame())
 }
-stops <- "' can't be used with new rows; add it to 'data' as a column instead"
+# stops for new rows, naming what they cannot have, though not at the fit
+expectRefused <- function(sampler, name, info = name) {
+  for (door in list(sampler$predict, sampler$setTestPredictor)) {
+    said <- tryCatch(
+      {
+        door(d[1:9, ])
+        "no message"
+      },
+      error = conditionMessage
+    )
+    expect_true(grepl(name, said, fixed = TRUE), info = info)
+    expect_true(
+      grepl("one value for each training row and none for new rows", said),
+      info = info
+    )
+    expect_true(
+      grepl("to the data as a column and fit again", said),
+      info = info
+    )
+  }
+}
 
 centered <- function(x) x - mean(x)
 for (term in c(
@@ -62,20 +82,12 @@ for (term in c(
   "jitter(x)",
   "kmeans(x, 3)$cluster"
 )) {
-  for (place in c("term", "basis")) {
-    expect_error(
-      samplerOf(asTerm(term, place)),
-      paste0("'", term, stops),
-      fixed = TRUE,
-      info = paste(place, term)
-    )
-  }
+  expectRefused(samplerOf(asTerm(term, "term")), paste0("'", term, "'"))
 }
-expect_error(
-  samplerOf(asTerm("centered(x)", "basis")),
-  paste0("'centered(x)", stops),
-  fixed = TRUE
-)
+for (term in c("I(x - mean(x))", "rank(x)", "ave(x, g)", "centered(x)")) {
+  expectRefused(samplerOf(asTerm(term, "basis")), paste0("(", term, ")"))
+}
+expectRefused(samplerOf(asTerm("centered(x)", "term")), "'centered(x)'")
 
 # one that does not gives part of the fit's rows the values that they had
 half <- function(x) x / 2
@@ -150,37 +162,28 @@ expect_equal(warned, "NAs introduced by coercion")
 
 # whichever rows the fit keeps, and from wherever it reads them
 for (data in list(d, as.list(d), list2env(d))) {
-  expect_error(samplerOf(y ~ cut(x, 4), data), stops, fixed = TRUE)
-  expect_error(
-    samplerOf(y ~ x + rank(w), data, subset = z == 1),
-    stops,
-    fixed = TRUE
-  )
+  expectRefused(samplerOf(y ~ cut(x, 4), data), "'cut(x, 4)'")
+  expectRefused(samplerOf(y ~ x + rank(w), data, subset = z == 1), "'rank(w)'")
 }
 withMissing <- replace(d, "y", list(replace(d$y, 1:9, NA)))
-expect_error(samplerOf(y ~ rank(x), withMissing), stops, fixed = TRUE)
+expectRefused(samplerOf(y ~ rank(x), withMissing), "'rank(x)'")
 filled <- function(object) {
   object[["gaps"]][is.na(object[["gaps"]])] <- 5
   object
 }
 expect_silent(samplerOf(y ~ gaps + log(x + 1), na.action = filled))
-expect_error(
-  samplerOf(y ~ gaps + rank(x), na.action = filled),
-  stops,
-  fixed = TRUE
-)
+expectRefused(samplerOf(y ~ gaps + rank(x), na.action = filled), "'rank(x)'")
 local({
   x <- d$x
   y <- d$y
-  expect_error(dbartsData(y ~ rank(x)), stops, fixed = TRUE)
-  expect_error(
+  expectRefused(
     dbarts(y ~ forest(x) + forest(x, basis = centered(x)), control = control),
-    stops,
-    fixed = TRUE
+    "(centered(x))"
   )
 })
 
-# every door
+# every fit that keeps its trees says so before it runs
+rates <- list(v = rnorm(n))
 few <- list(
   n.trees = 3L,
   n.samples = 2L,
@@ -193,43 +196,62 @@ fits <- list(
   gaussian = quote(bart(y ~ cut(x, 4), d)),
   multinomial = quote(bart(factor(g) ~ cut(x, 4), d, family = "multinomial")),
   hurdle = quote(bart(I(z * w) ~ cut(x, 4), d, family = "hurdle.lognormal")),
-  grouped = quote(rbart_vi(y ~ cut(x, 4), d, group.by = d$g, n.thin = 1L)),
-  data = quote(dbartsData(y ~ cut(x, 4), d))
+  ordinal = quote(bart(ordered(likert) ~ cut(x, 4), d, family = "ordinal")),
+  nbinom = quote(bart(likert ~ cut(x, 4), d, family = "nbinom")),
+  grouped = quote(rbart_vi(y ~ cut(x, 4), d, group.by = d$g, n.thin = 1L))
 )
+warns <- paste(
+  "predict() will not work for new rows: 'cut(x, 4)' depends on the other rows;",
+  "to predict, add it to 'data' as a column and fit again"
+)
+saidBy <- function(call, ...) {
+  said <- character()
+  call <- as.call(c(as.list(call), few, ...))
+  withCallingHandlers(
+    fit <- eval(call),
+    warning = function(w) {
+      said <<- c(said, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  list(fit = fit, said = said)
+}
 for (name in names(fits)) {
-  call <- fits[[name]]
-  if (name != "data") {
-    call <- as.call(c(as.list(call), few))
+  result <- saidBy(fits[[name]], keepTrees = TRUE)
+  expect_identical(sum(result$said == warns), 1L, info = name)
+  rows <- list(result$fit, d[1:5, ])
+  if (name == "grouped") {
+    rows$group.by <- d$g[1:5]
   }
   expect_error(
-    suppressWarnings(eval(call)),
-    paste0("'cut(x, 4)", stops),
+    do.call(predict, rows),
+    "'cut(x, 4)' is not a column of the fit's data",
     fixed = TRUE,
     info = name
   )
 }
-if (requireNamespace("survival", quietly = TRUE)) {
-  expect_error(
-    samplerOf(survival::Surv(ceiling(x / 3), z) ~ cut(w, 4), family = "hazard"),
-    stops,
-    fixed = TRUE
-  )
-}
-
+# one that keeps none has nothing to say, nor one of other terms
+result <- saidBy(fits$gaussian, keepTrees = FALSE)
+expect_identical(result$said, character())
+expect_equal(length(fitted(result$fit)), n)
+result <- saidBy(quote(bart(y ~ x + I(rates$v), d)), keepTrees = TRUE)
+expect_identical(result$said, character())
+result <- saidBy(
+  quote(bart(y ~ forest(x) + forest(likert, basis = centered(x)), d)),
+  keepTrees = TRUE
+)
+expect_identical(
+  length(grep("'centered(x)' depends", result$said, fixed = TRUE)),
+  1L
+)
+# and rows given to the fit are refused by it
+expect_error(saidBy(fits$gaussian, test = quote(d[1:5, ])), "'cut\\(x, 4\\)'")
 # a sampler's setters
 sampler <- samplerOf(y ~ forest(likert) + forest(likert, basis = x))
-expect_error(sampler$setForestBasis(2L, ~ centered(x)), stops, fixed = TRUE)
-expect_error(
-  sampler$setForestBasis(2L, ~ I(x - mean(x))),
-  stops,
-  fixed = TRUE
-)
+sampler$setForestBasis(2L, ~ I(x - mean(x)))
+expect_error(sampler$predict(d[1:9, ]), "(I(x - mean(x)))", fixed = TRUE)
 sampler$setForestBasis(2L, ~ half(x))
-expect_error(
-  sampler$setData(dbartsData(y ~ likert + rank(x), d)),
-  stops,
-  fixed = TRUE
-)
+expect_silent(sampler$predict(d[1:9, ]))
 
 # the generator is left as the fit alone would have left it
 set.seed(3L)
@@ -286,11 +308,12 @@ for (term in c(
   "I(nest$low - mean(nest$low))",
   "I(lengths(codes) - mean(lengths(codes)))"
 )) {
-  expect_error(fitOf(term, "term"), paste0("'", term, stops), fixed = TRUE)
-  expect_error(
-    predict(fitOf(term, "offset"), d),
-    "one value for each training row and none for"
-  )
+  for (place in c("term", "offset")) {
+    expect_error(
+      predict(suppressWarnings(fitOf(term, place)), d),
+      "one value for each training row and none for"
+    )
+  }
 }
 
 # a data frame beside the columns of a list or an environment is a table

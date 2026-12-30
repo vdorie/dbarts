@@ -202,10 +202,9 @@ qualified <- code(
 )
 
 # What is not one. An offset's expression is read again on two parts of the rows,
-# and where it is steps in braces on all of them too, as these are when they are
-# counted; the weights' on these, on all of them and on the test rows.
+# and the weights' on these, on all of them and on the test rows.
 rowCounts <- list(
-  formula = list(weights = c(6L, 6L, 6L, 1L), offset = c(4L, 4L, 4L, 1L))
+  formula = list(weights = c(5L, 5L, 5L, 1L), offset = c(3L, 3L, 3L, 1L))
 )
 
 general <- code(
@@ -367,7 +366,7 @@ for (iface in names(rowsFor)) {
     ),
     # it takes no test rows
     counts = if (iface == "formula") {
-      list(weights = c(5L, 5L, 5L, 1L), offset = c(4L, 4L, 4L, 1L))
+      list(weights = c(4L, 4L, 4L, 1L), offset = c(3L, 3L, 3L, 1L))
     },
     formalValues = qualified
   )
@@ -489,7 +488,7 @@ for (name in c("pdbart", "pd2bart")) {
       counts = list(
         plquants = 0L,
         offset = if (iface == "formula") 1L else c(3L, 3L, 3L, 1L),
-        weights = if (iface == "formula") c(5L, 5L, 5L, 1L) else 1L
+        weights = if (iface == "formula") c(4L, 4L, 4L, 1L) else 1L
       ),
       formalValues = qualified[setdiff(names(qualified), "offset")],
       listed = c(names(passedOn), names(passedRows), "leaf.prior")
@@ -539,8 +538,8 @@ for (iface in names(rowsFor)) {
     expected <- matrix(1L, length(values), 3L)
     if (iface == "formula" && "offset" %in% names(values)) {
       # one forwarded is also read for a list of the two parts' offsets
-      expected[names(values) == "offset", ] <- c(4L, 5L, 5L)
-      expected[names(values) == "weights", ] <- 5L
+      expected[names(values) == "offset", ] <- c(3L, 4L, 4L)
+      expected[names(values) == "weights", ] <- 4L
     }
     expect_equal(
       unname(countEvaluations("bart", base, values)[, 1:3, drop = FALSE]),
@@ -607,16 +606,13 @@ expect_identical(
 
 # An offset or weights expression has the value it has in the data for the
 # fit, and is evaluated again on other rows, however it comes by a column: by
-# name, inside a function it calls, or through get().
+# name, or inside a function it calls.
 newRows <- d[c(20:11, 1:5), ]
 newRows$o <- newRows$o + 3
 rownames(newRows) <- NULL
-columnName <- "o"
 multiplier <- 2
 readings <- list(
   quote(o * multiplier),
-  quote(x1 + get("o")),
-  quote(x1 + get(columnName)),
   quote(x1 + (function() o)()),
   quote(o + sapply(o, function(z) mean(z))),
   quote(x1 + Reduce(`+`, lapply(1:2, function(j) o * j))),
@@ -685,7 +681,7 @@ checkReadings <- function(readings) {
 checkReadings(readings)
 # a variable of the column's name is not the column
 o <- rep(100, 15L)
-checkReadings(readings[2:7])
+checkReadings(readings[2:5])
 expect_equal(
   dataThroughDots(
     y ~ x1 + x2,

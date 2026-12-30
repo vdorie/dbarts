@@ -312,13 +312,12 @@
             carries no frame of the function it was made in.
       \item A term of the formula whose value in a row depends on the other
             rows, such as \code{cut(age, 4)}, \code{rank(x)} or
-            \code{I(x - mean(x))}, is an error at the fit; add it to
-            \code{data} as a column. 0.9-34 fitted these, and \code{predict}
-            worked them out again from the new rows alone, so its
-            predictions were wrong. \code{scale()}, \code{poly()},
-            \code{ns()} and \code{bs()} are taken. Such an
-            \code{offset()} term still fits, but \code{predict} stops for
-            it.
+            \code{I(x - mean(x))}, still fits, but \code{predict} and
+            \code{test} now stop for it; to predict, add it to \code{data}
+            as a column. A fit that keeps its trees warns of it before it
+            runs. 0.9-34 worked such a term out again from the new rows
+            alone, so its predictions were wrong. \code{scale()},
+            \code{poly()}, \code{ns()} and \code{bs()} do predict.
       \item A formula may use a variable that is not a column of the data,
             as \code{v} in \code{bart(y ~ x + v, data)}. If it has a value
             for each training row and the new rows have no column of its

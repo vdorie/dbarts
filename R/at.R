@@ -77,7 +77,13 @@ atNamesRead <- function(expr) {
   list(
     variables = setdiff(expressionDataNames(expr), namesAssigned(expr)),
     functions = functions,
-    any = any(c(waysByString, waysUnseen, "parse") %in% functions)
+    any = any(
+      c(
+        c("get", "get0", "mget", "dynGet", "eval", "evalq", "parse"),
+        c(".GlobalEnv", "globalenv", "topenv", "parent.frame", "sys.frame")
+      ) %in%
+        functions
+    )
   )
 }
 
