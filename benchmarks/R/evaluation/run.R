@@ -14,9 +14,10 @@
 #   Rscript run.R report size=<size> [question=<slug>] [arms=...]
 #       [problems=...] [block=1]
 #
-# The list of count problems has sizes of its own, counts-accuracy-1/quick,
-# counts-accuracy-1/full and counts-accuracy-1/timing, for `run` and `report`.
-# Each question on it is a new block, numbered from the log.
+# The lists of count problems and of noise problems have sizes of their own,
+# counts-accuracy-1/ and noise-accuracy-1/ with quick, full or timing, and the
+# second with pilot, for `run` and `report`. Each question on one is a new block,
+# numbered from the log.
 #
 # At the full size a question runs its protocol (protocols.R) and nothing else.
 # `dry` prints what a run would do and leaves no trace. As many fits run at once
@@ -42,14 +43,18 @@ source(file.path(harnessDir(), "../surfaces/surfaces-common.R"))
 for (file in c(
   "scoring.R",
   "counts-scoring.R",
+  "noise-scoring.R",
   "arms.R",
   "problems.R",
   "counts-real.R",
   "counts-problems.R",
+  "noise-real.R",
+  "noise-problems.R",
   "protocols.R",
   "report.R",
   "counts-report.R",
   "counts-report-real.R",
+  "noise-report.R",
   "analyses.R"
 )) {
   source(file.path(harnessDir(), file))
@@ -61,9 +66,15 @@ for (file in c(
 # the mean at the first 25 new rows, and every effect scored, of the individual
 # ones 25.
 scoreFit <- function(d, fit, seed) {
-  if (d$kind == "counts") {
+  if (d$kind %in% c("counts", "noise")) {
     # beside a short fit the scoring is no small part of what a study costs
-    time <- system.time(s <- scoreCounts(d, fit, seed))
+    time <- system.time(
+      s <- if (d$kind == "counts") {
+        scoreCounts(d, fit, seed)
+      } else {
+        scoreNoise(d, fit)
+      }
+    )
     s$metrics[["scoring"]] <- sum(time[c("user.self", "sys.self")])
     return(s)
   }
@@ -486,8 +497,9 @@ extendedSets <- function(text) {
 # Every fit of a question's protocol, and which of some the table lacks.
 protocolJobs <- function(log, question, block, real = c(FALSE, TRUE)) {
   protocol <- protocolOf(question)
-  if (isCountProtocol(protocol)) {
-    size <- countSizes[["full"]]
+  own <- listOfProtocol(protocol)
+  if (!is.null(own)) {
+    size <- own$sizes[["full"]]
     pairs <- pairsOf(size, names(protocol$arms), protocol = protocol)
     return(jobsOf(size, pairs, NULL, block, FALSE))
   }
@@ -545,7 +557,7 @@ checkLog <- function(log, entry, stored) {
   if (entry$size == "full") {
     checkExtension(log, entry, stored)
   }
-  if (entry$real == "yes" && !entry$size %in% countSizes) {
+  if (entry$real == "yes" && is.null(listOf(entry$size))) {
     earlier <- log[log$real == "yes" & log$question == entry$question, ]
     if (nrow(earlier) > 0L && !nzchar(entry$force)) {
       stop(
@@ -738,12 +750,16 @@ finishJobs <- function(size, jobs, done, option, contest) {
   list(table = table, failed = table[failed, ])
 }
 
+listSizes <- function() {
+  unlist(lapply(accuracyLists, `[[`, "sizes"), use.names = FALSE)
+}
+
 runAction <- function(option) {
   size <- match.arg(
     option("size"),
-    c("quick", "full", "published", unname(countSizes))
+    c("quick", "full", "published", listSizes())
   )
-  if (size %in% countSizes) {
+  if (!is.null(listOf(size))) {
     return(runCounts(option, size))
   }
   question <- questionOf(option)
@@ -798,31 +814,32 @@ runAction <- function(option) {
   invisible()
 }
 
-# A run of the count list. A question's data sets are its own: its block is its
+# A run of the count list or of the noise list. A question's data sets are its own: its block is its
 # number among those of the size in the log, and is not chosen. A full one runs
 # its protocol, which must be committed: the simulated fits start first and then
 # the real sets. A real outcome whose file has changed at its address is left out
-# and named. Every data set that a fit failed on then gets the constant rate,
-# which stands in for it in the report. `problems` may say `real` or `simulated`
+# and named. Every data set that a fit failed on then gets the constant rate, or
+# one normal, which stands in for it in the report. `problems` may say `real` or `simulated`
 # for all of a part.
 runCounts <- function(option, size) {
+  own <- listOf(size)
   fixed <- c("block", "ratio", "coverage", "extend", "hours", "real")
   given <- fixed[nzchar(vapply(fixed, option, ""))]
   if (length(given) > 0L) {
-    stop("the count list fixes ", toString(given), ": leave it out")
+    stop(own$called, " fixes ", toString(given), ": leave it out")
   }
   question <- questionOf(option)
   dry <- option("dry", "no") == "yes"
   protocol <- NULL
-  usual <- if (size == countSizes[["quick"]]) {
-    c("default", "again")
-  } else {
+  usual <- if (size == own$sizes[["timing"]]) {
     "default"
+  } else {
+    c("default", "again")
   }
-  if (size == countSizes[["full"]]) {
+  if (size == own$sizes[["full"]]) {
     protocol <- protocolOf(question)
-    if (!isCountProtocol(protocol)) {
-      stop("the protocol of '", question, "' is not one of the count list")
+    if (!identical(protocol$list, own$name)) {
+      stop("the protocol of '", question, "' is not one of ", own$called)
     }
     if (!dry) {
       checkCommitted(protocol)
@@ -831,7 +848,7 @@ runCounts <- function(option, size) {
   }
   armNames <- namesOf(option("arms"), arms, usual)
   names <- strsplit(option("problems"), ",")[[1L]]
-  parts <- list(real = realSettings(), simulated = simulatedSettings())
+  parts <- list(real = own$real(), simulated = own$simulated())
   names <- unlist(lapply(names, function(n) {
     if (n %in% names(parts)) parts[[n]] else n
   }))
@@ -846,7 +863,7 @@ runCounts <- function(option, size) {
     block,
     FALSE
   )
-  real <- jobs$problem %in% realNames()
+  real <- jobs$problem %in% realNames(own$problems())
   jobs <- jobs[order(real), ]
   done <- !missingFrom(jobs, readResults(size)) |
     file.exists(pathsOf(size, jobs))
@@ -883,8 +900,8 @@ runCounts <- function(option, size) {
   contest <- any(startsWith(jobs$problem[!done], "contest"))
   run <- finishJobs(size, jobs, done, option, contest)
   rates <- unique(run$failed[c("problem", "rep")])
-  if (nrow(rates) > 0L && size != countSizes[["timing"]]) {
-    rates <- data.frame(rates, arm = "rate", length = 1)
+  if (nrow(rates) > 0L && size %in% own$sizes[c("quick", "full")]) {
+    rates <- data.frame(rates, arm = own$standIn, length = 1)
     rates <- rates[missingFrom(rates, run$table), ]
     if (nrow(rates) > 0L) {
       runJobs(size, rates, as.integer(option("processes", "2")))
@@ -901,7 +918,7 @@ blockOf <- function(log, size, question) {
   match(question, earlier, nomatch = length(earlier) + 1L)
 }
 
-# The protocol of a full question on the count list is committed before its
+# The protocol of a full question on a list is committed before its
 # first fit: its entry, its arms and its page.
 checkCommitted <- function(protocol) {
   root <- git("rev-parse", "--show-toplevel")
@@ -975,9 +992,9 @@ precisionOf <- function(option, log) {
 reportAction <- function(option) {
   size <- match.arg(
     option("size"),
-    c("quick", "full", "published", unname(countSizes))
+    c("quick", "full", "published", listSizes())
   )
-  if (size %in% countSizes) {
+  if (!is.null(listOf(size))) {
     return(reportCounts(option, size))
   }
   log <- questionLog(option, size)
@@ -1108,6 +1125,22 @@ listAction <- function() {
     sum(splits),
     "splits\n"
   )
+  cat(
+    "\n",
+    noiseList,
+    ": data sets of a quick study, of a full one\n",
+    sep = ""
+  )
+  for (name in c(simulatedNoise(), realNoise())) {
+    p <- noiseProblems[[name]]
+    cat(sprintf(
+      "%-16s %-24s quick %3d  full %3d\n",
+      name,
+      p$label,
+      p$reps[[noiseSizes[["quick"]]]],
+      p$reps[[noiseSizes[["full"]]]]
+    ))
+  }
   cat("arms:", names(arms), "\n")
 }
 

@@ -1605,5 +1605,6 @@ holds(sum(grepl(" 0.04 (0.0023)", lines, fixed = TRUE)) == 1L)
 holds(any(grepl("^2 of 4 agree; 3 are within two errors$", lines)))
 
 source(file.path(harnessDir(), "test-counts.R"))
+source(file.path(harnessDir(), "test-noise.R"))
 
 cat(checks, "checks passed\n")

@@ -207,7 +207,7 @@ chainMetrics <- function(read) {
 
 # The metrics of the chains, which may have no value where a score must.
 isChainMetric <- function(names) {
-  grepl("^(shape|f|ratio|gap)[.](chain[.]|worst[.]|missed$)", names)
+  grepl("^(shape|f|sd|ratio|gap)[.](chain[.]|worst[.]|missed$)", names)
 }
 
 ## ------------------------------------------------------------ constant rate

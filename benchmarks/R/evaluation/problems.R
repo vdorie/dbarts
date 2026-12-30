@@ -10,6 +10,8 @@
 #            the average is over, the population's average effect (or NA);
 #            a yes/no outcome adds xNew, zNew, pNew
 #   groups   z, tau, scored, g, sdGroup          the sds of the group terms
+# The kinds `counts` and `noise` have lists of their own, in counts-problems.R and
+# noise-problems.R.
 # The data depend on the seed alone, which names the problem, size and
 # repetition and never an arm.
 
@@ -683,8 +685,9 @@ ownMark <- function(p) {
 }
 
 allProblems <- function(size) {
-  if (size %in% countSizes) {
-    countProblems
+  own <- listOf(size)
+  if (!is.null(own)) {
+    own$problems()
   } else if (size == "published") {
     c(publishedProblems, problems)
   } else {

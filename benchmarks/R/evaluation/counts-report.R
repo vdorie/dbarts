@@ -17,13 +17,39 @@ hasEffects <- function(settings) {
   startsWith(settings, "contest-") | settings == "rates"
 }
 
+# What is compared in every setting, each measure with the column it is read from,
+# and the means over settings: how each is called, the measure and its settings.
+# The report of the noise list has its own of both.
+countMeasures <- c(error = "rmse", cover = "cover", score = "logScore")
+countMeans <- list(
+  list(
+    setting = "the grid",
+    measure = "gridError",
+    column = "rmse",
+    over = gridSettings
+  )
+)
+
+# The measures that are errors, compared by log ratio, and that are coverages.
+errorMeasures <- c("error", "sdError", "gridError")
+coverages <- c("cover", "sdCover", "ratioCover")
+scaleOf <- function(measure) {
+  if (measure %in% errorMeasures) function(v) log(v) else identity
+}
+
 # How many comparisons a study makes, and the probability below the upper end of
 # each one's interval.
-comparisonCount <- function(settings, pairs) {
-  one <- 3L *
+comparisonCount <- function(
+  settings,
+  pairs,
+  measures = countMeasures,
+  means = countMeans
+) {
+  whole <- vapply(means, function(m) all(m$over %in% settings), NA)
+  one <- length(measures) *
     length(settings) +
     2L * sum(hasEffects(settings)) +
-    all(gridSettings %in% settings)
+    sum(whole)
   one * nrow(pairs)
 }
 togetherAt <- function(count) 1 - 0.025 / count
@@ -82,7 +108,15 @@ pairedRows <- function(results, arm, against) {
 }
 
 # The comparisons of one pair over `settings`.
-comparePair <- function(results, arm, against, settings, at) {
+comparePair <- function(
+  results,
+  arm,
+  against,
+  settings,
+  at,
+  measures = countMeasures,
+  means = countMeans
+) {
   rows <- lapply(settings, function(name) {
     both <- pairedRows(results[results$problem == name, ], arm, against)
     x <- both$x
@@ -105,10 +139,14 @@ comparePair <- function(results, arm, against, settings, at) {
     farther <- function(metric) {
       interval(round(x[[metric]] + y[[metric]] - 2 * nominal, 8L))
     }
+    each <- lapply(names(measures), function(m) {
+      metric <- measures[[m]]
+      to <- scaleOf(m)
+      far <- if (m %in% coverages) farther(metric)
+      one(m, paired(metric, to), metric, far)
+    })
     rbind(
-      one("error", paired("rmse", function(v) log(v)), "rmse"),
-      one("cover", paired("cover"), "cover", farther("cover")),
-      one("score", paired("logScore"), "logScore"),
+      do.call(rbind, each),
       if (hasEffects(name)) {
         rbind(
           one(
@@ -127,19 +165,22 @@ comparePair <- function(results, arm, against, settings, at) {
       }
     )
   })
-  on <- results$problem %in% gridSettings
-  both <- pairedRows(results[on, ], arm, against)
-  # no mean over fewer than all nine: failed fits may leave one without a spread
-  sets <- table(factor(both$x$problem, gridSettings))
-  if (all(gridSettings %in% settings) && all(sets > 1L)) {
-    x <- log(both$x$rmse)
-    y <- log(both$y$rmse)
-    of <- both$x$problem
-    e <- sameInAll(pairedOver(x, y, of, at), x - y, at)
-    own <- meanOver(x, of)[["estimate"]]
-    other <- meanOver(y, of)[["estimate"]]
-    grid <- comparisonRow("gridError", "the grid", e, own, other, length(x))
-    rows <- c(rows, list(grid))
+  for (m in means) {
+    on <- results$problem %in% m$over
+    both <- pairedRows(results[on, ], arm, against)
+    # no mean over fewer than all: failed fits may leave one without a spread
+    sets <- table(factor(both$x$problem, m$over))
+    if (all(m$over %in% settings) && all(sets > 1L)) {
+      to <- scaleOf(m$measure)
+      x <- to(both$x[[m$column]])
+      y <- to(both$y[[m$column]])
+      of <- both$x$problem
+      e <- sameInAll(pairedOver(x, y, of, at), x - y, at)
+      own <- meanOver(x, of)[["estimate"]]
+      other <- meanOver(y, of)[["estimate"]]
+      row <- comparisonRow(m$measure, m$setting, e, own, other, length(x))
+      rows <- c(rows, list(row))
+    }
   }
   rows <- do.call(rbind, rows)
   if (!is.null(rows)) {
@@ -147,10 +188,18 @@ comparePair <- function(results, arm, against, settings, at) {
   }
 }
 
-compareCounts <- function(results, pairs, settings) {
-  at <- togetherAt(comparisonCount(settings, pairs))
+compareCounts <- function(
+  results,
+  pairs,
+  settings,
+  measures = countMeasures,
+  means = countMeans
+) {
+  at <- togetherAt(comparisonCount(settings, pairs, measures, means))
   d <- lapply(seq_len(nrow(pairs)), function(i) {
-    comparePair(results, pairs$arm[i], pairs$against[i], settings, at)
+    arm <- pairs$arm[i]
+    against <- pairs$against[i]
+    comparePair(results, arm, against, settings, at, measures, means)
   })
   d <- do.call(rbind, d)
   if (!is.null(d)) {
@@ -178,13 +227,14 @@ confirmWords <- function(d, finished, armFailed, againstFailed) {
   d
 }
 
-confirmCounts <- function(d, finished, results) {
+confirmCounts <- function(d, finished, results, means = countMeans) {
+  names(means) <- vapply(means, `[[`, "", "setting")
   failed <- function(names) {
     vapply(
       seq_len(nrow(d)),
       function(i) {
-        grid <- d$measure[i] == "gridError"
-        of <- if (grid) gridSettings else d$setting[i]
+        of <- d$setting[i]
+        of <- if (of %in% names(means)) means[[of]]$over else of
         r <- results[results$arm == names[i] & results$problem %in% of, ]
         any(r$status != "ok")
       },
@@ -214,7 +264,7 @@ wordOf <- function(d) {
     return("none")
   }
   higher <- d$lo > 0
-  if (d$measure %in% c("cover", "ratioCover")) {
+  if (d$measure %in% coverages) {
     if (is.na(d$farLo) || (d$farLo <= 0 && d$farHi >= 0)) {
       return("apart")
     }
@@ -233,6 +283,7 @@ stillWorse <- function(d) {
     d$measure,
     score = -d$lo,
     cover = ,
+    sdCover = ,
     ratioCover = {
       ends <- pmin(pmax(d$other + c(d$lo, d$hi), 0), 1)
       100 * (max(abs(ends - nominal)) - abs(d$other - nominal))
@@ -259,7 +310,12 @@ countScores <- c(
   paste0("rowRatio.", c("rmse", "cover", "cover90", "width", "bias"))
 )
 
-standInRates <- function(results, rates) {
+standInRates <- function(
+  results,
+  rates,
+  scores = countScores,
+  called = "constant rate"
+) {
   failed <- which(results$status != "ok")
   rates <- rates[rates$status == "ok", ]
   at <- match(
@@ -268,14 +324,16 @@ standInRates <- function(results, rates) {
   )
   if (anyNA(at)) {
     stop(
-      "no constant rate for ",
+      "no ",
+      called,
+      " for ",
       sum(is.na(at)),
       " failed fits: give the same `run` once more"
     )
   }
   zeros <- if (is.null(results$zeros)) 0 else results$zeros[failed]
   own <- (zeros > 0) %in% TRUE
-  for (column in intersect(countScores, names(results))) {
+  for (column in intersect(scores, names(results))) {
     v <- results[[column]][failed]
     results[[column]][failed] <- ifelse(
       own & is.finite(v),
@@ -314,8 +372,10 @@ listed <- function(x) {
 
 nameOf <- function(arm) if (arm == "default") "the default" else arm
 
+# What a setting is called; a mean over settings has its own name already.
 labelsOf <- function(settings) {
-  vapply(settings, function(s) countProblems[[s]]$label, "")
+  all <- listedProblems()
+  vapply(settings, function(s) if (s %in% names(all)) all[[s]]$label else s, "")
 }
 
 # The ends of an interval in the direction its estimate has, the smaller first.
@@ -338,7 +398,9 @@ differenceText <- function(d, unit = "", scale = 1) {
 }
 
 # "by .012 a count (.004 to .02)", and in percent
-byText <- function(d) sprintf("by %s a count (%s)", two(d$estimate), spanOf(d))
+byText <- function(d, unit = " a count") {
+  sprintf("by %s%s (%s)", two(d$estimate), unit, spanOf(d))
+}
 
 byPercent <- function(d) {
   sprintf(
@@ -419,7 +481,7 @@ withheldText <- function(what, where) {
 
 # Each comparison that has another word where both finished; `of` writes what it
 # is on. NULL where there is none.
-finishedText <- function(d, of) {
+finishedText <- function(d, of, standIn = "the constant rate") {
   d <- d[!is.na(d$finished) & d$finished != d$first, ]
   if (NROW(d) == 0L) {
     return(NULL)
@@ -429,7 +491,9 @@ finishedText <- function(d, of) {
     sprintf("%s (%s; %s)", of(r), words[1L], words[2L])
   })
   paste0(
-    "With the constant rate for failed fits, and then where both finished, the",
+    "With ",
+    standIn,
+    " for failed fits, and then where both finished, the",
     " words differ on ",
     listed(each),
     "."
@@ -590,6 +654,7 @@ chainsText <- function(results, arm, against) {
   }
   kinds <- c(
     f = "the new rows",
+    sd = "the new rows' noise",
     shape = "the shapes",
     ratio = "the average rate ratios"
   )
@@ -784,6 +849,7 @@ differenceCells <- function(d) {
     d$measure,
     score = function(x) x,
     cover = ,
+    sdCover = ,
     ratioCover = function(x) 100 * x,
     percent
   )
@@ -821,13 +887,13 @@ measureTitles <- c(
   )
 )
 
-measureTable <- function(d, measure) {
+measureTable <- function(d, measure, titles = measureTitles) {
   d <- d[d$measure == measure, ]
   if (nrow(d) == 0L) {
     return(invisible())
   }
-  cat("\n", measureTitles[[measure]], "\n", sep = "")
-  each <- if (measure %in% c("cover", "ratioCover")) {
+  cat("\n", titles[[measure]], "\n", sep = "")
+  each <- if (measure %in% coverages) {
     function(v) sprintf("%+.1f", 100 * (v - nominal))
   } else {
     function(v) sprintf("%.4g", v)
@@ -986,7 +1052,7 @@ chainsTable <- function(results, settings) {
   endOf <- function(v, f) if (all(is.na(v))) NA_real_ else f(v, na.rm = TRUE)
   ok <- results[results$status == "ok", ]
   lines <- linesBy(ok, settings, function(s, label, arm) {
-    lapply(c("shape", "f", "ratio", "gap"), function(of) {
+    lapply(c("shape", "f", "sd", "ratio", "gap"), function(of) {
       column <- function(part) s[[paste0(of, ".", part)]]
       missed <- column("missed")
       if (length(missed) == 0L || all(is.na(missed))) {
@@ -1038,19 +1104,25 @@ plotIntervals <- function(values, labels, xlab, cex, pch = 19, main = NULL) {
 
 # One page a pair: the three leading measures over the settings, each with the
 # interval that holds together with the others.
-plotCounts <- function(d, path) {
+countPanels <- list(
+  error = list("RMSE of f, percent", percent),
+  cover = list("coverage of f, points", function(x) 100 * x),
+  score = list("log score a count", identity)
+)
+
+plotCounts <- function(d, path, shown = countPanels) {
   ensureDir(dirname(path))
   settings <- unique(d$setting[d$measure == "error"])
-  grDevices::pdf(path, 10, 2 + 0.22 * length(settings))
+  count <- length(shown)
+  grDevices::pdf(path, 1 + 3 * count, 2 + 0.22 * length(settings))
   on.exit(grDevices::dev.off())
-  shown <- list(
-    error = list("RMSE of f, percent", percent),
-    cover = list("coverage of f, points", function(x) 100 * x),
-    score = list("log score a count", identity)
-  )
   for (pair in unique(paste(d$arm, "less", d$against))) {
     p <- d[paste(d$arm, "less", d$against) == pair, ]
-    graphics::par(mfrow = c(1L, 3L), mar = c(4, 9, 2, 1), oma = c(0, 0, 2, 0))
+    graphics::par(
+      mfrow = c(1L, count),
+      mar = c(4, 9, 2, 1),
+      oma = c(0, 0, 2, 0)
+    )
     for (measure in names(shown)) {
       s <- p[p$measure == measure, ]
       s <- s[match(settings, s$setting), ]
@@ -1082,16 +1154,19 @@ mayDecideCounts <- c(
 )
 
 reportCounts <- function(option, size) {
+  of <- listOf(size)
   log <- readLog()
   question <- option("question")
-  which <- names(countSizes)[countSizes == size]
+  which <- names(of$sizes)[of$sizes == size]
   if (!question %in% log$question[log$size == size]) {
     stop("no run of '", question, "' at size ", size, " is in the log")
   }
   for (name in c("arms", "problems", "block")) {
     if (nzchar(option(name))) {
       stop(
-        "a report of the count list is of the whole question: no ",
+        "a report of ",
+        of$called,
+        " is of the whole question: no ",
         name,
         "="
       )
@@ -1111,7 +1186,7 @@ reportCounts <- function(option, size) {
     if (length(lacking) > 0L) {
       paragraph(paste0("No fit is in of ", listed(labelsOf(lacking)), "."))
     }
-    return(timingOfCounts(stored))
+    return(of$timing(stored))
   }
   protocol <- if (which == "full") protocolOf(question)
   jobs <- if (which == "full") {
@@ -1122,7 +1197,9 @@ reportCounts <- function(option, size) {
   }
   missing <- jobs$problem[missingFrom(jobs, stored)]
   # with the rest in, a real outcome whose file has changed cannot hold it up
-  lost <- if (all(missing %in% realNames())) holdReal(unique(missing))
+  lost <- if (all(missing %in% realNames(of$problems()))) {
+    holdReal(unique(missing))
+  }
   missing <- table(missing[!missing %in% names(lost)])
   if (length(missing) > 0L) {
     stop(
@@ -1136,81 +1213,72 @@ reportCounts <- function(option, size) {
   }
   jobs <- jobs[!jobs$problem %in% names(lost), ]
   results <- stored[!missingFrom(stored, jobs), ]
-  rates <- stored[stored$arm == "rate", ]
+  if (which == "pilot") {
+    return(pilotReport(results))
+  }
+  rates <- stored[stored$arm == of$standIn, ]
   for (reason in own$force[nzchar(own$force)]) {
     cat("Forced:", reason, "\n")
   }
   path <- paste0(question, "-", which, ".pdf")
   path <- file.path(dirname(resultsPath(size)), path)
-  countsReport(
+  of$report(
     results,
     rates,
     which,
     question,
     protocol,
     path,
-    setdiff(earlierReal(log), question),
+    setdiff(earlierReal(log, of), question),
     lost,
-    triedCounts(log)
+    triedCounts(log, of)
   )
 }
 
 # Every version in the log that a study on the list set against the default, with
 # the studies that did, in their order.
-triedCounts <- function(log) {
-  log <- log[log$size %in% countSizes[c("quick", "full")], ]
+triedCounts <- function(log, of = accuracyLists$counts) {
+  log <- log[log$size %in% of$sizes[c("quick", "full")], ]
   if (nrow(log) == 0L) {
     return(list())
   }
-  size <- names(countSizes)[match(log$size, countSizes)]
+  size <- names(of$sizes)[match(log$size, of$sizes)]
   names <- strsplit(log$arms, " ")
   studies <- rep(paste0(log$question, " (", size, ")"), lengths(names))
   names <- unlist(names)
-  usual <- c("default", "again", "rate", "linear", "additive")
+  usual <- c("default", "again", of$yardsticks)
   new <- !names %in% usual
   lapply(split(studies[new], factor(names[new], unique(names[new]))), unique)
 }
 
 # The studies in the log that compared versions on the real sets.
-earlierReal <- function(log) {
-  compared <- countSizes[c("quick", "full")]
+earlierReal <- function(log, of = accuracyLists$counts) {
+  compared <- of$sizes[c("quick", "full")]
   unique(log$question[log$real == "yes" & log$size %in% compared])
 }
 
-# `results` holds the fits of a whole question and `rates` the constant rates of
-# the data sets it was needed on; `lost` says, by problem, why real outcomes are
-# not among them, and `tried` is what triedCounts() gives.
-countsReport <- function(
+# What a report says before its results. `count` is how many comparisons are held
+# together and `real` how many real outcomes are in it.
+reportHead <- function(
+  name,
   results,
-  rates,
   which,
   question,
-  protocol = NULL,
-  path = NULL,
-  earlier = character(),
-  lost = character(),
-  tried = NULL
+  protocol,
+  candidates,
+  pairs,
+  count,
+  earlier,
+  lost,
+  real,
+  tried
 ) {
-  settings <- intersect(names(countProblems), results$problem)
-  real <- intersect(settings, realNames())
-  settings <- setdiff(settings, real)
-  yardsticks <- intersect(c("rate", "linear", "additive"), results$arm)
-  candidates <- if (is.null(protocol)) {
-    setdiff(unique(results$arm), c("default", yardsticks))
-  } else {
-    protocol$candidates
-  }
-  among <- isTRUE(protocol$among)
-  pairs <- countPairs(candidates, among)
-  results <- results[order(match(results$arm, c("default", candidates))), ]
-  sameData(results)
-  count <- comparisonCount(settings, pairs)
-  cat(countList, ", ", which, ": ", question, "\n", sep = "")
+  cat(name, ", ", which, ": ", question, "\n", sep = "")
   if (length(lost) > 0L) {
     cat(sprintf(
       "\nWITHOUT %d OF THE STUDY'S %d REAL OUTCOMES: a file is not the suite's copy\n",
       length(lost),
-      length(lost) + length(real)
+      length(lost) + real
     ))
     cat(lostLines(lost), sep = "\n")
     cat("All below is of the others, their intervals as wide as with all.\n\n")
@@ -1248,6 +1316,49 @@ countsReport <- function(
   }
   buildsReport(results)
   cat("\nEarlier studies that used the real sets:", lostOrNone(earlier), "\n")
+}
+
+# `results` holds the fits of a whole question and `rates` the constant rates of
+# the data sets it was needed on; `lost` says, by problem, why real outcomes are
+# not among them, and `tried` is what triedCounts() gives.
+countsReport <- function(
+  results,
+  rates,
+  which,
+  question,
+  protocol = NULL,
+  path = NULL,
+  earlier = character(),
+  lost = character(),
+  tried = NULL
+) {
+  settings <- intersect(names(countProblems), results$problem)
+  real <- intersect(settings, realNames())
+  settings <- setdiff(settings, real)
+  yardsticks <- intersect(c("rate", "linear", "additive"), results$arm)
+  candidates <- if (is.null(protocol)) {
+    setdiff(unique(results$arm), c("default", yardsticks))
+  } else {
+    protocol$candidates
+  }
+  among <- isTRUE(protocol$among)
+  pairs <- countPairs(candidates, among)
+  results <- results[order(match(results$arm, c("default", candidates))), ]
+  sameData(results)
+  reportHead(
+    countList,
+    results,
+    which,
+    question,
+    protocol,
+    candidates,
+    pairs,
+    comparisonCount(settings, pairs),
+    earlier,
+    lost,
+    length(real),
+    tried
+  )
   if (length(real) > 0L) {
     facts <- realFacts(real)
     cat(
@@ -1406,8 +1517,16 @@ timingOfCounts <- function(results) {
   results$hours <- results$sets * (results$cpu + results$scoring) / 3600
   real <- results$problem %in% realNames()
   simulated <- results[!real, ]
-  lines <- lapply(seq_len(nrow(simulated)), function(i) {
-    r <- simulated[i, ]
+  timingTable(simulated, "simulated fits")
+  if (any(real)) {
+    timingOfReal(results[real, ])
+  }
+}
+
+# One line a setting, and the hours of all of a study's sets of them, `what`.
+timingTable <- function(results, what) {
+  lines <- lapply(seq_len(nrow(results)), function(i) {
+    r <- results[i, ]
     c(
       labelsOf(r$problem),
       r$arm,
@@ -1427,17 +1546,14 @@ timingOfCounts <- function(results) {
         c("scoring it", "hours, all its sets")
       )
     )
-    for (arm in unique(simulated$arm)) {
-      at <- simulated$arm == arm
+    for (arm in unique(results$arm)) {
       cat(sprintf(
-        "%s: %.1f core-hours for the full study's simulated fits, one version\n",
+        "%s: %.1f core-hours for the full study's %s, one version\n",
         arm,
-        sum(simulated$hours[at], na.rm = TRUE)
+        sum(results$hours[results$arm == arm], na.rm = TRUE),
+        what
       ))
     }
-  }
-  if (any(real)) {
-    timingOfReal(results[real, ])
   }
 }
 

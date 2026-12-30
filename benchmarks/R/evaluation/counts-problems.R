@@ -387,12 +387,13 @@ simulatedSettings <- function(cut = character()) {
   if ("motor" %in% cut) replace(names, names == "motor", "motor5k") else names
 }
 
-realSettings <- function(cut = character()) {
-  all <- realNames()
-  short <- all[startsWith(all, "real5k-")]
+# The shorter version of a real set has the thousands of its rows in its name.
+realSettings <- function(cut = character(), problems = countProblems) {
+  all <- realNames(problems)
+  short <- grep("^real[0-9.]+k-", all, value = TRUE)
   names <- setdiff(all, short)
   if ("real" %in% cut) {
-    long <- sub("real5k-", "real-", short, fixed = TRUE)
+    long <- sub("^real[0-9.]+k-", "real-", short)
     names[match(long, names)] <- short
   }
   names

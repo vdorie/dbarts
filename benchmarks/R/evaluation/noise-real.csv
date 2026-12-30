@@ -1,0 +1,48 @@
+"collection","line","set","outcome","name","verdict","clause","reason","unit","ends","kept","dropped","note","rows","predictors","checksum"
+"TabArena",46954,"QSAR_fish_toxicity","LC50","fish toxicity","in",,"predictors calculated from real molecules pass clause 1",".001",,"rows alike in all predictors: 774 groups",,,907,6,"777dfee4f350"
+"TabArena",46917,"concrete_compressive_strength","strength","concrete","in",,"70 percent of values are whole psi turned into MPa",".01",,"one mix, the first seven columns: 428 groups",,"70 percent of the values are whole psi turned into MPa",1030,8,"57fa5e6b897d"
+"TabArena",46931,"healthcare_insurance_expenses","charges",,"out",1,"made up: charges are 1.39 x bmi plus a constant within sex, region and age (by the file); two help pages say simulated",,,,,,1338,,
+"TabArena",46904,"airfoil_self_noise","sound pressure","airfoil","in",,"separate runs in a tunnel, so clause 3 passes",".001",,"one run, all predictors but frequency: 106 groups",,,1503,5,"21d973e6f0dd"
+"TabArena",46907,"Another-Dataset-on-used-Fiat-500","price","Fiat 500","in",,,"1",,"rows alike in all predictors: 1515 groups",,,1538,7,"44574a31c247"
+"TabArena",46964,"wine_quality","median quality",,"out",2,"a grade, 7 values",,,,,,6497,,
+"TabArena",46942,"miami_housing","sale price","Miami homes","in",,,"100",,"nothing: each home once",,,13776,15,"51970585a89f"
+"TabArena",46934,"houses","log median value","California homes","in",,"4.8 percent of rows at the ceiling","100 dollars, before the log","at 500000 or more (992 rows): the chance of 499950 or more; at 14999 (4 rows): the chance of less than 14950","nothing: each block group once",,"4.8 percent of rows are at the ceiling",20640,8,"ad41c0d65c5a"
+"TabArena",46961,"superconductivity","critical temperature","superconductors","in",,"predictors calculated from real compounds pass clause 1",".001",,"rows alike in all predictors: 15170 groups",,,21263,81,"086dbaa59150"
+"TabArena",46928,"Food_Delivery_Time","minutes",,"out",1,"places made up: in 99 percent of rows the destination is the restaurant moved equally in latitude and longitude (by the file)",,,,,,45451,,
+"TabArena",46949,"physiochemical_protein","residual size",,"out",1,"rows are decoys, structures made by programs, and the outcome is calculated from them",,,,,,45730,,
+"TabArena",46923,"diamonds","price","diamonds","in",,,"1",,"rows alike in carat, cut, color, clarity and price: 39756 groups",,,53940,9,"6f3abaeb289a"
+"CTR23",44956,"abalone","rings",,"out",2,"a count",,,,,,4177,,
+"CTR23",44957,"airfoil_self_noise","sound pressure",,"out",5,"in TabArena",,,,,,1503,,
+"CTR23",44958,"auction_verification","verification time",,"out",1,"what a row describes is a simulated auction, though its time was measured",,,,,,2043,,
+"CTR23",44959,"concrete_compressive_strength","strength",,"out",5,"in TabArena",,,,,,1030,,
+"CTR23",44960,"energy_efficiency","heating load",,"out",1,"simulated buildings",,,,,,768,,
+"CTR23",44962,"forest_fires","area",,"out",4,"48 percent of rows at 0",,,,,,517,,
+"CTR23",44963,"physiochemical_protein","RMSD",,"out",5,"in TabArena",,,,,,45730,,
+"CTR23",44964,"superconductivity","critical temperature",,"out",5,"in TabArena",,,,,,21263,,
+"CTR23",44965,"geographical_origin_of_music","latitude",,"out",2,"a place, 31 values",,,,,,1059,,
+"CTR23",44966,"solar_flare","flares",,"out",2,"a count",,,,,,1066,,
+"CTR23",44967,"student_performance_por","final grade",,"out",2,"a grade",,,,,,649,,
+"CTR23",44969,"naval_propulsion_plant","decay coefficient",,"out",1,"a simulator",,,,,,11934,,
+"CTR23",44970,"QSAR_fish_toxicity","LC50",,"out",5,"in TabArena",,,,,,908,,
+"CTR23",44971,"white_wine","quality",,"out",2,"a grade",,,,,,4898,,
+"CTR23",44972,"red_wine","quality",,"out",2,"a grade",,,,,,1599,,
+"CTR23",44973,"grid_stability","stability",,"out",1,"simulated",,,,,,10000,,
+"CTR23",44974,"video_transcoding","seconds","video transcoding","in",,"separate jobs, so clause 3 passes",".001",,"one video, id: 1099 groups","id; umem (measured with the outcome)",,68784,18,"77c893dc2c18"
+"CTR23",44975,"wave_energy","total power",,"out",1,"calculated in an optimization",,,,,,72000,,
+"CTR23",44976,"sarcos","torque",,"out",3,"one robot at 100 readings a second",,,,,,48933,,
+"CTR23",44977,"california_housing","median value",,"out",5,"in TabArena as houses",,,,,,20640,,
+"CTR23",44978,"cpu_activity","percent of time",,"out",3,"one machine every 5 seconds",,,,,,8192,,
+"CTR23",44979,"diamonds","price",,"out",5,"in TabArena",,,,,,53940,,
+"CTR23",44980,"kin8nm","distance",,"out",1,"simulated",,,,,,8192,,
+"CTR23",44981,"pumadyn32nh","acceleration",,"out",1,"simulated",,,,,,8192,,
+"CTR23",44983,"miami_housing","sale price",,"out",5,"in TabArena",,,,,,13932,,
+"CTR23",44984,"cps88wages","wage","wages 1988","in",,,".01",,"nothing: persons of a survey; those alike in the few predictors are not one person",,,28155,6,"51e757885eef"
+"CTR23",44987,"socmob","sons in a job",,"out",2,"a count",,,,,,1156,,
+"CTR23",44989,"kings_county","price","King County homes","in",,,"1",,"one home, alike in lat, long, sqft_living, sqft_lot, yr_built: 21416 groups",,,21613,21,"f6bb473f4b80"
+"CTR23",44990,"brazilian_houses","total rent","Brazilian rents","in",,"two alike rows hold a fee of 1117000, surely a mistake; they stay","1",,"rows alike in all columns of the file: 10334 groups","hoa, rent_amount, property_tax, fire_insurance (parts of the outcome)","two alike rows of the file hold a fee of 1,117,000, surely a mistake; they stay",10692,8,"3d51e663bfe2"
+"CTR23",44992,"fps_benchmark","frames a second",,"out",1,"outcome calculated: every combination is present and a formula gives it to .16 percent (by the file)",,,,,,24624,,
+"CTR23",44993,"health_insurance","hours a week",,"out",4,"34 percent of rows at 40",,,,,,22272,,
+"CTR23",44994,"cars","price",,"out",1,"outcome calculated from the tables of a price guide",,,,,,804,,
+"CTR23",45012,"fifa","wage",,"out",1,"made up: set by the makers of a game; also clause 4",,,,,,19178,,
+"CTR23",41021,"Moneyball","runs",,"out",2,"a count",,,,,,1232,,
+"CTR23",45402,"space_ga","log votes per person","county votes","in",,"a rate, not a count","one vote: the outcome is log(votes / exp(pop)), before the log",,"nothing: each county once",,,3107,6,"75779db1eebd"

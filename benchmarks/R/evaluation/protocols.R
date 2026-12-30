@@ -1,6 +1,61 @@
-## ------------------------------------------------------- the count list's own
+## -------------------------------------------- the lists for choosing a version
 
-# A full study on the count list: every candidate and the default on the same
+# The two lists on which versions of a model are compared with the default, on one
+# runner. Of each:
+#   name, called  in the log and the protocols; in a message
+#   kind, sizes   of its problems; its sizes in the runner
+#   problems, simulated, real  its problems, and the names of a study's settings,
+#                 the last two of what the study cuts
+#   cuts          what a study may cut for its cost, in the order it must
+#   yardsticks    shown and never compared; `knowing` cannot run on real sets
+#   standIn       the arm whose scores a failed fit gets
+#   report, timing  what is printed of a study, and of one fit of each setting
+accuracyLists <- list(
+  counts = list(
+    name = countList,
+    called = "the count list",
+    kind = "counts",
+    sizes = countSizes,
+    problems = function() countProblems,
+    simulated = function(cut = character()) simulatedSettings(cut),
+    real = function(cut = character()) realSettings(cut),
+    cuts = c("real", "motor"),
+    yardsticks = c("rate", "linear", "additive"),
+    standIn = "rate",
+    report = function(...) countsReport(...),
+    timing = function(results) timingOfCounts(results)
+  ),
+  noise = list(
+    name = noiseList,
+    called = "the noise list",
+    kind = "noise",
+    sizes = noiseSizes,
+    problems = function() noiseProblems,
+    simulated = function(cut = character()) simulatedNoise(cut),
+    real = function(cut = character()) realNoise(cut),
+    cuts = c("real", "both-5000"),
+    yardsticks = c("oneNormal", "constantNoise", "additiveNoise", "truth"),
+    knowing = "truth",
+    standIn = "oneNormal",
+    report = function(...) noiseReport(...),
+    timing = function(results) timingOfNoise(results)
+  )
+)
+
+# The list that a size or a protocol is of, NULL for none.
+listOf <- function(size) {
+  Find(function(l) size %in% l$sizes, accuracyLists)
+}
+listOfProtocol <- function(protocol) {
+  Find(function(l) identical(l$name, protocol$list), accuracyLists)
+}
+
+# The problems of both by name; none has the name of another.
+listedProblems <- function() {
+  do.call(c, unname(lapply(accuracyLists, function(l) l$problems())))
+}
+
+# A full study on a list, `of`: every candidate and the default on the same
 # data sets of the same settings. Its entry in `protocols` is written with this
 # function and is committed, with its page, before its first fit. What is
 # compared in a pair is fixed by the list; the entry names only the pairs.
@@ -15,8 +70,10 @@
 #               difference is detected (`none`); of `several` that did better,
 #               which
 #   page        its document, by its path in the repository
-#   cut         what is left out for the cost, in this order: "real", the real
-#               sets' training rows to 5,000, then "motor", its own to 5,000
+#   cut         what is left out for the cost, in the list's order. Of counts:
+#               "real", the real sets' training rows to 5,000, then "motor", its own
+#               to 5,000. Of noise: "real", those of its real sets to 2,500, then
+#               "both-5000", its own to 2,500
 #   yardsticks  whether the familiar models run beside it, once a release
 countProtocol <- function(
   candidates,
@@ -25,34 +82,37 @@ countProtocol <- function(
   page,
   among = FALSE,
   cut = character(),
-  yardsticks = FALSE
+  yardsticks = FALSE,
+  of = "counts"
 ) {
+  of <- accuracyLists[[of]]
   outcomes <- c("better", "worse", "mixed", "none")
   outcomes <- c(outcomes, if (length(candidates) > 1L) "several")
   if (!setequal(names(would), outcomes)) {
     stop("`would` says what follows from each of: ", toString(outcomes))
   }
-  if (!list(cut) %in% list(character(), "real", c("real", "motor"))) {
-    stop("a study cuts the real sets' rows first, then those of motor")
+  if (!identical(cut, of$cuts[seq_along(cut)])) {
+    stop("a study cuts the real sets' rows first, then those of ", of$cuts[2L])
   }
   wrong <- vapply(
     candidates,
     function(a) {
-      is.null(arms[[a]]) || !"counts" %in% arms[[a]]$kinds || arms[[a]]$long
+      is.null(arms[[a]]) || !of$kind %in% arms[[a]]$kinds || arms[[a]]$long
     },
     NA
   )
-  familiar <- c("rate", "linear", "additive")
+  familiar <- of$yardsticks
   wrong <- wrong | candidates %in% c("default", familiar)
   if (length(candidates) == 0L || any(wrong)) {
-    stop("no candidates for the count list: ", toString(candidates[wrong]))
+    stop("no candidates for ", of$called, ": ", toString(candidates[wrong]))
   }
   names <- c("default", candidates, if (yardsticks) familiar)
-  settings <- countSettings(cut)
-  planned <- lapply(names, function(a) settings)
+  planned <- lapply(names, function(a) {
+    c(of$simulated(cut), if (!a %in% of$knowing) of$real(cut))
+  })
   names(planned) <- names
   list(
-    list = countList,
+    list = of$name,
     arms = planned,
     candidates = candidates,
     among = among,
@@ -62,6 +122,8 @@ countProtocol <- function(
     cut = cut
   )
 }
+
+noiseProtocol <- function(...) countProtocol(..., of = "noise")
 
 isCountProtocol <- function(protocol) identical(protocol$list, countList)
 

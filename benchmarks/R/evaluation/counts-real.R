@@ -800,13 +800,13 @@ realRecipes <- list(
 # exposure go. Dates become days. Text becomes a factor if values recur, else it
 # goes, and so does a column of one value. Factor levels are those of the whole
 # file. Missing predictors stay missing.
-prepareReal <- function(d) {
+prepareReal <- function(d, counts = TRUE) {
   keep <- !is.na(d$y)
   if (!is.null(d$exposure)) {
     keep <- keep & !is.na(d$exposure) & d$exposure > 0
   }
   y <- as.numeric(d$y[keep])
-  if (any(y < 0 | y != round(y))) {
+  if (counts && any(y < 0 | y != round(y))) {
     stop("an outcome is not a count")
   }
   x <- lapply(as.list(d$x), function(v) preparedColumn(v[keep]))
@@ -872,29 +872,39 @@ unitNumbers <- function(unit) {
   match(unit, unique(unit))
 }
 
+# What preparedReal() needs of a list: how a line is read and prepared, the lines,
+# the name of their file and of the copies' directory, and the files of code that a
+# copy depends on.
+countBook <- list(
+  read = function(line) realRecipes[[line]](),
+  prepare = function(d) prepareReal(d),
+  lines = function() realLines(),
+  name = "counts-real",
+  files = c("counts-real.R", "problems.R", "sources.csv")
+)
+
 # A line prepared, kept beside the downloads, since some files take minutes to
 # read. The copy is made anew when this file, the reader of ARFF files or an
-# address changes, and is checked against counts-real.csv.
-preparedReal <- function(line) {
+# address changes, and is checked against the list's file of lines.
+preparedReal <- function(line, book = countBook) {
   line <- as.character(line)
   held <- realHeld[[line]]
   if (!is.null(held)) {
     return(held)
   }
-  files <- c("counts-real.R", "problems.R", "sources.csv")
-  key <- unname(tools::md5sum(file.path(harnessDir(), files)))
-  path <- file.path(suiteDir(), "data", "counts-real", paste0(line, ".rds"))
+  key <- unname(tools::md5sum(file.path(harnessDir(), book$files)))
+  path <- file.path(suiteDir(), "data", book$name, paste0(line, ".rds"))
   if (file.exists(path)) {
     kept <- readRDS(path)
     if (identical(kept$key, key)) {
       return(kept$set)
     }
   }
-  set <- prepareReal(realRecipes[[line]]())
-  stated <- realLines()
+  set <- book$prepare(book$read(line))
+  stated <- book$lines()
   stated <- stated[stated$line == line, ]
   if (!identical(preparedAs(set), paste(stated[preparedColumns]))) {
-    stop("line ", line, " is not the set that counts-real.csv describes")
+    stop("line ", line, " is not the set that ", book$name, ".csv describes")
   }
   saveAtomic(list(key = key, set = set), path)
   set
@@ -910,10 +920,11 @@ preparedAs <- function(set) {
 realHeld <- new.env()
 holdReal <- function(names) {
   lost <- character()
-  for (name in intersect(names, realNames())) {
-    line <- as.character(countProblems[[name]]$line)
+  all <- listedProblems()
+  for (name in intersect(names, realNames(all))) {
+    p <- all[[name]]
     tryCatch(
-      realHeld[[line]] <- preparedReal(line),
+      realHeld[[as.character(p$line)]] <- p$prepared(),
       otherFile = function(e) {
         if (!e$changed) {
           stop(e)
@@ -1034,7 +1045,15 @@ realCountProblem <- function(line, most = realTraining) {
     timing = as.integer(most == realTraining)
   )
   facts <- c("line", "source", "marked", "earlier", "note")
-  c(p, as.list(line[facts]), list(most = most, rows = rows))
+  c(
+    p,
+    as.list(line[facts]),
+    list(
+      most = most,
+      rows = rows,
+      prepared = function() preparedReal(line$line)
+    )
+  )
 }
 
 realCountProblems <- function() {
@@ -1049,6 +1068,6 @@ realCountProblems <- function() {
 }
 cutTraining <- 5000L
 
-realNames <- function() {
-  names(Filter(function(p) !is.null(p$line), countProblems))
+realNames <- function(all = countProblems) {
+  names(Filter(function(p) !is.null(p$line), all))
 }

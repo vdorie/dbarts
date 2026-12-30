@@ -19,7 +19,7 @@ arm <- function(
   stream = 1L,
   long = FALSE,
   against = if (long) "default.long" else "default",
-  kinds = c("known", "real", "effects", "groups", "counts"),
+  kinds = c("known", "real", "effects", "groups", "counts", "noise"),
   fixed = character()
 ) {
   as.list(environment())
@@ -97,7 +97,14 @@ arms <- list(
   # never among its comparisons; `rate` also stands in for a fit that failed
   rate = arm("fitRate", package = "stats", kinds = "counts"),
   linear = arm("fitLinearCounts", package = "MASS", kinds = "counts"),
-  additive = arm("fitAdditiveCounts", package = "mgcv", kinds = "counts")
+  additive = arm("fitAdditiveCounts", package = "mgcv", kinds = "counts"),
+  # those of the noise list: BART with one sd, an additive model of f and of log s,
+  # and f and s themselves, which only a simulated setting knows; `oneNormal` stands
+  # in for a fit that failed
+  constantNoise = arm(args = list(variance = FALSE), kinds = "noise"),
+  additiveNoise = arm("fitAdditiveNoise", package = "mgcv", kinds = "noise"),
+  truth = arm("fitTruth", package = "stats", kinds = "noise"),
+  oneNormal = arm("fitOneNormal", package = "stats", kinds = "noise")
 )
 
 longProblems <- c("friedman", "friedmanLow", "hahn500", "acicYesNo30")
@@ -108,7 +115,7 @@ longLengths <- c(1, 2, 4, 8, 16)
 # or probability at the new rows) and `sigma` for predictions, or `icate` over
 # the scored rows for effects, with `sigma`, the group sds `sdGroup` and the
 # interval `population` where they apply. A fit of counts returns what
-# scoreCounts() takes. Calls are built on names, so that a
+# scoreCounts() takes, one of the noise list what scoreNoise() does. Calls are built on names, so that a
 # recorded call does not hold the data.
 
 asDraws <- function(x) array(x, c(dim(x), 1L))
@@ -119,6 +126,7 @@ fitDbarts <- function(d, args, seed, length) {
     effects = fitEffects(d, args, seed, length),
     groups = fitGroups(d, args, seed, length),
     counts = fitCounts(d, args, seed, length),
+    noise = fitNoise(d, args, seed, length),
     fitPredictions(d, args, seed, length)
   )
 }
@@ -406,15 +414,15 @@ fitLinearCounts <- function(d, args, seed, length) {
 # A shrunken curve for each numeric predictor of more than 10 values, its size
 # limited where the rows are few for the number of curves; a random effect for a
 # factor of more than 2 levels.
-fitAdditiveCounts <- function(d, args, seed, length) {
-  rows <- familiarRows(d)
+additiveTerms <- function(rows, rowsPerCurve) {
   curved <- vapply(
     rows$train[rows$names],
     function(x) is.numeric(x) && length(unique(x)) > 10L,
     NA
   )
-  size <- max(4L, min(10L, nrow(rows$train) %/% (2L * max(sum(curved), 1L))))
-  terms <- vapply(
+  size <- nrow(rows$train) %/% (rowsPerCurve * max(sum(curved), 1L))
+  size <- max(4L, min(10L, size))
+  vapply(
     rows$names,
     function(name) {
       if (curved[[name]]) {
@@ -427,6 +435,11 @@ fitAdditiveCounts <- function(d, args, seed, length) {
     },
     ""
   )
+}
+
+fitAdditiveCounts <- function(d, args, seed, length) {
+  rows <- familiarRows(d)
+  terms <- additiveTerms(rows, 2L)
   fit <- mgcv::bam(
     stats::reformulate(c(terms, "offset(offset.)"), "outcome."),
     family = mgcv::nb(),
@@ -441,6 +454,91 @@ fitAdditiveCounts <- function(d, args, seed, length) {
     fit$family$getTheta(TRUE)
   )
 }
+
+## ------------------------------------------- noise that differs between rows
+
+# Every setting of a version goes in `args` as bart() takes it: `variance` for the
+# forest of the noise, as quote(varianceForest(n.trees = 20L)), which without one is
+# the shipped TRUE; a prior as quote(chi(3, 1)); `formula` for a forest() term, as
+# quote(outcome. ~ forest(., n.perturb.cuts = 5L)). With variance = FALSE every row
+# has the one sd.
+fitNoise <- function(d, args, seed, length) {
+  data <- d$x
+  data$outcome. <- d$y
+  test <- d$xNew
+  fit <- eval(as.call(c(
+    quote(dbarts::bart),
+    if (is.null(args$formula)) list(formula = quote(outcome. ~ .)),
+    data = quote(data),
+    test = quote(test),
+    if (is.null(args$variance)) list(variance = TRUE),
+    verbose = FALSE,
+    seed = seed,
+    n.threads = 1L,
+    keepTrainingFits = FALSE,
+    lengthArguments(length),
+    args
+  )))
+  draws <- function(...) dbarts::extract(fit, ..., combineChains = FALSE)
+  f <- draws("ev", sample = "test")
+  s <- if (is.null(fit$s.test)) {
+    array(draws("sigma"), dim(f))
+  } else {
+    draws("sigma", sample = "test")
+  }
+  list(f = f, s = s)
+}
+
+# The estimates of f and s at the new rows and the summaries of f and of log s, for
+# what is not fitted by draws.
+noiseEstimates <- function(f, s, ends) {
+  one <- function(v) array(v, c(1L, 1L, length(v)))
+  list(f = one(f), s = one(s), ends = ends)
+}
+
+fitOneNormal <- function(d, args, seed, length) {
+  o <- oneNormal(d$y)
+  n <- nrow(d$xNew)
+  every <- function(v) {
+    names(v) <- c("mean", names(tails))
+    as.data.frame(as.list(v))[rep(1L, n), ]
+  }
+  ends <- list(f = every(o$f), sd = every(o$logSd))
+  noiseEstimates(rep(o$mean, n), rep(o$sd, n), ends)
+}
+
+fitTruth <- function(d, args, seed, length) {
+  ends <- list(f = normalSummary(d$fNew, 0), sd = normalSummary(log(d$sNew), 0))
+  noiseEstimates(d$fNew, d$sNew, ends)
+}
+
+# The additive model has a normal's mean and the log of its sd as sums of curves,
+# made as fitAdditiveCounts() makes them, with normal intervals. The outcome is put
+# on an sd of 1, since the model holds its sd above .01.
+fitAdditiveNoise <- function(d, args, seed, length) {
+  rows <- familiarRows(d)
+  size <- sd(d$y)
+  rows$train$outcome. <- d$y / size
+  terms <- additiveTerms(rows, 4L)
+  fit <- mgcv::gam(
+    list(stats::reformulate(terms, "outcome."), stats::reformulate(terms)),
+    family = mgcv::gaulss(),
+    data = rows$train,
+    # the usual one takes 15 times as long with two sums of 15 curves
+    optimizer = "efs"
+  )
+  at <- stats::predict(fit, rows$test, se.fit = TRUE)
+  above <- exp(at$fit[, 2L])
+  s <- size * (0.01 + above)
+  # the sd is .01 more than the exponential of what is additive
+  ends <- list(
+    f = normalSummary(size * at$fit[, 1L], size * at$se.fit[, 1L]),
+    sd = normalSummary(log(s), at$se.fit[, 2L] * above / (0.01 + above))
+  )
+  noiseEstimates(size * at$fit[, 1L], s, ends)
+}
+
+## ------------------------------------------------------------ other packages
 
 # The two other BART packages at their defaults, one chain each.
 fitBART <- function(d, args, seed, length) {

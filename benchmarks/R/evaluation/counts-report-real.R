@@ -12,8 +12,9 @@
 largerRows <- 500
 
 realFacts <- function(names) {
+  all <- listedProblems()
   facts <- lapply(names, function(name) {
-    p <- countProblems[[name]]
+    p <- all[[name]]
     data.frame(
       setting = name,
       rows = p$rows,
@@ -92,12 +93,12 @@ outcomesOf <- function(name, d) {
   switch(name, unmarked = d$larger & !d$marked, smaller = !d$larger, d$larger)
 }
 
-compareSources <- function(d, at) {
-  over <- lapply(names(sourceResults), function(name) {
+compareSources <- function(d, at, shown = names(sourceResults)) {
+  over <- lapply(shown, function(name) {
     s <- d[outcomesOf(name, d), ]
     as.vector(tapply(s$estimate, s$source, mean))
   })
-  names(over) <- names(sourceResults)
+  names(over) <- shown
   by <- list(ranks = signedRanks, resampled = resampledMean)
   rows <- lapply(names(over), function(name) {
     x <- over[[name]]
@@ -153,7 +154,14 @@ resampledMean <- function(x, at) {
 
 # For each pair its outcomes and what is said over the sources. `outcomes` is
 # how many outcomes the study has, by which the intervals are widened.
-compareReal <- function(results, pairs, facts, outcomes = nrow(facts)) {
+# `shown` are those of `sourceResults` that are read.
+compareReal <- function(
+  results,
+  pairs,
+  facts,
+  outcomes = nrow(facts),
+  shown = names(sourceResults)
+) {
   lapply(seq_len(nrow(pairs)), function(i) {
     arm <- pairs$arm[i]
     against <- pairs$against[i]
@@ -163,7 +171,9 @@ compareReal <- function(results, pairs, facts, outcomes = nrow(facts)) {
       arm = arm,
       against = against,
       outcomes = d,
-      sources = if (!is.null(d)) compareSources(d, togetherAt(nrow(pairs)))
+      sources = if (!is.null(d)) {
+        compareSources(d, togetherAt(nrow(pairs)), shown)
+      }
     )
   })
 }
@@ -204,13 +214,13 @@ confirmReal <- function(compared, finished, results) {
 lostLines <- function(lost) paste0("  ", labelsOf(names(lost)), ": ", lost)
 
 # "difference .002 a count, -.001 to .005"
-betweenText <- function(d) {
+betweenText <- function(d, unit = " a count") {
   if (is.na(d$lo)) {
     "the two were alike"
   } else if (is.infinite(d$lo)) {
     "the interval has no bound"
   } else {
-    differenceText(d, " a count")
+    differenceText(d, unit)
   }
 }
 
@@ -269,7 +279,7 @@ realText <- function(pair, lost = 0L) {
   )
 }
 
-besideText <- function(unlike, count) {
+besideText <- function(unlike, count, unit = " a count") {
   if (nrow(unlike) == 0L) {
     return(sprintf(
       "The %s beside it %s.",
@@ -279,7 +289,7 @@ besideText <- function(unlike, count) {
   }
   each <- eachRow(unlike, function(r) {
     said <- paste0(sourceResults[[r$setting]], ": ", wordText(r$word))
-    sprintf("%s (%s)", said, betweenText(r))
+    sprintf("%s (%s)", said, betweenText(r, unit))
   })
   sprintf(
     "Of the %s results beside it, %s would have had another word: %s.",
@@ -294,11 +304,13 @@ countWord <- function(n) {
   if (n %in% seq_along(words)) words[n] else format(n)
 }
 
-outcomesText <- function(d, arm) {
+outcomesText <- function(d, arm, unit = " a count") {
   said <- character()
   for (word in intersect(c("worse", "better"), d$word)) {
     those <- d[d$word == word, ]
-    each <- eachRow(those, function(r) paste(labelsOf(r$setting), byText(r)))
+    each <- eachRow(those, function(r) {
+      paste(labelsOf(r$setting), byText(r, unit))
+    })
     said <- c(
       said,
       sprintf(
@@ -328,7 +340,7 @@ outcomesText <- function(d, arm) {
     said <- c(
       said,
       sprintf(
-        "On %s no difference was detected; %s may be up to %s a count worse (%s).",
+        "On %s no difference was detected; %s may be up to %s%s worse (%s).",
         if (nrow(none) == nrow(d)) {
           sprintf("each of the %d outcomes", nrow(d))
         } else {
@@ -336,6 +348,7 @@ outcomesText <- function(d, arm) {
         },
         arm,
         two(max(worst)),
+        unit,
         labelsOf(none$setting[which.max(worst)])
       )
     )
@@ -427,7 +440,11 @@ finishedReal <- function(finished, results) {
 
 # One page a pair: every outcome's difference with the interval that holds
 # together with the others', from the fewest training rows to the most.
-plotReal <- function(compared, path) {
+plotReal <- function(
+  compared,
+  path,
+  xlab = "log score a count; open where the rows depend on the count"
+) {
   ensureDir(dirname(path))
   count <- max(vapply(compared, function(p) nrow(p$outcomes), 0L))
   grDevices::pdf(path, 8, 2 + 0.14 * count)
@@ -438,7 +455,7 @@ plotReal <- function(compared, path) {
     plotIntervals(
       as.matrix(d[c("estimate", "lo", "hi")]),
       labelsOf(d$setting),
-      "log score a count; open where the rows depend on the count",
+      xlab,
       0.6,
       pch = ifelse(d$marked, 1L, 19L),
       main = paste(pair$arm, "less", pair$against)
