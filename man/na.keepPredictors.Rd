@@ -63,9 +63,8 @@ na.keepPredictors(object, \dots)
   \code{rownames(d) <- seq(1, nrow(d), 1)} sets them, are read as the names of
   the data's rows. If the rows were numbered again with whole numbers, as
   \code{rownames(d) <- NULL} does, they are taken to be the ones that the
-  function's record leaves, in the order of the data, so a function that sorts
-  them should not do both. Without such a record, or if a row is repeated, the
-  call stops.
+  function's record leaves, in the order of the data, if every value in them is
+  unchanged. Otherwise, or if a row is repeated, the call stops.
 
   A forest's \code{basis} that names a predictor the function changed uses the
   values it returned.

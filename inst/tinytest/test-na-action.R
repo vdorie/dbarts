@@ -695,7 +695,7 @@ once(dbarts::dbarts(y ~ x1 + x2, twoKinds, na.action = action))
 once(xbartAt(twoKinds, na.action = action))
 
 # the rows of the data that a fit's rows are: those of the names kept, or that
-# the function's record leaves, and with neither not told
+# the function's record leaves where no value changed, and else not told
 rowsOf <- function(na.action, ...) {
   data <- dbarts::dbartsData(y ~ x1 + x2, holed, na.action = na.action, ...)
   expect_equal(data@rows.total, if (is.null(data@rows)) NULL else n)
@@ -732,7 +732,7 @@ expect_null(recordOf(returns$repeated))
 
 # a new count of the rows as text is the names of the first ones; a record of the
 # function's own is read where no name is left, if it is of as many rows as are
-# gone, and in the order of the data
+# gone
 asText <- function(object) {
   rownames(object) <- as.character(seq_len(nrow(object)))
   object
@@ -745,14 +745,6 @@ outRows <- setdiff(seq_len(n), completeRows)
 placed <- list(
   "recorded, unnamed" = list(
     function(object) renamed(na.omit(object)),
-    completeRows
-  ),
-  "recorded, changed, unnamed" = list(
-    function(object) renamed(standard(na.omit(object))),
-    completeRows
-  ),
-  "recorded, backwards, unnamed" = list(
-    function(object) renamed(backwards(na.omit(object))),
     completeRows
   ),
   "recorded, as text" = list(
@@ -798,6 +790,20 @@ for (name in names(placed)) {
     structure(left, names = rownames(holed)[left], class = "omit"),
     info = name
   )
+}
+
+# where a record is all that tells and a value is not where it was, the rows may be
+# in another order: they are not told, while the record is the fit's
+sortedAnew <- function(object) {
+  object <- na.omit(object)
+  renamed(object[order(object$x2), ])
+}
+for (change in list(
+  sortedAnew,
+  function(object) renamed(standard(na.omit(object)))
+)) {
+  expect_true(all(is.na(rowsOf(asAction(change)))))
+  expect_identical(recordOf(change), recordOf(complete))
 }
 
 # what the function is not given is cut by the rows, where something tells them,
@@ -851,6 +857,7 @@ for (i in seq_along(doors)) {
   for (change in list(
     rebuiltFill,
     function(object) renamed(na.omit(object)[-1L, ]),
+    sortedAnew,
     returns[["sorted, unnamed"]],
     returns$repeated
   )) {
