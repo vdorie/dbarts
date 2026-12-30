@@ -7269,6 +7269,20 @@ Board item "Say how many people a hazard fit has, with four small mends beside i
 Reviewed by an independent agent; landed: dbarts pull request 257 (8f210c600).
 Record: R/atTest.R, R/at.R, R/forestBasis.R, R/objectPrint.R, R/data.R, R/dbarts.R, R/bart.R, man/at.Rd, tools/local-checks.sh; scratch/hazard-people/. See also: [dec-A772]. Marked: blank. [dec-A775]
 
+**`predict()` holds one copy of a continuous fit's draws, test rows take no room until a run records them, and needless saves of R's random numbers go: the calls made building it**
+Board items memory-footprint-prediction-copy, test-leaf-map-late and bridge-rng-brackets, with missing-first-seen-form-a closed without a build. No draw moves. `predict()`'s own peak on R's heap, in units of the array it returns, before and after: a continuous fit 2.05 to 2.10 and 1.05 to 1.10; a probit fit 2.05 to 3.10 and 2.05 to 2.10; a multinomial fit 3.0 and 1.0. Each call with its alternative:
+1. [Builder] Only `drawChainSeeds` and `drawAugmentation` save and restore R's random numbers. A run no longer makes `.Random.seed` where there is none, nor stops on a malformed one. The alternative was to keep the bracket on `$run` for that side effect; nothing there draws from R.
+2. [Builder] `Sampler::run` takes the room for every chain, on the calling thread, before any draw. The alternative was each chain at its own start, where a failed allocation on one worker comes after another chain has begun to draw.
+3. [Builder] The engine writes the draws in the fit's own layout, a few held by each worker. The alternative was to turn the finished array in place, measured before for a fit's run at five times the time of a second array.
+4. [Builder] A worker holds at most 16 draws, and all the workers between them an eighth of the draws, or one each. The alternative was an eighth for each worker, half the array at four threads.
+5. [Builder] The engine adds a one-value-a-row offset, as it did the category offset; no signature in dbarts.h changes. The alternative was a second adding loop in the bridge for the new layouts.
+6. [Coordinator, on the review] A binary fit's link stays in R (`probabilityFromLatents`), so its probabilities take a second array. In the bridge the package's own `pnorm` differs from R's by a last bit on x86-64, where the compiler fuses products, and `predict()` would then differ from `extract()` and the hazard curves. The alternatives were the logistic link alone in the bridge, two places for links; or the package's `pnorm` everywhere, which moves main's values on x86-64.
+7. [Builder] Left as they are: `$predict` and `$predictForests` return the engine's layout; `rbart_vi`'s predict and the blend of a coupled fit's forests turn in R; the probabilities of an ordinal fit and the means of a negative binomial one are further arrays beside the latent values. The alternative was a layout for each.
+8. [Builder] The memory benchmark measures `predict` against the same fit without it. The alternative was a predicted figure in the scored model.
+9. [Builder, the review agreeing] No build for a rule with every level right and missing left. A sampler's own draws never hold it; a state installed from another sampler can. Naming the form would mend about a sixth of the gap to the other sampler's predictions in the quarter of the draws that hold it, a rare case. The alternative was to test the full mask in `flatRuleSplitsMissingAlone`.
+Reviewed by an independent agent, with planted faults; landed: dbarts pull request 258 (383ae5451).
+Record: src/bartcore/sampler.hpp; src/R_interface_bartcore.cpp; src/C_interface.cpp; R/generics.R; docs/design/threaded-predict.md; scratch/small-engine/. See also: [dec-B792], [dec-A426]. Marked: blank. [dec-A776]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
@@ -10664,8 +10678,8 @@ dec-A426 call 4 kept the GetRNGstate and PutRNGstate brackets, with hand catch s
 The maintainer, 2026-11-10: "Use your recommendation for this item."
 The rule: (b), as a bridge cleanup slice after threaded-chains D2 lands (same files). Revises call 4 of dec-A426.
 The alternative was keeping them. The cost is none at run time; seeded fits are identical, which the slice's gate checks.
-Not built.
-See also: [dec-A426], [dec-B787].
+Built (dec-A776).
+See also: [dec-A426], [dec-B787], [dec-A776].
 Record: root TODO, bridge-rng-brackets; docs/architecture.md's paragraph on the brackets. Marked: ruled by the maintainer, 2026-11-10. [dec-B792]
 
 **A response or offset whose range overflows is refused at every door that takes one, with one message**

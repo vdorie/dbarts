@@ -579,8 +579,8 @@ recount, not new pins:
 Where a refusal can meet a catch site and a bracket is S2b: `buildSampler`'s refusals run under `createSamplerOrRaise`, which
 prefixes "sampler creation failed: " after the creation route's `PutRNGstate`. S2b makes it raise a `Refusal` bare and
 shows each build-stage refusal unreachable from R or runs it before `createChainRngs` (Calls made, 63). bridge-rng-brackets
-(dec-B792, board Backlog, not built) deletes the brackets that draw nothing and the hand catch sites around them; whichever
-lands first, the other takes it as it stands ([Interaction with the other pending plans, and order](#interaction-with-the-other-pending-plans-and-order)).
+(dec-B792; built, dec-A776) deleted the brackets that draw nothing and the hand catch sites around them; this plan
+takes the bridge as it stands ([Interaction with the other pending plans, and order](#interaction-with-the-other-pending-plans-and-order)).
 
 Below the validators, `buildSampler` and the engine throw as before. The review checklist: no validator reaches R through a
 catch site or bracket (the recount table), and the static check that no shared-core file includes an R header (S2a's
@@ -2272,7 +2272,7 @@ plan yet" are the 2026-11-07 record; what has happened since:
   level-shift-exact.R arms and test-capi.R's logistic sampler join the files S3 ports to statuses (finding 3), about a
   quarter hour more; its header sentences are carried into the status form. Its S1, in stan4bart, adds
   `levelMoveSupported`, which S4's recount takes.
-- bridge-rng-brackets (dec-B792, revising dec-A426's call 4; board Backlog, not built): deletes the R bridge's
+- bridge-rng-brackets (dec-B792, revising dec-A426's call 4; built, dec-A776): deleted the R bridge's
   `GetRNGstate`/`PutRNGstate` brackets that draw nothing and the hand catch sites around them, about 50 lines out, keeping
   `createChainRngs` (unseeded) and the latent-variable helper. S2a: its recount table has fewer rows to show empty; landed
   first, S2a takes the shorter bridge; after S2a, it rebases over the split, about half an hour. S2b: the creation brackets
