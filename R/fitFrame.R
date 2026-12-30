@@ -385,13 +385,6 @@ frameWithSparse <- function(frame, sparse, held, variables) {
 ## reference where it is stored sparse too.
 withLevelsOf <- function(column, held, name) {
   stored <- isS4(column)
-  if (
-    stored &&
-      identical(column@levels, held@levels) &&
-      identical(column@reference, held@reference)
-  ) {
-    return(column)
-  }
   column <- as.factor(denseColumn(column))
   refuseNewLevels(name, column, held@levels)
   column <- factor(column, levels = held@levels)
@@ -499,40 +492,21 @@ termsOfFit <- function(x, ...) {
 }
 
 modelMatrixOfFit <- function(object, ...) {
+  env <- parent.frame()
   dots <- list(...)
-  # a sparse column is written out, which is all that model.matrix() reads
-  frame <- fitFrame(object, parent.frame(), dots, "model.matrix")
-  frame <- withReadColumnsDense(frame, names(frame))
+  matrixOf <- function(given, contrasts) {
+    # a sparse column is written out, which is all that model.matrix() reads
+    frame <- fitFrame(object, env, given, "model.matrix")
+    frame <- withReadColumnsDense(frame, names(frame))
+    stats::model.matrix(attr(frame, "terms"), frame, contrasts.arg = contrasts)
+  }
   contrasts <- dots$contrasts.arg
   other <- !all(vapply(dots[c("data", "subset", "na.action")], is.null, NA))
   if (is.null(contrasts) && other) {
     # the fit's own, as model.matrix() of an lm fit uses
-    contrasts <- contrastsOfFrame(fitFrame(object, parent.frame()))
+    contrasts <- attr(matrixOf(list(), NULL), "contrasts")
   }
-  stats::model.matrix(attr(frame, "terms"), frame, contrasts.arg = contrasts)
-}
-
-## The contrasts that model.matrix() codes a model frame's factors by, asked of
-## one row of the factors alone; NULL where it has none.
-contrastsOfFrame <- function(frame) {
-  named <- intersect(termNames(attr(frame, "terms")), names(frame))
-  factors <- lapply(as.list(frame)[named], function(column) {
-    if (methods::is(column, "sparseFactor") || is.character(column)) {
-      column <- as.factor(denseColumn(column))
-    }
-    if (is.factor(column) || is.logical(column)) {
-      column[!is.na(column)][1L]
-    }
-  })
-  factors <- factors[!vapply(factors, is.null, NA)]
-  if (length(factors) == 0L) {
-    return(NULL)
-  }
-  one <- structure(factors, class = "data.frame", row.names = 1L)
-  attr(
-    stats::model.matrix(stats::reformulate(asTermCode(names(one))), one),
-    "contrasts"
-  )
+  matrixOf(dots, contrasts)
 }
 
 ## The name a fit's call gives its first argument.
