@@ -81,7 +81,7 @@ derivation and one that reports every repeating grid; benchmarks/ has not change
   put back the points alone), and the unforced check asks only that every leaf is occupied
   ([`Chain::revalidateTrees`](../../src/bartcore/chain.hpp)): both lean on the count never changing.
   A forced update and `setCutPoints` already merge a split past a shorter grid
-  ([`Tree::ruleIsUnrepresentable`](../../src/bartcore/tree.hpp)). No scratch buffer is sized from a
+  ([`Tree::splitIsOutsideInterval`](../../src/bartcore/tree.hpp)). No scratch buffer is sized from a
   count ahead of use (read).
 - What is accepted today (run). `setCutPoints(c(0, 0.5, 0.5, 1))` is refused: "a cut point may appear
   only once in 'cuts'"; a grid out of order is sorted; the repeating grid a column holds is taken back.
@@ -280,8 +280,7 @@ planning that shapes the build is how a rule's points are counted (call 2).
    [`Tree::buildFromFlat`](../../src/bartcore/tree.hpp)'s threshold arm compares the position found
    with [`Tree::splitInterval`](../../src/bartcore/tree.hpp) (the ancestors are built by then) and
    marks the tree when it lies outside. [`Tree::collapseEmptyNodes`](../../src/bartcore/tree.hpp)
-   merges a marked tree's split outside its interval beside
-   [`Tree::ruleIsUnrepresentable`](../../src/bartcore/tree.hpp), and clears the mark.
+   merges a marked tree's split outside its interval beside one past a shorter grid, and clears the mark.
    [`Chain::rebuildLiveForest`](../../src/bartcore/chain.hpp) and
    [`Chain::rebuildVarianceForest`](../../src/bartcore/chain.hpp) run that pass for a marked tree as
    for an empty bottom and set their altered flag. The checks on scratch trees set no verdict.

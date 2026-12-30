@@ -283,6 +283,15 @@ void testDeepGrowWithMissing() {
          "depth %zu)\n", numNodes, numInternal, maxDepth);
 }
 
+// Has row 0 of factor column j, which holds \p held, hold each level in turn
+// and then its own again: every level has been seen, so that rules part it, and
+// one that no other row has is absent from every node.
+void showEveryLevel(ColumnStore& store, size_t j, double held) {
+  for (uint32_t c = 0; c < store.categoryCounts[j]; ++c)
+    store.setCell(0, j, static_cast<double>(c));
+  store.setCell(0, j, held);
+}
+
 // The v1 "categorical predictors are never split here" contract, inverted: a
 // categorical column is scanned and split like any other. The fixture keeps the
 // signal ORDINAL, so categorical rules appear only because they carry their
@@ -300,11 +309,12 @@ void testCategoricalSplits() {
     y[i] = (x[i + n] < 0.5 ? -2.0 : 2.0) + 0.1 * (runif01() - 0.5);
   }
   ColumnKind types[] = {ColumnKind::categorical, ColumnKind::numeric};
-  // one declared level no row observes: reachable everywhere, present nowhere,
-  // so A = 1 at the root and the absent-position coin runs
+  // one level that a row has had and none has: reachable everywhere, present
+  // nowhere, so A = 1 at the root and the absent-position coin runs
   uint32_t categoryCounts[] = {numLevels, 0};
   ColumnStore store;
   built(store.build(x.data(), n, 2, 20, false, types, nullptr, 0, categoryCounts));
+  showEveryLevel(store, 0, x[0]);
   check(store.categoryCounts[0] == numLevels && !store.columnIsPooled(0),
         "the categorical fixture declares five inline levels");
 
@@ -333,7 +343,7 @@ void testCategoricalSplits() {
       uint64_t reachable = tree.reachableCategories(store, node, 0);
       inGauge &= mask != 0 && (mask & ~reachable) == 0 && mask != reachable;
       if ((reachable >> (numLevels - 1)) & 1ull) {
-        ++absentSeen;  // the never-observed level, drawn by its own coin
+        ++absentSeen;  // the level in no row, drawn by its own coin
         if ((mask >> (numLevels - 1)) & 1ull) ++absentRight;
       }
     }
@@ -354,7 +364,7 @@ void testCategoricalSplits() {
 
 // The pooled tier: past 63 categories a mask no longer fits the rule word, so
 // grow allocates it in the tree's own pool and writes it through
-// mutableMaskWordsFor. Same gauge, read through reachableCategoriesWide. Its
+// mutableMaskWordsFor. Same gauge, read through reachableCategoryWords. Its
 // missing pseudo-category sits at position K rather than 63, and the fixture
 // leaves categories reachable but ABSENT at every node, so the absent-position
 // coins run.
@@ -372,11 +382,12 @@ void testPooledCategoricalGrow() {
   }
   x[5] = std::nan("");
   ColumnKind types[] = {ColumnKind::categorical};
-  // the declared level count exceeds what any row observes, so ten categories
-  // are reachable but absent at every node and their coins really run
+  // ten levels are in no row now, so they are reachable but absent at every
+  // node and their coins really run
   uint32_t categoryCounts[] = {numLevels};
   ColumnStore store;
   built(store.build(x.data(), n, 1, 10, false, types, nullptr, 0, categoryCounts));
+  showEveryLevel(store, 0, x[0]);
   check(store.columnIsPooled(0) && store.hasMissing[0] == 1 &&
           store.categoryCounts[0] == numLevels,
         "the wide fixture pools its mask and carries a missing value");
@@ -403,11 +414,11 @@ void testPooledCategoricalGrow() {
     for (int32_t node : internal) {
       ++numRules;
       const uint64_t* mask = tree.maskWordsFor(tree.at(node).rule);
-      tree.reachableCategoriesWide(store, node, 0, reachable.data());
+      tree.reachableCategoryWords(store, node, 0, reachable);
       inGauge &= !maskIsZero(mask, numWords) &&
                  maskIsSubsetOf(mask, reachable.data(), numWords) &&
                  !maskEquals(mask, reachable.data(), numWords);
-      // the never-observed levels: a coin each, so both directions appear
+      // the levels in no row: a coin each, so both directions appear
       for (uint32_t c = numObserved; c < numLevels; ++c)
         if (maskTestBit(reachable.data(), c)) {
           ++absentSeen;
@@ -1245,7 +1256,7 @@ size_t tallyCategoricalNode(const RowedTree& tree, const ColumnStore& store,
   std::uint64_t inlineMask = 0;
   const std::uint64_t* mask = &inlineMask;
   if (store.columnIsPooled(variable)) {
-    tree.reachableCategoriesWide(store, nodeIndex, column, reachable.data());
+    tree.reachableCategoryWords(store, nodeIndex, column, reachable);
     mask = tree.maskWordsFor(tree.at(nodeIndex).rule);
   } else {
     reachable[0] = tree.reachableCategories(store, nodeIndex, column);
@@ -1322,6 +1333,7 @@ void testCategoricalGrowGaugeAndCoins() {
     std::uint32_t categoryCounts[] = {fixture.numLevels, 0};
     ColumnStore store;
     built(store.build(x.data(), n, 2, 10, false, types, nullptr, 0, categoryCounts));
+    showEveryLevel(store, 0, x[0]);
     check(store.categoryCounts[0] == fixture.numLevels &&
             (store.hasMissing[0] != 0) == fixture.missing &&
             store.hasMissing[1] == 0 &&

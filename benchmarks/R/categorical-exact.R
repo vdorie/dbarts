@@ -20,7 +20,11 @@
 # arm runs twice, at a cut cap above and below the level count, and both must
 # match the same posterior - the grid follows the level table, so the cap does
 # not apply. Failure means the ordered-factor grid, its cap treatment, or the
-# ordinal rule prior is wrong.
+# ordinal rule prior is wrong. It then runs with the four levels among twelve,
+# the others in no row: no rule parts levels past the outermost ones a node
+# holds, and a boundary between two is as likely as the declared levels it
+# spans are many. Failure of that run alone means an unused level costs splits
+# or a gap is weighed wrongly.
 #
 # Both arms always run and report; the script exits non-zero if either failed.
 #
@@ -53,10 +57,8 @@ offset <- qnorm(mean(y))
 x.test <- matrix(as.double(0:(numCategories - 1L)), ncol = 1L)
 # the code column as a factor (ordered = TRUE for the ordered arm), levels the
 # codes themselves, so the stored codes are the matrix's
-asFactorFrame <- function(codes, ordered) {
-  data.frame(
-    x1 = factor(codes, levels = 0:(numCategories - 1L), ordered = ordered)
-  )
+asFactorFrame <- function(codes, ordered, levels = 0:(numCategories - 1L)) {
+  data.frame(x1 = factor(codes, levels = levels, ordered = ordered))
 }
 
 base <- 0.5
@@ -196,9 +198,9 @@ if (gap > tolerance) {
 # singleton child's empty cut interval (a forced leaf) is why. Both n.cuts
 # arms below must match the SAME exact posterior: the grid follows the level
 # table, so n.cuts does not apply to the column, including when it sits
-# under K - 1.
+# under K - 1. 'places' holds the four levels' places among those declared.
 
-enumerateOrdered <- function(low, high, depth) {
+enumerateOrdered <- function(low, high, depth, places) {
   numAvailable <- high - low
   growth <- if (numAvailable >= 1L) base / (1 + depth)^power else 0
   result <- list(list(leaves = list(low:high), logPrior = log(1 - growth)))
@@ -207,14 +209,16 @@ enumerateOrdered <- function(low, high, depth) {
   }
 
   for (cut in low:(high - 1L)) {
-    lefts <- enumerateOrdered(low, cut, depth + 1L)
-    rights <- enumerateOrdered(cut + 1L, high, depth + 1L)
+    share <- (places[cut + 2L] - places[cut + 1L]) /
+      (places[high + 1L] - places[low + 1L])
+    lefts <- enumerateOrdered(low, cut, depth + 1L, places)
+    rights <- enumerateOrdered(cut + 1L, high, depth + 1L, places)
     for (left in lefts) {
       for (right in rights) {
         result[[length(result) + 1L]] <- list(
           leaves = c(left$leaves, right$leaves),
-          logPrior = log(growth) -
-            log(numAvailable) +
+          logPrior = log(growth) +
+            log(share) +
             left$logPrior +
             right$logPrior
         )
@@ -224,29 +228,30 @@ enumerateOrdered <- function(low, high, depth) {
   result
 }
 
-orderedTrees <- enumerateOrdered(0L, numCategories - 1L, 0L)
-cat(sprintf("enumerated %d ordered-factor trees\n", length(orderedTrees)))
+orderedPosterior <- function(places) {
+  orderedTrees <- enumerateOrdered(0L, numCategories - 1L, 0L, places)
+  cat(sprintf("enumerated %d ordered-factor trees\n", length(orderedTrees)))
 
-orderedLogWeights <- numeric(length(orderedTrees))
-orderedPredictions <- matrix(0, length(orderedTrees), numCategories)
-for (t in seq_along(orderedTrees)) {
-  logWeight <- orderedTrees[[t]]$logPrior
-  for (levelSet in orderedTrees[[t]]$leaves) {
-    inLeaf <- levelSet + 1L
-    q <- leafQuantities(
-      sum(successesByCategory[inLeaf]),
-      sum(countsByCategory[inLeaf])
-    )
-    logWeight <- logWeight + q$logMarginal
-    orderedPredictions[t, inLeaf] <- q$meanProbability
+  logWeights <- numeric(length(orderedTrees))
+  predictions <- matrix(0, length(orderedTrees), numCategories)
+  for (t in seq_along(orderedTrees)) {
+    logWeight <- orderedTrees[[t]]$logPrior
+    for (levelSet in orderedTrees[[t]]$leaves) {
+      inLeaf <- levelSet + 1L
+      q <- leafQuantities(
+        sum(successesByCategory[inLeaf]),
+        sum(countsByCategory[inLeaf])
+      )
+      logWeight <- logWeight + q$logMarginal
+      predictions[t, inLeaf] <- q$meanProbability
+    }
+    logWeights[t] <- logWeight
   }
-  orderedLogWeights[t] <- logWeight
+  weights <- exp(logWeights - max(logWeights))
+  colSums(weights * predictions) / sum(weights)
 }
-orderedWeights <- exp(orderedLogWeights - max(orderedLogWeights))
-orderedExact <-
-  colSums(orderedWeights * orderedPredictions) / sum(orderedWeights)
 
-fitOrdered <- function(seed, n.cuts) {
+fitOrdered <- function(seed, n.cuts, places, levels) {
   set.seed(seed)
   control <- dbartsControl(
     n.chains = 1L,
@@ -254,9 +259,9 @@ fitOrdered <- function(seed, n.cuts) {
     updateState = FALSE
   )
   sampler <- dbarts(
-    asFactorFrame(x[, 1L], TRUE),
+    asFactorFrame(places[x[, 1L] + 1L], TRUE, levels),
     y,
-    test = asFactorFrame(x.test[, 1L], TRUE),
+    test = asFactorFrame(places[x.test[, 1L] + 1L], TRUE, levels),
     offset = offset,
     control = control,
     proposal.probs = c(
@@ -276,33 +281,54 @@ fitOrdered <- function(seed, n.cuts) {
   colMeans(pnorm(t(r$test) + offset))
 }
 
-cat(sprintf(
-  "%9s %s\n",
-  "exact",
-  paste(sprintf("%.4f", orderedExact), collapse = " ")
-))
-orderedGap <- 0
-for (numCuts in c(100L, 2L)) {
-  orderedFit <- colMeans(do.call(
-    rbind,
-    lapply(seq_len(n.seeds), fitOrdered, n.cuts = numCuts)
-  ))
-  gap <- max(abs(orderedFit - orderedExact))
-  orderedGap <- max(orderedGap, gap)
+orderedArms <- list(
+  "ordered factor" = list(
+    n.cuts = c(100L, 2L),
+    places = 0:(numCategories - 1L),
+    levels = 0:(numCategories - 1L)
+  ),
+  "ordered factor with unused levels" = list(
+    n.cuts = 100L,
+    places = c(2L, 3L, 9L, 10L),
+    levels = 0:11
+  )
+)
+for (name in names(orderedArms)) {
+  arm <- orderedArms[[name]]
+  orderedExact <- orderedPosterior(arm$places)
   cat(sprintf(
-    "%9s %s  (n.cuts %3d, max gap %.4f%s)\n",
-    "sampler",
-    paste(sprintf("%.4f", orderedFit), collapse = " "),
-    numCuts,
-    gap,
-    if (gap > tolerance) " <- FAIL" else ""
+    "%9s %s\n",
+    "exact",
+    paste(sprintf("%.4f", orderedExact), collapse = " ")
   ))
-}
-
-if (orderedGap > tolerance) {
-  failures <- c(failures, "ordered factor")
-} else {
-  cat("OK: ordered-factor sampler matches the exact posterior\n")
+  orderedGap <- 0
+  for (numCuts in arm$n.cuts) {
+    orderedFit <- colMeans(do.call(
+      rbind,
+      lapply(
+        seq_len(n.seeds),
+        fitOrdered,
+        n.cuts = numCuts,
+        places = arm$places,
+        levels = arm$levels
+      )
+    ))
+    gap <- max(abs(orderedFit - orderedExact))
+    orderedGap <- max(orderedGap, gap)
+    cat(sprintf(
+      "%9s %s  (n.cuts %3d, max gap %.4f%s)\n",
+      "sampler",
+      paste(sprintf("%.4f", orderedFit), collapse = " "),
+      numCuts,
+      gap,
+      if (gap > tolerance) " <- FAIL" else ""
+    ))
+  }
+  if (orderedGap > tolerance) {
+    failures <- c(failures, name)
+  } else {
+    cat(sprintf("OK: %s sampler matches the exact posterior\n", name))
+  }
 }
 
 if (length(failures) > 0L) {

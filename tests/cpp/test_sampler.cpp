@@ -4819,6 +4819,85 @@ static void testVariationRolledBack() {
   printf("ok: a refused update leaves what has varied\n");
 }
 
+// The levels a factor has held go back with an update that is refused, by
+// column or by whole matrix. New data without the last levels of an ordered
+// factor leave no split on a cut past them, though missing values occupy its
+// far side. Does not touch the shared generator.
+static void testLevelsSeenRolledBack() {
+  const std::size_t n = 120, p = 3;
+  const double na = std::nan("");
+  static const ColumnKind kinds[p] = {ColumnKind::numeric,
+                                      ColumnKind::categorical,
+                                      ColumnKind::orderedFactor};
+  static const std::uint32_t counts[p] = {0, 8, 8};
+  std::vector<double> x(n * p), y(n);
+  for (std::size_t i = 0; i < n; ++i) {
+    x[i] = static_cast<double>(i);
+    x[i + n] = static_cast<double>(i % 4);
+    x[i + 2 * n] = i % 7 == 0 ? na : static_cast<double>(i % 6);
+    y[i] = (i < n / 2 ? -1.0 : 1.0) + (i % 7 == 0 ? 3.0 : 0.0);
+  }
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 11u);
+  SamplerOptions options;
+  options.numTrees = 10;
+  options.predictors.columnTypes = kinds;
+  options.predictors.categoryCounts = counts;
+  auto sampler = std::make_unique<Sampler<ConstantGaussianLeaf>>(
+    x.data(), y.data(), n, p, nullptr, nullptr, ResponseFamily::gaussian, 1.0,
+    3.0, 0.1, options, &rng);
+  Results none;
+  sampler->run(50, 0, none);
+  using Seen = std::vector<std::vector<std::uint64_t>>;
+  const Seen before = {{}, {0xfu}, {0x3fu}};
+  check(sampler->data().levelsSeen == before, "levels held: the data's");
+
+  // the first column made constant empties a leaf, so neither is taken
+  std::vector<double> emptying(x);
+  std::fill(emptying.begin(), emptying.begin() + n, 0.0);
+  emptying[n + 3] = 7.0;
+  emptying[2 * n + 3] = 7.0;
+  const std::size_t all[] = {0, 1, 2}, factors[] = {1, 2};
+  check(sampler->updatePredictor(emptying.data(), all, p, false, true) ==
+            PredictorUpdateResult::rolledBack &&
+          sampler->data().levelsSeen == before,
+        "levels held: a refused column update adds none");
+  check(sampler->setPredictor(emptying.data(), false, true) ==
+            PredictorUpdateResult::rolledBack &&
+          sampler->data().levelsSeen == before,
+        "levels held: a refused whole-matrix update adds none");
+  sampler->updatePredictor(emptying.data() + n, factors, 2, true, true);
+  check(sampler->data().levelsSeen == Seen{{}, {0x8fu}, {0xbfu}},
+        "levels held: an update that is taken adds its rows'");
+
+  std::vector<double> fewer(x);
+  for (std::size_t i = 0; i < n; ++i)
+    if (i % 7 != 0) fewer[i + 2 * n] = static_cast<double>(i % 2);
+  auto cutsPastSeen = [&]() {
+    std::size_t count = 0;
+    for (std::size_t t = 0; t < options.numTrees; ++t) {
+      const auto& tree = sampler->chain(0).tree(t);
+      std::vector<std::int32_t> splits;
+      tree.fillNotBottom(0, splits);
+      for (std::int32_t i : splits)
+        count += tree.at(i).rule.variableIndex == 2 &&
+                 tree.at(i).rule.splitIndex() > 0;
+    }
+    return count;
+  };
+  const bool hadSome = cutsPastSeen() > 0;
+  check(sampler->setData(fewer.data(), y.data(), n, nullptr, nullptr, nullptr,
+                         0) &&
+          hadSome && cutsPastSeen() == 0,
+        "levels held: new data merge a cut past the last level they hold");
+  sampler->run(50, 0, none);
+  check(cutsPastSeen() == 0, "levels held: and none is drawn there");
+
+  sampler.reset();
+  ext_rng_destroy(rng);
+  printf("ok: a refused update adds no level held\n");
+}
+
 // A rejected subset update puts the column's missingness flag back: a
 // replacement that brings a missing value into a complete column AND empties a
 // leaf is rolled back, leaving the flags as an untouched twin's. An accepted
@@ -20282,6 +20361,7 @@ void runSamplerTests(ext_rng* rng) {
   testLevelGibbsAutomatic();
   testMissingEndToEnd();
   testVariationRolledBack();
+  testLevelsSeenRolledBack();
   testSubsetRollbackMissingness();
   testMissingFirstSeen();
   testStateMissingRecord();

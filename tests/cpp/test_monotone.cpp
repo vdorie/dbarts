@@ -71,7 +71,7 @@ struct TestTree {
     size_t numWords = maskWordsForCount(store->categoryCounts[j]);
     std::vector<std::uint64_t> reachable(numWords);
     if (numWords > 1)
-      tree.reachableCategoriesWide(*store, leaf, var, reachable.data());
+      tree.reachableCategoryWords(*store, leaf, var, reachable);
     else
       reachable[0] = tree.reachableCategories(*store, leaf, var);
     size_t count = maskPopcount(reachable.data(), numWords);

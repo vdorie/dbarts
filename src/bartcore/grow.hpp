@@ -164,7 +164,9 @@ void growCategoricalRule(const ColumnStore& data, const L& leaf, ext_rng* rng,
 ///    because the present side already leaves both children occupied, and the
 ///    absent positions are drawn rather than pinned left because pinning would
 ///    bias where a category unseen at the node routes at PREDICT time, in a
-///    direction the MH sweeps do not correct. The candidate carries its whole
+///    direction the MH sweeps do not correct. A level that no row has had is
+///    not reachable (Tree::reachableCategories) and goes left with the
+///    orientation coin its one draw. The candidate carries its whole
 ///    enumerable family's mass spread over what the enumeration emits
 ///    (CGMTreePrior::categoricalGroupLogProbability), which is the same
 ///    "candidate stands for a rule group" reading the ordinal missing

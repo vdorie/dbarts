@@ -3063,8 +3063,9 @@ static void testMoveValidityPredicates() {
 
   // the root's rule leaves [0, 48] to the left child and [50, 99] to the right
   auto ordinalValid = [&]() {
-    return ordinalRuleIsValid(tree, 0, 0, 0,
-                              static_cast<int32_t>(ordinalStore.numCuts[0]) - 1);
+    return ordinalRuleIsValid(
+      ordinalStore, tree, 0, 0, 0,
+      static_cast<int32_t>(ordinalStore.numCuts[0]) - 1);
   };
   tree.at(left).rule.setSplitIndex(48);
   check(ordinalValid(), "a descendant AT its ancestor's upper bound is valid");

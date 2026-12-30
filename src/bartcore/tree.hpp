@@ -42,20 +42,8 @@ std::span<const T> spanOf(const std::vector<T>& values) {
   return {values.data(), values.size()};
 }
 
-// Multi-word mask helpers for pooled categorical rules, beside maskTestBit
-// (rowtest.hpp): position b lives at bit b % 64 of word b / 64.
-inline void maskSetBit(std::uint64_t* words, std::uint32_t bit) {
-  words[bit >> 6] |= 1ull << (bit & 63u);
-}
-inline void maskClearBit(std::uint64_t* words, std::uint32_t bit) {
-  words[bit >> 6] &= ~(1ull << (bit & 63u));
-}
-inline size_t maskPopcount(const std::uint64_t* words, size_t numWords) {
-  size_t result = 0;
-  for (size_t w = 0; w < numWords; ++w)
-    result += static_cast<size_t>(std::popcount(words[w]));
-  return result;
-}
+// Multi-word mask helpers for pooled categorical rules, beside those of one
+// position (data.hpp).
 inline bool maskIsZero(const std::uint64_t* words, size_t numWords) {
   for (size_t w = 0; w < numWords; ++w)
     if (words[w] != 0) return false;
@@ -471,7 +459,8 @@ public:
   }
 
   /// Ancestor-constrained cut interval for an ordinal variable at a node;
-  /// the split nearest the node on each side wins.
+  /// the split nearest the node on each side wins. An ordered factor's is
+  /// narrowed to the levels seen (ColumnStore::narrowToLevelsSeen).
   void splitInterval(const ColumnStore& data, int32_t nodeIndex,
                      int32_t variableIndex, int32_t* left, int32_t* right) const {
     *left = 0;
@@ -493,22 +482,27 @@ public:
         }
       }
     }
+    data.narrowToLevelsSeen(static_cast<size_t>(variableIndex), left, right);
   }
 
-  /// The categories of a categorical variable that can reach a node, as a
-  /// bitmask: every ancestor rule on the variable filters by the side the
-  /// path descends.
+  /// The categories of a categorical variable that reach a node and that a
+  /// split there can part, as a bitmask: the levels seen
+  /// (ColumnStore::levelsSeen), a missing value as one more, less those the
+  /// ancestors' rules on the variable send elsewhere. A rule sends every other
+  /// level left. The sides of a rule being alike to the prior, that is a side
+  /// at random for a level no row has had.
   std::uint64_t reachableCategories(const ColumnStore& data, int32_t nodeIndex,
                                     int32_t variableIndex) const {
-    std::uint32_t numCategories =
-      data.categoryCounts[static_cast<size_t>(variableIndex)];
-    std::uint64_t mask = numCategories >= 64
-      ? ~0ull
-      : (1ull << numCategories) - 1ull;
-    // a missing value is one more category the ancestor rules filter
-    if (data.hasMissing[static_cast<size_t>(variableIndex)])
-      mask |= Rule::missingDirectionBit;
+    return narrowedByAncestors(
+      data.inlineCategories(static_cast<size_t>(variableIndex)), nodeIndex,
+      variableIndex);
+  }
 
+  /// The categories of \p mask, over an inline column's, that the rules on
+  /// \p variableIndex above \p nodeIndex send to it, each filtering by the
+  /// side the path descends.
+  std::uint64_t narrowedByAncestors(std::uint64_t mask, int32_t nodeIndex,
+                                    int32_t variableIndex) const {
     int32_t current = nodeIndex;
     while (at(current).parent != invalidNode) {
       bool isRightChild = current == at(at(current).parent).leftChild + 1;
@@ -521,22 +515,10 @@ public:
     return mask;
   }
 
-  /// The pooled-column analog of reachableCategories, writing
-  /// maskWordsForCount(K) words into out: ones over the K category bits,
-  /// the missing position K when the column can route one, then each
-  /// ancestor rule's filter by the side the path descends.
-  void reachableCategoriesWide(const ColumnStore& data, int32_t nodeIndex,
-                               int32_t variableIndex,
-                               std::uint64_t* out) const {
-    size_t j = static_cast<size_t>(variableIndex);
-    std::uint32_t numCategories = data.categoryCounts[j];
-    size_t numWords = maskWordsForCount(numCategories);
-    for (size_t w = 0; w < numWords; ++w) out[w] = ~0ull;
-    for (std::uint32_t bit = numCategories;
-         bit < static_cast<std::uint32_t>(64 * numWords); ++bit)
-      out[bit >> 6] &= ~(1ull << (bit & 63u));
-    if (data.hasMissing[j]) maskSetBit(out, numCategories);
-
+  /// The pooled-column analog of narrowedByAncestors, over the \p numWords
+  /// words of \p mask in place.
+  void narrowByAncestorsWide(std::uint64_t* mask, size_t numWords,
+                             int32_t nodeIndex, int32_t variableIndex) const {
     int32_t current = nodeIndex;
     while (at(current).parent != invalidNode) {
       bool isRightChild = current == at(at(current).parent).leftChild + 1;
@@ -544,25 +526,27 @@ public:
       if (at(current).rule.variableIndex == variableIndex) {
         const std::uint64_t* directions = maskWordsFor(at(current).rule);
         if (isRightChild) {
-          for (size_t w = 0; w < numWords; ++w) out[w] &= directions[w];
+          for (size_t w = 0; w < numWords; ++w) mask[w] &= directions[w];
         } else {
-          for (size_t w = 0; w < numWords; ++w) out[w] &= ~directions[w];
+          for (size_t w = 0; w < numWords; ++w) mask[w] &= ~directions[w];
         }
       }
     }
   }
 
-  /// Fill `scratch` with variableIndex's reachable-category words at nodeIndex
-  /// and return the word count. Pooled columns only; scratch is the caller's,
-  /// so a query on a const tree writes no shared state.
+  /// The pooled-column analog of reachableCategories: fill `scratch` with
+  /// variableIndex's words at nodeIndex, the missing position at K, and return
+  /// the word count. scratch is the caller's, so a query on a const tree writes
+  /// no shared state.
   size_t reachableCategoryWords(const ColumnStore& data, int32_t nodeIndex,
                                 int32_t variableIndex,
                                 std::vector<std::uint64_t>& scratch) const {
-    size_t numWords = maskWordsForCount(
-      data.categoryCounts[static_cast<size_t>(variableIndex)]);
-    scratch.resize(numWords);
-    reachableCategoriesWide(data, nodeIndex, variableIndex, scratch.data());
-    return numWords;
+    size_t j = static_cast<size_t>(variableIndex);
+    scratch = data.levelsSeen[j];
+    if (data.hasMissing[j]) maskSetBit(scratch.data(), data.categoryCounts[j]);
+    narrowByAncestorsWide(scratch.data(), scratch.size(), nodeIndex,
+                          variableIndex);
+    return scratch.size();
   }
 
   /// How many of variableIndex's categories reach nodeIndex, over either
@@ -719,11 +703,7 @@ public:
     for (size_t j = 0; j < p; ++j) {
       if (data.splitsBySubset(j)) {
         if (data.columnIsPooled(j)) continue;  // resolved after the walk
-        std::uint32_t numCategories = data.categoryCounts[j];
-        availMaskScratch_[j] =
-          numCategories >= 64 ? ~0ull : (1ull << numCategories) - 1ull;
-        if (data.hasMissing[j])
-          availMaskScratch_[j] |= Rule::missingDirectionBit;
+        availMaskScratch_[j] = data.inlineCategories(j);
       } else {
         availLeftScratch_[j] = 0;
         availRightScratch_[j] = static_cast<int32_t>(data.numCuts[j]) - 1;
@@ -757,12 +737,15 @@ public:
     size_t count = 0;
     for (size_t j = 0; j < p; ++j) {
       bool avail;
-      if (data.splitsBySubset(j))
+      if (data.splitsBySubset(j)) {
         avail = data.columnIsPooled(j)
           ? variableAvailable(data, nodeIndex, static_cast<int32_t>(j))
           : std::popcount(availMaskScratch_[j]) >= 2;
-      else
+      } else {
+        data.narrowToLevelsSeen(j, &availLeftScratch_[j],
+                                &availRightScratch_[j]);
         avail = availRightScratch_[j] >= availLeftScratch_[j];
+      }
       if (!columnCanSplit(data, j)) avail = false;
       // interaction: drop a variable the ancestor set forbids by order or
       // co-occurrence (idempotent for the pooled fallback above)
@@ -804,7 +787,7 @@ public:
 
   /// The reachable category masks collectAvailableVariables narrowed on its
   /// single walk, indexed by predictor. Valid for INLINE categorical columns
-  /// only (the walk skips pooled ones, which need reachableCategoriesWide) and
+  /// only (the walk skips pooled ones, which need reachableCategoryWords) and
   /// only until the next availability query on this tree, so a caller that
   /// already collected availability at a node reads R here instead of paying a
   /// second O(p * depth) walk for it.
@@ -1085,12 +1068,11 @@ public:
     return current;
   }
 
-  /// Collapse any node with an unoccupied child, an ordinal split the
-  /// current grid can no longer address (the column's grid shrank below
-  /// its index; missing values riding the right child keep both children
-  /// occupied so the empty-child test alone would spare it), in a tree
-  /// buildFromFlat marked, an ordinal split outside the interval its ancestors
-  /// leave (splitIsOutsideInterval), or, in a tree stageFromFlat marked, a
+  /// Collapse any node with an unoccupied child, an ordinal split outside the
+  /// interval its ancestors leave (splitIsOutsideInterval: the column's grid
+  /// shrank, new data lack the levels it parted, or buildFromFlat placed it
+  /// there; missing values can keep both children occupied, so the empty-child
+  /// test alone would spare it), or, in a tree stageFromFlat marked, a
   /// split the tree's column mask or interaction constraint forbids
   /// (splitIsForbidden), into a leaf whose
   /// parameter is the effective-observation-weighted mean of its subtree's
@@ -1151,13 +1133,14 @@ public:
 
   /// Whether the last buildFromFlat placed an ordinal split outside the
   /// interval its ancestors leave it; cleared by collapseEmptyNodes, which
-  /// merges every such split. Only a flat tree no sampler wrote can set it.
+  /// merges every such split. Only a flat tree of a sampler whose data held
+  /// other levels, or of none, can set it.
   bool holdsSplitOutsideInterval() const { return holdsSplitOutsideInterval_; }
 
-  /// Whether the ordinal split at \p nodeIndex sits on a position its
-  /// ancestors' splits on the same column exclude. Routing then sends the
-  /// node's present rows to one side whatever their values, and only missing
-  /// values can occupy the other.
+  /// Whether the ordinal split at \p nodeIndex sits on a position off its grid
+  /// or one splitInterval excludes. Routing then sends the node's present rows
+  /// to one side whatever their values, and only missing values can occupy the
+  /// other.
   bool splitIsOutsideInterval(const ColumnStore& data, int32_t nodeIndex) const {
     const Rule& rule(at(nodeIndex).rule);
     if (!data.splitsByThreshold(static_cast<size_t>(rule.variableIndex)))
@@ -1175,15 +1158,6 @@ public:
     return !columnAllowed(j) ||
            (interaction_ != nullptr &&
             !interactionVariableAvailable(nodeIndex, j));
-  }
-
-  /// An ordinal rule whose index no longer addresses a cut after the grid
-  /// shrank; flatten would read past cutPoints[j]. Categorical masks stay
-  /// representable (setCutPoints leaves category counts alone).
-  bool ruleIsUnrepresentable(const ColumnStore& data, const Rule& rule) const {
-    size_t j = static_cast<size_t>(rule.variableIndex);
-    return data.splitsByThreshold(j) &&
-           rule.splitIndex() >= static_cast<int32_t>(data.numCuts[j]);
   }
 
   /// After a column's cut grid is replaced, remap every rule's splitIndex
@@ -1400,14 +1374,18 @@ public:
   /// Rebuild structure from a flattened form into a freshly initialized
   /// (single-root) tree. Split values map back onto rules exactly: an
   /// ordinal value must equal one of its variable's cuts, a categorical mask
-  /// must be a canonical-gauge assignment of the categories reachable at its
-  /// node. The flat tree may come from a sampler whose column could hold a
-  /// missing value where this store's never has, so the gauge counts the
-  /// missing position reachable either way and the directions such a column
-  /// cannot route are dropped once the tree is built: with the flag down the
-  /// bit sits outside reachableCategories, and two rules that route alike
-  /// would compare unequal on it. A pooled mask keeps its bit in the pool
-  /// words, outside reachableCategoriesWide, where swap and change take the
+  /// must be a canonical-gauge assignment of the categories that descend to
+  /// its node. The flat tree may come from a sampler whose column held a level
+  /// that this store's never has, so the gauge counts every level the column
+  /// has and a rule keeps such a level's side: prediction reads it, nothing
+  /// else does, and swap and change take the subtree holding it for invalid
+  /// until the rule is pruned or redrawn. Nor need this store's column have
+  /// held a missing value where that sampler's did, so the gauge counts the
+  /// missing position too, and the directions such a column cannot route are
+  /// dropped once the tree is built: with the flag down the bit sits outside
+  /// reachableCategories, and two rules that route alike would compare unequal
+  /// on it. A pooled mask keeps its bit in the pool
+  /// words, outside reachableCategoryWords, where swap and change take the
   /// subtree holding it for invalid until the rule is pruned or redrawn;
   /// routing is unaffected. A rule that splits the missing value from every
   /// category reaching it, sending them all right or none, is built on
@@ -1531,23 +1509,6 @@ private:
     releasePair(node.leftChild);
     node.leftChild = invalidNode;
     node.rule = Rule();
-  }
-
-  /// Whether a missing value of variableIndex descends to nodeIndex: every
-  /// ancestor rule on the variable sends it down the side the path takes.
-  /// Reads the rules' own directions, whatever the store says the column
-  /// holds.
-  bool missingReaches(const ColumnStore& data, int32_t nodeIndex,
-                      int32_t variableIndex) const {
-    int32_t current = nodeIndex;
-    while (at(current).parent != invalidNode) {
-      bool isRightChild = current == at(at(current).parent).leftChild + 1;
-      current = at(current).parent;
-      if (at(current).rule.variableIndex == variableIndex &&
-          ruleMissingGoesRight(data, at(current).rule) != isRightChild)
-        return false;
-    }
-    return true;
   }
 
   /// Whether any rule at or below nodeIndex lost its direction.
@@ -1759,9 +1720,7 @@ private:
 
     if (at(node.leftChild).numObservations == 0 ||
         at(node.leftChild + 1).numObservations == 0 ||
-        ruleIsUnrepresentable(data, node.rule) ||
-        (holdsSplitOutsideInterval_ &&
-         splitIsOutsideInterval(data, nodeIndex)) ||
+        splitIsOutsideInterval(data, nodeIndex) ||
         (holdsForbiddenSplit_ && splitIsForbidden(nodeIndex))) {
       mergeSubtreeToLeaf<Merge>(nodeIndex, weightOf, paramByNode, paramStride);
       return true;
@@ -1876,12 +1835,13 @@ private:
       std::memcpy(directions, words, numWords * sizeof(std::uint64_t));
       if ((flat.flags & flatMissingGoesRight) != 0)
         maskSetBit(directions, numCategories);
-      reachableCategoryWords(data, nodeIndex, flat.variable, reachableScratch_);
-      // on a column that has never held a missing value, the gauge of the
-      // sampler the tree was drawn in, whose column may have held one
-      if (!data.hasMissing[variable] &&
-          missingReaches(data, nodeIndex, flat.variable))
-        maskSetBit(reachableScratch_.data(), numCategories);
+      // the gauge of the sampler the tree was drawn in, whose column may have
+      // held a level or a missing value that this one never has
+      reachableScratch_.assign(numWords, 0);
+      for (std::uint32_t bit = 0; bit <= numCategories; ++bit)
+        maskSetBit(reachableScratch_.data(), bit);
+      narrowByAncestorsWide(reachableScratch_.data(), numWords, nodeIndex,
+                            flat.variable);
       if (maskIsZero(directions, numWords) ||
           !maskIsSubsetOf(directions, reachableScratch_.data(), numWords) ||
           maskEquals(directions, reachableScratch_.data(), numWords))
@@ -1895,12 +1855,10 @@ private:
       std::uint64_t directions = flat.mask;
       if ((flat.flags & flatMissingGoesRight) != 0)
         directions |= Rule::missingDirectionBit;
-      std::uint64_t reachable =
-        reachableCategories(data, nodeIndex, flat.variable);
       // as for a pooled mask
-      if (!data.hasMissing[variable] &&
-          missingReaches(data, nodeIndex, flat.variable))
-        reachable |= Rule::missingDirectionBit;
+      std::uint64_t reachable = narrowedByAncestors(
+        ((1ull << numCategories) - 1ull) | Rule::missingDirectionBit,
+        nodeIndex, flat.variable);
       // canonical gauge: bits confined to reachable, neither side empty
       if (directions == 0 || (directions & ~reachable) != 0 ||
           directions == reachable)

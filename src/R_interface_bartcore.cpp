@@ -374,8 +374,10 @@ struct ParsedData {
   bool useQuantiles = false;
   // the data object's records of the columns its sampler has seen missing and
   // of those that have varied, a byte per predictor; empty where it carries
-  // none. A setData takes the second alone from its argument.
+  // none. A setData takes the second alone from its argument, and the record
+  // of the levels held, the codes of a factor column and none of a numeric one.
   std::vector<std::uint8_t> missingSeen, varied;
+  std::vector<std::vector<std::uint32_t>> levelsSeen;
   // the cut grids and weights the data object records for its sampler, one
   // entry per predictor, empty where the column derives its own; both empty
   // where it records none. Read at creation only, never by a data handle.
@@ -1358,6 +1360,39 @@ static void readColumnFlags(std::vector<std::uint8_t>& flags, SEXP dataExpr,
   UNPROTECT(1);
 }
 
+/// Reads the data object's record of the levels its factor columns have held,
+/// NULL or a list with one entry per predictor: NULL, or the positions of the
+/// levels. Read once the level counts are; a column with no count declared,
+/// which the engine then infers from its codes, has its entry passed over.
+static void readLevelsSeen(ParsedData& data, SEXP dataExpr) {
+  if (!R_has_slot(dataExpr, Rf_install("levels.seen"))) return;
+  SEXP slotExpr =
+    PROTECT(Rf_getAttrib(dataExpr, Rf_install("levels.seen")));
+  if (!rc_isS4Null(slotExpr) && !Rf_isNull(slotExpr)) {
+    bool valid = TYPEOF(slotExpr) == VECSXP &&
+      static_cast<size_t>(Rf_xlength(slotExpr)) == data.numPredictors;
+    if (valid) data.levelsSeen.resize(data.numPredictors);
+    for (size_t j = 0; valid && j < data.categoryCounts.size(); ++j) {
+      SEXP entryExpr = VECTOR_ELT(slotExpr, static_cast<R_xlen_t>(j));
+      if (Rf_isNull(entryExpr) || data.categoryCounts[j] == 0) continue;
+      valid = Rf_isInteger(entryExpr);
+      for (R_xlen_t k = 0; valid && k < Rf_xlength(entryExpr); ++k) {
+        const int* positions = INTEGER(entryExpr);
+        valid = positions[k] >= 1 &&
+          static_cast<std::uint32_t>(positions[k]) <= data.categoryCounts[j];
+        if (valid)
+          data.levelsSeen[j].push_back(
+            static_cast<std::uint32_t>(positions[k] - 1));
+      }
+    }
+    if (!valid)
+      Rf_error("'levels.seen' must be NULL or a list with one element per "
+               "predictor, each NULL or positions among the predictor's "
+               "levels");
+  }
+  UNPROTECT(1);
+}
+
 void parseData(ParsedData& data, SEXP dataExpr) {
   SEXP slotExpr;
   PROTECT_INDEX slotIndex;
@@ -1683,6 +1718,7 @@ void parseData(ParsedData& data, SEXP dataExpr) {
   readColumnFlags(data.missingSeen, dataExpr, "missing.seen",
                   data.numPredictors);
   readColumnFlags(data.varied, dataExpr, "varied", data.numPredictors);
+  readLevelsSeen(data, dataExpr);
 
   // the derived values the object records for its sampler; an object saved
   // before the slots existed records none and derives them. The R surface
@@ -2753,6 +2789,8 @@ void fillSpecification(CreationSpec& creation, const ParsedControl& control,
   }
   creation.extension.recreation.missingSeen = dataOrNull(data.missingSeen);
   creation.extension.recreation.varied = dataOrNull(data.varied);
+  if (!data.levelsSeen.empty())
+    creation.extension.recreation.levelsSeen = &data.levelsSeen;
   fillSingleForest(creation.extension, model, data);
 }
 
@@ -6128,16 +6166,42 @@ static SEXP columnFlagsExpression(const std::vector<std::uint8_t>& flags) {
   return resultExpr;
 }
 
+/// The levels each factor column has held since the sampler was given its data,
+/// as the data object records them: a list with their positions, NULL for a
+/// numeric column, or NULL where no column is a factor.
+static SEXP levelsSeenExpression(const bartcore::ColumnStore& data) {
+  bool anyFactor = false;
+  for (size_t j = 0; j < data.numPredictors; ++j)
+    anyFactor = anyFactor || data.isFactor(j);
+  if (!anyFactor) return R_NilValue;
+  SEXP resultExpr = PROTECT(Rf_allocVector(VECSXP, data.numPredictors));
+  for (size_t j = 0; j < data.numPredictors; ++j) {
+    if (!data.isFactor(j)) continue;
+    const std::vector<std::uint64_t>& seen(data.levelsSeen[j]);
+    SEXP entryExpr =
+      Rf_allocVector(INTSXP, bartcore::maskPopcount(seen.data(), seen.size()));
+    SET_VECTOR_ELT(resultExpr, j, entryExpr);
+    int* position = INTEGER(entryExpr);
+    for (std::uint32_t c = 0; c < data.categoryCounts[j]; ++c)
+      if (bartcore::maskTestBit(seen.data(), c))
+        *position++ = static_cast<int>(c + 1);
+  }
+  UNPROTECT(1);
+  return resultExpr;
+}
+
 /// What the sampler's columns have held, by the names of the data object's
-/// slots that record it: the columns it can hold a missing value in, and those
-/// that have held more than one value since it was given its data.
+/// slots that record it: the columns it can hold a missing value in, those that
+/// have held more than one value since it was given its data, and the levels its
+/// factors have.
 SEXP bartcore_getColumnFlags(SEXP ptrExpr) {
   const bartcore::ColumnStore& data(
     holderFromExpression(ptrExpr).sampler->data());
-  const char* names[] = { "missing.seen", "varied", "" };
+  const char* names[] = { "missing.seen", "varied", "levels.seen", "" };
   SEXP resultExpr = PROTECT(Rf_mkNamed(VECSXP, names));
   SET_VECTOR_ELT(resultExpr, 0, columnFlagsExpression(data.hasMissing));
   SET_VECTOR_ELT(resultExpr, 1, columnFlagsExpression(data.hasVaried));
+  SET_VECTOR_ELT(resultExpr, 2, levelsSeenExpression(data));
   UNPROTECT(1);
   return resultExpr;
 }
@@ -6325,6 +6389,7 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
       replacement.suppliedGrid = suppliedCutGridOf(data);
     }
     replacement.varied = dataOrNull(data.varied);
+    if (!data.levelsSeen.empty()) replacement.levelsSeen = &data.levelsSeen;
     // the record R chose for the sampler: what the grid is derived at, now and
     // by any later refresh
     replacement.maxNumCuts = data.maxNumCuts.data();

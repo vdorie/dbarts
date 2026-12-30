@@ -200,6 +200,10 @@ struct SamplerOptions {
   // whatever the creation data hold, so that a tree may split on it
   // (ColumnStore::hasVaried); given, borrowed and consumed as missingSeen is.
   const std::uint8_t* varied = nullptr;
+  // per predictor, the codes of the levels a factor column's rows have held
+  // whatever the creation data hold, none for a numeric column
+  // (ColumnStore::levelsSeen); given, borrowed and consumed as missingSeen is.
+  const std::vector<std::vector<std::uint32_t>>* levelsSeen = nullptr;
 
   // the cut grids and weights a host supplies for the numeric columns, as a
   // sampler re-created from its host's record takes them; an absent column

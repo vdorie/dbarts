@@ -571,10 +571,10 @@ checkBasisRecord <- function(data, refuse = TRUE) {
   NULL
 }
 
-## Brings a sampler's records of what its columns have held, missing.seen and
-## varied, up to its engine's flags, which only the engine raises; called after
-## every call that can raise one. Written only where one moved, a write of the
-## data field costing more than the read.
+## Brings a sampler's records of what its columns have held, missing.seen,
+## varied and levels.seen, up to its engine's, which only the engine raises;
+## called after every call that can raise one. Written only where one moved, a
+## write of the data field costing more than the read.
 recordColumnFlags <- function(sampler, ptr) {
   flags <- .Call(C_dbarts_bartcore_getColumnFlags, ptr)
   data <- heldData(sampler)

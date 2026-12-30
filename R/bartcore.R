@@ -1464,13 +1464,15 @@ alignDataFactorLevels <- function(newData, held) {
     if (length(grids) == length(order)) {
       newData@cutPoints <- grids[order]
     }
-    # and so do a count and the record of the columns that have varied
+    # and so do a count and the records of what the columns have held
     if (length(newData@n.cuts) == length(order)) {
       newData@n.cuts <- newData@n.cuts[order]
     }
-    varied <- recordedSlot(newData, "varied")
-    if (length(varied) == length(order)) {
-      newData <- putSlot(newData, "varied", varied[order])
+    for (name in c("varied", "levels.seen")) {
+      record <- recordedSlot(newData, name)
+      if (length(record) == length(order)) {
+        newData <- putSlot(newData, name, record[order])
+      }
     }
     newNames <- names
   }
@@ -1525,6 +1527,11 @@ alignDataFactorLevels <- function(newData, held) {
     refuseNewDataLabels(label(j), c(train$unknown, test$unknown))
     x <- train$x
     x.test <- test$x
+    # the record of the levels held is in the data's table, not the sampler's
+    if (!is.null(seen <- recordedSlot(newData, "levels.seen"))) {
+      seen[j] <- list(NULL)
+      newData <- putSlot(newData, "levels.seen", seen)
+    }
   }
   dataPredictors(newData) <- x
   record <- dataAt(newData)
