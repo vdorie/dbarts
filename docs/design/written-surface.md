@@ -105,7 +105,7 @@ value are other numbers on one of them ([`partsOfRows`](../../R/data.R)); a fact
 
 What new rows need for a term is found the same way ([`storeExpression`](../../R/data.R)), without reading its code
 (dec-B1134). The variables that it names are cut to the parts: the data's columns with those from outside
-the data that have a value for each row, but for vectors with names of their own, which are tables; then all of them,
+the data that have a value for each row, but for tables, vectors whose names, when changed, change the term; then all of them,
 all but one, one, and none. The first that gives the parts the values they had is what new rows need; a table that a
 column looks up is not cut, and is the fit's. All come first, since cut without `v` the term `ifelse(is.na(x), v, x)`
 can have the values it had by chance, where few rows read `v`. Of a table in two vectors, `sizes[names == s]`, new

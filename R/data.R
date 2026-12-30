@@ -1731,13 +1731,24 @@ storeExpression <- function(
     goes <- function(asked) {
       goesByRows(expr, values[intersect(asked, long)], place, all, NA)
     }
-    # one with names of its own is a table, looked up by them
-    isTable <- function(x) {
-      labels <- if (is.null(dim(x))) names(x) else rownames(x)
-      rows <- if (is.data.frame(data)) row.names(data) else seq_len(n)
-      !is.null(labels) && !identical(labels, as.character(rows))
+    # one is a table, looked up by its names, where other names of it give
+    # another value
+    isTable <- function(name) {
+      x <- values[[name]]
+      isVector <- is.null(dim(x))
+      labels <- if (isVector) names(x) else rownames(x)
+      if (is.null(labels)) {
+        return(FALSE)
+      }
+      if (isVector) {
+        names(x) <- rev(labels)
+      } else {
+        rownames(x) <- rev(labels)
+      }
+      renamed <- structure(list(x), names = name)
+      !hasRowsOf(valueOnRows(expr, renamed, NULL, place), all, seq_len(n))
     }
-    tables <- outside[vapply(values[outside], isTable, NA)]
+    tables <- outside[vapply(outside, isTable, NA)]
     # those that serve: all but the tables, all, all but one, one beside the
     # data's, or the data's columns
     sets <- c(

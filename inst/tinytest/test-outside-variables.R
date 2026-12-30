@@ -357,8 +357,8 @@ for (term in c(
 }
 # with values that repeat
 expect_identical(neededBy("ifelse(x1 > 0, block, 0)"), "block")
-# or that few rows read, or none, or that have the names of the rows; over data
-# sets enough that two values that agree by chance cannot pass them
+# or that few rows read, or none, or that have names that nothing looks up; over
+# data sets enough that two values that agree by chance cannot pass them
 local({
   set.seed(31L)
   term <- "ifelse(is.na(x), v, x)"
@@ -369,7 +369,9 @@ local({
     rows$x[sample(30L, 2L)] <- NA
     few <- neededBy(term, rows)
     names(v) <- rownames(rows)
-    list(none, few, neededBy(term, rows))
+    byRow <- neededBy(term, rows)
+    names(v) <- rows$id <- sprintf("p%d", 1:30)
+    list(none, few, byRow, neededBy(term, rows))
   })
   expect_true(all(vapply(got, identical, NA, "v")))
 })
@@ -550,6 +552,11 @@ names(sizes) <- shuffledNames
 sizeOf <- quote(sizes[state])
 tabled <- cbind(states, size = unname(eval(sizeOf, states)))
 expect_null(neededBy(deparse1(sizeOf), states))
+# the data's rows may have the same names
+expect_null(neededBy(
+  deparse1(sizeOf),
+  structure(states, row.names = states$state)
+))
 fitsOf <- function(size, data) {
   eval(bquote(list(
     fitTo(y ~ x1 + .(size), data),
