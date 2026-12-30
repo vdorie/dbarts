@@ -124,8 +124,8 @@ static_assert(
 /// exp(\p tilt s psi) f(e), f of shape \p a: with it a row far below its count
 /// goes up by about \p longestMove of the sds of f and no further. A row that
 /// LeftTail holds, its normals the wider, goes up by as many as 13 of them, but
-/// from too far left to overshoot. 0 where the kernel asks for no longer move by
-/// itself.
+/// from too far left to overshoot. 0 where the kernel asks for no longer move
+/// by itself.
 inline double heldPrecision(double tilt, double a, double longestMove) {
   if (tilt <= 0.0) return 0.0;
   const double h = longestMove / std::sqrt(a);
@@ -204,24 +204,24 @@ auto withLogGammaMixture(double theta, double x, double excess, Body body) {
   return body(LogGammaMixture(kSmallGammaShapes, theta, x, excess));
 }
 
-/// What g holds at the least center, that of an m of 0, beside its table. To the
-/// left f falls as exp(a + sqrt(a) x), which every normal is under in the end, so
-/// that without this f / g would grow without bound there. That is where a row
-/// goes that is all successes or all failures and whose fit has run off with
-/// them: the fits of a few would refuse every block to come.
+/// What g holds at the least center, that of an m of 0, beside its table. To
+/// the left f falls as exp(a + sqrt(a) x), which every normal is under in the
+/// end, so that without this f / g would grow without bound there. That is
+/// where a row goes that is all successes or all failures and whose fit has run
+/// off with them: the fits of a few would refuse every block to come.
 ///
 /// Normals of one sd, their means spread as exp(sqrt(a) mean), add up to
-/// exp(sqrt(a) x) to the letter. Those of means up to kEdge + kSd^2 sqrt(a) add up
-/// to it times Phi((kEdge - x) / kSd), and that is this part, which takes over
-/// where the table ends: the two together are within 5 percent of f from there
-/// on. A row it falls to is held by a normal about its fit, of kSd / sqrt(a) in
-/// psi.
+/// exp(sqrt(a) x) to the letter. Those of means up to kEdge + kSd^2 sqrt(a) add
+/// up to it times Phi((kEdge - x) / kSd), and that is this part, which takes
+/// over where the table ends: the two together are within 5 percent of f from
+/// there on. A row it falls to is held by a normal about its fit, of kSd /
+/// sqrt(a) in psi.
 class LeftTail {
 public:
-  /// Whether g has this part at \p theta and \p x. From 8.5 sds past the edge on
-  /// it is under the rounding of the table's g, so that to leave it out there
-  /// changes nothing. A nearer cut would not be exact: a row that one of these
-  /// normals took past it would have to have its block refused.
+  /// Whether g has this part at \p theta and \p x. From 8.5 sds past the edge
+  /// on it is under the rounding of the table's g, so that to leave it out
+  /// there changes nothing. A nearer cut would not be exact: a row that one of
+  /// these normals took past it would have to have its block refused.
   static bool reaches(double theta, double x) {
     return x < kEdge + 8.5 * kSd && isLeastCenter(theta);
   }

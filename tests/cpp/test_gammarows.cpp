@@ -292,11 +292,11 @@ struct Row {
 /// \brief The kernels of \p row, averaged over the latents.
 ///
 /// With J(psi; A) the row's normal kernel times f / g for latents A drawn at
-/// \p psi, the mean of J(psi'; A) / J(psi; A) is L(psi') / L(psi) for every psi'
-/// near enough for it to have a variance. A wrong gamma rate, Poisson mean,
-/// label, center, hold or ratio breaks it. Returns how far the mean of 400,000
-/// draws is off, in standard errors, the worse of the two at 0.4 \p sd to either
-/// side.
+/// \p psi, the mean of J(psi'; A) / J(psi; A) is L(psi') / L(psi) for every
+/// psi' near enough for it to have a variance. A wrong gamma rate, Poisson
+/// mean, label, center, hold or ratio breaks it. Returns how far the mean of
+/// 400,000 draws is off, in standard errors, the worse of the two at 0.4 \p sd
+/// to either side.
 double kernelsAreOff(
   const Row& row, double psi, double sd, double excess, ext_rng* rng
 ) {
