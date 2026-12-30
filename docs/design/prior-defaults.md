@@ -99,10 +99,11 @@ another block's offsets - still inherits whatever spread the
 CONSTRUCTION vector implied, which is an accident of how the outer loop
 was initialized rather than a modeling statement. So the leaf prior is
 named one of two ways, never both: `k`, relative to the scale the data
-fixes (a number, or a distribution on k, `chi(df, scale)`), or `sd`, the
+fixes (a number, or a distribution on k, `chi(df, scale)` or
+`halfcauchy(scale)`), or `sd`, the
 prior sd of the forest total's leaf parameter on the scale the family's
 forest fits (a number, or a distribution on the sd itself,
-`invchi(df, scale)`). For the constant leaf `sd` is the prior sd of
+`invchi(df, scale)`, `halfcauchy(scale)` or `halft(df, scale)`). For the constant leaf `sd` is the prior sd of
 f(x); for linear leaves it is each coefficient's, per standardized
 covariate.
 
@@ -110,20 +111,34 @@ Only the ratio of k.scale to k enters a draw distribution. Under k ~ s
 chi_df the spread is (k.scale / s) / chi_df, a scaled inverse chi on the
 sd, so a named k.scale and the k hyperprior's scale are not separately
 identified: `chi(df, s)` is `invchi(df, k.scale / s)`, and
-`chi(df, Inf)`, the improper sd^-(df + 1), is `invchi(df, 0)`. That
-family is the only distribution on the sd offered because it is the one
-conjugate to the normal leaves.
+`chi(df, Inf)`, the improper sd^-(df + 1), is `invchi(df, 0)`. A half-t
+of scale A on the sd puts (k / q)^2 at F(df, 1), q = k.scale / A, which is
+a half-Cauchy of scale q on k at df 1 and no half-t on k at any other df:
+so `halfcauchy()` goes on either and `halft()` on the sd alone (dec-B1143).
+Each sweep draws the scale of a chi prior given k, then k given that scale
+([half-cauchy-leaf-prior.md](../plans/half-cauchy-leaf-prior.md)); nothing
+but k is kept.
+
+No default uses a half-Cauchy or a half-t. In the study of the count
+default (dec-B1086) `halfcauchy()` against `chi(1.5, 2)` had 50 to 71
+percent less error in the expected counts where the predictors explain
+nothing, 36 percent with very scattered counts. Where they explain a little
+its 95 percent intervals covered 91 percent at 100 rows, against 97, and
+0.5 percent of its fits passed every convergence check at the default
+length, against 9. Only the half-Cauchy has been compared with `chi()`; no
+half-t has.
 
 A named sd is sugar over k (dec-B416; [leaf-scale-rules.md](leaf-scale-rules.md)). k.scale is the data's
 under every spelling, and the engine holds the named sd and states it as k against that scale: `sd = x` runs
-as k fixed at k.scale / x, and `invchi(df, c)` as k ~ chi(df, k.scale / c) started at k.scale / c, so the
+as k fixed at k.scale / x, and a prior of scale c on the sd as the same prior on k at scale k.scale / c
+(`invchi(df, c)` as k ~ chi(df, k.scale / c)), started at k.scale / c, so the
 chain starts at the named spread; `invchi(df, 0)` names no scale and runs as chi(df, Inf). The binary default
 and the k spellings reach the engine as written. The dbartsModel keeps its encoding of a named sd - the slot
 `prior.scale` at twice the sd (NA under a k-named prior) beside a reference k of 2 - which the bridge divides
 back to the sd, exactly.
 
 A named sd is absolute. The engine restates it wherever the response transform moves
-([`Chain::translateNamedSd`](../../src/bartcore/chain.hpp)): a fixed k and a chi prior's scale are rewritten
+([`Chain::translateNamedSd`](../../src/bartcore/chain.hpp)): a fixed k and the scale of k's prior are rewritten
 against the new k.scale, through R and through the flat C entries alike, while a k moves with the data. A
 drawn k is state and is never restated, so a drawn sd's current value lags with the leaves at a re-anchor
 until its next draw (dec-B417). A `$setLeafPrior` write into a drawn prior keeps each chain's spread

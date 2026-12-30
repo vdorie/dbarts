@@ -108,7 +108,7 @@ vector goes, at creation, on `setWeights` and on the whole-data conduit, on the 
 of the refusal their case-weights cell names
 ([`isMaskedWeightFamily`](../../R/spec.R)) - and `extract(type = "loglik")` (every row,
 including hurdle's composed density and bcf's combined-fit score; multinomial's engine-side
-channel stays undefined, see Gaps). A named leaf-prior sd (`$getLeafPrior`/`$setLeafPrior`,
+channel stays undefined, see Gaps). A named leaf-prior sd, a number or a prior (`$getLeafPrior`/`$setLeafPrior`,
 [Naming the leaf prior: k or sd](prior-defaults.md#naming-the-leaf-prior-k-or-sd)) is open on
 every single-forest sampler, hetero included with its variance forest not counted
 ([`buildVarianceForest`](../../src/bartcore/chain.hpp)), and on several forests, where it is the
