@@ -7185,6 +7185,20 @@ Board items phantom-guards, terms-that-predict and test-ordinary-argument; dbart
 10. In bartCause the same check covers `offset.trt`, the treatment, `group.by` and an offset that reads the treatment, one that needs both treatments among the rows included; the two parts of a hurdle fit's offset are asked one at a time. The alternative was `offset.rsp` alone, with `z * (x - mean(x))` wrong in silence as before.
 Record: inst/NEWS.Rd of the three packages; scratch/simpler-terms/dbarts/ledger.md; scratch/simpler-terms/dbarts-review/. See also: [dec-B1119], [dec-B1123], [dec-B1124], [dec-B1125], [dec-A767]. Marked: blank. [dec-A769]
 
+**dart() draws its weights and concentration given the trees, and no split goes to a column that never varied: the calls made building them**
+Board items dart-split-rule and constant-columns; branch dart-split-rule, slices 0 and 1; under [dec-B1126], [dec-B1127]. Draws move under `dart()` and for data with a constant column; 60 of 61 equivalence scenarios are identical and `dart` moves. Each call with its alternative:
+1. A column whose training rows have held one value since the data were given takes no split in any forest, as board item constant-columns has it. The alternative was to leave such splits, which send every row one way and make the trees smaller than the prior says.
+2. A column that has varied stays open when it is made constant, since the trees' prior must not follow values that are drawn given the trees. The alternative was to judge it by its present values.
+3. The data object records which columns have varied (`varied`), beside `missing.seen`; a copy, a reload and `setData(sampler$data)` continue the run. The alternatives were not to record it, with which they did not, and the sampler's state, where it would be history of the data and not of the trees.
+4. A data object handed to `xbart` is judged fold by fold, without the record. The alternative was to read it, which would move `xbart`'s draws after any `setPredictor`.
+5. Log-gammas use the package's Stirling tail from 7.5 up. The alternative was one term from 1,000, with a larger error.
+6. The grid of the concentration ends where at most 1e-8 of the prior is left beyond each end, by a bound that holds for any `a` and `b`. The alternative was exact quantiles.
+7. The concentration has an upper end, 1e24 times the number of predictors, past which rounding would drive the draw; it cuts prior weight only for `b` under about .1, and the help says so. The alternative was none, with weights that are not finite.
+8. A sum over all columns but some is formed as the total less the rest where that keeps half of the total, and term by term otherwise. The alternative was always term by term, slower with many columns.
+9. The grid's rows are kept between draws, 8 KB for each distinct count. The alternative was to compute them at every sweep, 20 to 25 microseconds more.
+10. The calibration arms keep one draw in 500 and in 1,000 sweeps, and the sparse arm has rho 4: at rho .5 a chain can stay on one set of columns for thousands of sweeps. 6,000 chains started at the truth at rho .5 stayed there, where the old step did not. The alternative was the old spacing, which flags a right sampler.
+Record: docs/design/dart-split-weights.md, docs/design/cut-grid.md; benchmarks/baselines/MANIFEST; scratch/dart-split-rule/. See also: [dec-B1126], [dec-B1127], [dec-B1129]. Marked: blank. [dec-A770]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
