@@ -498,8 +498,8 @@ mutations are legal when. Three kinds:
   the response transform - the location and scale that map the response onto
   the tree prior's scale - as it was at creation unless `updateScale` is set.
   That transform is the sampler's, held apart from each chain's and moved by
-  creation, `updateScale` and `setData` alone; a state install never moves
-  it.
+  creation, `updateScale`, `setResponseRange` and `setData` alone; a state
+  install never moves it.
   When it is set under a variance forest, the variance forest's prior and its
   current surface are restated in the new working units as well, so the chain
   matches one created on the new response.

@@ -62,7 +62,7 @@ nothing moves.
 - `setData` on a linear leaf converts the live coefficients, keeping a column without spread on both sides,
   and every kept draw
   ([`Chain::applyNewData`](../../src/bartcore/chain.hpp)).
-- A re-anchor - `setResponse` or `setOffset` with `updateScale = TRUE`, and every `setData` - rewrites the
+- A re-anchor - `setResponse` or `setOffset` with `updateScale = TRUE`, `setResponseRange`, and every `setData` - rewrites the
   kept mean draws and the kept variance factors into the new transform
   ([`Chain::restateSavedDraws`](../../src/bartcore/chain.hpp)): each kept leaf value times the ratio of the two
   ranges plus the difference of the shifts split over the trees, slopes by the ratio, variance

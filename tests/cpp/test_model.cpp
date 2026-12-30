@@ -1292,12 +1292,12 @@ static void testVarianceSavedPredict() {
 }
 
 // A kept draw is the function that was drawn and stays so across a
-// re-anchor: setResponse and setOffset re-deriving the response range, and a
-// whole-data replacement, each leave predict and predictVariance returning
-// what they returned, where before they returned the kept draws in the new
-// units. Out and back returns the store to rounding, slots the runs have not
-// filled are not written, and the live fit follows the new range as it
-// always did. Two chains, several trees, a store part filled.
+// re-anchor: setResponse and setOffset re-deriving the response range, a
+// range stated by setAnchor, and a whole-data replacement, each leave predict
+// and predictVariance returning what they returned, where before they returned
+// the kept draws in the new units. Out and back returns the store to rounding,
+// slots the runs have not filled are not written, and the live fit follows the
+// new range as it always did. Two chains, several trees, a store part filled.
 static void testReanchorKeepsSavedDraws() {
   std::uint64_t savedRngState = rngState;
   rngState = 314159u;
@@ -1478,6 +1478,15 @@ static void testReanchorKeepsSavedDraws() {
     sampler->getState(stateBack);
     check(worstGap(storeValues(stateBefore), storeValues(stateBack)) < 1e-12,
           named("out and back returns the store").c_str());
+
+    // a stated transform, and back; a count center's window keeps its width
+    sampler->setAnchor(anchorMin - 1.0, anchorMax + (isCount ? -1.0 : 2.0));
+    sampler->getAnchor(newMin, newMax);
+    check(newMin == anchorMin - 1.0,
+          named("setAnchor moved the transform").c_str());
+    unchanged("setAnchor");
+    sampler->setAnchor(anchorMin, anchorMax);
+    unchanged("setAnchor back");
 
     // setOffset, the range re-derived over the response less the offset
     std::vector<double> offset(n);

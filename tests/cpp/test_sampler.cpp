@@ -12028,20 +12028,16 @@ static void testNamedSd() {
   moves("setOffset without updateScale",
         [&](ConstantLeafSampler& s) { s.setOffset(offset.data(), false); },
         false);
-  // setAnchor requires creation's trees, so its own fixture
-  for (int drawn = 0; drawn < 2; ++drawn) {
-    auto sampler = make(sd, drawn != 0, 2.0, 2.0, 300);
-    double min, max, start = sampler->k(0);
-    sampler->getAnchor(min, max);
-    sampler->setAnchor(min - 1.0, max + 2.0);
-    ForestCalibration after = sampler->forestCalibration(1, 0);
-    check(after.responseScale == (max + 2.0) - (min - 1.0) &&
-            after.priorScale != kScale && holds(*sampler, sd, drawn != 0),
-          drawn ? "named sd: setAnchor, drawn: the sd is restated"
-                : "named sd: setAnchor, fixed: the sd is restated");
-    check(drawn == 0 || (sampler->k(0) == start && sampler->k(1) == start),
-          "named sd: setAnchor, drawn: a drawn k is the value before");
-  }
+  moves("setAnchor",
+        [&](ConstantLeafSampler& s) {
+          double min, max;
+          s.getAnchor(min, max);
+          s.setAnchor(min - 1.0, max + 2.0);
+          check(s.forestCalibration(1, 0).responseScale ==
+                  (max + 2.0) - (min - 1.0),
+                "named sd: setAnchor: the scale is the stated range's");
+        },
+        true);
 
   // setModel: a drawn k stands across a change of named sd and of spelling,
   // so the spread in force is kept; a fixed k is the model's or its sd's

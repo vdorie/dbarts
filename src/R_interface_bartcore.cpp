@@ -8115,11 +8115,12 @@ SEXP bartcore_setState(SEXP ptrExpr, SEXP stateExpr,
 }
 
 // The sampler's response transform, (min, max) as a state's fit.scale holds
-// it: the host's record of the scale the leaf prior's k is relative to. A
-// non-NULL record makes it the sampler's and moves the chains there
-// (Sampler::setAnchor); the pair in force is returned either way. A
-// record is two finite numbers, the second not below the first; an equal pair
-// is a constant response's, which the count family's shift never is.
+// it: the scale the leaf prior's k is relative to, as the data object records
+// it or $setResponseRange states it. A non-NULL record makes it the sampler's
+// and moves the chains there (Sampler::setAnchor); the pair in force is
+// returned either way. A record is two finite numbers, the second not below
+// the first; an equal pair is a constant response's, which the count family's
+// shift never is.
 SEXP bartcore_anchor(SEXP ptrExpr, SEXP recordExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   if (!Rf_isNull(recordExpr)) {

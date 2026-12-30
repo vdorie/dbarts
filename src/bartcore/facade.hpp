@@ -575,7 +575,8 @@ public:
                     notClean, nullptr);
   }
   /// The sampler's response transform, Sampler::setAnchor's: written by a
-  /// host re-creating a sampler from its record, read back to keep one.
+  /// host that states it or re-creates a sampler from its record, read back to
+  /// keep one.
   virtual void setAnchor(double min, double max) = 0;
   virtual void getAnchor(double& min, double& max) const = 0;
   /// Sampler::derivedRecords: the grids, weights, range, anchor, unit and

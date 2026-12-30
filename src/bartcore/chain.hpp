@@ -3454,21 +3454,25 @@ public:
     return false;
   }
 
-  /// Moves the chain's transform to (min, max) while its trees are still
-  /// creation's: sigma, its prior, a variance forest and a named leaf-prior
-  /// sd keep their original-scale values, as at a re-anchoring response
-  /// swap, and no leaf value is converted, none having been drawn. A pair
-  /// equal to the one in force is the caller's to skip. Every row is
-  /// marked, a negative-binomial row's location moving with the transform.
-  void moveScale(double min, double max) {
+  /// Moves the chain's transform to (min, max), as a re-anchoring response
+  /// swap moves it: sigma, its prior, a variance forest and a named
+  /// leaf-prior sd keep their original-scale values, the live trees their
+  /// internal ones, and the saved draws \p kept names are restated
+  /// (restateSavedDraws). A pair equal to the one in force is the caller's to
+  /// skip. Every row is marked, a negative-binomial row's location moving with
+  /// the transform.
+  void moveScale(double min, double max, SavedDrawSlots kept) {
     response_->markEveryRow();
     double sigmaOriginal = sigma();
     double previousSigmaScale = varianceScaleAnchor();
+    double previousScale = response_->fitScale();
+    double previousShift = response_->fitShift();
     response_->restoreScale(min, max);
     setSigma(sigmaOriginal);
     if constexpr (leafSupportsVarianceForest)
       if (varianceForest_) reanchorVarianceForest(previousSigmaScale);
     translateNamedSds();
+    restateSavedDraws(previousScale, previousShift, kept);
   }
 
   /// Rewrites the saved draws in \p kept from the response transform that was

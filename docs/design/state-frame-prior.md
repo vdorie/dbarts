@@ -109,6 +109,8 @@ and if values are supplied, use them. If explicit arguments are given, we could 
   dec-B233 has it default to keeping them.
 - `setCutPoints`, `setModel`, and `updateScale = TRUE` on `setResponse`, `setOffset`, `setWeights` and
   `setActiveRows`: unchanged, except that the record they write or carry over is the data object's.
+  `setResponseRange(range)` (dec-B880) writes the range it is given, through the entry a re-creation takes a
+  recorded one by ([`bartcore_anchor`](../../src/R_interface_bartcore.cpp)).
 - A live `setState`. Writes no record. The grid: dec-B449 as landed. The standardization: compared forest by
   forest. Equal, the install is today's, bit for bit. Different, the sampler keeps its own and a linear
   leaf's slopes, live and kept, go in as stored (dec-B457); the next draws move the live ones, and kept

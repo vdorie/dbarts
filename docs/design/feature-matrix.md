@@ -81,7 +81,8 @@ combined fit at test rows, which several forests have where each basis has value
 Mutation channels and row subsetting read off the table: `setWeights`/`setSigma`/`getLatents`
 follow their columns; `updateScale = TRUE`, on `setResponse`, `setOffset`, `setWeights` and
 `setActiveRows`, follows the unit-scale column (a no-op where the transform is fixed, refused
-where a re-anchor would break a coupling's or a variance forest's calibration); test predictors, offsets and `predict()` follow the test-fits column;
+where a re-anchor would break a coupling's or a variance forest's calibration); `setResponseRange`
+is open on gaussian, student, aft and hetero, whose response has a range, and refused on the rest; test predictors, offsets and `predict()` follow the test-fits column;
 `setResponse`/`setOffset`/`setPredictor` (+ per-observation) are open wherever a sampler
 exists, except hurdle has none, and multinomial takes `setResponse` as its count matrix, or as a factor where
 every row holds one trial, and never as a numeric vector, and blocks `setOffset` ([f9]). Three exceptions

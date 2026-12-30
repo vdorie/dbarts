@@ -2503,6 +2503,40 @@ bartcoreSamplerSetOffset <- function(
   list(scaleKept = scaleKept, leftBehind = leftBehind)
 }
 
+## Puts a sampler on a response range its caller states, as updateScale = TRUE
+## puts it on one read from the response. The range is written on the data the
+## sampler holds, which a copy, a reload and $setData go by.
+bartcoreSamplerSetResponseRange <- function(sampler, range, store = FALSE) {
+  # before the engine is read: a value computed from the sampler can move it
+  force(range)
+  if (samplerFields(sampler)$modelHeld@family %not_in% c("gaussian", "aft")) {
+    stop(
+      "$setResponseRange: only gaussian and aft (survival) samplers have a ",
+      "response range"
+    )
+  }
+  refuseAmplitudeMutation(
+    sampler,
+    "$setResponseRange",
+    "every forest keeps its leaf calibration stated against the scale fixed ",
+    "at creation"
+  )
+  width <- if (is.numeric(range) && length(range) == 2L) {
+    as.double(range[[2L]]) - as.double(range[[1L]])
+  }
+  if (is.null(width) || !is.finite(width) || width <= 0) {
+    stop(
+      "'range' must be c(lower, upper), lower below upper, with a finite width"
+    )
+  }
+  ptr <- samplerPointer(sampler)
+  holdInterrupts(sampler = sampler, store = store, {
+    .Call(C_dbarts_bartcore_anchor, ptr, as.double(range))
+    recordResponseRange(sampler, ptr)
+  })
+  invisible(NULL)
+}
+
 ## Said of the first $setOffset of a session that leaves behind a test offset
 ## taken from the training one, which 0.9-x moved with it.
 warnTestOffsetKept <- function() {

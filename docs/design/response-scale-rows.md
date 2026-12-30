@@ -26,7 +26,8 @@ What it no longer does is move the numbers the prior is stated against.
    a row moved, and leaves the test offset alone. `setData` replaces the data and derives as creation does.
    Several forests refuse `updateScale = TRUE` before anything is installed; a probit, logistic or
    ordinal sampler has none to derive and takes it, and so does a multinomial sampler on `setActiveRows`, which
-   installs the mask and derives nothing.
+   installs the mask and derives nothing. `setResponseRange` states the range in place of reading it (dec-B880):
+   the same move, over no rows, held by rule 2 until a call that derives one; gaussian, Student-t and aft only.
 4. Too little to read. Where a row is out and the rows in hold fewer than two distinct values (of the response
    less its offset for a range, of the count for a center):
    - at creation and at `setData`, each number is taken over every row, sigest included, under one warning of

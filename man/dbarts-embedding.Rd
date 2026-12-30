@@ -115,11 +115,12 @@
     per-sweep \code{setResponse} deliberately does \emph{not} re-anchor it (\code{updateScale =
     FALSE}, the default), so that the sweeps are comparable - which also means a sampler built on a
     cold-start vector keeps that vector's range as its prior scale for the whole run, and its midrange
-    as the prior's center (read back as \code{$getLeafPrior()$prior.mean}, which no setter writes
-    except through the offset). State the
+    as the prior's center (read back as \code{$getLeafPrior()$prior.mean}). State the
     prior instead of inheriting it: \code{leaf.prior = normal(sd = )} at creation (see
     \code{\link{dbartsPriors}}), or \code{$setLeafPrior(normal(sd = ))} afterward, with
-    \code{$getLeafPrior()} reporting what is actually in force. A caller whose rows enter and leave the
+    \code{$getLeafPrior()} reporting what is actually in force. Or state the range itself:
+    \code{$setResponseRange(c(lower, upper))} sets the prior's center and scale by it, whatever the
+    response is then, and the sampler keeps it. A caller whose rows enter and leave the
     likelihood asks for the scale to be taken again from the rows then in with \code{updateScale = TRUE}
     on \code{$setWeights} or \code{$setActiveRows}, in burn-in only, and a \code{linear}
     leaf's covariate center and scale with \code{updateStandardization = TRUE} on the same

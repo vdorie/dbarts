@@ -2108,21 +2108,21 @@ public:
   }
 
   /// Makes (min, max) the sampler's transform - the units its chains hold
-  /// their numbers in, and the range the leaf prior's k is relative to - as
-  /// a sampler re-created from its host's record takes the one recorded.
-  /// Every chain is moved there now (Chain::moveScale), which requires trees
-  /// that are still creation's: no install moves a chain, so a state that
-  /// follows goes into the recorded transform only because this put the
-  /// chains there. A chain already there is left untouched. Ignored where
-  /// the family carries no such units.
+  /// their numbers in, and the range the leaf prior's k is relative to - as a
+  /// host states it, or as a sampler re-created from its host's record takes
+  /// the one recorded. Every chain is moved there now (Chain::moveScale): no
+  /// install moves a chain, so a state that follows goes into the recorded
+  /// transform only because this put the chains there. A chain already there
+  /// is left untouched. Ignored where the family carries no such units.
   void setAnchor(double min, double max) override {
     if (!chains_[0]->carriesUnits(min, max)) return;
     anchorMin_ = min;
     anchorMax_ = max;
+    SavedDrawSlots kept = savedDrawSlots();
     for (auto& chain : chains_) {
       double chainMin, chainMax;
       chain->getScale(chainMin, chainMax);
-      if (chainMin != min || chainMax != max) chain->moveScale(min, max);
+      if (chainMin != min || chainMax != max) chain->moveScale(min, max, kept);
     }
   }
   void getAnchor(double& min, double& max) const override {

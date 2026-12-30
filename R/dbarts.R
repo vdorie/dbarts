@@ -5118,6 +5118,15 @@ dbartsSampler <- setRefClass(
       warnScaleKept(scaleKept)
       invisible(NULL)
     },
+    setResponseRange = function(range, updateState = NULL) {
+      "Puts a gaussian or aft (survival) sampler on the response range c(lower, upper), whatever the response, the offset, the weights and the active rows are. The range sets the scale and the center of the leaf prior; for an aft sampler it is one of log times. It does what setResponse(updateScale = TRUE) does with the range it reads from the response, and is kept as that one is: until the next call with updateScale = TRUE or the next setResponseRange. updateState follows control@updateState; see setData. This draws nothing."
+      updateState <- checkUpdateState(updateState)
+      bartcoreSamplerSetResponseRange(
+        .self,
+        range,
+        store = storeAsked(updateState, control)
+      )
+    },
     setOffset = function(offset, updateScale = FALSE, updateState = NULL) {
       "Changes the offset slot used to adjust the response. updateState follows control@updateState; see setData. This draws nothing; the next sweep draws the augmentation variables against the change. A larger sampler that changes data between sweeps is exact when it updates its own unknowns given the latents or with them integrated out, those that read the latents first, since from a change between sweeps on every sweep draws every row's latent afresh, at any weight (control@freshLatentsAfterChange; ?dbartsSampler says when it is safe to turn off); one that reads the latents while targeting the conditional without them is not exact in any order (see ?dbarts-embedding)."
       updateState <- checkUpdateState(updateState)

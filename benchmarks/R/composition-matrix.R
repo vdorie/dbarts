@@ -886,6 +886,13 @@ mutate <- list(
     w <- caseWeights(v, nr)
     s$setWeights(w, updateScale = TRUE)
   },
+  setResponseRange = function(s, v, seed) {
+    s$setResponseRange(c(-8, 12.5))
+    effect(
+      identical(s$getLeafPrior()$response.scale, 20.5),
+      "the leaf prior on the range given"
+    )
+  },
   testSurface = function(s, v, seed) {
     if (v == "bcf") {
       s <- bcfInFrame(seed)
@@ -1756,6 +1763,30 @@ for (v in samplerVariants) {
       }
     )
   }
+}
+
+# -- prose: setResponseRange, on the families whose response has a range
+for (v in samplerVariants) {
+  ranged <- v %in% c("gaussian", "student", "aft", "hetero")
+  addMutation(
+    "prose",
+    sprintf("%-8s setResponseRange", v),
+    if (ranged) {
+      "S"
+    } else if (v == "bcf") {
+      "M"
+    } else {
+      "R"
+    },
+    v,
+    "setResponseRange",
+    anchor = "is open on gaussian, student, aft and hetero, whose response has a range",
+    msg = if (v == "bcf") {
+      "does not support a sampler that carries forest amplitudes"
+    } else if (!ranged) {
+      "only gaussian and aft \\(survival\\) samplers have a response range"
+    }
+  )
 }
 
 # -- prose: whole-data setData needs a sampler that owns its predictors, one
