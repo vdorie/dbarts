@@ -282,12 +282,12 @@ depthItems <- function(record) {
   )
 }
 
-## The lines for one forest of a model of several.
-forestRecordLines <- function(record, index) {
+## What a forest's record says of it, `vars` the columns it may split on.
+forestItems <- function(record, vars) {
   df <- record@amplitude.df
   # a basis replaced by numbers has no text to name it by
   label <- record@basis.term$label
-  items <- c(
+  c(
     if (!is.null(record@basis.term)) {
       if (is.null(label)) "with a basis" else paste0("basis = ", label)
     },
@@ -300,12 +300,17 @@ forestRecordLines <- function(record, index) {
     } else if (!is.na(df)) {
       paste0("amplitude = student(df = ", df, ")")
     },
-    if (!is.null(record@vars)) countText(length(record@vars), "predictor"),
+    if (!is.null(vars)) countText(length(vars), "predictor"),
     if (!is.null(record@interactions)) "interactions",
     if (!is.null(record@blocks)) "blocks",
     moveItems(record@moves)
   )
-  wrapItems(items, 4L, paste0(index, " ", record@label, ": "))
+}
+
+## The lines for one forest of a model of several.
+forestRecordLines <- function(record, index) {
+  lead <- paste0(index, " ", record@label, ": ")
+  wrapItems(forestItems(record, record@vars), 4L, lead)
 }
 
 varianceLines <- function(record) {
@@ -339,6 +344,11 @@ modelSummaryLines <- function(model) {
     c("probit", "logistic", "multinomial", "ordinal", "nbinom")
   records <- model@forests
   several <- length(records) > 1L
+  # a lone forest has a line where it restricts its columns or states its own
+  # moves, which no other line shows
+  lone <- length(records) == 1L &&
+    (!is.null(model@forest.columns) ||
+      length(moveItems(records[[1L]]@moves)) > 0L)
   # of several forests, each line names its own interactions and blocks
   constraints <- c(
     if (!is.null(model@monotone)) "monotone",
@@ -372,6 +382,10 @@ modelSummaryLines <- function(model) {
         "  forests:",
         unlist(Map(forestRecordLines, records, seq_along(records)))
       )
+    },
+    if (lone) {
+      items <- forestItems(records[[1L]], model@forest.columns)
+      wrapItems(items, 2L, "forest: ")
     },
     if (!is.null(model@variance)) varianceLines(model@variance),
     wrapItems(constraints, 2L, "constraints: "),

@@ -228,6 +228,12 @@ expect_identical(
   dataLines(uvData, "  response: y", none, "  2 forests, 1 with a basis")
 )
 
+# none with a basis
+expect_identical(
+  printed(dbarts(y ~ forest(u) + forest(v), d, control = control)$data)[4L],
+  "  2 forests"
+)
+
 ## control
 expect_identical(
   printed(dbartsControl(n.chains = 2L, n.threads = 1L)),
@@ -435,6 +441,23 @@ expect_identical(
   c(
     "  variance: n.trees = 40, base = 0.95, power = 2, 1 predictor,",
     "    n.perturb.cuts = 2"
+  )
+)
+# one forest() with settings of its own has a line for them
+expect_identical(
+  printed(
+    dbarts(
+      y ~ u + v,
+      d,
+      forests = list(forest(u, treeShift = "never", n.perturb.cuts = 3)),
+      control = control
+    )$model
+  ),
+  modelLines(
+    more = paste0(
+      "  forest: n.trees = 75, 1 predictor, n.perturb.cuts = 3, ",
+      "treeShift = \"never\""
+    )
   )
 )
 expect_identical(
