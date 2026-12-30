@@ -14,7 +14,8 @@ nothing else, and installing one should leave the model alone.
 |---|---|---|---|
 | trees, leaf values, a linear leaf's slopes | the forest | state | installed |
 | saved draws (the six `saved.*` blocks) | the kept trees `predict` replays | state | installed; from a store of another size, the newest that fit ([install-surface.md](install-surface.md)) |
-| latents, ordinal thresholds | the augmentation variables | state | installed |
+| latents, ordinal thresholds | the augmentation variables; missing at a logistic or nbinom row of large total, which a sweep gives none ([`PolyaGammaResponse`](../../src/bartcore/model.hpp)) | state | installed |
+| `backward`, a forest's (logistic, binomial and nbinom with rows of large totals) | the order the next sweep takes the trees in, which a refused sweep turns round ([`SweepDirection`](../../src/bartcore/combiner.hpp)); for the engine alone, no accessor reads it | state | installed; absent is undrawn |
 | `latents.changed`, `marked.rows` (logistic, binomial and nbinom) | whether the sampler was changed between sweeps, and the rows owed a fresh latent ([approximate-draws.md](approximate-draws.md)) | state | taken by a chain whose history is undrawn (a new engine, until its first sweep or the install of a state that has one); in any other the install is itself a change |
 | DART split weights and delay counter | the split prior's current draw | state | installed |
 | the generator | the random stream | state | installed |

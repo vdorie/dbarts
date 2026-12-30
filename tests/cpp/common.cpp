@@ -87,7 +87,7 @@ bool sendFirstOrdinalRuleMissingRight(
 static_assert(sizeof(void*) != 8 || sizeof(ChainStateData) == 416,
               "ChainStateData gained or lost a field; add its comparison to "
               "statesAgree and statesIdentical below and update this size");
-static_assert(sizeof(void*) != 8 || sizeof(ForestStateData) == 200,
+static_assert(sizeof(void*) != 8 || sizeof(ForestStateData) == 208,
               "ForestStateData gained or lost a field; add its comparison to "
               "statesAgree and statesIdentical below and update this size");
 static_assert(sizeof(void*) != 8 || sizeof(SamplerStateData) == 112,
@@ -100,8 +100,9 @@ static bool sameScalar(double x, double y) {
   return (std::isnan(x) && std::isnan(y)) || x == y;
 }
 
-// a leaf covariate's scale is absent where its column had no spread
-static bool sameScales(const std::vector<double>& x,
+// a leaf covariate's scale is absent where its column had no spread, and a
+// latent where its row held none
+static bool sameScalars(const std::vector<double>& x,
                        const std::vector<double>& y) {
   if (x.size() != y.size()) return false;
   for (size_t j = 0; j < x.size(); ++j)
@@ -176,6 +177,7 @@ bool statesIdentical(const SamplerStateData& a, const SamplerStateData& b) {
       if (!sameBits(xf.trees, yf.trees) ||
           !sameBits(xf.treeParams, yf.treeParams) ||
           xf.treeMasks != yf.treeMasks || !sameBits(xf.k, yf.k) ||
+          xf.direction != yf.direction ||
           !sameBits(xf.leafCovariateCenters, yf.leafCovariateCenters) ||
           !sameBits(xf.leafCovariateScales, yf.leafCovariateScales))
         return false;
@@ -219,7 +221,8 @@ bool statesAgree(const SamplerStateData& a, const SamplerStateData& b) {
           xf.treeMasks != yf.treeMasks ||
           xf.savedTreeMasks != yf.savedTreeMasks || !sameScalar(xf.k, yf.k) ||
           xf.leafCovariateCenters != yf.leafCovariateCenters ||
-          !sameScales(xf.leafCovariateScales, yf.leafCovariateScales))
+          !sameScalars(xf.leafCovariateScales, yf.leafCovariateScales) ||
+          xf.direction != yf.direction)
         return false;
     }
     // the variance forest sits outside forests_, so its flat trees are
@@ -234,7 +237,7 @@ bool statesAgree(const SamplerStateData& a, const SamplerStateData& b) {
     if (x.varianceTreeMasks != y.varianceTreeMasks ||
         x.savedVarianceTreeMasks != y.savedVarianceTreeMasks)
       return false;
-    if (x.latents != y.latents ||
+    if (!sameScalars(x.latents, y.latents) ||
         x.latentHistory != y.latentHistory || x.markedRows != y.markedRows ||
         x.dartLogWeights != y.dartLogWeights ||
         x.rngState != y.rngState)

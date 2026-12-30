@@ -1086,8 +1086,10 @@ static void testStateValidation(ext_rng* rng) {
 /// A latent block of precisions - Student-t scales, the Polya-Gamma variates
 /// of a logistic or negative-binomial sampler - is refused when one value is
 /// not positive and finite, and the refusal leaves the sampler holding what it
-/// held; the smallest positive value installs. A probit sampler's latents are
-/// responses and take any sign. Draws no value from the shared generator.
+/// held; the smallest positive value installs. NaN in a Polya-Gamma block is a
+/// row that holds none, which the next sweep draws one. A probit sampler's
+/// latents are responses and take any sign. Draws no value from the shared
+/// generator.
 static void testStateLatentFloor() {
   const size_t n = 60;
   std::vector<double> x(n * 2), real(n), binary(n), count(n);
@@ -1129,6 +1131,7 @@ static void testStateLatentFloor() {
     ConstantLeafSampler sampler(x.data(), c.y, n, 2, nullptr, nullptr,
                                 c.family, 1.0, 3.0, 0.37804942330213542,
                                 options, &rng);
+    sampler.setGammaRowTestSettings(everyRowPolyaGamma);
     Results empty;
     sampler.run(10, 0, empty);
     SamplerStateData state;
@@ -1160,8 +1163,10 @@ static void testStateLatentFloor() {
 
     // every row is asked, the first and the last included
     const size_t rows[] = {0, n / 2, n - 1};
+    const bool polyaGamma = c.family != ResponseFamily::gaussian;
     for (size_t row : rows) {
       for (double value : refused) {
+        if (polyaGamma && std::isnan(value)) continue;
         SamplerStateData bad(state);
         bad.chains[0].latents[row] = value;
         check(!sampler.setState(bad, nullptr),
@@ -1184,6 +1189,23 @@ static void testStateLatentFloor() {
     sampler.getState(held);
     check(held.chains[0].latents == tiny.chains[0].latents,
           (name + ": and is the precision the sampler holds").c_str());
+
+    if (polyaGamma) {
+      SamplerStateData gap(state);
+      gap.chains[0].latents[n / 2] = absent;
+      check(sampler.setState(gap, nullptr),
+            (name + ": a row without a latent installs").c_str());
+      sampler.getState(held);
+      const double read = sampler.latents(0)[n / 2];
+      check(std::isnan(held.chains[0].latents[n / 2]) && read > 0.0 &&
+              std::isfinite(read),
+            (name + ": and has one drawn when it is read").c_str());
+      sampler.run(1, 0, empty);
+      sampler.getState(held);
+      check(held.chains[0].latents[n / 2] > 0.0 &&
+              held.chains[0].latents[n / 2] != read,
+            (name + ": and another by the next sweep").c_str());
+    }
     ext_rng_destroy(rng);
   }
   printf("ok: state latent floor\n");

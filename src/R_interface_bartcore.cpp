@@ -7319,7 +7319,8 @@ SEXP bartcore_getSumsOfSquaredResiduals(SEXP ptrExpr) {
   SEXP result =
     PROTECT(Rf_allocVector(REALSXP, static_cast<R_xlen_t>(numChains)));
   for (size_t c = 0; c < numChains; ++c)
-    REAL(result)[c] = holder.sampler->sumOfSquaredResiduals(c);
+    REAL(result)[c] =
+      holder.sampler->sumOfSquaredResiduals(c, bartcore_host::userInterrupted);
   UNPROTECT(1);
   return result;
 }
@@ -7923,6 +7924,16 @@ public:
     if (!Rf_isReal(blockExpr) || Rf_xlength(blockExpr) != 1)
       refuseMalformed(name);
     number = REAL(blockExpr)[0];
+  }
+  /// The same for a block of one TRUE or FALSE. Returns whether there is one.
+  bool readFlag(const char* name, bool& flag) const {
+    SEXP blockExpr = find(name);
+    if (Rf_isNull(blockExpr)) return false;
+    if (!Rf_isLogical(blockExpr) || Rf_xlength(blockExpr) != 1 ||
+        LOGICAL(blockExpr)[0] == NA_LOGICAL)
+      refuseMalformed(name);
+    flag = LOGICAL(blockExpr)[0] != FALSE;
+    return true;
   }
 
 private:
@@ -8799,9 +8810,9 @@ SEXP bartcore_printTrees(SEXP ptrExpr, SEXP chainNumsExpr, SEXP sampleNumsExpr,
 // than a fresh allocation, which is what an embedded per-sweep loop relies on.
 SEXP bartcore_getLatents(SEXP ptrExpr, SEXP resultExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
-  if (holder.sampler->latents(0) == NULL) return R_NilValue;
-
   bartcore::SamplerShape shape = holder.sampler->shape();
+  if (shape.facts().latent == bartcore::Augmentation::none) return R_NilValue;
+
   size_t numObservations = shape.numObservations;
   size_t numChains = shape.numChains;
 
@@ -8822,7 +8833,8 @@ SEXP bartcore_getLatents(SEXP ptrExpr, SEXP resultExpr) {
   }
   for (size_t c = 0; c < numChains; ++c)
     std::memcpy(REAL(result) + c * numObservations,
-                holder.sampler->latents(c), numObservations * sizeof(double));
+                holder.sampler->latents(c, bartcore_host::userInterrupted),
+                numObservations * sizeof(double));
   UNPROTECT(1);
   return result;
 }
@@ -9211,7 +9223,7 @@ SEXP storeState(bartcore::SamplerBase& sampler) {
     FSLOT_SAVED_VARS, FSLOT_SAVED_VALUES, FSLOT_SAVED_SIZES, FSLOT_SAVED_FLAGS,
     FSLOT_SAVED_PARAMS, FSLOT_SAVED_MASKS,
     FSLOT_K, FSLOT_LEAF_COVARIATE_CENTER,
-    FSLOT_LEAF_COVARIATE_SCALE, FSLOT_KIND, FSLOT_COUNT
+    FSLOT_LEAF_COVARIATE_SCALE, FSLOT_KIND, FSLOT_BACKWARD, FSLOT_COUNT
   };
   static const char* forestSlotNames[FSLOT_COUNT] = {
     "tree.vars", "tree.values", "tree.sizes", "tree.flags", "tree.params",
@@ -9219,7 +9231,7 @@ SEXP storeState(bartcore::SamplerBase& sampler) {
     "saved.vars", "saved.values", "saved.sizes", "saved.flags",
     "saved.params", "saved.masks",
     "k",
-    "leaf.covariate.center", "leaf.covariate.scale", "kind"
+    "leaf.covariate.center", "leaf.covariate.scale", "kind", "backward"
   };
   // the leaf.covariate.* blocks are a linear leaf's standardization
   // constants, NULL on every other leaf, likewise appended and read as
@@ -9312,6 +9324,10 @@ SEXP storeState(bartcore::SamplerBase& sampler) {
         UNPROTECT(1);
       }
       SET_VECTOR_ELT(forestExpr, FSLOT_KIND, Rf_mkString(meanForestKind));
+      if (fs.direction != bartcore::SweepDirection::undrawn)
+        SET_VECTOR_ELT(forestExpr, FSLOT_BACKWARD,
+                       Rf_ScalarLogical(fs.direction ==
+                                        bartcore::SweepDirection::backward));
       SET_VECTOR_ELT(forestsExpr, static_cast<R_xlen_t>(f), forestExpr);
       UNPROTECT(1);
     }
@@ -9351,9 +9367,12 @@ SEXP storeState(bartcore::SamplerBase& sampler) {
       SET_VECTOR_ELT(chainExpr, SLOT_LATENTS,
                      Rf_allocVector(REALSXP, static_cast<R_xlen_t>(
                                                numObservations)));
-      std::memcpy(REAL(VECTOR_ELT(chainExpr, SLOT_LATENTS)),
-                  chainState.latents.data(),
-                  numObservations * sizeof(double));
+      // the engine's mark for a row that holds none, as R's missing value
+      std::transform(chainState.latents.begin(), chainState.latents.end(),
+                     REAL(VECTOR_ELT(chainExpr, SLOT_LATENTS)),
+                     [](double latent) {
+                       return ISNAN(latent) ? NA_REAL : latent;
+                     });
     }
     // a logistic or nbinom chain's alone, once it has drawn its latents
     if (chainState.latentHistory != bartcore::LatentHistory::undrawn)
@@ -9826,6 +9845,10 @@ static void readForestEntry(SEXP entryExpr, StateReading& reading,
     // against the leaf
     blocks.readNumbers("leaf.covariate.center", forest.leafCovariateCenters);
     blocks.readNumbers("leaf.covariate.scale", forest.leafCovariateScales);
+    bool backward;
+    if (blocks.readFlag("backward", backward))
+      forest.direction = backward ? bartcore::SweepDirection::backward
+                                  : bartcore::SweepDirection::forward;
   }
 }
 
@@ -9848,14 +9871,10 @@ static void readContinuation(const StateBlocks& blocks, size_t numRows,
   blocks.readNumbers("latents", chain.latents);
   // absent where the chain had drawn no Polya-Gamma latents: every row is then
   // drawn fresh first
-  SEXP changedExpr = blocks.find("latents.changed");
-  if (!Rf_isNull(changedExpr)) {
-    if (!Rf_isLogical(changedExpr) || Rf_xlength(changedExpr) != 1 ||
-        LOGICAL(changedExpr)[0] == NA_LOGICAL)
-      blocks.refuseMalformed("latents.changed");
-    chain.latentHistory = LOGICAL(changedExpr)[0] != FALSE
-      ? bartcore::LatentHistory::changed : bartcore::LatentHistory::unchanged;
-  }
+  bool changed;
+  if (blocks.readFlag("latents.changed", changed))
+    chain.latentHistory = changed ? bartcore::LatentHistory::changed
+                                  : bartcore::LatentHistory::unchanged;
   SEXP markedRowsExpr = blocks.find("marked.rows");
   if (!Rf_isNull(markedRowsExpr) &&
       !readMarkedRows(markedRowsExpr, numRows, chain.markedRows))

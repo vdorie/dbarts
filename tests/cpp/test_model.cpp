@@ -11328,7 +11328,7 @@ static void testNBStateRoundTrip() {
     check(estimated ? reState.chains[0].shape == state.chains[0].shape
                     : restored->chain(0).shape() == shape,
           "nb shape round-trips exactly, or stays the sampler's when fixed");
-    check(reState.chains[0].latents == state.chains[0].latents,
+    check(sameBits(reState.chains[0].latents, state.chains[0].latents),
           "nb omega round-trips exactly");
     check(state.chains[0].fitMin ==
               NBResponse::computeShift(y.data(), nullptr, n) &&

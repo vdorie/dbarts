@@ -2186,8 +2186,10 @@ public:
   void setSigma(double sigmaOriginalScale) override {
     for (auto& chain : chains_) chain->setSigma(sigmaOriginalScale);
   }
-  const double* latents(size_t chainNum) const override {
-    return chains_[chainNum]->latents();
+  const double* latents(
+    size_t chainNum, const std::function<bool()>& pollInterrupt = {}
+  ) const override {
+    return chains_[chainNum]->latents(pollInterrupt);
   }
 
   /// Between-run reconfiguration. Chain count, tree count, generators, and the
@@ -2355,8 +2357,10 @@ public:
     return true;
   }
 
-  double sumOfSquaredResiduals(size_t chainNum) override {
-    return chains_[chainNum]->sumOfSquaredResiduals();
+  double sumOfSquaredResiduals(
+    size_t chainNum, const std::function<bool()>& pollInterrupt = {}
+  ) override {
+    return chains_[chainNum]->sumOfSquaredResiduals(pollInterrupt);
   }
 
   /// Prior draws, every chain from its own generator: tree structures alone

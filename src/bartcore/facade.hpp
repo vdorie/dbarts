@@ -673,7 +673,10 @@ public:
   /// Sampler::setMoveSettings.
   virtual bool setMoveSettings(const std::vector<MoveSettings>& forestSettings,
                                const MoveSettings* varianceSettings) = 0;
-  virtual double sumOfSquaredResiduals(std::size_t chainNum) = 0;
+  /// Chain::sumOfSquaredResiduals.
+  virtual double sumOfSquaredResiduals(
+    std::size_t chainNum,
+    const std::function<bool()>& pollInterrupt = {}) = 0;
   /// Info dump of forest forestIndex; treeIndices are read against that
   /// forest's own tree count (numTreesInForest), so a multi-forest caller
   /// names both. Unchecked, like the rest of this surface.
@@ -688,7 +691,10 @@ public:
 
   virtual ext_rng* rng() const = 0;
   virtual const ColumnStore& data() const = 0;
-  virtual const double* latents(std::size_t chainNum) const = 0;
+  /// Chain::latents.
+  virtual const double* latents(
+    std::size_t chainNum,
+    const std::function<bool()>& pollInterrupt = {}) const = 0;
   virtual double sigma(std::size_t chainNum) const = 0;
   /// Forest forestIndex's leaf-prior calibration on chain chainNum, response
   /// units; the authoritative reader of what is in force.

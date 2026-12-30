@@ -547,6 +547,218 @@ void testRowsBelow() {
   printf("ok: gamma block, rows back under the least total\n");
 }
 
+/// What a sampler of \p setting says of its rows' normal in the fit: how far the
+/// log-odds are above the fit, its shape and its kappa.
+struct RowFacts {
+  std::vector<double> anchor, shape, kappa;
+
+  RowFacts(const Data& data, const Setting& setting,
+           const SamplerStateData& state)
+    : anchor(n), shape(n), kappa(n) {
+    const bool isBinomial = setting.family == ResponseFamily::logistic;
+    for (std::size_t i = 0; i < n; ++i) {
+      shape[i] = isBinomial ? data.trials[i] : data.counts[i] + setting.shape;
+      kappa[i] = isBinomial ? data.successes[i] - 0.5 * data.trials[i]
+                            : 0.5 * (data.counts[i] - setting.shape);
+      anchor[i] =
+        isBinomial ? 0.0 : state.chains[0].fitMin - std::log(setting.shape);
+    }
+  }
+};
+
+/// A row of a large total has no latent from the sweep, and a read draws it
+/// one: PG(N, psi) at the fit that the sweep ended at, by numbers that are not
+/// the chain's, kept until the next sweep.
+void testRead(ResponseFamily family, std::uint32_t seed) {
+  const Data data;
+  Setting setting;
+  setting.family = family;
+  setting.numTrees = 10;
+  Built<ConstantGaussianLeaf> built(data, setting, seed),
+    unread(data, setting, seed);
+  SamplerStateData state;
+  built.sampler->getState(state);
+  const RowFacts rows(data, setting, state);
+
+  const std::vector<double> moved(n, 0.4);
+  double sum = 0.0, sumOfSquares = 0.0, worst = 0.0;
+  bool absent = true, weighed = true, kept = true, apart = true;
+  constexpr int numRounds = 60;
+  for (int round = 0; round < numRounds; ++round) {
+    built.sweep(3);
+    unread.sweep(3);
+    const std::vector<double> fits =
+      TestPeer::totalFitsInForest(built.chain(), 0);
+    const double* held = TestPeer::latents(built.chain());
+    const double* weights = TestPeer::workingWeights(built.chain());
+    for (std::size_t i = 0; i < n; ++i) {
+      absent = absent && std::isnan(held[i]);
+      weighed = weighed && weights[i] > 0.0 && std::isfinite(weights[i]);
+    }
+
+    // what the chain's own next numbers would draw
+    ext_rng* next = cloneRng(built.rng);
+    PolyaGammaRows rule;
+    InterruptPoll poll;
+    const double* read = built.sampler->latents(0);
+    const std::vector<double> first(read, read + n);
+    double residualSquares = 0.0;
+    for (std::size_t i = 0; i < n; ++i) {
+      const double b = rows.shape[i], psi = fits[i] + rows.anchor[i];
+      const double half = 0.5 * std::fabs(psi);
+      const double mean = 0.5 * b * std::tanh(half) / std::fabs(psi);
+      const double variance = 0.25 * b * (std::sinh(2.0 * half) - 2.0 * half) /
+        (std::pow(2.0 * half, 3.0) * std::pow(std::cosh(half), 2.0));
+      const double z = (first[i] - mean) / std::sqrt(variance);
+      sum += z;
+      sumOfSquares += z * z;
+      double other;
+      rule.drawFresh(i, b, psi, next, poll, other);
+      apart = apart && other != first[i];
+      const double residual = rows.kappa[i] / first[i] - psi;
+      residualSquares += residual * residual;
+    }
+    ext_rng_destroy(next);
+    const double reported = built.sampler->sumOfSquaredResiduals(0);
+    worst = std::max(worst, std::fabs(reported / residualSquares - 1.0));
+
+    // a setter before the next sweep moves the anchor and no latent
+    built.sampler->setOffset(round % 2 == 0 ? moved.data() : nullptr, false);
+    unread.sampler->setOffset(round % 2 == 0 ? moved.data() : nullptr, false);
+    kept = kept && sameBits(first, std::vector<double>(
+                                     built.sampler->latents(0),
+                                     built.sampler->latents(0) + n));
+    double shifted = 0.0;
+    for (std::size_t i = 0; i < n; ++i) {
+      const double residual = rows.kappa[i] / first[i] - rows.anchor[i] -
+        (round % 2 == 0 ? moved[i] : 0.0) - fits[i];
+      shifted += residual * residual;
+    }
+    worst = std::max(
+      worst,
+      std::fabs(built.sampler->sumOfSquaredResiduals(0) / shifted - 1.0));
+    built.sampler->setOffset(nullptr, false);
+    unread.sampler->setOffset(nullptr, false);
+  }
+  const std::string name =
+    family == ResponseFamily::logistic ? "binomial" : "nbinom";
+  const double count = static_cast<double>(numRounds * n);
+  check(absent && weighed,
+        (name + " read: the sweep's normal is a weight and no latent").c_str());
+  // z's fourth moment is 3 and a little at these shapes
+  check(std::fabs(sum) < 4.5 * std::sqrt(count) &&
+          std::fabs(sumOfSquares - count) < 4.5 * std::sqrt(2.2 * count),
+        (name + " read: the latents are Polya-Gamma at the sweep's last fit")
+          .c_str());
+  check(apart, (name + " read: its numbers are not the chain's next").c_str());
+  check(kept, (name + " read: two reads agree, a setter between them").c_str());
+  check(worst < 1e-10,
+        (name + " read: the residuals are those of the latents").c_str());
+
+  std::vector<double> given;
+  const DrawHook hook{
+    [](void* context, const DrawInfo* draw) {
+      static_cast<std::vector<double>*>(context)->assign(draw->latents,
+                                                         draw->latents + n);
+      return 0;
+    },
+    &given, drawLatents};
+  Results none;
+  built.sampler->run(0, 3, none, {}, {}, hook, nullptr);
+  unread.sweep(3);
+  check(std::equal(given.begin(), given.end(), built.sampler->latents(0)),
+        (name + " read: a draw's latents are a read's").c_str());
+
+  SamplerStateData mine, its;
+  built.sampler->getState(mine);
+  unread.sampler->getState(its);
+  check(statesIdentical(mine, its),
+        (name + " read: a chain read from is the chain left alone").c_str());
+  printf("ok: gamma block, %s reads (z %.2f, squares %.3f)\n", name.c_str(),
+         sum / std::sqrt(count), sumOfSquares / count);
+}
+
+/// A state holds the direction of the sweeps and no number for a row's missing
+/// latent; a sampler given it reads and draws what the one it is of does.
+void testRestored() {
+  const Data data;
+  Setting setting;
+  setting.numTrees = 10;
+  setting.rows.excess = 0.3;
+  std::size_t backward = 0, refused = 0;
+  bool absent = true, held = true, sameReads = true, sameDraws = true;
+  constexpr std::size_t numChains = 20;
+  for (std::uint32_t seed = 381; seed < 381 + numChains; ++seed) {
+    Built<ConstantGaussianLeaf> built(data, setting, seed),
+      restored(data, setting, seed + 1000u);
+    built.sweep(30);
+    restored.sweep(seed % 3);
+    refused += built.refused();
+    const std::vector<double> read(built.sampler->latents(0),
+                                   built.sampler->latents(0) + n);
+    SamplerStateData state;
+    built.sampler->getState(state);
+    for (double latent : state.chains[0].latents)
+      absent = absent && std::isnan(latent);
+    const SweepDirection direction = TestPeer::sweepDirection(built.chain());
+    backward += direction == SweepDirection::backward;
+    check(restored.sampler->setState(state, nullptr),
+          "gamma block: a state without latents goes in");
+    held = held && TestPeer::sweepDirection(restored.chain()) == direction;
+    // the fits are summed anew, so the two are the same to rounding
+    auto near = [](double a, double b) {
+      return std::fabs(a - b) <= 1e-8 * (1.0 + std::fabs(a));
+    };
+    const double* again = restored.sampler->latents(0);
+    for (std::size_t i = 0; i < n; ++i)
+      sameReads = sameReads && near(read[i], again[i]);
+    for (int s = 0; s < 5; ++s) {
+      built.sweep();
+      restored.sweep();
+      const std::vector<double>&
+        mine = TestPeer::totalFitsInForest(built.chain(), 0),
+        &its = TestPeer::totalFitsInForest(restored.chain(), 0);
+      for (std::size_t i = 0; i < n; ++i)
+        sameDraws = sameDraws && near(mine[i], its[i]);
+    }
+  }
+  check(absent, "gamma block: a state says which rows hold no latent");
+  check(backward > 2 && backward < numChains - 2 && refused > numChains,
+        "gamma block: sweeps have turned before the states are taken");
+  check(held, "gamma block: a state holds the direction");
+  check(sameReads, "gamma block: a restored sampler reads the same latents");
+  check(sameDraws, "gamma block: a restored sampler draws on as the first");
+  printf("ok: gamma block, restored (%zu backward, %zu refused)\n", backward,
+         refused);
+}
+
+/// A read asked to stop keeps nothing; the next one draws the same latents as
+/// if it had not been asked.
+void testStoppedRead() {
+  const Data data;
+  Setting setting;
+  setting.shape = 500.0; // log-odds near 0, whose draws are sums of N units
+  Built<ConstantGaussianLeaf> built(data, setting, 401u),
+    twin(data, setting, 401u);
+  built.sweep(5);
+  twin.sweep(5);
+  int calls = 0;
+  bool stopped = false;
+  try {
+    built.sampler->latents(0, [&calls] { return ++calls == 1; });
+  } catch (const Interrupted&) {
+    stopped = true;
+  }
+  const double *read = built.sampler->latents(0), *its = twin.sampler->latents(0);
+  check(stopped && std::equal(read, read + n, its),
+        "gamma block: a read that is stopped keeps nothing");
+  built.sweep();
+  twin.sweep();
+  check(rngStreamsAgree(built.rng, twin.rng, 1),
+        "gamma block: a read that is stopped moves no draw");
+  printf("ok: gamma block, a stopped read\n");
+}
+
 /// A fit with no large total throws no coin, copies nothing and decides
 /// nothing, and chains with one start in either direction.
 void testNoBlock() {
@@ -590,5 +802,9 @@ void runGammablockTests() {
   testCutShort();
   testRowsOut();
   testRowsBelow();
+  testRead(ResponseFamily::nbinom, 371u);
+  testRead(ResponseFamily::logistic, 372u);
+  testRestored();
+  testStoppedRead();
   testNoBlock();
 }

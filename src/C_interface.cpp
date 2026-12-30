@@ -854,7 +854,8 @@ dbarts_status dbarts_sampler_getLatents(const dbarts_sampler* sampler,
 
   size_t numObservations = shape.numObservations;
   for (size_t c = 0; c < shape.numChains; ++c)
-    std::memcpy(out + c * numObservations, engine.latents(c),
+    std::memcpy(out + c * numObservations,
+                engine.latents(c, bartcore_host::userInterrupted),
                 numObservations * sizeof(double));
   return DBARTS_OK;
 }

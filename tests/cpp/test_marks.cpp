@@ -1217,7 +1217,7 @@ const std::map<std::string, std::pair<Entry, const char*>>& entryTable() {
     {"dbarts_bartcore_setLatentTestSettings",
      {E::noRow, "test settings of the draws' decisions and rule"}},
     {"dbarts_bartcore_setGammaRowTestSettings",
-     {E::marks, "Chain::setGammaRowTestSettings"}},
+     {E::noRow, "which latents a row takes, not their conditional"}},
     {"dbarts_bartcore_getGammaBlockCounts", {E::reads, ""}},
     {"dbarts_bartcore_leafCovariateInfiniteMessage", {E::reads, ""}},
     {"dbarts_bartcore_isValidPointer", {E::reads, ""}},

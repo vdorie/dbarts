@@ -2139,7 +2139,13 @@ static void testLatentsDrawnFirst() {
 
       const ResponseModel& ra = TestPeer::response(a->chain(0));
       const ResponseModel& rb = TestPeer::response(b->chain(0));
-      bool same = std::equal(ra.latents(), ra.latents() + n, rb.latents());
+      auto agree = [n](const double* u, const double* v) {
+        return u == nullptr ? v == nullptr
+                            : std::memcmp(u, v, n * sizeof(double)) == 0;
+      };
+      // a row of a large total has a weight in place of a latent
+      bool same = agree(ra.latents(), rb.latents()) &&
+                  agree(ra.workingWeights(), rb.workingWeights());
       if (ra.numOrdinalThresholds() > 0)
         same = same && std::equal(ra.ordinalThresholds(),
                                   ra.ordinalThresholds() +

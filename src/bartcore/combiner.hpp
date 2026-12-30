@@ -34,6 +34,12 @@
 
 namespace bartcore {
 
+/// The order in which a sweep goes over a forest's trees where it is a block
+/// that may be refused (GammaRows): no sweep but the reverse of one undoes it,
+/// so a refusal turns it round. By a fair coin at the first such sweep; any
+/// other sweep goes forward and leaves it.
+enum class SweepDirection : std::uint8_t { undrawn, forward, backward };
+
 /// One forest's serializable tree channels: value-encoded flattened live and
 /// saved trees, their slope/mask side channels, and the per-forest k. A
 /// ChainStateData holds one-or-more (BCF's prognostic and treatment forests);
@@ -55,6 +61,9 @@ struct ForestStateData {
   /// draws k, and an absent one leaves the forest's own. The leaf scale k
   /// divides is the destination's and is never carried.
   double k = std::numeric_limits<double>::quiet_NaN();
+  /// The order a refused sweep has left the next to go in, which goes with the
+  /// trees: the sweeps are exact only as they keep to it.
+  SweepDirection direction = SweepDirection::undrawn;
   /// Linear leaves only: the standardization each designated column's raw
   /// values are read through, one entry per column. A predictor update keeps
   /// it (the calibration is sticky), so a re-created sampler recomputing it
@@ -107,7 +116,9 @@ struct ChainStateData {
   // gaussian (c, c) a constant response's transform, the window
   // [c - 0.5, c + 0.5]
   double fitMin = 0.0, fitMax = 0.0;
-  std::vector<double> latents;            // empty for gaussian; lambda under t
+  // empty for gaussian; lambda under t; NaN at a logistic or nbinom row that
+  // holds none (PolyaGammaResponse)
+  std::vector<double> latents;
   // Student-t continuous errors (TResponse) only, and only where nu is drawn:
   // the residual df at capture. NaN marks absent.
   double residualDf = std::numeric_limits<double>::quiet_NaN();
@@ -179,12 +190,6 @@ template <typename ResidT>
 inline constexpr double forestCacheTolerance = 1.0e-8;
 template <>
 inline constexpr double forestCacheTolerance<float> = 1.0e-5;
-
-/// The order in which a sweep goes over a forest's trees where it is a block
-/// that may be refused (GammaRows): no sweep but the reverse of one undoes it,
-/// so a refusal turns it round. By a fair coin at the first such sweep; any
-/// other sweep goes forward and leaves it.
-enum class SweepDirection : std::uint8_t { undrawn, forward, backward };
 
 /// One ensemble of the backfitting sampler: its trees, their fits and working
 /// residual, the leaf model, the split selector, and the per-forest prior and

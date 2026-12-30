@@ -2815,6 +2815,16 @@ public:
       latentHistory_ = LatentHistory::unchanged;
   }
 
+  /// latents(), under the cancel in force.
+  const double* readLatents() {
+    if (!holdsPolyaGammaLatents()) return response_->latents();
+    const double* fits = combinedFits();
+    armRefreshCancel(true);
+    const double* latents = response_->readLatents(rng_, fits);
+    armRefreshCancel(false);
+    return latents;
+  }
+
   /// latentHistory_ with a change made since the last sweep counted: what the
   /// next sweep acts on, and what a state records.
   LatentHistory latentHistoryNow() const {
@@ -2886,14 +2896,10 @@ public:
   }
 
   /// GammaRowSet::setTestSettings on this chain's rows; nothing for a family
-  /// without such rows. Where the last refresh drew some of them every row is
-  /// marked, since one that goes back to a Polya-Gamma latent has none to step
-  /// from.
+  /// without such rows.
   void setGammaRowTestSettings(const GammaRowTestSettings& settings) {
-    if (GammaRowSet* rows = response_->gammaRows()) {
+    if (GammaRowSet* rows = response_->gammaRows())
       rows->setTestSettings(settings);
-      if (!rows->empty()) response_->markEveryRow();
-    }
   }
 
   /// How many sweeps of this chain were a block, and how many of them it
@@ -3531,7 +3537,17 @@ public:
     response_->markEveryRow();
     sigma_ = sigmaOriginalScale / response_->sigmaScale();
   }
-  const double* latents() const { return response_->latents(); }
+  /// The family's latents, one a row, null where it has none: those of the last
+  /// sweep, which its trees were drawn from. A Polya-Gamma row of a large total
+  /// was given none, and has its own drawn here from its conditional at the fit
+  /// and the parameters in force, in a time that grows with the total; it
+  /// stands until the next sweep, and moves no draw of the chain.
+  /// \p pollInterrupt, if set, asks whether to stop, and the call then throws
+  /// Interrupted.
+  const double* latents(const std::function<bool()>& pollInterrupt = {}) {
+    const CancelScope scope(*this, pollInterrupt ? &pollInterrupt : nullptr);
+    return readLatents();
+  }
 
   void setNumThin(size_t numThin) { options_.numThin = numThin; }
   void setVerbose(bool verbose, size_t printEvery) {
@@ -3801,11 +3817,20 @@ public:
   /// response is n zeros, so no residual sum of squares is defined there. NaN
   /// says so, where a bare substitution would quietly report the sum of
   /// squared category probabilities instead.
-  double sumOfSquaredResiduals() {
+  ///
+  /// The working response is the one that latents() gives, so it takes what
+  /// that takes, \p pollInterrupt included.
+  double sumOfSquaredResiduals(
+    const std::function<bool()>& pollInterrupt = {}
+  ) {
     if (combiner_ != nullptr && combiner_->numReportedLocations() != 1)
       return std::numeric_limits<double>::quiet_NaN();
+    const CancelScope scope(*this, pollInterrupt ? &pollInterrupt : nullptr);
+    const double* fits = combinedFits();
+    armRefreshCancel(true);
+    const double* working = response_->readWorkingResponse(rng_, fits);
     double result = misc_computeSumOfSquaredResiduals(
-      response_->workingResponse(), data_.numObservations, combinedFits());
+      working, data_.numObservations, fits);
     return result * response_->sigmaScale() * response_->sigmaScale();
   }
 
@@ -5922,6 +5947,7 @@ public:
         fs.savedTreeMasks.clear();
       }
       fs.k = forest.updateK ? forest.k : absent;
+      fs.direction = forest.direction;
       fs.leafCovariateCenters.clear();
       fs.leafCovariateScales.clear();
       if constexpr (L::hasVectorParams) {
@@ -7054,6 +7080,7 @@ public:
         forest.leaf.invalidateStatistics();
       if (!rebuildLiveForest(f, fs, params, &moved)) return false;
       if (forest.updateK && !std::isnan(fs.k)) forest.k = fs.k;
+      forest.direction = fs.direction;
     }
     installDrawnScalars(state);
     if (combiner_) combiner_->restoreGlue(state);
@@ -9854,9 +9881,9 @@ private:
     draw.residualDf = facts_->carriesResidualDf
       ? response_->residualDf() : std::numeric_limits<double>::quiet_NaN();
     // the chain's own buffer rather than a slab, so the observer's naming
-    // alone decides it
+    // alone decides it, and that a row given none by the sweep has one drawn
     draw.latents =
-      (channels & drawLatents) != 0 ? response_->latents() : nullptr;
+      (channels & drawLatents) != 0 ? readLatents() : nullptr;
   }
 
   void storeSample(Results& results, size_t sampleNum) {
