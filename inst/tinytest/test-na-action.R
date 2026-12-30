@@ -694,8 +694,8 @@ once(of(twoKinds[c("x1", "x2")], times, family = "aft"))
 once(dbarts::dbarts(y ~ x1 + x2, twoKinds, na.action = action))
 once(xbartAt(twoKinds, na.action = action))
 
-# the rows of the data that a fit's rows are: those of the names kept, and
-# without the names not told
+# the rows of the data that a fit's rows are: those of the names kept, or that
+# the function's record leaves, and with neither not told
 rowsOf <- function(na.action, ...) {
   data <- dbarts::dbartsData(y ~ x1 + x2, holed, na.action = na.action, ...)
   expect_equal(data@rows.total, if (is.null(data@rows)) NULL else n)
@@ -712,17 +712,16 @@ expect_identical(rowsOf(asAction(returns$sorted)), order(holed$x2))
 expect_identical(rowsOf(asAction(complete), subset = 100:11), {
   (100:11)[100:11 %in% completeRows]
 })
-untold <- list(rebuiltFill, function(object) renamed(na.omit(object)))
 untold <- c(
-  untold,
+  list(rebuiltFill),
   returns[c("sorted, unnamed", "changed, unnamed", "repeated", "twice")]
 )
 for (i in seq_along(untold)) {
   expect_true(all(is.na(rowsOf(asAction(untold[[i]])))), info = i)
 }
 
-# the row names make the record of the rows left out, and without them there is
-# none
+# the row names make the record of the rows left out, or the function's own does,
+# and with neither there is none
 recordOf <- function(change) {
   dbarts::dbartsData(y ~ x1 + x2, holed, na.action = asAction(change))@na.action
 }
@@ -731,8 +730,9 @@ expect_inherits(recordOf(complete), "omit")
 expect_null(recordOf(returns[["changed, unnamed"]]))
 expect_null(recordOf(returns$repeated))
 
-# a new count of the rows as text is the names of the first ones, and a record of
-# the function's own is not read
+# a new count of the rows as text is the names of the first ones; a record of the
+# function's own is read where no name is left, if it is of as many rows as are
+# gone, and in the order of the data
 asText <- function(object) {
   rownames(object) <- as.character(seq_len(nrow(object)))
   object
@@ -743,6 +743,18 @@ recorded <- function(object, rows) {
 backwards <- function(object) object[rev(seq_len(nrow(object))), ]
 outRows <- setdiff(seq_len(n), completeRows)
 placed <- list(
+  "recorded, unnamed" = list(
+    function(object) renamed(na.omit(object)),
+    completeRows
+  ),
+  "recorded, changed, unnamed" = list(
+    function(object) renamed(standard(na.omit(object))),
+    completeRows
+  ),
+  "recorded, backwards, unnamed" = list(
+    function(object) renamed(backwards(na.omit(object))),
+    completeRows
+  ),
   "recorded, as text" = list(
     function(object) asText(na.omit(object)),
     seq_along(completeRows)
@@ -830,6 +842,7 @@ for (i in seq_along(doors)) {
   told(returns$sorted, order(holed$x2))
   told(function(object) object[c(9:2, 30:60), ], c(9:2, 30:60))
   told(placed[["as text"]][[1L]], seq_along(completeRows))
+  told(placed[["recorded, unnamed"]][[1L]], completeRows)
   # with na.omit's record of more rows than are left
   told(
     function(object) head(stats::na.omit(object), 30L),
@@ -837,6 +850,7 @@ for (i in seq_along(doors)) {
   )
   for (change in list(
     rebuiltFill,
+    function(object) renamed(na.omit(object)[-1L, ]),
     returns[["sorted, unnamed"]],
     returns$repeated
   )) {
@@ -1408,6 +1422,16 @@ expect_error(
   "must return a data frame, but it returned an object of class \"matrix\""
 )
 
+# na.exclude's record pads also where the names were lost
+unnamedPadding <- function(object, ...) {
+  object <- na.exclude(object)
+  row.names(object) <- NULL
+  object
+}
+expect_equal(
+  which(is.na(residuals(own(xWhole, yHoled, na.action = unnamedPadding)))),
+  which(is.na(yHoled))
+)
 # a matrix's row names go with its rows
 expect_identical(
   names(fitted(own(
@@ -1735,7 +1759,7 @@ expect_error(
     na.action = unnamedRescaled,
     basis = ~ I(x2 * other)
   ),
-  "it should keep the row names and not repeat rows",
+  "it should keep the row names, leave rows out with na.omit(), and not repeat",
   fixed = TRUE
 )
 # code computed across rows reads every row where the function changed none of

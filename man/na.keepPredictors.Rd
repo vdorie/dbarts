@@ -52,16 +52,20 @@ na.keepPredictors(object, \dots)
   under its own name, and \code{(weights)} and \code{(offset)} where there are
   any. It must return those columns. The results are in the order of the rows
   returned. \code{na.action(fit)} is a record of the rows it left out, made from
-  the row names; where those were lost it is \code{NULL}.
+  the row names or, where those were lost, from the function's own record, as
+  \code{na.omit} leaves one; with neither it is \code{NULL}.
 
   Something the function is not given, such as a forest's \code{basis}
   given as a vector or an \code{offset} given as a list, is matched to the rows
   returned by their row names. So the function should keep the row names, not
-  put them back on rows it has sorted or left out, and not repeat rows. Row
-  names set anew as text, as \code{rownames(d) <- seq(1, nrow(d), 1)} sets them,
-  are read as the names of the data's rows. If the rows were numbered again
-  with whole numbers, as \code{rownames(d) <- NULL} does, or if a row is
-  repeated, the call stops.
+  put them back on rows it has sorted or left out, leave rows out with
+  \code{na.omit}, and not repeat rows. Row names set anew as text, as
+  \code{rownames(d) <- seq(1, nrow(d), 1)} sets them, are read as the names of
+  the data's rows. If the rows were numbered again with whole numbers, as
+  \code{rownames(d) <- NULL} does, they are taken to be the ones that the
+  function's record leaves, in the order of the data, so a function that sorts
+  them should not do both. Without such a record, or if a row is repeated, the
+  call stops.
 
   A forest's \code{basis} that names a predictor the function changed uses the
   values it returned.

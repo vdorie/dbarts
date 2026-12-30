@@ -335,7 +335,7 @@ knownRows <- function(rows) {
   if (length(rows) > 0L && all(is.na(rows))) {
     stop(
       "cannot tell which rows 'na.action' returned; it should keep the row ",
-      "names and not repeat rows",
+      "names, leave rows out with na.omit(), and not repeat rows",
       call. = FALSE
     )
   }
@@ -4876,10 +4876,11 @@ besideRowIndex <- function(na.action, told, sparse = list(), variables = NULL) {
 ## stan4bart and bartCause call it here too. 'ifNone' is for no row returned.
 ## Returns the frame it gave, of `n` rows, with the columns in the order given;
 ## `at`, which rows of 'given' its rows are, and `left`, those that it left out,
-## as the row names say, each NULL where they are not the names given or repeat;
-## whether it holds what the rows `at` did, `intact`; and the names of the columns
-## of another class, levels or width, `recast`. The frame's record of the rows
-## left out is `left`.
+## as the row names say or, where they are numbered anew, the function's record of
+## the rows it left out, if it accounts for as many as are gone, in the order
+## given; each NULL where neither tells; whether it holds what the rows `at` did,
+## `intact`; and the names of the columns of another class, levels or width,
+## `recast`. The frame's record of the rows left out is `left`.
 callNaAction <- function(
   na.action,
   given,
@@ -4929,12 +4930,16 @@ callNaAction <- function(
   attributes(kept) <- held
 
   names <- attr(kept, "row.names")
+  record <- attr(kept, "na.action")
   at <- if (is.character(names)) match(names, row.names(given))
-  if (anyNA(at) || anyDuplicated(at) > 0L) {
+  # where no row has a name that it was given
+  if (all(is.na(at)) && count < n && length(record) == n - count) {
+    at <- setdiff(seq_len(n), record)
+  }
+  if (length(at) != count || anyNA(at) || anyDuplicated(at) > 0L) {
     at <- NULL
   }
   left <- if (!is.null(at)) seq_len(n)[seq_len(n) %not_in% at]
-  record <- attr(kept, "na.action")
   attr(kept, "na.action") <- if (length(left) > 0L) {
     structure(
       left,
