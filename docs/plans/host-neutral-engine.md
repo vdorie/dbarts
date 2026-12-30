@@ -246,7 +246,7 @@ treatSens build against the new header and pass their suites.
     renamed copy of R 4.6.2's nmath under `DBARTS_HOST_STANDALONE` (standalone/nmath, build-ignored). The qt serves
     [`forestMapEntry`](../../src/bartcore/combiner.hpp) (a coefficient's t prior, at creation and at a live restatement,
     coefficient-prior-live's `Chain::setForestCoefficientPrior` among them, on its branch) and the qchisq
-    [`ChiKHyperprior::medianOfChi`](../../src/bartcore/model.hpp); qnorm is on the hot path through
+    [`KHyperprior::medianAtUnitScale`](../../src/bartcore/model.hpp); qnorm is on the hot path through
     [`ext_rng_simulateStandardNormal`](../../src/external/randomNorm.c), pnorm and qnorm in the truncated normal draws
     ([`ext_rng_simulateTruncatedNormalScale1`](../../src/external/random.c)).
   - printing: [`ext_printf`](../../src/include/external/io.h) and `ext_fflush_stdout` are R's console in the R package and
@@ -1345,7 +1345,7 @@ clause of dec-B578); the numbers are the plan's open-call numbers, which the led
 
 1. The vendored set is the closure of all six routines the engine and the support library call, not the four TODO names: qt
    ([`forestMapEntry`](../../src/bartcore/combiner.hpp)) and qchisq at 0.5
-   ([`ChiKHyperprior::medianOfChi`](../../src/bartcore/model.hpp)) arrived after the ruling and are read at creation and at live
+   ([`KHyperprior::medianAtUnitScale`](../../src/bartcore/model.hpp)) arrived after the ruling and are read at creation and at live
    restatements (setLeafPrior, and coefficient-prior-live's `$setForest(amplitude = )`, built). Built so in S1. Alternative:
    compute them on R's side as the residual prior's quantile is, which cuts the copy by about 4,000 lines but adds an
    R-resolved number to every live

@@ -4802,17 +4802,17 @@ private:
 /// models pin every leaf at zero and k's conditional has no finite draw
 /// (update). An infinite df puts all of the prior's mass, and so the
 /// posterior's, at an infinite k.
-struct ChiKHyperprior {
+struct KHyperprior {
   double degreesOfFreedom = 1.5;
   double scale = HUGE_VAL;  // infinite = flat in the rate term
 
   /// The median of the chi variable the prior scales.
-  double medianOfChi() const {
+  double medianAtUnitScale() const {
     return std::sqrt(ext_quantileOfChiSquared(0.5, degreesOfFreedom));
   }
 
   /// The prior's median k: infinite under the flat prior.
-  double median() const { return scale * medianOfChi(); }
+  double median() const { return scale * medianAtUnitScale(); }
 
   /// A draw of k from k^2 ~ Gamma(shape, rate) with shape 0.5 (M + nu) and
   /// rate A + B, A = 0.5 SS / leafScale^2 and B = 0.5 / scale^2 (0 under an

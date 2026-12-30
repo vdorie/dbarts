@@ -141,7 +141,7 @@ How the engine holds the leaf scale today (read, on 4cf51b11):
   new fit draws them (k as stored, sigma in response units), the DART split weights, and the variance
   trees (converted). [`Chain::installForest`](../../src/bartcore/chain.hpp) then restores the scale the
   conversion already put it at. Latents and ordinal thresholds are installed as stored either way.
-- The k draw is a scaled gamma ([`ChiKHyperprior`](../../src/bartcore/model.hpp)): k squared is gamma
+- The k draw is a scaled gamma ([`KHyperprior`](../../src/bartcore/model.hpp)): k squared is gamma
   with rate half the leaves' sum of squares over the leaf scale squared plus half over the chi scale
   squared. Multiplying the leaf scale and the chi scale by one factor multiplies the drawn k by it, for the
   same generator draws.

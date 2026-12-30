@@ -237,7 +237,7 @@ static void testPolyaGamma(ext_rng* rng) {
   printf("ok: polya-gamma sampler\n");
 }
 
-static void testChiKHyperprior(ext_rng* rng) {
+static void testKHyperprior(ext_rng* rng) {
   // k ~ chi(nu) means k^2 ~ chi-squared(nu) = Gamma(nu/2, 1/2), so given M
   // conditionally-normal leaves the posterior of k^2 is Gamma with shape
   // 0.5 (M + nu) and rate 0.5 (sumSq/leafScale^2 [+ 1/scale^2]). Small M and
@@ -248,7 +248,7 @@ static void testChiKHyperprior(ext_rng* rng) {
   const int numDraws = 100000;
   const double shape = 0.5 * (numLeaves + nu);
 
-  ChiKHyperprior prior;
+  KHyperprior prior;
   prior.degreesOfFreedom = nu;
 
   auto checkMoments = [&](double rate, const char* what) {
@@ -279,7 +279,7 @@ static void testChiKHyperprior(ext_rng* rng) {
   // formula off it, rewind to the same seed, and confirm draw() reproduces
   // that value exactly.
   ext_rng* drawRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-  auto checkExact = [&](const ChiKHyperprior& p, double sumSq, double leaves,
+  auto checkExact = [&](const KHyperprior& p, double sumSq, double leaves,
                         double scale, const char* what) {
     double rate = 0.5 * sumSq / (scale * scale);
     ext_rng_setSeed(drawRng, 42);
@@ -290,11 +290,11 @@ static void testChiKHyperprior(ext_rng* rng) {
     checkNear(got, expected, 0.0, what);
     return got;
   };
-  ChiKHyperprior runaway;
+  KHyperprior runaway;
   runaway.degreesOfFreedom = 1000.0;  // shape dominated by df, not by leaves
   check(checkExact(runaway, 1e-30, 1.0, 1e-6, "chi-k runaway draw exact") > 1e6,
         "chi-k runaway draw passes the old ceiling");
-  ChiKHyperprior healthy;  // df 1.5, infinite scale
+  KHyperprior healthy;  // df 1.5, infinite scale
   check(checkExact(healthy, sumSquaredParams, numLeaves, leafScale,
                    "chi-k healthy draw exact") < 1e6,
         "chi-k healthy draw is modest");
@@ -305,9 +305,9 @@ static void testChiKHyperprior(ext_rng* rng) {
   bool scaledBack = true;
   for (double scale : {HUGE_VAL, 2.0})
     for (double leafScaleFar : {0.05, 0.3}) {
-      ChiKHyperprior far;
+      KHyperprior far;
       far.scale = scale;
-      ChiKHyperprior flat;
+      KHyperprior flat;
       const double sumSq = 1.6e308;
       ext_rng_setSeed(drawRng, 43);
       const double near =
@@ -323,7 +323,7 @@ static void testChiKHyperprior(ext_rng* rng) {
   // so with a prior scale so near 0 that its own term overflows the rate
   bool scaledDown = true;
   for (double sumSq : {0.0, 1.0}) {
-    ChiKHyperprior near, tiny;
+    KHyperprior near, tiny;
     near.scale = 1.5;
     tiny.scale = std::ldexp(near.scale, -600);
     ext_rng_setSeed(drawRng, 44);
@@ -338,7 +338,7 @@ static void testChiKHyperprior(ext_rng* rng) {
   // the density of a move along k's orbit, at a k whose square is 0: as it is
   // at the k it reaches, and falling past the prior's scale
   {
-    ChiKHyperprior p;
+    KHyperprior p;
     p.scale = 2.0;
     const double k = 1.0e-170;
     bool matches = true;
@@ -363,7 +363,7 @@ static void testChiKHyperprior(ext_rng* rng) {
   // an infinite df is an infinite gamma shape, which the gamma draw refuses
   // with a NaN; under a finite scale and a finite or zero leaf sum the draw
   // takes the limit, an infinite k, as do the prior median and a prior draw
-  ChiKHyperprior pointMass;
+  KHyperprior pointMass;
   pointMass.degreesOfFreedom = HUGE_VAL;
   pointMass.scale = 2.0;
   check(pointMass.draw(drawRng, sumSquaredParams, numLeaves, leafScale) ==
@@ -373,7 +373,7 @@ static void testChiKHyperprior(ext_rng* rng) {
         "chi-k draw and median with an infinite df are infinite");
   // a finite df of 1e308 under a scale of 2 and a zero leaf sum puts the
   // gamma draw near 5e307 times a gamma scale of 8, which overflows k^2
-  ChiKHyperprior hugeDf;
+  KHyperprior hugeDf;
   hugeDf.degreesOfFreedom = 1e308;
   hugeDf.scale = 2.0;
   check(hugeDf.draw(drawRng, 0.0, 1.0, leafScale) == HUGE_VAL,
@@ -383,16 +383,16 @@ static void testChiKHyperprior(ext_rng* rng) {
   // the same stream, and keeps k elsewhere consuming no variate: under an
   // infinite scale a zero sum leaves it with no finite draw. Under a finite
   // scale a zero sum is an ordinary draw, so a k at +Inf leaves it
-  ChiKHyperprior finiteScale;
+  KHyperprior finiteScale;
   finiteScale.scale = 2.0;
-  auto drawsAsDraw = [&](const ChiKHyperprior& p, double k, double sumSq) {
+  auto drawsAsDraw = [&](const KHyperprior& p, double k, double sumSq) {
     ext_rng_setSeed(drawRng, 7);
     double expected = p.draw(drawRng, sumSq, numLeaves, leafScale);
     ext_rng_setSeed(drawRng, 7);
     double got = p.update(drawRng, k, sumSq, numLeaves, leafScale);
     return got == expected && std::isfinite(got) && got > 0.0;
   };
-  auto keeps = [&](const ChiKHyperprior& p, double k, double sumSq) {
+  auto keeps = [&](const KHyperprior& p, double k, double sumSq) {
     ext_rng_setSeed(drawRng, 7);
     double expected = ext_rng_simulateContinuousUniform(drawRng);
     ext_rng_setSeed(drawRng, 7);
@@ -436,7 +436,7 @@ static void testChiKHyperprior(ext_rng* rng) {
 // chi-squared on M + nu degrees of freedom. Own rng.
 static void testChiKDrawAtHugeScale() {
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-  ChiKHyperprior prior;
+  KHyperprior prior;
   const double nu = prior.degreesOfFreedom;
 
   // the direct evaluation, coded here
@@ -12849,7 +12849,7 @@ void runModelTests(ext_rng* rng) {
   testIntegratedLikelihood();
   testPosteriorDraw(rng);
   testConstantLeafSuffstatEquivalence();
-  testChiKHyperprior(rng);
+  testKHyperprior(rng);
   testChiKDrawAtHugeScale();
   testChiKEmptyLeafAccounting(rng);
   testSigmaPosteriorDf(rng);

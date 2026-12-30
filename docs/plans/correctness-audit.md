@@ -21,7 +21,7 @@ names its fix.
   logProposalCorrection is computed and consumed in changeMove
   (src/bartcore/moves.hpp).
 - Block 3, the chi hyperprior's mislabeled degrees of freedom:
-  ChiKHyperprior::draw uses shape 0.5 (M + nu)
+  KHyperprior::draw uses shape 0.5 (M + nu)
   (src/bartcore/model.hpp), with the binary default relabeled
   chi(1.5, Inf) so default draws are unchanged.
 - Block 4, the sigma degrees of freedom over zero-weight rows:
@@ -70,7 +70,7 @@ blocks sequential (the program's fan-out constraint).
 2. Change/swap: good-rule rejection samplers and their forward/reverse
    cancellation claims, categorical gauge preservation, swap validity
    walk, likelihood-only acceptance (moves.hpp, tree.hpp).
-3. Hyperpriors and DART: ChiKHyperprior k^2 gamma posterior (the
+3. Hyperpriors and DART: KHyperprior k^2 gamma posterior (the
    0.5/scale^2 rate term), DART normalized-gamma Dirichlet update and
    the alpha grid draw, tau priors and the grouped tau posterior
    (model.hpp; grouped pieces in chain.hpp).
@@ -230,7 +230,7 @@ chi(1.5); the two coincide only at nu = 1. Bit-identical to classic
 parameterPrior.cpp (a Jacobian slip in the original k^2 derivation,
 inherited). The sampler was internally valid for its own prior; the
 defect was the LABEL. Filed as chi-hyperprior-df, where VD picked the
-code-fix: ChiKHyperprior::draw now uses shape 0.5 (M + nu), and the
+code-fix: KHyperprior::draw now uses shape 0.5 (M + nu), and the
 binary default is relabeled chi(1.5, Inf), which leaves default
 draws bit-identical.
 

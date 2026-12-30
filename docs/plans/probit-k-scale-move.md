@@ -34,7 +34,7 @@ tier is "Changes draws" ([Process by risk](README.md#process-by-risk)).
   skips consumes no generator draw". The cache rule ([Forests and combiners](../architecture.md#forests-and-combiners)):
   a multiplicative transform re-derives `totalFits` from the leaves before the sweep ends, which
   [`assertForestCachesMatchLeaves`](../../src/bartcore/chain.hpp) checks in debug builds.
-- The k draw: [`ChiKHyperprior`](../../src/bartcore/model.hpp) (the engine's one k hyperprior; `invchi()` reaches
+- The k draw: [`KHyperprior`](../../src/bartcore/model.hpp) (the engine's one k hyperprior; `invchi()` reaches
   it too). Defaults: [`drawsLeafKByDefault`](../../R/spec.R) draws k for probit, logistic and nbinom.
 - The switch's idiom: `treeShift`, through [`resolveTreeShift`](../../R/dbarts.R),
   [`controlArgumentFromSlot`](../../R/dbarts.R) and `setControl`'s creation-fixed list (both special-case the

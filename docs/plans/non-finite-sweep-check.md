@@ -93,9 +93,9 @@ Code (read):
   then [`storeSample`](../../src/bartcore/chain.hpp) and the draw callback. The warm-start sweeps,
   [`growForestFromRootSweeps`](../../src/bartcore/chain.hpp), repeat the body and also call drawForestK.
 - k's statistic `kSumSquaredParams` is accumulated only for a forest whose k is drawn (`updateK`), and not at
-  all by a monotone forest; [`ChiKHyperprior::update`](../../src/bartcore/model.hpp) keeps k at a NaN statistic
+  all by a monotone forest; [`KHyperprior::update`](../../src/bartcore/model.hpp) keeps k at a NaN statistic
   (k-infinite-draw's keep-k branch) and at a zero statistic under an infinite scale (the July skip, dec-B927).
-  Without the keep-k branch a NaN statistic would reach [`ChiKHyperprior::draw`](../../src/bartcore/model.hpp)
+  Without the keep-k branch a NaN statistic would reach [`KHyperprior::draw`](../../src/bartcore/model.hpp)
   and return +Inf silently.
 - A chain's exception: on one thread it leaves [`Sampler::run`](../../src/bartcore/sampler.hpp) directly and the
   later chains do not start; on several, the first is kept, the others stop at their next sweep boundary, and it is
@@ -177,12 +177,12 @@ Known gaps, stated rather than closed:
 
 ### 2. What replaces the keep-k branch
 
-ChiKHyperprior::update loses its NaN branch. Its contract states that the statistic is a number, which both sweep
+KHyperprior::update loses its NaN branch. Its contract states that the statistic is a number, which both sweep
 loops guarantee by checking before the k draws; an `assert` states it in debug builds. Its only callers are
 drawForestK and drawSharedK, both inside the two sweep loops (critique, read). An infinite statistic stops the fit
 too (call A, [Calls taken for ratification](#calls-taken-for-ratification)); update's draw at +Inf, k = 0, is never
 reached from a sweep. update keeps one keep
-branch, the zero statistic under an infinite scale (dec-B927). testChiKHyperprior's "keeps k given a NaN sum of
+branch, the zero statistic under an infinite scale (dec-B927). testKHyperprior's "keeps k given a NaN sum of
 squares" case is removed; the end-to-end case under [Tests](#tests) pins the replacement (a NaN statistic stops the
 chain with k as the sweep found it).
 
@@ -283,7 +283,7 @@ Engine. Each chain carries a flag, cleared by Sampler::run for every chain befor
 slow-count tally is reset) and set by drawForestK or drawSharedK when update takes its zero-statistic branch under
 an infinite scale (the engine's own skip, dec-B935) with at least one leaf counted (`kNumLeaves > 0`). The flag is
 written only by the thread that runs the chain and read only after the join, which orders the two; no atomic is
-needed. The predicate is one ChiKHyperprior member that update and the chain both call, so the flag cannot drift
+needed. The predicate is one KHyperprior member that update and the chain both call, so the flag cannot drift
 from the branch it reports. `kNumLeaves > 0` matters: a zero-tree forest, which `forest(n.trees = 0L)` makes, counts
 no leaf and would otherwise flag on every sweep. A monotone forest and a fixed k never reach update and never flag.
 
@@ -402,12 +402,12 @@ Commits by path, in this order; each builds and passes tests/cpp and the touched
 
 1. Engine check. `NonFiniteSweep` with its fields, `Chain::firstNonFinite()`, the statistic helper shared with
    drawSharedK, the sampling and grow sweep counters (reset by setState), the calls in runSweeps and
-   growForestFromRootSweeps, the message. ChiKHyperprior::update loses its NaN branch and gains the assert. Test
+   growForestFromRootSweeps, the message. KHyperprior::update loses its NaN branch and gains the assert. Test
    hook (below). tests/cpp cases.
 2. The condition. captureExceptions' arm, the carrier in bartcore_run and bartcore_growFromRoot, the flat route's
    classed raise, `stopNonFiniteSweep`, `withFitCall` at the front doors, dbarts.h's comment on the error,
    test-sweep-check.R's route cases.
-3. Divergence flag. The ChiKHyperprior predicate, the per-chain flag, its reset in Sampler::run, the SamplerBase
+3. Divergence flag. The KHyperprior predicate, the per-chain flag, its reset in Sampler::run, the SamplerBase
    virtual, the k-prior write count, the holder flag on both routes, `warnOnKDivergence`, the merges in
    runWithBurnIn and bart2Negbin, dbarts.h's comment on the warning, the two help sentences, tests.
 4. Test predictions. `predictTest` and the variance gate in runSweeps; bartcore_run's scratch removal keeping the
