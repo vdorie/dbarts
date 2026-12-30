@@ -397,8 +397,8 @@ struct ParsedData {
 struct ParsedModel {
   double nodeScale = 0.5;
   // the leaf prior's named sd in response units, NA when the prior is
-  // written with k: the model's prior.scale slot over its fixed k or its chi
-  // scale, the pair the R surface encodes a named sd as. Finite, the
+  // written with k: the model's prior.scale slot over its fixed k or its k
+  // prior's scale, the pair the R surface encodes a named sd as. Finite, the
   // single-forest engine states it as k against the data's scale; the
   // two-forest and multinomial creation paths refuse it by name below.
   double namedSd = NA_REAL;
@@ -407,8 +407,7 @@ struct ParsedModel {
   const double* splitProbabilities = NULL;
   bool updateK = false;
   double k = 2.0;
-  double kDf = 1.5;
-  double kScale = HUGE_VAL;
+  bartcore::KHyperprior kHyperprior;
   bool sigmaIsFixed = false;
   double fixedSigmaSq = 1.0; // the residual variance fixed() holds
   double sigmaDf = 3.0;
@@ -2172,19 +2171,26 @@ void parseModel(ParsedModel& model, SEXP modelExpr, size_t numPredictors) {
 
   REPROTECT_SLOT(priorExpr, modelExpr, "leaf.hyperprior", priorIndex);
   const char* classStr = CHAR(STRING_ELT(rc_getClass(priorExpr), 0));
-  if (std::strcmp(classStr, "dbartsChiHyperprior") == 0) {
+  // the class of an S4 object is its own alone, so the two half-t classes are
+  // both named
+  const bool isHalfT = std::strcmp(classStr, "dbartsHalfTHyperprior") == 0 ||
+    std::strcmp(classStr, "dbartsHalfCauchyHyperprior") == 0;
+  if (isHalfT || std::strcmp(classStr, "dbartsChiHyperprior") == 0) {
     model.updateK = true;
-    model.kDf = rc_getDouble(
+    model.kHyperprior.halfT = isHalfT;
+    model.kHyperprior.degreesOfFreedom = rc_getDouble(
       Rf_getAttrib(priorExpr, Rf_install("degreesOfFreedom")),
       "degreesOfFreedom", RC_LENGTH | RC_EQ, rc_asRLength(1),
       RC_VALUE | RC_GT, 0.0, RC_END);
     // an infinite df puts all of k's prior mass at infinity
-    if (!std::isfinite(model.kDf))
+    if (!std::isfinite(model.kHyperprior.degreesOfFreedom))
       Rf_error("'df' must be a single positive finite number; to hold k at a "
                "value, Inf included, give that number as k");
-    model.kScale = rc_getDouble(
+    model.kHyperprior.scale = rc_getDouble(
       Rf_getAttrib(priorExpr, Rf_install("scale")), "scale",
       RC_LENGTH | RC_EQ, rc_asRLength(1), RC_VALUE | RC_GT, 0.0, RC_END);
+    if (isHalfT && !std::isfinite(model.kHyperprior.scale))
+      Rf_error("'scale' must be a single positive finite number");
   } else if (std::strcmp(classStr, "dbartsFixedHyperprior") == 0) {
     model.k = rc_getDouble(Rf_getAttrib(priorExpr, Rf_install("k")), "k",
                            RC_LENGTH | RC_EQ, rc_asRLength(1),
@@ -2193,12 +2199,13 @@ void parseModel(ParsedModel& model, SEXP modelExpr, size_t numPredictors) {
     Rf_error("unsupported k prior type '%s'", classStr);
   }
   // a named sd rides the model as prior.scale beside a reference k, fixed or
-  // the chi prior's scale; the quotient is the sd, exactly where the
+  // the k prior's scale; the quotient is the sd, exactly where the
   // reference is 2. An improper chi prior names none.
   if (!ISNAN(priorScale)) {
-    model.namedSd = priorScale / (model.updateK ? model.kScale : model.k);
+    model.namedSd =
+      priorScale / (model.updateK ? model.kHyperprior.scale : model.k);
     if (!std::isfinite(model.namedSd) || model.namedSd <= 0.0)
-      Rf_error("named prior scale requires a finite k or chi scale");
+      Rf_error("named prior scale requires a finite k or k prior scale");
   }
 
   REPROTECT_SLOT(priorExpr, modelExpr, "resid.prior", priorIndex);
@@ -2386,24 +2393,30 @@ void printInitialSummary(const ParsedControl& control,
   ext_printf("Prior:\n");
   // a named sd rides a reference k of 2, so the lines name the sd, not the k
   bool sdNamed = std::isfinite(model.namedSd);
+  const bartcore::KHyperprior& kPrior(model.kHyperprior);
   if (!model.updateK) {
     if (sdNamed)
       ext_printf("\tsd prior fixed to %f\n", model.namedSd);
     else
       ext_printf("\tk prior fixed to %f\n", model.k);
+  } else if (kPrior.halfT && kPrior.degreesOfFreedom == 1.0) {
+    ext_printf("\tprior on %s: half-Cauchy with %f scale\n",
+               sdNamed ? "the sd" : "k",
+               sdNamed ? model.namedSd : kPrior.scale);
   } else if (sdNamed) {
-    ext_printf("\tprior on the sd: inverse chi with %f degrees of freedom and "
-               "%f scale\n",
-               model.kDf, model.namedSd);
-  } else if (!std::isfinite(model.kScale)) {
+    ext_printf("\tprior on the sd: %s with %f degrees of freedom and %f "
+               "scale\n",
+               kPrior.halfT ? "half-t" : "inverse chi",
+               kPrior.degreesOfFreedom, model.namedSd);
+  } else if (!std::isfinite(kPrior.scale)) {
     // chi(df, Inf), which invchi(df, 0) on the sd is
     ext_printf("\tprior on k: chi with %f degrees of freedom and infinite "
                "scale (improper; the same as invchi() on the sd with scale "
                "0)\n",
-               model.kDf);
+               kPrior.degreesOfFreedom);
   } else {
     ext_printf("\tprior on k: chi with %f degrees of freedom and %f scale\n",
-               model.kDf, model.kScale);
+               kPrior.degreesOfFreedom, kPrior.scale);
   }
   if (!model.responseIsBinary) {
     if (model.sigmaIsFixed) {
@@ -2746,9 +2759,9 @@ void fillSpecification(CreationSpec& creation, const ParsedControl& control,
   spec.k = model.k;
   spec.nodeScale = model.nodeScale;
   spec.namedSd = zeroIfNaN(model.namedSd);
-  spec.kIsDrawn = model.updateK;
-  spec.kPriorDf = model.kDf;
-  spec.kPriorScale = model.kScale;
+  spec.kIsDrawn = !model.updateK ? 0 : model.kHyperprior.halfT ? 2 : 1;
+  spec.kPriorDf = model.kHyperprior.degreesOfFreedom;
+  spec.kPriorScale = model.kHyperprior.scale;
   spec.numTrees = model.numTrees;
   spec.base = model.base;
   spec.power = model.power;
@@ -5086,7 +5099,7 @@ SEXP bartcore_getLeafPrior(SEXP ptrExpr, SEXP forestExpr) {
 }
 
 // Names one forest's leaf-prior sd on every chain, response units: a fixed k
-// becomes the data's scale over it, a drawn k's chi prior takes that scale,
+// becomes the data's scale over it, a drawn k's prior takes that scale,
 // and the engine restates both whenever the response transform moves. Two
 // error channels: a CAPABILITY answer (no such forest, or a combiner owns the
 // calibration) and a MALFORMED VALUE. Neither the response transform, a drawn
@@ -6805,8 +6818,7 @@ bartcore::FittingLeafPrior fittingLeafPriorOf(const ParsedModel& model) {
   bartcore::FittingLeafPrior prior;
   prior.k = model.k;
   prior.updateK = model.updateK;
-  prior.kHyperprior.degreesOfFreedom = model.kDf;
-  prior.kHyperprior.scale = model.kScale;
+  prior.kHyperprior = model.kHyperprior;
   prior.namedSd = model.namedSd;
   return prior;
 }
@@ -6920,8 +6932,7 @@ SEXP bartcore_setModel(SEXP ptrExpr, SEXP modelExpr, SEXP dataExpr,
     parameters.namedSd = model.namedSd;
     parameters.updateK = model.updateK;
     if (parameters.updateK) {
-      parameters.kHyperprior.degreesOfFreedom = model.kDf;
-      parameters.kHyperprior.scale = model.kScale;
+      parameters.kHyperprior = model.kHyperprior;
     } else {
       parameters.k = model.k;
     }

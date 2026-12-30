@@ -248,8 +248,8 @@ static void testDartDrawFromPrior() {
          fixedKs, maskedKs, alphaKs, meanSquare, expectedSquare);
 }
 
-// Chain::sampleHyperparametersFromPrior: k from its chi prior in closed form
-// (k = scale chi_df), nothing drawn where nothing carries a prior, the
+// Chain::sampleHyperparametersFromPrior: k from its prior in closed form
+// (k = scale chi_df, and under a half-t prior scale / |T_df|), nothing drawn where nothing carries a prior, the
 // improper and amplitude refusals before any draw, and under DART the joint
 // draw of the weights and trees, accepted or exhausted, leaving the chain a
 // state the sampler holds, and the same draws however the attempts are divided
@@ -272,12 +272,11 @@ static void testHyperparametersFromPrior() {
   auto make = [&](SamplerOptions options, const std::vector<double>& xs,
                   size_t p) { return makeOn(rng, options, xs, p); };
 
-  {
+  for (bool halfT : {false, true}) {
     SamplerOptions options;
     options.numTrees = 10;
     options.updateK = true;
-    options.kHyperprior.degreesOfFreedom = 1.5;
-    options.kHyperprior.scale = 2.0;
+    options.kHyperprior = {1.5, 2.0, halfT};
     std::unique_ptr<ConstantLeafSampler> sampler = make(options, x, 2);
     const size_t numDraws = 20000;
     std::vector<double> ks(numDraws);
@@ -295,7 +294,9 @@ static void testHyperparametersFromPrior() {
     bool quantilesHold = true;
     double worst = 0.0;
     for (double prob : probabilities) {
-      double quantile = 2.0 * std::sqrt(ext_quantileOfChiSquared(prob, 1.5));
+      double quantile = 2.0 *
+        (halfT ? 1.0 / ext_quantileOfStudentT(1.0 - 0.5 * prob, 1.5)
+               : std::sqrt(ext_quantileOfChiSquared(prob, 1.5)));
       double below = 0.0;
       for (double k : ks) below += k <= quantile ? 1.0 : 0.0;
       double z = (below / numDraws - prob) /
@@ -307,8 +308,9 @@ static void testHyperparametersFromPrior() {
           "prior hyperparameters: k is installed, and nothing else is drawn on "
           "a gaussian forest");
     check(quantilesHold,
-          "prior hyperparameters: k's quantiles are scale sqrt(qchisq(p, df))");
-    printf("ok: prior k draws (worst quantile z %.2f)\n", worst);
+          "prior hyperparameters: k's quantiles are its prior's");
+    printf("ok: prior k draws, %s (worst quantile z %.2f)\n",
+           halfT ? "half-t" : "chi", worst);
   }
 
   {

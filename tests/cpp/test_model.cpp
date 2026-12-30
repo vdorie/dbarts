@@ -426,6 +426,74 @@ static void testKHyperprior(ext_rng* rng) {
   printf("ok: chi-k hyperprior\n");
 }
 
+// The half-t prior: c / k is half-t with nu degrees of freedom and scale c / s,
+// so P(k > q) = P(|T_nu| < s / q) and k's density is, up to a constant,
+// k^(nu - 1) (k^2 + s^2 / nu)^(-(nu + 1) / 2). Whether update leaves k's full
+// conditional where it is is benchmarks/R/k-draw-exact.R's to say; here it is
+// the two draws written out, at a finite k and at k = Inf.
+static void testHalfTKHyperprior() {
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  const double numLeaves = 6.0, sumSquares = 4.0, leafScale = 0.7;
+  for (double nu : {1.0, 3.0}) {
+    KHyperprior prior{nu, 2.5, true};
+
+    bool draws = true;
+    uint32_t seed = 50;
+    for (double k : {1e-3, 0.8, 40.0, HUGE_VAL})
+      for (double sumSq : {0.0, sumSquares}) {
+        ext_rng_setSeed(rng, ++seed);
+        const double g = ext_rng_simulateGamma(rng, 0.5 * (nu + 1.0), 1.0);
+        const double kSquared = k <= DBL_MAX ? k * k : 0.0;
+        const double rate = 0.5 * sumSq / (leafScale * leafScale) +
+                            g / (kSquared + prior.scale * prior.scale / nu);
+        const double expected = std::sqrt(
+          ext_rng_simulateGamma(rng, 0.5 * (numLeaves + nu), 1.0 / rate));
+        ext_rng_setSeed(rng, seed);
+        const double got =
+          prior.update(rng, k, sumSq, numLeaves, leafScale);
+        draws = draws && std::fabs(got / expected - 1.0) < 1e-13;
+      }
+    check(draws, "half-t k update is its two draws, from k = Inf too");
+
+    auto logDensity = [&](double k) {
+      return (nu - 1.0) * std::log(k) -
+             0.5 * (nu + 1.0) *
+               std::log(k * k + prior.scale * prior.scale / nu);
+    };
+    // the orbit takes k to k e^-v, whose Jacobian adds -v
+    bool rescales = true;
+    for (double k : {0.1, 2.0, 60.0})
+      for (double v : {-3.0, -0.4, 0.7, 2.0}) {
+        const double expected = logDensity(k * std::exp(-v)) - logDensity(k) - v;
+        const double got =
+          prior.logDensityOfRescale(k, v) - prior.logDensityOfRescale(k, 0.0);
+        rescales = rescales && std::fabs(got - expected) < 1e-12;
+      }
+    check(rescales, "half-t density of a move along k's orbit is its prior's");
+
+    checkNear(prior.median(), prior.scale / ext_quantileOfStudentT(0.75, nu),
+              1e-14, "half-t prior's median k");
+    const int numDraws = 40000;
+    int below[3] = {0, 0, 0};
+    const double probabilities[3] = {0.1, 0.5, 0.9};
+    ext_rng_setSeed(rng, 71);
+    for (int i = 0; i < numDraws; ++i) {
+      const double k = prior.drawFromPrior(rng);
+      for (int j = 0; j < 3; ++j)
+        below[j] += k <= prior.scale / ext_quantileOfStudentT(
+                                         1.0 - 0.5 * probabilities[j], nu);
+    }
+    for (int j = 0; j < 3; ++j) {
+      const double p = probabilities[j];
+      checkNear(static_cast<double>(below[j]) / numDraws, p,
+                4.5 * std::sqrt(p * (1.0 - p) / numDraws),
+                "half-t prior draw of k at its quantiles");
+    }
+  }
+  ext_rng_destroy(rng);
+  printf("ok: half-t k hyperprior\n");
+}
+
 // The k draw under a finite prior scale large enough that, evaluated
 // directly, 1 / rate, k^2 or scale^2 overflows. Where every step of the direct
 // evaluation is finite and normal, the draw is that value bit for bit, at
@@ -12850,6 +12918,7 @@ void runModelTests(ext_rng* rng) {
   testPosteriorDraw(rng);
   testConstantLeafSuffstatEquivalence();
   testKHyperprior(rng);
+  testHalfTKHyperprior();
   testChiKDrawAtHugeScale();
   testChiKEmptyLeafAccounting(rng);
   testSigmaPosteriorDf(rng);
