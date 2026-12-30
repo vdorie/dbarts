@@ -457,8 +457,8 @@ study 0.2 a version. A default fit takes 1.1 seconds at 500 rows, 1.8 at 1,000 a
 a simulated setting and about 30 for 2,500 test rows, most of it reading the chains at
 every new row and the CRPS. So the two cuts save little while a fit is this fast.
 Of the yardsticks only the additive model takes longer than a default fit: up to 14
-seconds in a simulated setting and 70 on a real set, but over 15 minutes on the 81
-predictors of the superconductors.
+seconds in a simulated setting and 70 on a real set, but 35 minutes on the 81
+predictors of the superconductors, 6 hours for its ten splits.
 The files of the 13 real sets are 91 MB: `Rscript run.R fetch real=yes` gets them with
 those of the other parts.
 
