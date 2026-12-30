@@ -268,7 +268,8 @@ dbarts(
   name, `.default` giving the rest, and is refused when it leaves a
   column with no value, a single named value included. A column of split
   probability zero is never split on, just as one a forest's `vars`
-  leaves out is never split on. A model of several forests, and
+  leaves out is never split on. A column with one value in every row is
+  never chosen. A model of several forests, and
   `family = "multinomial"`, take a uniform vector and refuse any other,
   or `dart()`, by name. The mean forest's alone: a variance forest takes
   none.

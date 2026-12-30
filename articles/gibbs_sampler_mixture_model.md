@@ -428,7 +428,7 @@ samples.dart <- fit.dart$run(100L, 30L)
 round(rowMeans(samples.dart$varprobs), 3)
 ```
 
-    ## [1] 0.973 0.009 0.003 0.004 0.002 0.003 0.003 0.003
+    ## [1] 0.973 0.001 0.009 0.014 0.001 0.000 0.002 0.001
 
 The Dirichlet concentration `alpha` is itself sampled by default
 (`update.alpha = TRUE`); a smaller `alpha` concentrates the split

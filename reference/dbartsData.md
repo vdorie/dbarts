@@ -304,17 +304,22 @@ and one given a new value takes the scale of that value; the sampler
 writes the entries itself, and a sampler made from a data object that
 records none takes the scale of the column in force. Its `missing.seen`
 slot is `NULL` as created; on the data object a sampler holds it
-records, once a predictor has been changed, the columns that sampler can
-hold missing values in, as a logical per predictor column (see ‘Missing
-values in predictors’ in
+records, once `setPredictor`, `setCutPoints` or `setData` has been
+called, the columns that sampler can hold missing values in, as a
+logical per predictor column (see ‘Missing values in predictors’ in
 [`dbartsSampler`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)),
-and a sampler created from such an object takes them. Its `status` slot
-is `NULL` as created; on the data object an `aft` sampler holds it
-records the censoring status in force, 1 for an event and 0 for a
-censored row, which `setResponse(status = )` rewrites and a copy or a
-reload is created from. Its `useQuantiles` slot is `NA` as created; on
-the data object a sampler holds it records whether the cut points are
-placed at the predictors' quantiles (see `useQuantiles` in
+and a sampler created from such an object takes them. Its `varied` slot,
+written at the same time and `NULL` as created, records the columns that
+have held more than one value since the sampler was given its data, in
+the same form: a column that never has is not split on, and one that has
+stays open to splits when it is given one value, in a copy, a reload and
+`sampler$setData(sampler$data)` too. Its `status` slot is `NULL` as
+created; on the data object an `aft` sampler holds it records the
+censoring status in force, 1 for an event and 0 for a censored row,
+which `setResponse(status = )` rewrites and a copy or a reload is
+created from. Its `useQuantiles` slot is `NA` as created; on the data
+object a sampler holds it records whether the cut points are placed at
+the predictors' quantiles (see `useQuantiles` in
 [`dbartsControl`](https://vdorie.github.io/dbarts/reference/dbartsControl.md)),
 the value the sampler's control then carries.
 
@@ -452,6 +457,9 @@ data
 #> NULL
 #> 
 #> Slot "missing.seen":
+#> NULL
+#> 
+#> Slot "varied":
 #> NULL
 #> 
 #> Slot "cutPoints":
@@ -619,7 +627,7 @@ data
 #> Slot "build":
 #> $formula
 #> y ~ x + g
-#> <environment: 0x563d1c417e70>
+#> <environment: 0x55f7c6c223c0>
 #> 
 #> $weights
 #> NULL

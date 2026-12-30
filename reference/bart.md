@@ -1226,9 +1226,10 @@ nobs(object, ...)
   splits, and the variables the trees use are selected. A named vector
   reads by column or term name, `.default` giving the rest, and is
   refused when it leaves a column with no value, a single named value
-  included. A model of several forests, and `family = "multinomial"`,
-  take a uniform vector and refuse any other, or `dart()`, by name.
-  These are the mean forest's alone: a variance forest takes none.
+  included. A column with one value in every row is never chosen. A
+  model of several forests, and `family = "multinomial"`, take a uniform
+  vector and refuse any other, or `dart()`, by name. These are the mean
+  forest's alone: a variance forest takes none.
 
 - leaf.prior:
 
@@ -2833,7 +2834,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001137
+#> total seconds in loop: 0.000932
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 2 2 1 3 3 3 2 1 2 2 3 2 3 
@@ -2870,7 +2871,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000659
+#> total seconds in loop: 0.000548
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 1 1 2 3 1 3 1 1 1 1 1 1 2 1 1 
@@ -2905,14 +2906,14 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001020
+#> total seconds in loop: 0.001518
 #> 
 #> Tree sizes, last iteration:
-#> [1] 3 1 2 2 2 3 2 2 3 2 2 3 2 2 2 2 2 1 
-#> 3 4 
+#> [1] 3 3 3 2 3 3 1 3 2 2 3 2 2 2 2 3 2 2 
+#> 2 2 
 #> 
 #> Variable Usage, last iteration (var:count):
-#> (1: 11) (2: 14) 
+#> (1: 8) (2: 19) 
 #> DONE BART
 #> 
 
@@ -2959,7 +2960,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001548
+#> total seconds in loop: 0.001286
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 2 3 3 2 4 3 

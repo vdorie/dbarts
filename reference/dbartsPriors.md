@@ -37,12 +37,23 @@ A list of functions:
 
 - `dart(a = 0.5, b = 1, rho = NULL, alpha = 1, update.alpha = TRUE, update.delay = NULL)`:
 
-  DART (Linero 2018), given as `split.probs = dart()`: a Dirichlet prior
-  over the split-variable probabilities inducing variable selection. The
-  tree's depth is the fitting function's `power` and `base`, as without
-  DART. `alpha` is the concentration, optionally sampled
+  Given as `split.probs = dart()`. In BART's prior a split takes its
+  column from those that can still split at that point, each equally
+  likely (Chipman, George and McCulloch 1998). `dart()` changes one
+  thing: the columns have weights, which are learned, so that columns
+  that do not help are seldom used (DART, Linero 2018). A column with no
+  cut left, such as a yes/no column already used higher up, takes no
+  part in the choice, and the weights allow for that. Nor does a column
+  with one value in all rows. The weights sum to 1 and have a Dirichlet
+  prior whose \\p\\ parameters, one for each predictor, are each
+  `alpha / p`; a small `alpha` puts most of the weight on few columns.
+  The tree's depth is the fitting function's `power` and `base`, as
+  without DART. `alpha` is the concentration, optionally sampled
   (`update.alpha`) on a grid with a Beta(`a`, `b`) prior on
   `alpha / (alpha + rho)`; `rho` defaults to the number of predictors.
+  The grid holds no `alpha` below 1e-300 times the number of predictors
+  or above 1e24 times it. That matters only for an `a` below about 0.01
+  or a `b` below about 0.1, where the prior puts weight on such values.
   `NA` is a missing value, not a spelling of the default, and is refused
   for `rho` and `update.delay` alike. Updates hold until `update.delay`
   iterations have passed (default: half the control's burn-in), so the
@@ -229,6 +240,12 @@ instead, extended with a hint naming `dbartsPriors$normal(...)` and its
 siblings.
 
 ## References
+
+Chipman, H., George, E., and McCulloch, R. (1998) Bayesian CART model
+search. *Journal of the American Statistical Association*, **93**(443),
+935–948.
+[doi:10.1080/01621459.1998.10473750](https://doi.org/10.1080/01621459.1998.10473750)
+.
 
 Chipman, H., George, E., and McCulloch, R. (2010) BART: Bayesian
 additive regression trees. *The Annals of Applied Statistics*, **4**(1),

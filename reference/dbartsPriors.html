@@ -91,14 +91,25 @@ The residual priors chisq and fixed are what a family
 
     <dt><code>dart(a = 0.5, b = 1, rho = NULL,
                      alpha = 1, update.alpha = TRUE, update.delay = NULL)</code></dt>
-<dd><p>DART (Linero 2018), given as <code>split.probs = dart()</code>: a Dirichlet
-      prior over the split-variable probabilities inducing variable
-      selection. The tree's depth is the fitting function's <code>power</code> and
-      <code>base</code>, as without DART.
+<dd><p>Given as <code>split.probs = dart()</code>. In BART's prior a split takes its
+      column from those that can still split at that point, each equally
+      likely (Chipman, George and McCulloch 1998). <code>dart()</code> changes one
+      thing: the columns have weights, which are learned, so that columns that
+      do not help are seldom used (DART, Linero 2018). A column with no cut
+      left, such as a yes/no column already used higher up, takes no part in
+      the choice, and the weights allow for that. Nor does a column with one
+      value in all rows. The weights sum to 1 and have a Dirichlet prior whose
+      \(p\) parameters, one for each predictor, are each <code>alpha / p</code>; a
+      small <code>alpha</code> puts most of the weight on few columns. The tree's
+      depth is the fitting function's <code>power</code> and <code>base</code>, as without
+      DART.
       <code>alpha</code> is the concentration, optionally sampled
       (<code>update.alpha</code>) on a grid with a Beta(<code>a</code>, <code>b</code>) prior
       on <code>alpha / (alpha + rho)</code>; <code>rho</code> defaults to the number of
-      predictors. <code>NA</code> is a missing value, not a spelling of the default,
+      predictors. The grid holds no <code>alpha</code> below 1e-300 times the number
+      of predictors or above 1e24 times it. That matters only for an <code>a</code>
+      below about 0.01 or a <code>b</code> below about 0.1, where the prior puts
+      weight on such values. <code>NA</code> is a missing value, not a spelling of the default,
       and is refused for <code>rho</code> and <code>update.delay</code> alike. Updates hold
       until <code>update.delay</code> iterations have
       passed (default: half the control's burn-in), so the forest is
@@ -264,7 +275,12 @@ The residual priors chisq and fixed are what a family
     </div>
     <div class="section level2">
     <h2 id="references">References<a class="anchor" aria-label="anchor" href="#references"></a></h2>
-    <p>Chipman, H., George, E., and McCulloch, R. (2010)
+    <p>Chipman, H., George, E., and McCulloch, R. (1998)
+   Bayesian CART model search.
+        <em>Journal of the American Statistical Association</em>, <b>93</b>(443), 935–948.
+        <a href="https://doi.org/10.1080/01621459.1998.10473750" class="external-link">doi:10.1080/01621459.1998.10473750</a>
+.</p>
+<p>Chipman, H., George, E., and McCulloch, R. (2010)
    BART: Bayesian additive regression trees.
         <em>The Annals of Applied Statistics</em>, <b>4</b>(1), 266–298.
         <a href="https://doi.org/10.1214/09-AOAS285" class="external-link">doi:10.1214/09-AOAS285</a>

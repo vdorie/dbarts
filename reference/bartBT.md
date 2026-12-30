@@ -1139,7 +1139,8 @@ returned. In the numeric \\y\\ case, the list has components:
 
   Present only under a DART prior: the sampled split-variable
   probabilities, in the same layout as `varcount`. Each draw sums to one
-  across variables.
+  across variables. A column's weight is not its share of the splits: a
+  yes/no column is used at most once on a path.
 
 - `forestFits`, `glue`, `bases`:
 
@@ -1623,7 +1624,7 @@ bartFit <- bartBT(x, y)
 #> iteration: 800 (of 1000)
 #> iteration: 900 (of 1000)
 #> iteration: 1000 (of 1000)
-#> total seconds in loop: 0.165210
+#> total seconds in loop: 0.129721
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 2 2 3 2 2 2 2 2 2 1 2 2 2 3 2 3 3 
