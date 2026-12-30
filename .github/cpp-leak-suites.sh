@@ -15,7 +15,7 @@ program=$1
 # they share a process; each of the others has a stream of its own. So every
 # test draws what it draws in one run of them all. The longest start first.
 together="data tree scan grow moves interaction model sampler shape capi state fuzz"
-alone="pgdensity pgfreed ensemble pgdraw pgstep monotone alloc pgrows level_shift
+alone="pgdensity pgfreed ensemble pgdraw dart pgstep monotone alloc pgrows level_shift
   frequency marks capabilities sweep_check rowpass rowtest treefits leafmap
   bridge_core fit_draws response_facts nmath pgunit exponential normal tree_rows
   byte_scan"
