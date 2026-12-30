@@ -1724,9 +1724,11 @@ void runCollapsedRescaleTests() {
     spec.forests[2].kind = ForestKind::levels;
     spec.forests[2].basis = levels.data();
     spec.forests[2].numBasisColumns = 2;
-    return std::make_unique<ConstantLeafSampler>(
+    auto made = std::make_unique<ConstantLeafSampler>(
       data.x.data(), data.y.data(), rescaleN, rescaleP, counts1000.data(),
       data.offset.data(), 1.0, 3.0, 0.37804942330213542, options, spec, rngs);
+    made->setGammaRowTestSettings(everyRowPolyaGamma);
+    return made;
   };
   {
     ext_rng* probe = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);

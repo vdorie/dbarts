@@ -2029,6 +2029,7 @@ struct HeldCoupling {
         data,
         spec
       );
+    combiner->gammaRows()->setTestSettings(everyRowPolyaGamma);
   }
 
   int firstCount(std::size_t i) const {

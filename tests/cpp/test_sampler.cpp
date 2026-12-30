@@ -2340,6 +2340,7 @@ static void testMultinomialRefreshInterrupt() {
     ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
     ext_rng_setSeed(rng, 20261004u);
     Sampler<ConstantGaussianLeaf> sampler(x.data(), n, 1, options, spec, &rng);
+    sampler.setGammaRowTestSettings(everyRowPolyaGamma);
     Results none;
     sampler.run(1, 0, none);
     std::vector<double> before = fitsOf(sampler);
