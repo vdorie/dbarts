@@ -788,7 +788,7 @@ for (place in c("creation", "writer")) {
 }
 expect_match(
   sdMessage(TRUE, "front"),
-  "'sd' must be a number or invchi(), not a logical",
+  "'sd' must be a number or invchi(), halfcauchy() or halft(), not a logical",
   fixed = TRUE
 )
 # a number indexed out of a named vector is a number: the name is dropped
