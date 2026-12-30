@@ -4,8 +4,9 @@ One list of problems, one program that runs them and one table of metrics, for
 questions about a default, a prior or a sampler change. The metrics and
 stopping rules are those of
 [docs/plans/README.md, Studies](../../../docs/plans/README.md#metrics-and-stopping-rules);
-this folder computes them and does not restate them. The count list has rules of
-its own besides, under [The count problems](#the-count-problems).
+this folder computes them and does not restate them. The count list and the noise
+list have rules of their own besides, under [The count problems](#the-count-problems)
+and [The noise problems](#the-noise-problems).
 
 | File | Holds |
 |---|---|
@@ -18,8 +19,10 @@ its own besides, under [The count problems](#the-count-problems).
 | `analyses.R` | a protocol's own analyses: the spread alone, the extension, the key readings, the differences by size, the plots |
 | `counts-problems.R`, `counts-scoring.R`, `counts-report.R` | the list of count problems: its generators, its metrics, its comparisons and their words |
 | `counts-real.R`, `counts-real.csv`, `counts-report-real.R` | its real sets: how each is read and prepared, every line judged with its verdict, and their part of the report; [counts-real.md](counts-real.md) has the rule that chose them |
+| `noise-problems.R`, `noise-scoring.R`, `noise-report.R` | the list of problems whose noise differs between rows, in the same parts |
+| `noise-real.R`, `noise-real.csv` | its real sets: how each is read, and all 47 outcomes judged with their verdicts; [noise-real.md](noise-real.md) has the rule |
 | `timing.R` | the seconds and memory of `bart()` by number of trees, apart from the fits |
-| `test.R` | metrics, rules, truths, the runner and the reports, against answers known by hand or in closed form; `test-counts.R` and `test-counts-real.R` have those of the count list |
+| `test.R` | metrics, rules, truths, the runner and the reports, against answers known by hand or in closed form; `test-counts.R` and `test-counts-real.R` have those of the count list, `test-noise.R` those of the noise list |
 | `overlap.R` | how many of the real sets a held-out list may name, as a count; with `counts`, of those of the count list |
 | `sources.csv`, `tabarena.csv` | every download with its address, sha256 and stated license; the real sets |
 | `published.csv` | published BART results the suite is checked against |
@@ -27,7 +30,7 @@ its own besides, under [The count problems](#the-count-problems).
 
 It needs dbarts, bartCause and stan4bart installed, and a Unix-alike, since
 each fit is a forked process. The count list needs jsonlite besides, for one real
-outcome, and MASS and mgcv for its yardsticks.
+outcome, and MASS and mgcv for its yardsticks; the noise list needs mgcv for one.
 
 ## The two sizes
 
@@ -316,6 +319,149 @@ forecast from their estimates, with normal intervals from the standard errors
 model has no finite estimate, and its error of f depends on where the fitting
 stopped.
 
+## The noise problems
+
+`noise-accuracy-1` is a list of its own, for one purpose: choosing among versions of
+the model y = f(x) + s(x) e, whose noise sd s differs between rows, by how well they
+estimate f and s and forecast at the shipped run length. Mixing and speed are not
+questions for it, nor are survival outcomes. It runs as the count list does, and its
+rules are those of [the count problems](#the-count-problems) but where this section
+says otherwise.
+
+F is Friedman's function, 0 to 30, and F* = F / 10 - 1.5. "Share" is the part of the
+variance of y that f makes; "loss", what the best constant sd loses in log score.
+
+| Problem | Rows, predictors | f | s | Share, loss |
+|---|---|---|---|---|
+| `flat-strong` | 500, 10 | F | 1 | .96, 0 |
+| `flat-weak`, `flat-200` | 500; 200, 15 | F* | 1 | .19, 0 |
+| `nothing` | 500, 15 | 0 | 1 | 0, 0 |
+| `both`, `both-200`, `both-5000` | 500; 200; 5,000, 15 | F* | exp F* of five other predictors | .14, .23 |
+| `both-wide` | 500, 60 | the same | the same | .14, .23 |
+| `mild` | 500, 15 | the same | the root of that | .18, .06 |
+| `tied` | 500, 15 | F | exp F* of the same five | .94, .23 |
+| `linked` | 1,000, 10, correlated | 2 exp(-abs(x1) - abs(x2)) + x1 x2 | variance 1/2 + abs(f) / (2 E abs(f)) | .50, .025 |
+| `falling` | 1,000, 10 | g(x1) g(x2), g(x) = 2 / (1 + exp(-12 (x - .5))) | the root of -log x1 | .64, .29 |
+| `steps` | 250, 7 | 1 if x1 > .5 | 1, or 2 if x2 > .5 | .09, .11 |
+| `one` | 500, 1 | 4 x^2 | .2 exp(2x) | .73, .30 |
+
+From Hothorn and Zeileis (2021, 7: `flat-weak`, `nothing`, `both`, `both-wide`,
+`steps`), Alakus (2022, 3.1: the sizes 200 and 5,000), Zhang (2020, 5: `linked`), Lei
+and Candes (2021, 3.6: `falling`) and Pratola (2020, 4.1: `one`). `tied`, `mild` and
+`flat-200` are ours, as is the choice of the 14. A full study has 100 data sets of
+each, all with 1,000 new rows.
+
+**The real sets** are 13 outcomes of two published collections, chosen by a written rule
+([noise-real.md](noise-real.md)): 30 splits below 2,500 rows and 10 above, at most 5,000
+rows to train and 2,500 to test. They say whether forecasts agree with the simulated
+part, nothing of f or s, and are never pooled with it.
+
+**What is measured.** A draw gives f_d and s_d of a new row, and the forecast G is the
+average over draws of the normal distributions with that mean and sd.
+
+- Simulated: the error of f (RMSE of the mean of f_d) and its coverage; the same of
+  log s; and the log score, the log of G's density at one new y less that of the true
+  one, y being the same for all versions. The two errors are compared by log ratio, the
+  rest by difference.
+- Real: the log score is the log of the chance G gives to the recorded value and half
+  its unit to either side, or beyond its ceiling or floor.
+- Beside: G's interval, from its 2.5 to its 97.5 percent point, solved for and not
+  drawn, with the exact chance that it holds a new y, overall and by tenths of the true
+  s; widths; the bias of f, and that of log s by the same tenths. On real sets the RMSE
+  of y, the CRPS over the training sd, and the interval's coverage and width, by tenths of
+  the forecast's sd too.
+- Each fit's row holds the part of its squared error of f and of log s that comes from
+  the length of the run (`f.chain.var`, `sd.chain.var`): the variance of the chains'
+  means over their number, averaged over the new rows. The squared error less that is,
+  on average, what a run without end would leave.
+
+**Where its rules differ.**
+
+- **Comparisons.** The five measures in each of the 14 settings, and the means of the
+  error of f, the error of log s and the log score over two families of like settings,
+  the four flat ones and the four called `both`: 76 a pair, held together. There is no
+  mean over all settings, and none of coverage. Where the noise is constant a large ratio
+  can be two small errors: read the log score beside it.
+- **Real outcomes.** The mean difference in log score over all 13 leads, the signed
+  ranks beside it; the 13 single outcomes are a family of their own.
+- **A failed fit** is scored as one normal: the training mean and sd for f and s, with
+  their usual t and chi-squared intervals. The guard is the count list's: a word in favor
+  of a version that failed is given only if the comparison where both finished has it too.
+- **The size of a difference.** No published size matters, so there is no pass mark. The
+  report says what a difference in log score is worth, and how many more rows a lower
+  error is worth, from the default's own errors at 200, 500 and 5,000 rows.
+- **Numbers of data sets.** Before the first full study the pilot is run once, the
+  default against itself on another seed. It prints how wide a study's intervals would
+  be, and no score. A setting where 100 data sets would leave a half-width over .01 in
+  the log score or 5 percent in an error is named in `moreSets` in `noise-problems.R`,
+  and gets 200. The pilot shows only the sampler's own chance, a floor, so it never
+  lowers a number.
+
+Its four sizes, each with its own seeds:
+
+    Rscript run.R run size=noise-accuracy-1/pilot question=<name>
+    Rscript run.R run size=noise-accuracy-1/quick question=<name> \
+        arms=default,again,<candidate>
+    Rscript run.R run size=noise-accuracy-1/timing question=<name>
+    Rscript run.R run size=noise-accuracy-1/full question=<name> processes=4
+    Rscript run.R report size=<the same> question=<name>
+
+Quick is `flat-weak`, `both`, `tied` and `falling`, 25 data sets each.
+
+**A version** is an arm in `arms.R`, `kinds = "noise"`, whose `args` are any arguments of
+`bart()`. What the call must read unevaluated, a forest or a prior, goes in `quote()`:
+
+    `few-noise-trees` = arm(
+      args = list(variance = quote(varianceForest(n.trees = 10L))),
+      kinds = "noise"
+    ),
+    `looser` = arm(
+      args = list(
+        k = quote(chi(3, 1)),
+        formula = quote(outcome. ~ forest(., n.perturb.cuts = 5L))
+      ),
+      kinds = "noise"
+    )
+
+Without a `variance` it is `TRUE`, the shipped forest, and `variance = FALSE` is one sd
+for every row. The outcome is called `outcome.`. A version of another build has
+`library =`.
+
+**Its protocol** is written and committed as the count list's is, with
+`noiseProtocol()`:
+
+    `<question>` = noiseProtocol(
+      c("<arm>", "<arm>"),
+      hours = 10,
+      would = c(better = "...", worse = "...", mixed = "...", none = "...",
+        several = "..."),
+      page = "docs/plans/<page>.md"
+    )
+
+`cut` is `"real"`, the real sets' training rows to 2,500, or `c("real", "both-5000")`,
+that one's to 2,500 as well, and nothing else. `yardsticks = TRUE` adds, once a release,
+one normal, BART with one sd, an additive model of f and of log s (mgcv) and, on the
+simulated settings, the truth. They are shown and never compared.
+
+**What it costs.** Processor hours of one version at the full size on `dbarts-x86`, from
+one default fit of each setting and real set (one thread, 4 chains):
+
+| | Fitting | Scoring |
+|---|---|---|
+| Simulated, 1,400 fits | 0.6 | 2.4 |
+| Real, 210 fits | 0.2 | 0.8 |
+
+So a study of one candidate is about 8 hours, 2 on four cores; the pilot 1.5, and a quick
+study 0.2 a version. A default fit takes 1.1 seconds at 500 rows, 1.8 at 1,000 and 7.5 to
+8 at 5,000, and as long on a real set of so many rows. Scoring takes 5 to 7 seconds in
+a simulated setting and about 30 for 2,500 test rows, most of it reading the chains at
+every new row and the CRPS. So the two cuts save little while a fit is this fast.
+Of the yardsticks only the additive model takes longer than a default fit: up to 14
+seconds in a simulated setting and 70 on a real set, but over 15 minutes on the 81
+predictors of the superconductors.
+The files of the 13 real sets are 91 MB: `Rscript run.R fetch real=yes` gets them with
+those of the other parts.
+
 ## Licenses of the data
 
 No copy of a downloaded data set is in the repository: `run.R fetch` gets each
@@ -326,7 +472,8 @@ original's. The other problems are generated and have no data of anyone's.
 Read this before keeping a copy. `ihdp`, `motor`, `englert2024` and the four sets
 marked "Public" name no license, so nothing stated allows one. `miami_housing` allows no commercial use,
 and it and `hazelnut-spread-contaminant-detection` ask that what is made from them
-carry the same license. The real sets of the count list are at the end of the table.
+carry the same license. The real sets of the count list and of the noise list that no
+other part uses are at the end of the table.
 Most name no license for the data themselves: a package's is the package's.
 
 | Set | Source | License as stated there | Kept or fetched |
@@ -383,6 +530,11 @@ Most name no license for the data themselves: a package's is the package's.
 | `nys-inspections`: food places | health.data.ny.gov, `cnih-y5dw` | None stated | Fetched |
 | `airbnb`: Chicago | insideairbnb.com | CC BY 4.0 | Fetched |
 | `openalex`: 1,000 articles of 2018, a sample we drew | api.openalex.org | CC0 | Fetched |
+| `openml-44974`: `video_transcoding` | OpenML 44974; from the UCI repository | CC BY 4.0 | Fetched |
+| `openml-44984`: `cps88wages` | OpenML 44984 | "Public", which names no license | Fetched |
+| `openml-44989`: `kings_county` | OpenML 44989; from <https://www.kaggle.com/datasets/harlfoxem/housesalesprediction> | CC0: Public Domain | Fetched |
+| `openml-44990`: `brazilian_houses` | OpenML 44990; from <https://www.kaggle.com/datasets/rubenssjr/brasilian-houses-to-rent> | CC0: Public Domain | Fetched |
+| `openml-45402`: `space_ga` | OpenML 45402, from 507 | "Public", which names no license | Fetched |
 
 ## Seeds
 

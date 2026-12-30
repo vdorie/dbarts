@@ -271,6 +271,8 @@ Reported everywhere:
 | Counts, known mean | f is the log of the expected count at exposure 1. RMSE of its posterior mean, its coverage, and the log score of new counts; all at 1,000 new rows | the log score's distance from that of the true distribution; bias; interval width; RMSE of the expected count; where one shape made the data, bias of 1/shape (ours) and, if it is finite, coverage; CRPS; predictive coverage | Wood 2016, 6; Klein 2015, 4.1; Krueger 2021, 2.2 and 3.1; Kowal and Canale 2020, A.1; Lloyd-Smith 2007 (1/shape) |
 | Counts, real | log score on test rows | CRPS; predictive coverage | Kowal and Canale 2020, 5; Murray 2017, 5.2; Czado 2009 |
 | Counts, treatment effects | in each draw, the log of (mean expected count with treatment / mean without), both at exposure 1 and over the rows the source design averages over: RMSE and coverage | bias; length; the same for the difference in mean expected counts; each row's log ratio, RMSE and coverage | Qu 2024, Table A2; each row: Hill 2011 (RMSE), Hahn 2020 (coverage), Yadlowsky 2021 (the log scale) |
+| Noise that differs, known truth | RMSE and coverage of f; RMSE and coverage of log s; log score of new y less the true one's; all at 1,000 new rows | coverage of new y by tenths of s; widths; bias | near: Klein 2015, 4.1, which scores each term on its log scale (log s by row is ours); Hothorn and Zeileis 2021, 7.3, and Krueger 2021 (log score); Zhang 2020 and Lei and Candes 2021, Fig. 4 (coverage of new y) |
+| Noise that differs, real | log score on test rows | RMSE of y; CRPS; coverage and width of predictive intervals | as for counts; Grimit 2006 (CRPS) |
 
 - The average effect is the one the source design scores (whole sample or the
   treated), and its truth is the quantity the interval is for. Its interval is
@@ -288,6 +290,8 @@ Reported everywhere:
   between arms, the least number of data sets, the long runs, the extension and
   the one main comparison. A change to them is reviewed as one to this file is.
   Mixing and speed need sets of their own.
+- The same holds for versions of the model of noise that differs between rows, by
+  [The noise problems](../../benchmarks/R/evaluation/README.md#the-noise-problems).
 - Monte Carlo error (Morris 2019, Table 6). Quantities first averaged over rows:
   sd over data sets / sqrt(count), on paired differences between arms; where the
   data sets run through a list of settings, equal weight to each setting and the
