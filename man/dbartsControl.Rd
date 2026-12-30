@@ -141,6 +141,8 @@ dbartsControl(
 }
 \value{
   An object of class \code{dbartsControl}. Besides the settings it was given, its \code{n.trees}, \code{useQuantiles} and \code{binary} slots read what the sampler that holds it runs, the model's count, the data's rule and whether the family is binary; they are copies the sampler writes, kept so that code that reads them goes on working, and the family alone decides \code{binary}. A control taken from a fit or a sampler carries all its run settings, and nothing else, into the next fit, through any function that takes a control. Where the call leaves out \code{verbose}, \code{keepFits}, \code{keepTrees}, \code{n.burn} or \code{n.threads}, the settings whose default in \code{\link{bart}} differs from the one here, the slot's value carries an attribute, \code{dbarts.unwritten}, so that \code{bart} keeps its own default for it; assigning the slot a value (\code{ctl@n.burn <- 200L}) removes the attribute, so the edit is used whatever its value, though a value copied from another such slot brings the attribute with it. Such a slot reads as its value in arithmetic and in \code{if}, but is not \code{identical} or \code{all.equal} to the bare value; a sampler's own control carries no such attribute. The slots \code{supplied} and \code{mirror} are for the package's own use and are not settings: the arguments the call named, and the values a sampler last wrote to its control.
+
+  Printing one gives a short summary: the numbers most often set and any other setting that differs from its default. \code{str} shows every slot.
 }
 \seealso{
   \code{\link{dbarts}}

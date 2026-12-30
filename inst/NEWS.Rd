@@ -421,6 +421,9 @@
   }
   \subsection{USER-VISIBLE CHANGES}{
     \itemize{
+      \item Printing a sampler's data, control or model object gives a
+            short summary; 0.9-34 listed every slot, hundreds of lines
+            for a data object. \code{str} still lists them.
       \item A response of two character values to \code{bart},
             \code{dbarts}, \code{xbart} or \code{rbart_vi} is refused,
             with a message that writes the two \code{factor()} calls and

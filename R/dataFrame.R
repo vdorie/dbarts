@@ -282,6 +282,10 @@ keepFrameInObject <- function(result, frame, build) {
     missing.seen = if (is.null(seen)) flags else flags | seen
   )
   build$nobs <- NROW(dataResponse(result))
+  # print() gives it, and the status is read again from the response
+  if (!is.null(result@survival$status)) {
+    build$censored <- sum(result@survival$status == 0, na.rm = TRUE)
+  }
   build$nobs.likelihood <- sum(
     rowsInLikelihood(dataWeights(result), NULL, NROW(dataResponse(result)))
   )
