@@ -1,9 +1,10 @@
 # A run's draws reach a fit without a second copy: the bridge writes each value's
 # draws side by side, in the shape and under the names a fit stores them, as
 # the sampler makes them. This file pins that those arrays are the ones $run
-# returns, turned, and that a fit's channel is held once. The turning stays in
-# R for a predict() replay, and there it is pinned to what it always returned,
-# at one extra array rather than two. The set-up's copies are pinned here too.
+# returns, turned, and that a fit's channel is held once, and the same of a
+# fit's predictions beside $predict's. The turning stays in R for rbart_vi, and
+# there it is pinned to what it always returned, at one extra array rather than
+# two. The set-up's copies are pinned here too.
 #
 # The old expressions are re-declared here rather than compared against
 # recorded draws, which would hold only on the build and instruction set they
@@ -320,6 +321,105 @@ fit <- fitOf(
 )
 expect_identical(colnames(fit$s.test), rownames(frame.test))
 
+# --- a fit's predictions ---
+# predict() returns the draws $predict does, turned and on the scale asked for:
+# a probability of a binary fit, a standard deviation of a variance forest, and
+# a forest's own fits on the response's scale.
+frame$binary <- as.integer(frame$y > 0)
+frame$kind <- factor(frame$category, ordered = FALSE)
+turnedDraws <- function(draws, n.chains, combineChains) {
+  dims <- dim(draws)
+  if (n.chains == 1L) {
+    dims <- c(dims, 1L)
+  }
+  chains <- length(dims)
+  values <- seq_len(chains - 2L)
+  lead <- if (combineChains) c(chains - 1L, chains) else c(chains, chains - 1L)
+  array(
+    aperm(array(draws, dims), c(lead, values)),
+    c(if (combineChains) prod(dims[lead]) else dims[lead], dims[values])
+  )
+}
+linear <- dbarts::dbartsPriors$linear(c("X1", "X2"))
+predictions <- list(
+  list(args = list(y ~ X1 + X2), type = "bart", scale = identity),
+  list(
+    args = list(y ~ X1 + X2 + X3, leaf.prior = linear),
+    type = "ev",
+    scale = identity
+  ),
+  list(
+    args = list(binary ~ X1 + X2, family = "probit"),
+    type = "ev",
+    scale = pnorm
+  ),
+  list(
+    args = list(binary ~ X1 + X2, family = "logistic"),
+    type = "ev",
+    scale = plogis
+  ),
+  list(
+    args = list(kind ~ X1 + X2, family = "multinomial"),
+    type = "ev",
+    scale = identity
+  ),
+  list(args = list(y ~ X1 + X2, variance = ~X2), type = "ev", scale = identity),
+  list(
+    args = list(y ~ forest(X1 + X2) + forest(X2 + X3, basis = z)),
+    type = "forest"
+  )
+)
+for (case in predictions) {
+  for (n.chains in c(1L, 3L)) {
+    fit <- suppressMessages(do.call(
+      dbarts::bart,
+      c(
+        case$args,
+        list(
+          data = frame,
+          n.chains = n.chains,
+          n.trees = 5L,
+          n.burn = 2L,
+          n.samples = 20L,
+          n.threads = 1L,
+          keepTrees = TRUE,
+          verbose = FALSE
+        )
+      )
+    ))
+    if (case$type == "forest") {
+      unit <- fit$fit$getLeafPrior(1L)$response.scale
+      raw <- fit$fit$predictForests(frame.test) * unit
+    } else {
+      raw <- fit$fit$predict(frame.test)
+      s <- if (is.list(raw)) sqrt(raw$variance)
+      raw <- case$scale(if (is.list(raw)) raw$mean else raw)
+    }
+    for (combineChains in c(TRUE, FALSE)) {
+      result <- predict(
+        fit,
+        frame.test,
+        type = case$type,
+        combineChains = combineChains
+      )
+      rowMargin <- length(dim(result)) -
+        (length(dim(raw)) - (n.chains > 1L)) +
+        2L
+      expect_identical(dimnames(result)[[rowMargin]], rownames(frame.test))
+      expect_identical(
+        array(result, dim(result)),
+        turnedDraws(raw, n.chains, combineChains)
+      )
+      if (!is.null(attr(result, "s"))) {
+        expect_identical(
+          unname(attr(result, "s")),
+          turnedDraws(s, n.chains, combineChains)
+        )
+      }
+    }
+  }
+}
+
 # The heap's high-water mark over a run and its packaging: the one array of
 # draws, with half of one as the margin.
 maxUsedMiB <- function() gc()[2L, "max used"] * 8 / 1048576
@@ -338,6 +438,23 @@ fit <- dbarts:::packageBartResults(sampler, burn$samples, NULL, NULL, FALSE)
 expect_true(maxUsedMiB() - usedMiB < 1.5 * drawsMiB)
 expect_identical(dim(fit$yhat.test), c(60L, 10000L))
 rm(sampler, burn, fit)
+
+# and over a prediction, of a binary fit's probabilities as of any other's
+fit <- fitOf(
+  dbarts::bart,
+  binary ~ X1 + X2,
+  frame,
+  family = "probit",
+  n.chains = 3L,
+  keepTrees = TRUE
+)
+new <- data.matrix(frame[rep_len(seq_len(n), 40000L), c("X1", "X2")])
+drawsMiB <- 8 * 40000 * 15 / 1048576
+usedMiB <- gc(reset = TRUE)[2L, "used"] * 8 / 1048576
+result <- predict(fit, new)
+expect_true(maxUsedMiB() - usedMiB < 1.75 * drawsMiB)
+expect_identical(dim(result), c(15L, 40000L))
+rm(fit, new, result)
 
 # The same mark over a fit's set-up. A matrix kept whole is held as it was
 # passed, its column names no reason to copy it: what else ingestion takes is

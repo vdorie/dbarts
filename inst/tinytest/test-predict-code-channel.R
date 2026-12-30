@@ -83,7 +83,16 @@ expect_false(any(vapply(container.doubles.rr$dense, is.factor, FALSE)))
 
 ptr.rr <- sampler.rr$getPointer()
 predictOf <- function(container) {
-  .Call(dbarts:::C_dbarts_bartcore_predict, ptr.rr, container, NULL, 1L, FALSE)
+  .Call(
+    dbarts:::C_dbarts_bartcore_predict,
+    ptr.rr,
+    container,
+    NULL,
+    1L,
+    FALSE,
+    NULL,
+    NULL
+  )
 }
 
 # THE PIN: the channel changes how the rows cross the bridge, nothing about

@@ -15,7 +15,7 @@
 #include "fit_draws.hpp"
 #include "kept_draws.hpp"
 
-using bartcore_bridge::FitDrawOrder;
+using bartcore::DrawOrder;
 using bartcore_bridge::FitDraws;
 
 namespace {
@@ -40,9 +40,9 @@ double valueAt(std::size_t chain, std::size_t sample, std::size_t entry) {
 
 /// Whether \p array holds \p expected(chain, sample, entry) at every draw's
 /// place and is untouched after its end. The place is written out here, not
-/// asked of FitDrawOrder.
+/// asked of DrawOrder.
 template <typename Value, typename Expected>
-bool holds(const Array<Value>& array, const FitDrawOrder& order,
+bool holds(const Array<Value>& array, const DrawOrder& order,
            std::size_t extent, const Expected& expected) {
   const std::size_t draws = order.numSamples * order.numChains;
   for (std::size_t c = 0; c < order.numChains; ++c)
@@ -100,7 +100,7 @@ struct Draw {
   DrawInfo info;
 };
 
-void testOrder(const FitDrawOrder& order, bool chainsTakeTurns) {
+void testOrder(const DrawOrder& order, bool chainsTakeTurns) {
   const std::size_t draws = order.numSamples * order.numChains;
   Array<double> sigma(draws), train(n * draws), test(nTest * draws),
     variance(n * draws), forestFits(n * numForests * draws),
@@ -196,7 +196,7 @@ void testOrder(const FitDrawOrder& order, bool chainsTakeTurns) {
 /// Chains on threads of their own, whose places in a column are neighbors where
 /// the chains are kept apart; the thread sanitizer reads the writes.
 void testThreads(bool mergesChains) {
-  const FitDrawOrder order{40, 5, mergesChains};
+  const DrawOrder order{40, 5, mergesChains};
   Array<double> train(n * order.columnLength());
   SamplerShape shape{};
   shape.numObservations = n;
@@ -219,7 +219,7 @@ void testThreads(bool mergesChains) {
 }
 
 void testStop() {
-  const FitDrawOrder order{4, 1, true};
+  const DrawOrder order{4, 1, true};
   Array<double> train(n * 4);
   SamplerShape shape{};
   shape.numObservations = n;
@@ -246,7 +246,7 @@ void testStop() {
 }
 
 void testNoObserver() {
-  FitDraws fitDraws(FitDrawOrder{1, 1, true});
+  FitDraws fitDraws(DrawOrder{1, 1, true});
   const DrawHook hook = fitDraws.prepareRun(DrawHook());
   check(hook.channels == 0u, "a fit storing nothing asks for no channel");
   const Draw draw(0, 0);
@@ -255,11 +255,13 @@ void testNoObserver() {
 
 void testBlockLength() {
   const auto blockLength = [](std::size_t numSamples) {
-    return FitDrawOrder{numSamples, 1, true}.blockLength();
+    return DrawOrder{numSamples, 3, true}.blockLength(3);
   };
   check(blockLength(1) == 1 && blockLength(8) == 1 && blockLength(9) == 2 &&
           blockLength(120) == 15 && blockLength(100000) == 16,
         "a chain keeps an eighth of its draws, from one to sixteen");
+  check(DrawOrder{40, 1, true}.blockLength(4) == 2,
+        "writers share a chain's eighth");
 }
 
 /// A run whose store cannot be allocated throws, the next of the same shape
@@ -296,7 +298,7 @@ void runFitDrawsTests() {
     for (std::size_t numSamples : {1, 7, 8, 9, 40, 128, 131})
       for (bool mergesChains : {true, false})
         for (bool chainsTakeTurns : {true, false})
-          testOrder(FitDrawOrder{numSamples, numChains, mergesChains},
+          testOrder(DrawOrder{numSamples, numChains, mergesChains},
                     chainsTakeTurns);
   testThreads(true);
   testThreads(false);

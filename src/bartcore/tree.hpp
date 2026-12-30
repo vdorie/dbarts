@@ -2108,13 +2108,13 @@ FlatPlace routeFlatRowsBelow(const FlatTree& tree, const Columns& x,
                             count - numOnLeft, spare, atNode);
 }
 
-/// Takes the first \p numRows rows of \p x to the leaves of a flattened tree,
+/// Takes rows [\p begin, \p end) of \p x to the leaves of a flattened tree,
 /// calling atLeaf(place, rows, count) with those that reach each, a block of
 /// rows at a time.
 template <typename Columns, typename AtLeaf>
-void routeFlatRows(const FlatTree& tree, const Columns& x, size_t numRows,
-                   const AtLeaf& atLeaf) {
-  forEachRowBlock(0, numRows, [&](index_t* rows, size_t count,
+void routeFlatRows(const FlatTree& tree, const Columns& x, size_t begin,
+                   size_t end, const AtLeaf& atLeaf) {
+  forEachRowBlock(begin, end, [&](index_t* rows, size_t count,
                                   index_t* spare) {
     routeFlatRowsBelow(
       tree, x, {}, rows, count, spare,
@@ -2145,29 +2145,30 @@ void countFlatRows(const FlatTree& tree, const Columns& x, size_t numRows,
 template <typename Columns, typename Combine>
 void replayConstantLeaves(const FlatTree& tree, const Columns& x,
                           size_t numRows, const Combine& combine) {
-  routeFlatRows(tree, x, numRows,
+  routeFlatRows(tree, x, 0, numRows,
                 [&](FlatPlace leaf, const index_t* rows, size_t count) {
     combine(ConstantFit{tree.nodes[leaf.node].value}, rows, count);
   });
 }
 
-/// replayConstantLeaves() for linear leaves: a row's fit is its leaf's
-/// intercept, the record's value, plus the leaf's slopes, \p numCovariates of
-/// them a leaf in pre-order in the side channel, dotted with its \p covariates,
-/// which are standardized and row after row. Count is as AddToSlots has it.
+/// replayConstantLeaves() for linear leaves and rows [\p begin, \p end): a row's
+/// fit is its leaf's intercept, the record's value, plus the leaf's slopes,
+/// \p numCovariates of them a leaf in pre-order in the side channel, dotted with
+/// its \p covariates, which are standardized and row after row from row begin.
+/// Count is as AddToSlots has it.
 template <typename Columns, typename Count, typename Combine>
 void replayLinearLeaves(const FlatTree& tree, const Columns& x,
                         const std::vector<double>& covariates,
-                        Count numCovariates, size_t numRows,
+                        Count numCovariates, size_t begin, size_t end,
                         const Combine& combine) {
-  routeFlatRows(tree, x, numRows,
+  routeFlatRows(tree, x, begin, end,
                 [&](FlatPlace leaf, const index_t* rows, size_t count) {
     const double intercept = tree.nodes[leaf.node].value;
     const double* const slopes =
       tree.sideChannel.data() + leaf.leaf * numCovariates;
     combine([=, &covariates](size_t row) {
-      return linearRowFit(intercept, slopes, covariates, row * numCovariates,
-                          numCovariates);
+      return linearRowFit(intercept, slopes, covariates,
+                          (row - begin) * numCovariates, numCovariates);
     }, rows, count);
   });
 }

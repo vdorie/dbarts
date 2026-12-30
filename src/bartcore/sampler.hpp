@@ -27,6 +27,7 @@
 
 #include "chain.hpp"
 #include "data.hpp"
+#include "draw_order.hpp"
 #include "facade.hpp"
 #include "interrupted.hpp"
 #include "model.hpp"
@@ -1005,6 +1006,8 @@ public:
   /// by (InterruptPoll::chargeRows), or about every 0.1 seconds of the wait for
   /// the workers, who stop at their next slab. An answer of true leaves here as
   /// Interrupted, out then holding some slabs and not others.
+  ///
+  /// A worker finds in its scratch how many it is one of and its last slab.
   template <typename Body>
   void fanOutPredictSlabs(size_t numSlabs, size_t numThreads,
                           size_t traversals,
@@ -1041,6 +1044,7 @@ public:
     bool canceled = pollInterrupt && pollInterrupt();
     if (numWorkers == 1) {
       PredictScratch scratch;
+      scratch.lastSlab = numSlabs - 1;
       InterruptPoll poll;
       if (pollInterrupt) poll.set(&pollInterrupt);
       for (size_t slab = 0; slab < numSlabs && !canceled; ++slab) {
@@ -1055,6 +1059,8 @@ public:
       auto replayBlock = [&](size_t w) {
         size_t begin = w * base + (w < remainder ? w : remainder);
         size_t end = begin + base + (w < remainder ? 1 : 0);
+        scratch[w].numWorkers = numWorkers;
+        scratch[w].lastSlab = end - 1;
         try {
           for (size_t slab = begin;
                slab < end && !cancelFlag.load(std::memory_order_relaxed);
@@ -1073,8 +1079,7 @@ public:
     if (canceled) throw Interrupted("the prediction was interrupted");
   }
 
-  /// Fits for new rows, on the original response scale
-  /// (offsets are the caller's problem). With saved trees, out is
+  /// Fits for new rows, on the original response scale. With saved trees, out is
   /// numTestObservations (x numReportedLocations) x filledSavedDraws() x
   /// numChains, chain-major like Results, the retained draws oldest first;
   /// without, or where \p current asks for them, one slab per chain from the
@@ -1083,19 +1088,22 @@ public:
   /// the observations and the slots; L = 1 keeps the exact
   /// numTestObservations-per-slot byte layout.
   ///
-  /// categoryOffset, when non-null, is the caller's per-call nNew x K offset
-  /// for a multi-location surface, added to the raw fits before the softmax.
-  /// It is never read from the sampler: predict's rows are the caller's, so
-  /// its offset must be too.
+  /// \p layout other than byDraw puts the draws of each value side by side
+  /// instead, writeDraws() writing a few at a time.
+  ///
+  /// offset, when non-null, is the caller's: a value for each row, added to the
+  /// fits, or nNew x K for a multi-location surface, added to the raw fits
+  /// before the softmax. It is never read from the sampler: predict's rows are
+  /// the caller's, so its offset must be too.
   ///
   /// pollInterrupt, if set, asks whether to stop, and this and the two calls
   /// below then throw Interrupted (fanOutPredictSlabs); the sampler is as it was.
   void predict(const PredictorSource& source, size_t numTestObservations,
-               const double* categoryOffset, bool current, size_t numThreads,
+               const double* offset, bool current, size_t numThreads,
                const std::function<bool()>& pollInterrupt,
-               double* out) override {
-    predictSource(Predicted::fits, source, numTestObservations, categoryOffset,
-                  current, numThreads, pollInterrupt, out);
+               DrawLayout layout, double* out) override {
+    predictSource(Predicted::fits, source, numTestObservations, offset,
+                  current, numThreads, pollInterrupt, layout, out);
   }
 
   /// Per-forest RAW fits for new rows of a borrowed predictor view: forest f's
@@ -1109,9 +1117,9 @@ public:
                         size_t numTestObservations, bool current,
                         size_t numThreads,
                         const std::function<bool()>& pollInterrupt,
-                        double* out) override {
+                        DrawLayout layout, double* out) override {
     predictSource(Predicted::forestFits, source, numTestObservations, nullptr,
-                  current, numThreads, pollInterrupt, out);
+                  current, numThreads, pollInterrupt, layout, out);
   }
 
   /// Whether this sampler carries a heteroscedastic variance forest, and its
@@ -1133,9 +1141,9 @@ public:
                        size_t numTestObservations, bool current,
                        size_t numThreads,
                        const std::function<bool()>& pollInterrupt,
-                       double* out) override {
+                       DrawLayout layout, double* out) override {
     predictSource(Predicted::variance, source, numTestObservations, nullptr,
-                  current, numThreads, pollInterrupt, out);
+                  current, numThreads, pollInterrupt, layout, out);
   }
 
   // State serialization: getState captures everything needed to reconstruct
@@ -3240,12 +3248,13 @@ private:
   /// its current ones, on a sampler that keeps none or where \p current asks
   /// for them. A slab is
   /// numTestObservations values, for each reported location of the fits and
-  /// each forest of the forests' own.
+  /// each forest of the forests' own; \p layout says where its values go.
   template <typename Columns>
   void predictColumns(Predicted what, const Columns& columns,
-                      size_t numTestObservations, const double* categoryOffset,
+                      size_t numTestObservations, const double* offset,
                       bool current, size_t numThreads,
-                      const std::function<bool()>& pollInterrupt, double* out) {
+                      const std::function<bool()>& pollInterrupt,
+                      DrawLayout layout, double* out) {
     const bool kept = savedTreeCapacity() > 0 && !current;
     const size_t numDraws = kept ? recordedDraws_ : 1;
     const size_t numSlabs = chains_.size() * numDraws;
@@ -3265,15 +3274,24 @@ private:
       treesPerSlab = numVarianceTrees();
       break;
     }
+    const DrawOrder order{numDraws, chains_.size(),
+                          layout == DrawLayout::byValueMerged};
+    const bool holdsDraws = layout != DrawLayout::byDraw;
     fanOutPredictSlabs(
       numSlabs, numThreads, numSlabs * treesPerSlab * numTestObservations,
       pollInterrupt, [&](size_t s, PredictScratch& scratch) {
+        const size_t chainNum = s / numDraws, draw = s % numDraws;
+        const size_t blockLength = order.blockLength(scratch.numWorkers);
         double* dst = out + s * slab;
+        if (holdsDraws) {
+          scratch.draws.resize(blockLength * slab);
+          dst = scratch.draws.data() + scratch.numDrawsHeld * slab;
+        }
         const auto predictFrom = [&](auto& from, auto trees) {
           switch (what) {
           case Predicted::fits:
             from.predict(from, trees, columns, numTestObservations,
-                         categoryOffset, scratch, dst);
+                         offset, scratch, dst);
             break;
           case Predicted::forestFits:
             from.predictPerForest(from, trees, columns, numTestObservations,
@@ -3288,12 +3306,19 @@ private:
         // the current trees are flattened through their chain's own buffers,
         // which the one slab a chain keeps to one worker; a partition by rows
         // would have to give each worker its own
-        Chain<L, ResidT>& chain = *chains_[s / numDraws];
+        Chain<L, ResidT>& chain = *chains_[chainNum];
         const Chain<L, ResidT>& recorded = chain;
         if (kept)
-          predictFrom(recorded, KeptTrees{savedSlotForDraw(s % numDraws)});
+          predictFrom(recorded, KeptTrees{savedSlotForDraw(draw)});
         else
           predictFrom(chain, LiveTrees{});
+        if (holdsDraws &&
+            (++scratch.numDrawsHeld == blockLength || s == scratch.lastSlab ||
+             draw + 1 == numDraws)) {
+          writeDraws(order, chainNum, draw + 1 - scratch.numDrawsHeld,
+                     scratch.numDrawsHeld, slab, scratch.draws.data(), out);
+          scratch.numDrawsHeld = 0;
+        }
       });
   }
 
@@ -3302,18 +3327,19 @@ private:
   /// call only. Nothing is retained, and the sampler's own test store is
   /// untouched.
   void predictSource(Predicted what, const PredictorSource& source,
-                     size_t numTestObservations, const double* categoryOffset,
+                     size_t numTestObservations, const double* offset,
                      bool current, size_t numThreads,
-                     const std::function<bool()>& pollInterrupt, double* out) {
+                     const std::function<bool()>& pollInterrupt,
+                     DrawLayout layout, double* out) {
     if (source.isDenseBlock())
       predictColumns(what,
                      DenseColumns{source.denseValues, numTestObservations},
-                     numTestObservations, categoryOffset, current, numThreads,
-                     pollInterrupt, out);
+                     numTestObservations, offset, current, numThreads,
+                     pollInterrupt, layout, out);
     else
       predictColumns(what, PredictorSourceColumns(source, data_.types.data()),
-                     numTestObservations, categoryOffset, current, numThreads,
-                     pollInterrupt, out);
+                     numTestObservations, offset, current, numThreads,
+                     pollInterrupt, layout, out);
   }
 
   /// The facets \p self has, each from the fact that decides it; every chain

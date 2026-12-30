@@ -20,6 +20,7 @@
 #include <external/Rinternals.h>
 #include <R_ext/Random.h> // GetRNGstate, PutRNGstate
 
+#include <external/nmath.h> // ext_pnorm
 #include <external/random.h>
 #include <external/stats.h> // ext_quantileOfChiSquared and its inverse
 
@@ -5337,6 +5338,20 @@ static void readRunCounts(SEXP numBurnInExpr, SEXP numSamplesExpr,
     Rf_error("either number of burn-in or samples must be positive");
 }
 
+/// An array of the numDims extents in dims, a vector where that is one.
+static SEXP allocWithDims(SEXPTYPE type, const int* dims, int numDims) {
+  R_xlen_t total = 1;
+  for (int d = 0; d < numDims; ++d) total *= dims[d];
+  SEXP arrayExpr = PROTECT(Rf_allocVector(type, total));
+  if (numDims > 1) {
+    SEXP dimExpr = Rf_allocVector(INTSXP, numDims);
+    std::copy_n(dims, numDims, INTEGER(dimExpr));
+    Rf_setAttrib(arrayExpr, R_DimSymbol, dimExpr);
+  }
+  UNPROTECT(1);
+  return arrayExpr;
+}
+
 /// How a run's arrays are laid out: as the engine reports a draw, its values
 /// first and then the draws and the chains, or as an R fit stores it, the draws
 /// first. Reads fitLayout()'s list, borrowed for the run.
@@ -5438,14 +5453,7 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
       dims[numDims++] = numSamplesInt;
       if (numChains > 1) dims[numDims++] = numChainsInt;
     }
-    R_xlen_t total = 1;
-    for (int d = 0; d < numDims; ++d) total *= dims[d];
-    SEXP arr = PROTECT(Rf_allocVector(type, total));
-    if (numDims > 1) {
-      SEXP dimExpr = Rf_allocVector(INTSXP, numDims);
-      for (int d = 0; d < numDims; ++d) INTEGER(dimExpr)[d] = dims[d];
-      Rf_setAttrib(arr, R_DimSymbol, dimExpr);
-    }
+    SEXP arr = PROTECT(allocWithDims(type, dims, numDims));
     if (!Rf_isNull(rowNamesExpr) || !Rf_isNull(forestNamesExpr)) {
       SEXP dimNamesExpr = PROTECT(Rf_allocVector(VECSXP, numDims));
       SET_VECTOR_ELT(dimNamesExpr, numDrawDims, rowNamesExpr);
@@ -5714,8 +5722,8 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   captureExceptions(error, [&]() {
     std::optional<bartcore_bridge::FitDraws> fitDraws;
     if (layout.isFit) {
-      fitDraws.emplace(bartcore_bridge::FitDrawOrder{numSamples, numChains,
-                                                     layout.mergesChains});
+      fitDraws.emplace(
+        bartcore::DrawOrder{numSamples, numChains, layout.mergesChains});
       fitDraws->takeChannels(results, shape, layout.forestFitsScale);
     }
 
@@ -8285,29 +8293,79 @@ SEXP bartcore_installForests(SEXP ptrExpr, SEXP donorStateExpr,
   return resultExpr;
 }
 
-// The shared tail of both predict entrances: allocate the surface's result
-// shape, replay the borrowed view into it, and add the offset. The view's rows
+// How a prediction's draws are laid out: as the engine reports them, values x
+// draws (x chains), where combineChainsExpr is NULL, and otherwise as a fit
+// stores them, draws x values where it is TRUE and chains x draws x values
+// where it is FALSE.
+static bartcore::DrawLayout drawLayoutFrom(SEXP combineChainsExpr) {
+  if (Rf_isNull(combineChainsExpr)) return bartcore::DrawLayout::byDraw;
+  return Rf_asLogical(combineChainsExpr) == TRUE
+    ? bartcore::DrawLayout::byValueMerged
+    : bartcore::DrawLayout::byValue;
+}
+
+// An array for the draws of a prediction at numRows rows, each row having
+// numInner values, its categories or forests, or, at 0, one and no margin for
+// it. The current trees' (kept false) are one draw a chain, which has a margin
+// of its own beside an inner one alone. The engine's layout leaves out the
+// chain margin of one chain, a fit's does not where it splits the chains.
+static SEXP allocPrediction(const bartcore::SamplerShape& shape, bool kept,
+                            size_t numRows, size_t numInner,
+                            bartcore::DrawLayout layout) {
+  const int numChains = static_cast<int>(shape.numChains);
+  // the draw axis is what the store has RECORDED, oldest first, not its
+  // capacity: a run short of capacity reports the draws it made
+  const int numSamples = kept ? static_cast<int>(shape.numSavedDraws) : 1;
+  const bool hasDrawMargin = kept || numInner > 0;
+  int dims[4];
+  int numDims = 0;
+  const auto addValueMargins = [&]() {
+    dims[numDims++] = static_cast<int>(numRows);
+    if (numInner > 0) dims[numDims++] = static_cast<int>(numInner);
+  };
+  switch (layout) {
+  case bartcore::DrawLayout::byDraw:
+    addValueMargins();
+    if (hasDrawMargin) dims[numDims++] = numSamples;
+    if (numChains > 1) dims[numDims++] = numChains;
+    break;
+  case bartcore::DrawLayout::byValue:
+    dims[numDims++] = numChains;
+    if (hasDrawMargin) dims[numDims++] = numSamples;
+    addValueMargins();
+    break;
+  case bartcore::DrawLayout::byValueMerged:
+    if (hasDrawMargin || numChains > 1)
+      dims[numDims++] = numSamples * numChains;
+    addValueMargins();
+    break;
+  }
+  return allocWithDims(REALSXP, dims, numDims);
+}
+
+// Applies f to each value of a double vector, in place.
+static void transformInPlace(SEXP valuesExpr, double (*f)(double)) {
+  double* values = REAL(valuesExpr);
+  std::transform(values, values + Rf_xlength(valuesExpr), values, f);
+}
+
+// The shared tail of both predict entrances: allocate the result, replay the
+// borrowed view into it, and take it to the scale asked for. The view's rows
 // are the result's rows either flavor, so the dense and resident-sparse paths
 // differ only in how the view was built. current asks for the current trees of
 // a sampler that keeps its draws' as well. numThreads is the replay's
-// per-call worker count; the offset add and the variance clone below are
-// serial passes over the same output, so the bridge's own serial share is one
-// pass against the replay's numTrees.
+// per-call worker count.
 static SEXP predictFromSource(bartcore::SamplerBase& sampler,
                               const bartcore::SamplerShape& shape,
                               const bartcore::PredictorSource& source,
-                              SEXP offsetExpr, size_t numThreads,
-                              bool current) {
+                              SEXP offsetExpr, size_t numThreads, bool current,
+                              bartcore::DrawLayout layout, SEXP linkExpr) {
   size_t numTestObservations = source.numRows;
   if (numTestObservations == 0) Rf_error("predict: requires rows");
 
   if (!current) refuseEmptyTreeStore(sampler, "predict");
 
   const bool kept = shape.savedTreeCapacity > 0 && !current;
-  size_t numChains = shape.numChains;
-  // the draw axis is what the store has RECORDED, oldest first, not its
-  // capacity: a run short of capacity reports the draws it made
-  size_t numSamples = kept ? shape.numSavedDraws : 1;
   size_t numLocations = shape.numReportedLocations;
 
   // The offset takes the shape of the surface. A multi-location (multinomial
@@ -8317,9 +8375,8 @@ static SEXP predictFromSource(bartcore::SamplerBase& sampler,
   // vector stays refused there, and truthfully: after the blend it would move
   // the values off the simplex, and before it a common per-observation shift is
   // the softmax's own null direction. Every other surface takes the flat form,
-  // added to the replayed fits below.
+  // added to the replayed fits.
   const double* offset = NULL;
-  const double* categoryOffset = NULL;
   if (!Rf_isNull(offsetExpr)) {
     if (numLocations > 1) {
       if (Rf_isNull(Rf_getAttrib(offsetExpr, R_DimSymbol)))
@@ -8327,9 +8384,8 @@ static SEXP predictFromSource(bartcore::SamplerBase& sampler,
                  "multi-location (multinomial softmax) predict surface, whose "
                  "offset must be a per-category matrix, one row per predicted "
                  "row");
-      categoryOffset = validateCategoryOffset(offsetExpr, numTestObservations,
-                                              numLocations,
-                                              "predict offset");
+      offset = validateCategoryOffset(offsetExpr, numTestObservations,
+                                      numLocations, "predict offset");
     } else {
       if (!Rf_isReal(offsetExpr) ||
           static_cast<size_t>(Rf_xlength(offsetExpr)) != numTestObservations)
@@ -8338,70 +8394,45 @@ static SEXP predictFromSource(bartcore::SamplerBase& sampler,
     }
   }
 
-  int numTestInt = static_cast<int>(numTestObservations);
-  SEXP resultExpr;
-  if (numLocations > 1) {
-    // numTestObservations x numLocations x numSamples (x numChains): the K
-    // location dimension inserts between the rows and the slots, so the shape
-    // and byte layout match the run's test channel exactly (allocFitsArray)
-    int dims[4];
-    int numDims = 0;
-    dims[numDims++] = numTestInt;
-    dims[numDims++] = static_cast<int>(numLocations);
-    dims[numDims++] = static_cast<int>(numSamples);
-    if (numChains > 1) dims[numDims++] = static_cast<int>(numChains);
-    R_xlen_t total = 1;
-    for (int d = 0; d < numDims; ++d) total *= dims[d];
-    resultExpr = PROTECT(Rf_allocVector(REALSXP, total));
-    SEXP dimExpr = Rf_allocVector(INTSXP, numDims);
-    for (int d = 0; d < numDims; ++d) INTEGER(dimExpr)[d] = dims[d];
-    Rf_setAttrib(resultExpr, R_DimSymbol, dimExpr);
-  } else if (kept) {
-    resultExpr = numChains == 1
-      ? PROTECT(Rf_allocMatrix(REALSXP, numTestInt,
-                               static_cast<int>(numSamples)))
-      : PROTECT(Rf_alloc3DArray(REALSXP, numTestInt,
-                                static_cast<int>(numSamples),
-                                static_cast<int>(numChains)));
-  } else {
-    resultExpr = numChains == 1
-      ? PROTECT(Rf_allocVector(REALSXP,
-                               static_cast<R_xlen_t>(numTestObservations)))
-      : PROTECT(Rf_allocMatrix(REALSXP, numTestInt,
-                               static_cast<int>(numChains)));
-  }
+  const auto allocResult = [&]() {
+    return allocPrediction(shape, kept, numTestObservations,
+                           numLocations > 1 ? numLocations : 0, layout);
+  };
 
   // The fan-out reports a worker's failure, or an interrupt, as a C++ exception
   // so its unwind frees the replay's buffers; the entry's guard raises it once
   // nothing of the engine's is left live. See Sampler::fanOutPredictSlabs.
-  sampler.predict(source, numTestObservations, categoryOffset, current,
-                  numThreads, bartcore_host::userInterrupted, REAL(resultExpr));
-
-  if (offset != NULL) {
-    for (size_t slab = 0; slab < numSamples * numChains; ++slab)
-      misc_addVectorsInPlace(offset, numTestObservations,
-                             REAL(resultExpr) + slab * numTestObservations);
+  SEXP resultExpr = PROTECT(allocResult());
+  sampler.predict(source, numTestObservations, offset, current, numThreads,
+                  bartcore_host::userInterrupted, layout, REAL(resultExpr));
+  if (!Rf_isNull(linkExpr)) {
+    if (std::strcmp(CHAR(STRING_ELT(linkExpr, 0)), "probit") == 0)
+      transformInPlace(resultExpr,
+                       [](double x) { return ext_pnorm(x, 0.0, 1.0, 1, 0); });
+    else
+      transformInPlace(resultExpr,
+                       [](double x) { return 1.0 / (1.0 + std::exp(-x)); });
   }
 
-  // heteroscedastic: the variance surface s^2(x) rides alongside f(x) as a
-  // named list (mean, variance), same shape (gaussian, single location), from
-  // the trees the means are from. Off a variance forest the bare mean array
-  // returns.
+  // heteroscedastic: the variance surface s^2(x) rides alongside f(x) in a
+  // named list, same shape (gaussian, single location), from the trees the
+  // means are from, or in a fit's layout s(x), which is what a fit stores. Off
+  // a variance forest the bare mean array returns.
   bartcore::VarianceForestSurface* surface =
     sampler.capabilities().varianceForest;
   if (surface != nullptr) {
-    SEXP varianceExpr = PROTECT(Rf_duplicate(resultExpr));  // clone the shape
+    const bool asFit = layout != bartcore::DrawLayout::byDraw;
+    SEXP varianceExpr = PROTECT(allocResult());
     surface->predictVariance(source, numTestObservations, current, numThreads,
-                             bartcore_host::userInterrupted,
+                             bartcore_host::userInterrupted, layout,
                              REAL(varianceExpr));
-    SEXP listExpr = PROTECT(Rf_allocVector(VECSXP, 2));
+    if (asFit)
+      transformInPlace(varianceExpr, [](double x) { return std::sqrt(x); });
+    const char* names[] = {"mean", asFit ? "s" : "variance", ""};
+    SEXP listExpr = PROTECT(Rf_mkNamed(VECSXP, names));
     SET_VECTOR_ELT(listExpr, 0, resultExpr);
     SET_VECTOR_ELT(listExpr, 1, varianceExpr);
-    SEXP namesExpr = PROTECT(Rf_allocVector(STRSXP, 2));
-    SET_STRING_ELT(namesExpr, 0, Rf_mkChar("mean"));
-    SET_STRING_ELT(namesExpr, 1, Rf_mkChar("variance"));
-    Rf_setAttrib(listExpr, R_NamesSymbol, namesExpr);
-    UNPROTECT(4);  // resultExpr, varianceExpr, listExpr, namesExpr
+    UNPROTECT(3);  // resultExpr, varianceExpr, listExpr
     return listExpr;
   }
 
@@ -8422,12 +8453,19 @@ static SEXP predictFromSource(bartcore::SamplerBase& sampler,
 // probabilities admit no additive shift. A dense matrix, a dgCMatrix, and a
 // dbartsMixedMatrix all predict; only the dense one is materialized, and it was
 // already.
+//
+// combineChainsExpr gives the layout (drawLayoutFrom); it and linkExpr, which
+// is NULL, "probit" or "logistic" for the probabilities of a binary fit's
+// latent values, are met in the one array of the draws, so that a fit's predict
+// methods hold no second one.
 SEXP bartcore_predict(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
-                      SEXP nThreadsExpr, SEXP currentExpr) {
+                      SEXP nThreadsExpr, SEXP currentExpr,
+                      SEXP combineChainsExpr, SEXP linkExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   bartcore::SamplerBase& sampler(*holder.sampler);
   bartcore::SamplerShape shape = sampler.shape();
   const bool current = Rf_asLogical(currentExpr) == TRUE;
+  const bartcore::DrawLayout layout = drawLayoutFrom(combineChainsExpr);
 
   // a per-call worker count, not a stored one; the engine partitions the
   // replay by (chain, draw) and reports the same numbers at every value
@@ -8455,7 +8493,7 @@ SEXP bartcore_predict(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
                       sampler.data().types.data());
       validateTestContainerAgainstStore(sampler.data(), parsed.view);
       return predictFromSource(sampler, shape, parsed.view, offsetExpr,
-                               numThreads, current);
+                               numThreads, current, layout, linkExpr);
     });
 
   size_t numTestObservations =
@@ -8464,24 +8502,24 @@ SEXP bartcore_predict(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
     sampler, shape,
     bartcore::densePredictorSource(REAL(xTestExpr), numTestObservations,
                                    shape.numPredictors),
-    offsetExpr, numThreads, current);
+    offsetExpr, numThreads, current, layout, linkExpr);
 }
 
 // The allocation/replay tail of bartcore_predictPerForest. It cannot reuse
-// predictFromSource: the forest margin changes the result's dim vector, and
-// there is no offset to add. An amplitude coupling's location is
-// shift + sum_f (B_f a_f) * (scale * f_f), so the response transform AND the
-// offset both belong to the combination, never to one forest's own total.
+// predictFromSource: there is no offset to add and no scale to take. An
+// amplitude coupling's location is shift + sum_f (B_f a_f) * (scale * f_f), so
+// the response transform AND the offset both belong to the combination, never
+// to one forest's own total.
 //
-// The result is numTestObservations x numForests x numSamples (x numChains) -
-// the layout the run's own per-forest channel carries, with numSamples the
-// saved capacity, or 1 off keepTrees or where current asks for the live trees,
-// which replay instead.
+// The values of a draw are numTestObservations x numForests, laid out as
+// drawLayoutFrom says, in the engine's layout as the run's own per-forest
+// channel is.
 static SEXP predictPerForestFromSource(const bartcore::SamplerBase& sampler,
                                        bartcore::AmplitudeCoupling& coupling,
                                        const bartcore::SamplerShape& shape,
                                        const bartcore::PredictorSource& source,
-                                       size_t numThreads, bool current) {
+                                       size_t numThreads, bool current,
+                                       bartcore::DrawLayout layout) {
   size_t numTestObservations = source.numRows;
   if (numTestObservations == 0)
     Rf_error("predictForest()/$predictForests(): requires rows");
@@ -8490,23 +8528,11 @@ static SEXP predictPerForestFromSource(const bartcore::SamplerBase& sampler,
     refuseEmptyTreeStore(sampler, "predictForest()/$predictForests()");
 
   const bool kept = shape.savedTreeCapacity > 0 && !current;
-  size_t numSamples = kept ? shape.numSavedDraws : 1;
-
-  int dims[4];
-  int numDims = 0;
-  dims[numDims++] = static_cast<int>(numTestObservations);
-  dims[numDims++] = static_cast<int>(shape.numForests);
-  dims[numDims++] = static_cast<int>(numSamples);
-  if (shape.numChains > 1) dims[numDims++] = static_cast<int>(shape.numChains);
-  R_xlen_t total = 1;
-  for (int d = 0; d < numDims; ++d) total *= dims[d];
-  SEXP resultExpr = PROTECT(Rf_allocVector(REALSXP, total));
-  SEXP dimExpr = Rf_allocVector(INTSXP, numDims);
-  for (int d = 0; d < numDims; ++d) INTEGER(dimExpr)[d] = dims[d];
-  Rf_setAttrib(resultExpr, R_DimSymbol, dimExpr);
-
+  SEXP resultExpr = PROTECT(allocPrediction(shape, kept, numTestObservations,
+                                            shape.numForests, layout));
   coupling.predictPerForest(source, numTestObservations, current, numThreads,
-                            bartcore_host::userInterrupted, REAL(resultExpr));
+                            bartcore_host::userInterrupted, layout,
+                            REAL(resultExpr));
   UNPROTECT(1);
   return resultExpr;
 }
@@ -8519,11 +8545,13 @@ static SEXP predictPerForestFromSource(const bartcore::SamplerBase& sampler,
 // probability and its off-sample surface is bartcore_predict, which reports
 // that. Sparse test sources replay resident, exactly as they do there.
 SEXP bartcore_predictPerForest(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
-                               SEXP nThreadsExpr, SEXP currentExpr) {
+                               SEXP nThreadsExpr, SEXP currentExpr,
+                               SEXP combineChainsExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   bartcore::SamplerBase& sampler(*holder.sampler);
   bartcore::SamplerShape shape = sampler.shape();
   const bool current = Rf_asLogical(currentExpr) == TRUE;
+  const bartcore::DrawLayout layout = drawLayoutFrom(combineChainsExpr);
 
   size_t numThreads = static_cast<size_t>(
     rc_getInt(nThreadsExpr, "number of threads", RC_LENGTH | RC_EQ,
@@ -8552,7 +8580,7 @@ SEXP bartcore_predictPerForest(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
                       sampler.data().types.data());
       validateTestContainerAgainstStore(sampler.data(), parsed.view);
       return predictPerForestFromSource(sampler, *coupling, shape, parsed.view,
-                                        numThreads, current);
+                                        numThreads, current, layout);
     });
 
   size_t numTestObservations =
@@ -8562,7 +8590,7 @@ SEXP bartcore_predictPerForest(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
     sampler, *coupling, shape,
     bartcore::densePredictorSource(REAL(xTestExpr), numTestObservations,
                                    shape.numPredictors),
-    numThreads, current);
+    numThreads, current, layout);
 }
 
 // The shape of the last out-of-sample replay's fan-out: list(resolved,

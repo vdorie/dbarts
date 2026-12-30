@@ -31,15 +31,18 @@ inline double standardized(double value, bool isMissing, double mean,
   return isMissing ? 0.0 : (value - mean) / sd;
 }
 
-/// Writes the first \p numRows values of a covariate's \p column, a reader
-/// withColumnCells() takes, to every \p stride th of \p out, standardized.
+/// Writes the values in rows [\p begin, \p end) of a covariate's \p column, a
+/// reader withColumnCells() takes, to every \p stride th of \p out,
+/// standardized.
 template <typename Column>
-void standardizeColumn(const Column& column, std::size_t numRows, double mean,
-                       double sd, std::size_t stride, double* out) {
+void standardizeColumn(const Column& column, std::size_t begin, std::size_t end,
+                       double mean, double sd, std::size_t stride,
+                       double* out) {
   withColumnCells(column, [&](auto cells) {
-    for (std::size_t i = 0; i < numRows; ++i) {
+    for (std::size_t i = begin; i < end; ++i) {
       const auto cell = cells.at(i);
-      out[i * stride] = standardized(cell, cells.missing(cell), mean, sd);
+      out[(i - begin) * stride] =
+        standardized(cell, cells.missing(cell), mean, sd);
     }
   });
 }

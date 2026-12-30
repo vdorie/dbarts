@@ -18,7 +18,6 @@
 #include <type_traits> // is_same
 #include <vector>
 
-#include <misc/linearAlgebra.h> // misc_addVectorsInPlace
 
 #include "bartcore/interrupted.hpp"
 #include "bridge_core.hpp"
@@ -897,7 +896,6 @@ dbarts_status dbarts_sampler_predict(dbarts_sampler* sampler,
   // fans across threads, so a worker failure arrives as a C++ exception whose
   // unwind frees both before the entry's guard reports it.
   refuseEmptyTreeStore(engine, "dbarts_sampler_predict");
-  bartcore::SamplerShape shape = engine.shape();
   std::vector<bartcore::xint_t> referenceCodes;
   bartcore::PredictorSource source = bartcore_bridge::translateSource(
     described, engine.data().types.data(), engine.data().numPredictors,
@@ -906,19 +904,9 @@ dbarts_status dbarts_sampler_predict(dbarts_sampler* sampler,
   validateTestSource(engine, source, "dbarts_sampler_predict");
   size_t numTestObservations = source.numRows;
 
-  // F > 1: the offset is the per-category matrix the replay adds to each
-  // category's raw fits; F = 1: a vector added to the fits after
-  engine.predict(source, numTestObservations,
-                 numLocations > 1 ? offsetTest : NULL, false, numThreads,
-                 bartcore_host::userInterrupted, out);
-
-  if (offsetTest != NULL && numLocations == 1) {
-    size_t capacity = shape.savedTreeCapacity;
-    size_t numSamples = capacity > 0 ? shape.numSavedDraws : 1;
-    for (size_t slab = 0; slab < numSamples * shape.numChains; ++slab)
-      misc_addVectorsInPlace(offsetTest, numTestObservations,
-                             out + slab * numTestObservations);
-  }
+  engine.predict(source, numTestObservations, offsetTest, false, numThreads,
+                 bartcore_host::userInterrupted, bartcore::DrawLayout::byDraw,
+                 out);
   return DBARTS_OK;
 }
 

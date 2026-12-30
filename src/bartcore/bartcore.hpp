@@ -10,6 +10,7 @@
 
 // IWYU pragma: begin_exports
 #include "data.hpp"
+#include "draw_order.hpp"
 #include "tree.hpp"
 #include "model.hpp"
 #include "scan.hpp"

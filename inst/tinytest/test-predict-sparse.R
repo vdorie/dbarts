@@ -174,7 +174,9 @@ expect_identical(
     sparse.test,
     NULL,
     1L,
-    FALSE
+    FALSE,
+    NULL,
+    NULL
   ),
   sampler.num$predict(dense.entries)
 )

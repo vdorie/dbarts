@@ -43,7 +43,9 @@ differently.
 | sparse column | [`SparseColumnData`](../../src/bartcore/data.hpp) | sampler | 0.1875*n + 2*nnz | per rank-stored column, replacing its 2*n codes | a CSC column at or below 20 pct density |
 | owned dense raw | [`ColumnStore::ownedDenseValues`](../../src/bartcore/data.hpp), [`ColumnStore::ownedTestValues`](../../src/bartcore/data.hpp) | sampler | 8 | n (nTest) per real dense-backed column | CSC/mixed build; test side on any test build |
 | gathered leaf raw | [`ColumnStore::gatheredRawValues`](../../src/bartcore/data.hpp) and the leaf's standardized copy of it | sampler | 16, or 8 on a CSC/mixed build, which gathers none | n*q | a designated-covariate leaf (linear) |
-| new rows' covariates | [`PredictScratch::covariates`](../../src/bartcore/chain.hpp) | predict call | 8 | m*q per thread that predicts, m the new rows | the linear leaf |
+| new rows' covariates | [`PredictScratch::covariates`](../../src/bartcore/chain.hpp) | predict call | 8 | 4096*q per thread that predicts, at most | the linear leaf |
+| result of predict | [`allocPrediction`](../../src/R_interface_bartcore.cpp) | saved sample | 8 | m*L*S*C, m the new rows, and as much again for a variance forest's | a predict call |
+| predict draw blocks | [`PredictScratch::draws`](../../src/bartcore/chain.hpp) | predict call | 8 | B*m*L per thread that predicts, between them an eighth of the S*C draws or one a thread, and at most 16 each | a fit's predict, not `$predict` |
 | owned conditioning vectors | [`BartcoreHolder::ownedResponse`](../../src/bridge_core.hpp), [`BartcoreHolder::ownedWeights`](../../src/bridge_core.hpp), [`BartcoreHolder::ownedOffset`](../../src/bridge_core.hpp) | sampler | 8 | 3*n | always, sized in [`createHolder`](../../src/R_interface_bartcore.cpp) whether filled or not |
 | owned test offset | [`BartcoreHolder::ownedTestOffset`](../../src/bridge_core.hpp) | test row | 8 | nTest | always, same site |
 | predictor-update cache | [`UpdateSessionImpl`](../../src/bartcore/sampler.hpp) | sampler | 4 | n per variance tree splitting on the column | an open update session under a variance forest, over every chain; a mean tree's leaves are read from its map |

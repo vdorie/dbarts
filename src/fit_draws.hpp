@@ -19,30 +19,7 @@
 
 namespace bartcore_bridge {
 
-/// Where a fit's column, one value's draws over every chain, holds each draw.
-struct FitDrawOrder {
-  std::size_t numSamples = 0;
-  std::size_t numChains = 1;
-  /// Whether a column holds one chain's draws after another's, rather than
-  /// every chain's first draw, then every chain's second.
-  bool mergesChains = true;
-
-  std::size_t columnLength() const { return numSamples * numChains; }
-  std::size_t position(std::size_t chain, std::size_t sample) const {
-    return mergesChains ? chain * numSamples + sample
-                        : sample * numChains + chain;
-  }
-  /// The distance between two successive draws of one chain.
-  std::size_t stride() const { return mergesChains ? 1 : numChains; }
-  /// The draws a chain keeps before it writes them out: enough that a write
-  /// fills whole cache lines, and at most an eighth of the chain's draws (or
-  /// one), so what is held twice stays small beside the fit.
-  std::size_t blockLength() const {
-    constexpr std::size_t longest = 16, share = 8;
-    return std::clamp((numSamples + share - 1) / share, std::size_t(1),
-                      longest);
-  }
-};
+using bartcore::DrawOrder;
 
 /// The draw observer that fills a fit's arrays. Each chain writes its own
 /// blocks and its own places in the columns, so concurrent chains need no lock.
@@ -50,7 +27,7 @@ struct FitDrawOrder {
 /// a run stopped part way leaves them part filled.
 class FitDraws {
 public:
-  explicit FitDraws(const FitDrawOrder& order) : order_(order) {}
+  explicit FitDraws(const DrawOrder& order) : order_(order) {}
   FitDraws(const FitDraws&) = delete;
   FitDraws& operator=(const FitDraws&) = delete;
 
@@ -136,19 +113,20 @@ private:
   /// One array being filled.
   struct Channel {
     virtual ~Channel() = default;
-    virtual void write(const FitDrawOrder& order,
+    virtual void write(const DrawOrder& order,
                        const bartcore::DrawInfo& draw) noexcept = 0;
   };
 
   template <typename Value, typename Read, typename Finish>
   struct TurnedChannel final : Channel {
-    TurnedChannel(const FitDrawOrder& order, Value* values, std::size_t extent,
+    TurnedChannel(const DrawOrder& order, Value* values, std::size_t extent,
                   Read read, Finish finish)
-      : values(values), extent(extent), length(order.blockLength()),
+      : values(values), extent(extent),
+        length(order.blockLength(order.numChains)),
         blocks(new Value[order.numChains * length * extent]), read(read),
         finish(finish) {}
 
-    void write(const FitDrawOrder& order,
+    void write(const DrawOrder& order,
                const bartcore::DrawInfo& draw) noexcept override {
       const std::size_t last = draw.drawIndex % length;
       Value* const block = blocks.get() + draw.chainIndex * length * extent;
@@ -158,14 +136,8 @@ private:
       else
         std::fill_n(kept, extent, std::numeric_limits<Value>::quiet_NaN());
       if (last + 1 < length && draw.drawIndex + 1 < order.numSamples) return;
-
-      const std::size_t columnLength = order.columnLength();
-      const std::size_t stride = order.stride();
-      Value* column =
-        values + order.position(draw.chainIndex, draw.drawIndex - last);
-      for (std::size_t i = 0; i < extent; ++i, column += columnLength)
-        for (std::size_t s = 0; s <= last; ++s)
-          column[s * stride] = block[s * extent + i];
+      bartcore::writeDraws(order, draw.chainIndex, draw.drawIndex - last,
+                           last + 1, extent, block, values);
     }
 
     Value* values;
@@ -196,7 +168,7 @@ private:
     return 0;
   }
 
-  FitDrawOrder order_;
+  DrawOrder order_;
   std::vector<std::unique_ptr<Channel>> channels_;
   // the DrawChannel bits channels_ read
   unsigned int channelsRead_ = 0;

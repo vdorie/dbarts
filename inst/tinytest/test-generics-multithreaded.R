@@ -285,7 +285,9 @@ expect_error(
     friedman$x,
     NULL,
     0L,
-    FALSE
+    FALSE,
+    NULL,
+    NULL
   ),
   "number of threads"
 )

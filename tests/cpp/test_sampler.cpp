@@ -2851,7 +2851,7 @@ static void testPredictThreadPartition() {
   // even-division assumption in the partition shows up as a gap
   const size_t counts[] = {1, 2, 3, 7, 64};
   bool identical = true, resolvedRight = true, mapRight = true,
-       written = true;
+       written = true, turned = true;
   for (size_t requested : counts) {
     std::vector<double> threaded(nTest * numSlabs, sentinel);
     sampler.predict(xTest.data(), nTest, requested, threaded.data());
@@ -2881,7 +2881,23 @@ static void testPredictThreadPartition() {
     }
     mapRight &= smallest > 0 && largest - smallest <= 1;
     mapRight &= map[0] == 0 && map[numSlabs - 1] == expectedWorkers - 1;
+
+    // the same draws with each row's side by side, the chains merged or not
+    const PredictorSource source = densePredictorSource(xTest.data(), nTest, 2);
+    for (DrawLayout layout : {DrawLayout::byValue, DrawLayout::byValueMerged}) {
+      sampler.predict(source, nTest, nullptr, false, requested, {}, layout,
+                      threaded.data());
+      for (size_t c = 0; c < numChains; ++c)
+        for (size_t s = 0; s < numSamples; ++s)
+          for (size_t i = 0; i < nTest; ++i)
+            turned &= threaded[i * numSlabs +
+                               (layout == DrawLayout::byValue
+                                  ? s * numChains + c
+                                  : c * numSamples + s)] ==
+              serial[(c * numSamples + s) * nTest + i];
+    }
   }
+  check(turned, "a prediction by value holds the draws of one by draw");
   check(identical && written,
         "the replay is bitwise identical at every worker count");
   check(resolvedRight, "the requested count resolves to that many workers");
@@ -6593,11 +6609,13 @@ static void testPredictCurrent() {
       const SamplerCapabilities can = sampler->capabilities();
       std::vector<double> fits(2 * nNew * numChains);
       if (amplitudes) {
-        can.amplitudeCoupling->predictPerForest(source, nNew, current, 1, {},
-                                                fits.data());
+        can.amplitudeCoupling->predictPerForest(
+          source, nNew, current, 1, {}, DrawLayout::byDraw, fits.data());
       } else {
-        sampler->predict(source, nNew, nullptr, current, 1, {}, fits.data());
+        sampler->predict(source, nNew, nullptr, current, 1, {},
+                         DrawLayout::byDraw, fits.data());
         can.varianceForest->predictVariance(source, nNew, current, 1, {},
+                                            DrawLayout::byDraw,
                                             fits.data() + nNew * numChains);
       }
       sampler.reset();

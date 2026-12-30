@@ -3042,57 +3042,29 @@ bart2MultinomialCounts <- function(
   withAtTest(result, dataAt(sampler$data))
 }
 
-# Reshapes one K-carrying channel (lead x K x n.samples (x n.chains): the run's
-# train/test channel, predict's replay, and the per-category varcount channel
-# all share this raw shape - lead is the observations for the fits, the
-# predictors for varcount) into the package's draws-first convention:
-# (n.chains x) n.samples x lead x K, combining the chain margin as bart2's other
-# families do, with levels named on the trailing K margin so every K-shaped
-# output threads them. leadNames, when supplied, names the lead margin (the
-# predictor names varcount threads); the fits leave it NULL.
-shapeMultinomialChannel <- function(
-  raw,
-  levels,
-  n.chains,
-  combineChains,
-  leadNames = NULL
-) {
-  out <- if (n.chains == 1L) {
-    combined <- aperm(raw, c(3L, 1L, 2L))
-    # a one-chain fit's raw replay carries no chain axis of its own to
-    # permute; combineChains = FALSE still keeps a length-1 one (dec-A79)
-    if (combineChains) combined else addChainDimension(combined)
-  } else if (combineChains) {
-    a <- aperm(raw, c(3L, 4L, 1L, 2L))
-    d <- dim(a)
-    dim(a) <- c(d[1L] * d[2L], d[3L], d[4L])
-    a
-  } else {
-    aperm(raw, c(4L, 3L, 1L, 2L))
-  }
-  numDims <- length(dim(out))
-  dn <- rep(list(NULL), numDims)
-  dn[[numDims]] <- levels
-  # assigning NULL through [[<- would drop the slot, so guard the lead margin
-  if (!is.null(leadNames)) {
-    dn[[numDims - 1L]] <- leadNames
-  }
-  dimnames(out) <- dn
-  out
+# Names the last two margins of draws in a fit's layout: the rows, which may
+# have no names, and the categories, or the forests.
+nameRowsAndCategories <- function(x, rowNames, categories) {
+  numDims <- length(dim(x))
+  dimnames(x) <- c(
+    vector("list", numDims - 2L),
+    list(rowNames, categories)
+  )
+  x
 }
 
 # Re-derives a K-margined packaged channel's requested combineChains shape
 # from however it is currently stored: forestFits' trailing n/forest pair
 # (trailing = 2) or glue's trailing ragged margin (trailing = 1), generalizing
-# combineOrUncombineChains (a single trailing margin) to what
-# shapeMultinomialChannel widens. Used by extract(type = "forest") to serve
-# either convention regardless of the fit's own packaged combineChains, the
-# same on-demand reshape yhat.train already gets there. At one chain,
+# combineOrUncombineChains (a single trailing margin) to what the categories or
+# the forests widen. Used by extract(type = "forest") to serve either
+# convention regardless of the fit's own packaged combineChains, the same
+# on-demand reshape yhat.train already gets there. At one chain,
 # combine = FALSE still folds out a length-1 chain margin (dec-A79): the
 # array(..., c(d[1] %/% n.chains, n.chains, ...)) below already does that at
 # n.chains = 1 - it is a reshape, not a split, since d[1] %/% 1 is d[1] - so
-# no separate case is needed. Round-trips bitwise with
-# shapeMultinomialChannel's own combine/uncombine forms.
+# no separate case is needed. Round-trips bitwise with the engine's own two
+# layouts.
 reshapeChainedChannel <- function(x, n.chains, combine, trailing) {
   d <- dim(x)
   storedCombined <- length(d) == trailing + 1L

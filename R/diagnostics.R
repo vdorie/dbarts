@@ -654,9 +654,9 @@ multinomialMeanProbArray <- function(object) {
   } else if (n.chains <= 1L) {
     array(means, c(dim(means)[1L], 1L, dim(means)[2L]))
   } else {
-    # combineChains folds samples fastest within each chain (see
-    # shapeMultinomialChannel), so splitting the leading margin back into
-    # (samples, chains) in that order recovers the original layout
+    # combineChains folds samples fastest within each chain, so splitting the
+    # leading margin back into (samples, chains) in that order recovers the
+    # original layout
     array(means, c(dim(means)[1L] %/% n.chains, n.chains, dim(means)[2L]))
   }
   dimnames(arr) <- list(NULL, NULL, object$levels)

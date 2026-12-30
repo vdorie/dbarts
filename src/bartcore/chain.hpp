@@ -1017,7 +1017,8 @@ constexpr std::size_t totalFitsSumInterval = 100;
 struct PredictScratch {
   /// The multi-location (softmax) replay's location-major raw staging.
   std::vector<double> raw;
-  /// The new rows' covariates as linear leaves read them, row after row.
+  /// A block of the new rows' covariates as linear leaves read them, row after
+  /// row.
   std::vector<double> covariates;
   /// The live-tree flatten channels; unused by a saved-tree replay.
   std::vector<double> leafValues;
@@ -1025,6 +1026,13 @@ struct PredictScratch {
   std::vector<std::uint32_t> counts;
   std::vector<FlatNode> flat;
   std::vector<std::uint64_t> maskBuffer;
+  /// The draws not yet written where each value's draws lie side by side, and
+  /// how many.
+  std::vector<double> draws;
+  std::size_t numDrawsHeld = 0;
+  /// The workers of the replay, and the last slab of this one's.
+  std::size_t numWorkers = 1;
+  std::size_t lastSlab = 0;
 };
 
 /// The trees a replay takes new rows down: those kept of one draw, by its slot,
@@ -5695,22 +5703,22 @@ public:
   /// common shift is in no leaf, and the softmax drops a shift common to every
   /// category, so what comes out is identified.
   ///
-  /// categoryOffset, when non-null, is the caller's numRows x K offset, laid
-  /// out as the totals and added to them BEFORE the softmax, where alone a
-  /// shift of one category means something. It is never the sampler's own: the
-  /// rows are the caller's, and holding as many of them as the test store does
-  /// is not consent. Any other offset is the caller's to add.
+  /// offset, when non-null, is the caller's, a value for each row, added to the
+  /// fits, or with several locations numRows x K, laid out as the totals and
+  /// added to them BEFORE the softmax, where alone a shift of one category
+  /// means something. It is never the sampler's own: the rows are the caller's,
+  /// and holding as many of them as the test store does is not consent.
   template <typename Self, typename Source, typename Columns>
   static void predict(Self& self, Source source, const Columns& columns,
-                      size_t numRows, const double* categoryOffset,
+                      size_t numRows, const double* offset,
                       PredictScratch& scratch, double* out) {
     const size_t numLocations = self.numReportedLocations();
     if (numLocations > 1) {
       scratch.raw.resize(numRows * numLocations);
       double* raw = scratch.raw.data();
       predictPerForest(self, source, columns, numRows, scratch, raw);
-      if (categoryOffset != nullptr)
-        misc_addVectorsInPlace(categoryOffset, numRows * numLocations, raw);
+      if (offset != nullptr)
+        misc_addVectorsInPlace(offset, numRows * numLocations, raw);
       softmaxLocationMajor(raw, numRows, numLocations, out);
       return;
     }
@@ -5719,6 +5727,7 @@ public:
     double scale = self.response_->fitScale();
     double shift = self.response_->fitShift();
     for (size_t i = 0; i < numRows; ++i) out[i] = scale * out[i] + shift;
+    if (offset != nullptr) misc_addVectorsInPlace(offset, numRows, out);
   }
 
   /// The same forest by forest and RAW: forest f's own total into
@@ -7585,6 +7594,8 @@ private:
   }
 
   /// The total of one mean forest's trees at new rows, on its internal scale.
+  /// Linear leaves take the rows a block at a time, so that only a block's
+  /// standardized covariates are held.
   template <typename Self, typename Source, typename AnyForest,
             typename Columns>
   static void predictForest(Self& self, Source source, AnyForest& forest,
@@ -7597,12 +7608,15 @@ private:
         replayConstantLeaves(tree, columns, numRows, add);
       });
     } else {
-      forest.leaf.standardizeRows(columns, numRows, scratch.covariates);
       forest.leaf.withCovariateCount([&](auto count) {
-        forEachTree(self, source, forest, scratch, [&](const FlatTree& tree) {
-          replayLinearLeaves(tree, columns, scratch.covariates, count, numRows,
-                             add);
-        });
+        for (size_t begin = 0; begin < numRows; begin += routeBlock) {
+          const size_t end = std::min(begin + routeBlock, numRows);
+          forest.leaf.standardizeRows(columns, begin, end, scratch.covariates);
+          forEachTree(self, source, forest, scratch, [&](const FlatTree& tree) {
+            replayLinearLeaves(tree, columns, scratch.covariates, count, begin,
+                               end, add);
+          });
+        }
       });
     }
   }
