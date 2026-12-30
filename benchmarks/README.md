@@ -620,8 +620,8 @@ forest, zero weights, probit, two forests sharing k and a scale of 1e200,
 past which k^2 is not a double; each is tested by Kolmogorov-Smirnov at p
 1e-4. The gate fails a draw counting two leaves too many where the sum of
 squares is 0, and one that leaves k at Inf under the 1e200 scale. Four more
-arms, `halfcauchy()` on k, the same on two forests sharing k and from k = Inf,
-and `halft(3, )` on the sd, read k's draw from an ordinary k at the leaves the
+arms, `halfcauchy()` on k from an ordinary k, from Inf and from Inf on two
+forests sharing k, and `halft(3, )` on the sd, read k's draw at the leaves the
 sweep drew, whose distribution given the k before is one integral over the
 draw's second variable; they fail where that variable's rate or shape is wrong.
 Quick mode is about 20 seconds.

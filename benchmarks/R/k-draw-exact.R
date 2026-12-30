@@ -1,11 +1,10 @@
 #!/usr/bin/env Rscript
 
 # Exact gate for k's draw. Under a chi prior it is read from a forest whose
-# leaves are all 0. A state's k
-# set to k0 (Inf, or so large that the sweep draws every leaf at 0 or within
-# rounding of it) makes the next sweep draw every leaf of the forest so, and
-# then k from its full conditional given those leaves, which under a finite
-# prior scale s is the prior's with the leaves counted:
+# leaves are all 0. A state's k set to k0 (Inf, or so large that the sweep draws
+# every leaf at 0 or within rounding of it) makes the next sweep draw every leaf
+# of the forest so, and then k from its full conditional given those leaves,
+# which under a finite prior scale s is the prior's with the leaves counted:
 #   k^2 ~ Gamma((M + nu) / 2, rate 1 / (2 s^2)),
 # M the occupied leaves. So u = pgamma((k / s)^2 / 2, (M + nu) / 2) is
 # uniform. Each rep sets k0, runs one sweep and reads k and M; the reps share
@@ -23,11 +22,11 @@
 # k it leaves, k0:
 #   k^2 | G ~ Gamma((M + nu) / 2, rate R + G / (k0^2 + s^2 / nu)),
 # R the leaves' sum of squares, each over twice its leaf scale's square. So u is
-# pgamma's mean over G, an integral of one dimension. These arms set k0 to 2,
-# the prior's scale, where every term counts, and read the leaves the sweep
-# drew: at 1e150 s is lost beside k0, and a draw that forgets it passes. Four
-# arms: halfcauchy() on k, two forests sharing it, halfcauchy() from k0 = Inf,
-# where the draw takes k0^2 as 0, and halft(3, ) on the sd.
+# pgamma's mean over G, an integral of one dimension. Two arms set k0 to 2, the
+# prior's scale, where every term counts, and read the leaves the sweep drew:
+# halfcauchy() on k and halft(3, ) on the sd. At 1e150 s is lost beside k0, and
+# a draw that forgets it passes. Two set k0 to Inf, where the draw takes k0^2
+# as 0: one forest and two sharing k, both under halfcauchy().
 #
 # What it checks: the count of leaves and the shape the draw takes, the
 # prior's scale term, the shared total's pooling and the huge-scale form. A
@@ -217,7 +216,7 @@ failures <- c(
   arm(
     "half-Cauchy, two forests sharing k",
     twoForests(halfCauchy),
-    2,
+    Inf,
     underHalfT(1)
   ),
   arm("half-t, df 3, on the sd", oneForest(halfT), 2, underHalfT(3))

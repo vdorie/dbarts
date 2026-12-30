@@ -70,8 +70,8 @@ constraint, `forest(sd = )`.
 ## Gates
 
 - [k-draw-exact.R](../../benchmarks/R/k-draw-exact.R): k after one sweep against its distribution given the k before
-  and the leaves the sweep drew, at nu = 1 and 3, from k = Inf and on forests sharing k. The k before is an ordinary
-  one: from a huge k, q is lost beside it and a draw that forgets q passes.
+  and the leaves the sweep drew, at nu = 1 and 3 from an ordinary k, and from k = Inf on one forest and on two sharing
+  k. From a huge finite k, q is lost beside it and a draw that forgets q passes.
 - [probit-k-scale-exact.R](../../benchmarks/R/probit-k-scale-exact.R): the posterior of k and the leaves of a frozen
   tree against quadrature, under both links, at nu = 1 and 3.
 - [test-leaf-prior-half-t.R](../../inst/tinytest/test-leaf-prior-half-t.R): one prior in each spelling draws the same;
