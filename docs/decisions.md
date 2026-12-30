@@ -7223,6 +7223,23 @@ Board item short-object-print; dbarts pull request 254 at 824ae48f3; built under
 9. In bartCause (e2c87ab), the help of `group.by` shows how to model a treatment given to whole clinics, with scores matched to people by the clinic's name and not by position. The alternative was to match by position.
 Record: R/objectPrint.R, man/dbartsControl.Rd, man/dbartsData.Rd, man/dbartsSampler-class.Rd; bartCause's man/bartc.Rd; scratch/short-object-print/. See also: [dec-B971], [dec-B1130]. Marked: blank. [dec-A772]
 
+**`predict` at new rows from a `bcf()` fit: the calls made building it**
+bartCause pull request 73 at e5802b6. An agent's calls; the reviewer found none of them wrong. No draw moves. Each with its alternative:
+1. A binary `bcf()` fit's "icate" is on the latent scale, as `extract()` of the fit has it, where a `bartc` fit's is the difference of the two probabilities; the help says so and points to `mu.1` less `mu.0`. The alternative was to change both functions to the difference of probabilities.
+2. The types are mu.obs (the default, as in `extract()`), mu.cf, mu.1, mu.0, icate, mu and tau. glue, sigma and varcount do not depend on the rows and stay with `extract()`. The alternative was to take them too.
+3. New rows need a treatment for mu.obs and mu.cf; for mu and tau only where a term reads it. The alternative was to ask for it always.
+4. Propensity scores are asked for only where they are read: not for icate and tau of a `bcf()` fit, nor for icate of a `bartc` fit of a continuous response, unless a term is made from the treatment or the score. A score given where it is not read gets no message. The alternatives were to ask at every type, and to warn.
+5. A score written as an expression, as `p.score = plogis(x1)`, is asked for, not worked out in `newdata`. The alternative was to work it out, as is done for the treatment.
+6. `keepTrees` is a stated argument of `bcf()`, FALSE by default, and keeps the sampler as well, as `bart()` does; without it a fit cannot predict. The alternative was TRUE, at about 40 MB for each 1,000 draws of the default 250 trees.
+7. `predict` hands the sampler to dbarts' own `predict` as an object of class "bart", which relies on four parts that dbarts reads: fit, glue, family and forest.labels. The alternative was the sampler's `$predict(bases = )`, which has no `na.action`, row names or link.
+8. `na.action` is a stated argument of `predict` for a `bartc` fit, `dbarts::na.keepPredictors` by default. `na.omit` runs as `na.exclude` in each model and the rows are taken out once at the end. The alternative was to apply the action to the new rows once and predict what is left, as `predict.lm` does, which the reviewer would take if this code needs another round.
+9. A user's own function as `na.action` has no support of its own: it is passed on. A bart model applies it as dbarts does, and one that drops rows stops a `bartc` fit with modeled scores with R's "replacement has 5 rows, data has 6"; stan4bart warns that it does not use it. The alternative was a refusal by name.
+10. In a fit with random intercepts a new row missing its group follows `na.omit`, `na.exclude` and `na.fail`, and is at a new group with `na.pass` and by default. The alternative was always a new group.
+11. With `method.trt = "glm"` and random intercepts such a row stops whatever the `na.action`, since lme4 refuses a missing group, and the message says to leave it out. There, `na.omit` with every new row incomplete stops with lme4's own message, where other fits give a result with no rows. The alternative was to take the rows out before lme4 reads them.
+12. A new row missing its treatment stops at types mu and y under `na.omit` too, naming the column. The alternative was to leave it out.
+13. `predict` is told in the two NEWS items of `bcf()`, which is new in 1.1-0. The alternative was an item of its own.
+Record: bartCause's R/bcf.R, R/generics.R, man/bcf.Rd, man/generics.Rd, man/bartc.Rd; scratch/bcf-new-rows/. See also: [dec-B1024], [dec-B1060]. Marked: blank. [dec-A773]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
