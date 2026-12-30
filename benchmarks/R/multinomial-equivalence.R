@@ -605,6 +605,42 @@ runScenarios <- function() {
     recordChannels(bc, res, K)
   })
 
+  # (n) K = 3 GROUPED COUNTS with rows out of the likelihood in each way there
+  # is: no trials, a weight of 0, and a mask that a second one replaces between
+  # two runs, so that rows go out and come back. No total reaches 100.
+  result$k3out <- local({
+    set.seed(6014L)
+    K <- 3L
+    x <- matrix(runif(n * p), n, p)
+    eta <- cbind(2 * (x[, 1L] - 0.5), x[, 2L] - x[, 3L], x[, 4L])
+    probs <- exp(eta) / rowSums(exp(eta))
+    trials <- sample(0:6, n, replace = TRUE)
+    counts <- t(vapply(
+      seq_len(n),
+      function(i) rmultinom(1L, trials[i], probs[i, ])[, 1L],
+      integer(K)
+    ))
+    weights <- sample(0:3, n, replace = TRUE)
+    mask <- as.double(rbinom(n, 1L, 0.75))
+    set.seed(7014L)
+    bc <- dbarts(
+      dbartsData(
+        x,
+        counts = counts,
+        weights = weights,
+        test = x[seq_len(25L), , drop = FALSE]
+      ),
+      family = "multinomial",
+      control = makeControl(),
+      n.trees = n.trees
+    )
+    bc$setActiveRows(mask)
+    bc$run(n.burn, n.samples)
+    bc$setActiveRows(rev(mask))
+    res <- bc$run(n.burn, n.samples)
+    recordChannels(bc, res, K)
+  })
+
   result
 }
 
