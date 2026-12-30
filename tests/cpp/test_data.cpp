@@ -1816,6 +1816,128 @@ static void testColumnVariation() {
   printf("ok: whether a column has varied\n");
 }
 
+// The levels a factor column has held: judged by a build, a view and new data
+// on their own rows, over either storage, and only added to by a write, a cell
+// or a record. An ordered factor of one level and missing values counts one
+// neighbor of it.
+// Deterministic data: draws nothing.
+static void testLevelsSeen() {
+  const size_t n = 60, first = 0;
+  const double na = std::nan("");
+  // the levels set for a column of ten or of seventy, by either kind
+  auto seen = [](const ColumnStore& store, size_t j) {
+    std::vector<std::uint32_t> levels;
+    for (std::uint32_t c = 0; c < store.categoryCounts[j]; ++c)
+      if (maskTestBit(store.levelsSeen[j].data(), c)) levels.push_back(c);
+    return levels;
+  };
+  using Levels = std::vector<std::uint32_t>;
+  auto among = [&](const std::vector<double>& values) {
+    std::vector<double> column(n);
+    for (size_t i = 0; i < n; ++i) column[i] = values[i % values.size()];
+    return column;
+  };
+  const std::vector<double> x = among({2, 5, na}), wider = among({2, 7}),
+                            alone = among({5});
+  for (ColumnKind kind : {ColumnKind::categorical, ColumnKind::orderedFactor})
+    for (std::uint32_t numLevels : {10u, 70u}) {
+      ColumnStore store;
+      built(store.build(x.data(), n, 1, 10, false, &kind, nullptr, 0,
+                        &numLevels));
+      check(seen(store, 0) == Levels{2, 5} && store.hasMissing[0] == 1,
+            "levels seen: a build takes its rows', a missing value none");
+
+      const size_t rows[] = {1, 4, 7};
+      ColumnStore view;
+      view.buildFromParent(store, rows, 3, rows, 3);
+      check(seen(view, 0) == Levels{5},
+            "levels seen: a view is judged on its own training rows");
+
+      store.setPredictors(wider.data(), false);
+      check(seen(store, 0) == Levels{2, 5, 7},
+            "levels seen: a whole-matrix write adds its rows'");
+      const std::vector<double> nine = among({9});
+      store.setColumns(nine.data(), &first, 1, false);
+      check(seen(store, 0) == Levels{2, 5, 7, 9},
+            "levels seen: a column write adds its rows'");
+      ColumnStore::ColumnCodeRollback journal;
+      const std::vector<double> mostly = among({9, 9, 9, 9, 9, 9, 9, 9, 9, 1});
+      store.setColumnJournaled(0, mostly.data(), false, n / 4, journal);
+      store.setCell(3, 0, 0.0);
+      store.setCell(3, 0, na);
+      check(seen(store, 0) == Levels{0, 1, 2, 5, 7, 9},
+            "levels seen: a journaled write and a cell add theirs");
+
+      check(store.setData(wider.data(), n) && seen(store, 0) == Levels{2, 7},
+            "levels seen: new data are judged afresh");
+      const std::vector<std::vector<std::uint32_t>> record = {{0, 2}};
+      DataReplacement replacement;
+      replacement.levelsSeen = &record;
+      check(store.setData(densePredictorSource(wider.data(), n, 1), replacement) &&
+              seen(store, 0) == Levels{0, 2, 7},
+            "levels seen: new data keep what is recorded of them");
+
+      // one level, then a missing value beside it, by a whole write and by a
+      // cell
+      const bool ordered = kind == ColumnKind::orderedFactor;
+      ColumnStore lone;
+      built(lone.build(alone.data(), n, 1, 10, false, &kind, nullptr, 0,
+                       &numLevels));
+      const bool one = seen(lone, 0) == Levels{5};
+      const std::vector<double> beside = among({5, na});
+      lone.setPredictors(beside.data(), false);
+      check(one && seen(lone, 0) == (ordered ? Levels{5, 6} : Levels{5}),
+            "levels seen: an ordered factor of one level and missing values "
+            "has the level above");
+      const std::uint32_t top = numLevels - 1;
+      const std::vector<double> last = among({static_cast<double>(top)});
+      built(lone.build(last.data(), n, 1, 10, false, &kind, nullptr, 0,
+                       &numLevels));
+      lone.setCell(3, 0, na);
+      check(seen(lone, 0) == (ordered ? Levels{top - 1, top} : Levels{top}),
+            "levels seen: or the level below, where it is the last");
+    }
+
+  const ColumnKind numeric = ColumnKind::numeric;
+  ColumnStore plain;
+  built(plain.build(x.data(), n, 1, 10, false, &numeric));
+  check(plain.levelsSeen[0].empty(), "levels seen: none of a numeric column");
+
+  // a CSC factor column: a stored level beside the reference its implicit rows
+  // read, and every row stored
+  for (double cutoff : {0.0, 1.0}) {
+    std::vector<int> cscRows = {5}, pointers = {0, 1};
+    std::vector<double> values = {2.0};
+    for (size_t i = 0; i < n; ++i) {
+      cscRows.push_back(static_cast<int>(i));
+      values.push_back(3.0);
+    }
+    pointers.push_back(static_cast<int>(cscRows.size()));
+    const std::int32_t sources[] = {~0, ~1};
+    const ColumnKind kinds[] = {ColumnKind::categorical,
+                                ColumnKind::categorical};
+    const std::uint32_t counts[] = {4, 4};
+    const xint_t references[] = {1, 1};
+    PredictorSource source;
+    source.numRows = n;
+    source.numColumns = 2;
+    source.cscColumnPointers = pointers.data();
+    source.cscRowIndices = cscRows.data();
+    source.cscValues = values.data();
+    source.columnSources = sources;
+    source.columnTypes = kinds;
+    source.categoryCounts = counts;
+    source.referenceCodes = references;
+    ColumnStore sparse;
+    sparse.sparseDensityCutoff = cutoff;
+    built(sparse.build(source, nullptr, 10, false));
+    check(sparse.columnIsSparse(0) == (cutoff > 0.0) &&
+            seen(sparse, 0) == Levels{1, 2} && seen(sparse, 1) == Levels{3},
+          "levels seen: a CSC column's stored and implicit codes are judged");
+  }
+  printf("ok: the levels a factor has held\n");
+}
+
 static void testTransientBlockAssembly() {
   const size_t n = 300, p = 3;
   std::vector<double> numeric1(n), numeric2(n);
@@ -3945,6 +4067,7 @@ void runDataTests() {
   testMissingIngestion();
   testMissingFlagSticky();
   testColumnVariation();
+  testLevelsSeen();
   testTransientBlockAssembly();
   testSparseTestColumnStore();
   testSparseCategoricalTestColumnStore();

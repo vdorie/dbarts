@@ -99,6 +99,24 @@ constexpr xint_t missingCategoryCode(std::uint32_t numCategories) {
     : static_cast<xint_t>(naCategory);
 }
 
+// Multi-word masks over a factor's levels: position b lives at bit b % 64 of
+// word b / 64.
+inline bool maskTestBit(const std::uint64_t* words, std::uint32_t bit) {
+  return ((words[bit >> 6] >> (bit & 63u)) & 1u) != 0;
+}
+inline void maskSetBit(std::uint64_t* words, std::uint32_t bit) {
+  words[bit >> 6] |= 1ull << (bit & 63u);
+}
+inline void maskClearBit(std::uint64_t* words, std::uint32_t bit) {
+  words[bit >> 6] &= ~(1ull << (bit & 63u));
+}
+inline size_t maskPopcount(const std::uint64_t* words, size_t numWords) {
+  size_t result = 0;
+  for (size_t w = 0; w < numWords; ++w)
+    result += static_cast<size_t>(std::popcount(words[w]));
+  return result;
+}
+
 inline bool isNA(double value) { return value != value; }
 
 /// How many of the \p numCuts increasing points at \p cuts lie below
@@ -223,12 +241,14 @@ enum class DerivedValueChoice { derive, keep, supply };
 /// new y, borrowed for the sampler's life as y is and non-null exactly where
 /// the response holds trials; categoryCounts are a multinomial coupling's new
 /// rows, their int trials among them, non-null exactly where the coupling owns
-/// its counts. varied, the host's record of these rows, is SamplerOptions'.
+/// its counts. varied and levelsSeen, the caller's record of these rows, are
+/// SamplerOptions'.
 struct DataReplacement {
   DerivedValueChoice grid = DerivedValueChoice::derive;
   SplitPlacement placement = SplitPlacement::byValue;
   SuppliedCutGrid suppliedGrid;
   const std::uint8_t* varied = nullptr;
+  const std::vector<std::vector<std::uint32_t>>* levelsSeen = nullptr;
   DerivedValueChoice standardization = DerivedValueChoice::derive;
   SuppliedStandardization suppliedStandardization;
   DerivedValueChoice range = DerivedValueChoice::derive;
@@ -1094,6 +1114,24 @@ struct CodeBlock {
     return varies(stored.data(), stored.data() + stored.size(),
                   stored.size() < numRows ? sparse.zeroCode : stored[0]);
   }
+
+  /// Sets the bit in \p levels of each of column j's \p numLevels levels that
+  /// one of the block's \p numRows rows holds.
+  void markLevels(size_t j, size_t numRows, std::uint32_t numLevels,
+                  std::uint64_t* levels) const {
+    // the reserved codes of a missing value lie past the levels
+    const auto mark = [&](xint_t code) {
+      if (code < numLevels) maskSetBit(levels, code);
+    };
+    if (!columnIsSparse(j)) {
+      const xint_t* held = column(j);
+      std::for_each(held, held + numRows, mark);
+      return;
+    }
+    const SparseColumnData& sparse(sparseColumn(j));
+    std::for_each(sparse.nzCodes.begin(), sparse.nzCodes.end(), mark);
+    if (sparse.nzCodes.size() < numRows) mark(sparse.zeroCode);
+  }
 };
 
 /// Process-wide test knob for the test-store build, set only between calls: a
@@ -1195,6 +1233,16 @@ struct ColumnStore {
   // column is drawn given the trees, the trees' prior must not depend on the
   // values it holds.
   std::vector<std::uint8_t> hasVaried;
+  // per factor column, maskWordsForCount words with a bit set for each level
+  // its training rows have held since they were given, empty for a numeric
+  // column: judged, recorded by the caller (SamplerOptions::levelsSeen,
+  // DataReplacement::levelsSeen) and only raised as hasVaried is, and for the
+  // same reasons. A split that parts none of these levels sends every row one
+  // way, so no tree draws one: a subset rule sends an unseen level left
+  // (Tree::reachableCategories), and an ordered factor's cuts are narrowed to
+  // the levels seen (narrowToLevelsSeen). One of a single level and missing
+  // values has the bit of a neighbor too (markNeighborBesideMissing).
+  std::vector<std::vector<std::uint64_t>> levelsSeen;
   // categorical tier flag, fixed once category counts are (they never change
   // after build): pooled columns (> 63 levels) need the per-tree mask pool
   // and the flattened format's mask side channel; narrower masks are inline
@@ -1233,6 +1281,26 @@ struct ColumnStore {
     return static_cast<int32_t>(hit - mass) - 1;
   }
 
+  /// Narrows [*left, *right], cut positions of column \p j, on an ordered
+  /// factor to those with a level seen on either side of them among the levels
+  /// *left to *right + 1, which the interval parts; to none where fewer than
+  /// two were. A position between two such levels stays whether or not the
+  /// levels beside it were seen: like a wide gap in a numeric column, the gap
+  /// is likelier for the levels it spans.
+  void narrowToLevelsSeen(size_t j, std::int32_t* left,
+                          std::int32_t* right) const {
+    // the one cut of a one-level factor has no level above it to look at
+    if (types[j] != ColumnKind::orderedFactor || categoryCounts[j] < 2) return;
+    // position k parts level k from level k + 1
+    const std::uint64_t* seen = levelsSeen[j].data();
+    while (*left <= *right &&
+           !maskTestBit(seen, static_cast<std::uint32_t>(*left)))
+      ++*left;
+    while (*left <= *right &&
+           !maskTestBit(seen, static_cast<std::uint32_t>(*right + 1)))
+      --*right;
+  }
+
   /// The semantic axis, where the two factor kinds behave alike: their cells
   /// are level codes of a fixed table rather than measurements, so their grid
   /// follows the level count rather than the values and a value outside the
@@ -1243,6 +1311,14 @@ struct ColumnStore {
   /// (more than 63 categories, so the mask spans more than one word).
   bool columnIsPooled(size_t j) const {
     return splitsBySubset(j) && maskWordsForCount(categoryCounts[j]) > 1;
+  }
+
+  /// The categories of inline subset-splitting column \p j that a split can
+  /// part, as a rule's mask: the levels seen, and the missing position where
+  /// the column can hold a missing value.
+  std::uint64_t inlineCategories(size_t j) const {
+    return levelsSeen[j][0] |
+           (hasMissing[j] != 0 ? std::uint64_t{1} << naCategory : 0);
   }
 
   void refreshCategoricalTiers() {
@@ -2115,7 +2191,7 @@ struct ColumnStore {
   void quantizeColumn(size_t j, DenseColumnValues column) {
     if (columnIsCscBacked(j)) {
       quantizeCscColumnInto(train, numObservations, j, hasMissing.data());
-      noteVariation(j);
+      noteCodes(j);
       return;
     }
     if (column.isCoded())
@@ -2124,7 +2200,7 @@ struct ColumnStore {
     else
       quantizeDenseInto(train, numObservations, j, column.values,
                         hasMissing.data());
-    noteVariation(j);
+    noteCodes(j);
     std::int32_t slot = gatheredSlotForColumn(j);
     if (slot < 0) return;
     // a leaf covariate reads raw doubles whatever channel the column arrived
@@ -2149,11 +2225,42 @@ struct ColumnStore {
     for (size_t j = 0; j < flags.size(); ++j) flags[j] |= given[j] != 0 ? 1 : 0;
   }
 
-  /// Raises hasVaried[j] where the codes just written to training column j
-  /// differ. Reads none of them once the flag is up.
-  void noteVariation(size_t j) {
+  /// Records in hasVaried and levelsSeen the codes just written to training
+  /// column j. Reads none of them where neither has more to learn.
+  void noteCodes(size_t j) {
     if (hasVaried[j] == 0 && train.columnVaries(j, numObservations))
       hasVaried[j] = 1;
+    if (!isFactor(j)) return;
+    std::vector<std::uint64_t>& seen(levelsSeen[j]);
+    seen.resize(maskWordsForCount(categoryCounts[j]), 0);
+    if (maskPopcount(seen.data(), seen.size()) < categoryCounts[j]) {
+      train.markLevels(j, numObservations, categoryCounts[j], seen.data());
+      markNeighborBesideMissing(j);
+    }
+  }
+
+  /// Counts the level above the one held, or below it where that is the last,
+  /// as seen once ordered factor \p j has held a missing value and one level
+  /// alone: the cut between parts those two, as the one cut of a one-level
+  /// factor does, and stays one a tree may hold whatever level is seen next.
+  void markNeighborBesideMissing(size_t j) {
+    std::vector<std::uint64_t>& seen(levelsSeen[j]);
+    const std::uint32_t numLevels = categoryCounts[j];
+    if (types[j] != ColumnKind::orderedFactor || numLevels < 2 ||
+        hasVaried[j] == 0 || maskPopcount(seen.data(), seen.size()) != 1)
+      return;
+    std::uint32_t held = 0;
+    while (!maskTestBit(seen.data(), held)) ++held;
+    maskSetBit(seen.data(), held + 1 < numLevels ? held + 1 : held - 1);
+  }
+
+  /// Marks as seen the codes in each factor column's entry of \p given, one a
+  /// predictor; null marks none.
+  void raiseLevelsSeen(const std::vector<std::vector<std::uint32_t>>* given) {
+    if (given == nullptr) return;
+    for (size_t j = 0; j < numPredictors; ++j)
+      for (std::uint32_t code : (*given)[j])
+        maskSetBit(levelsSeen[j].data(), code);
   }
 
   /// Re-quantize test column j against the current cuts. A CSC-backed column
@@ -2185,12 +2292,12 @@ struct ColumnStore {
 
   /// Reset the per-column source storage to the dense-empty baseline: every
   /// column denseCallSupplied, no CSC or rank backing, no gathered raw, no
-  /// recorded missingness or variation. Every train builder resets through
-  /// here, then overwrites the per-column source descriptors the view's storage
-  /// kinds own (a mapped build the CSC slices, counts, and reference codes; an
-  /// unmapped one the gathered raw via setupGatheredColumns). numPredictors must
-  /// already hold the new column count; codes/codeOffsets and the cut grid are
-  /// sized by each builder.
+  /// recorded missingness, variation or level. Every train builder resets
+  /// through here, then overwrites the per-column source descriptors the view's
+  /// storage kinds own (a mapped build the CSC slices, counts, and reference
+  /// codes; an unmapped one the gathered raw via setupGatheredColumns).
+  /// numPredictors must already hold the new column count; codes/codeOffsets
+  /// and the cut grid are sized by each builder.
   void resetTrainStorage() {
     train.sources.assign(numPredictors, ColumnSource{});
     train.sparseColumns.clear();
@@ -2198,6 +2305,7 @@ struct ColumnStore {
     hasSparse = false;
     hasMissing.assign(numPredictors, 0);
     hasVaried.assign(numPredictors, 0);
+    levelsSeen.assign(numPredictors, {});
     gatheredRawColumns.clear();
     gatheredRawValues.clear();
     gatheredRawTestValues.clear();
@@ -2777,7 +2885,7 @@ struct ColumnStore {
         column[i] = parent.codeAt(parentColumns[j], rows[i]);
         if (column[i] == missingCode) hasMissing[j] = 1;
       }
-      noteVariation(j);
+      noteCodes(j);
     }
     // views densify their test codes too: dense per-column codes gathered
     // from the parent's storage-aware codeAt, no sparse test slots
@@ -3183,7 +3291,7 @@ struct ColumnStore {
           rollback.full = true;
         }
       });
-    noteVariation(j);
+    noteCodes(j);
     std::int32_t slot = gatheredSlotForColumn(j);
     if (slot >= 0)
       std::memcpy(gatheredRawValues.data() +
@@ -3242,7 +3350,7 @@ struct ColumnStore {
   /// Overwrite a single cell's code against existing cuts, refreshing the owned
   /// dense raw and the gathered raw copy of a leaf-covariate column. A missing
   /// value raises the column's flag, as every write does, and so does a code
-  /// that differs from the other rows'.
+  /// that differs from the other rows'; a factor's level counts as seen.
   void setCell(size_t i, size_t j, double value) {
     assert(!train.columnIsSparse(j));
     writeOwnedDenseCell(i, j, value);
@@ -3252,6 +3360,8 @@ struct ColumnStore {
     if (code != held && numObservations > 1) hasVaried[j] = 1;
     held = code;
     if (isNA(value)) hasMissing[j] = 1;
+    else if (isFactor(j)) maskSetBit(levelsSeen[j].data(), code);
+    markNeighborBesideMissing(j);
     std::int32_t slot = gatheredSlotForColumn(j);
     if (slot >= 0)
       gatheredRawValues[static_cast<size_t>(slot) * numObservations + i] =
@@ -3280,9 +3390,10 @@ struct ColumnStore {
   /// column's level count stays fixed whichever kind it is. The missing-value
   /// flags carry over, raised further by the new values: the store is the same
   /// sampler's, and its trees keep their directions. Whether a column has varied
-  /// is read from the new rows and from replacement.varied, what the host
-  /// recorded of them. gatherColumns is build's, the designation of the leaves
-  /// that read this store.
+  /// and which levels were seen are read from the new rows and from
+  /// replacement.varied and levelsSeen, what the caller recorded of them.
+  /// gatherColumns is build's, the designation of the leaves that read this
+  /// store.
   ///
   /// False REFUSES the replacement: some cell of a factor column is not a
   /// level code of that column's table (levelCodesAreValid).
@@ -3325,6 +3436,7 @@ struct ColumnStore {
     for (size_t j = 0; j < numPredictors; ++j)
       next.hasMissing[j] |= hasMissing[j];
     raiseFlags(next.hasVaried, replacement.varied);
+    next.raiseLevelsSeen(replacement.levelsSeen);
     *this = std::move(next);
     return true;
   }

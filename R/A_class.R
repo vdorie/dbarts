@@ -1043,6 +1043,13 @@ methods::setClass(
     # so a copy and a reload have to know of one that has. Written and read
     # as missing.seen is, and lacking in the same objects.
     varied = "ANY",
+    # the levels each factor column has held since then, whatever it holds now:
+    # NULL where no column is a factor, or a list with one entry per column, NULL
+    # for a numeric one, else the levels' positions. No split parts a level no
+    # row has had from the rest, so a copy and a reload have to know of one that
+    # has been. Written and read as missing.seen is, and lacking in the same
+    # objects.
+    levels.seen = "ANY",
     # What the sampler holding this object derived from its data and holds
     # while the data move, written from the engine after creation and after
     # each call that can change one, and read when a sampler is created from
@@ -1247,6 +1254,7 @@ methods::setClass(
     rowNames = NULL,
     missing.seen = NULL,
     varied = NULL,
+    levels.seen = NULL,
     cutPoints = NULL,
     response.range = NULL,
     forest.calibration = NULL,
@@ -1326,6 +1334,15 @@ validateBlockData <- function(object) {
         "and no NA"
       ))
     }
+  }
+  seen <- recordedSlot(object, "levels.seen")
+  if (
+    !is.null(seen) &&
+      (!is.list(seen) || length(seen) != ncol(dataPredictors(object)))
+  ) {
+    return(
+      "'levels.seen' must be NULL or a list with one element per predictor"
+    )
   }
 
   if (

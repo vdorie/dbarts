@@ -116,12 +116,6 @@ decltype(auto) withColumnCells(const PredictorSourceColumnReader& column,
 
 // ---- the row tests of a tree -----------------------------------------------
 
-/// Whether bit \p bit is set in a mask of several words, bit b being bit b % 64
-/// of word b / 64.
-inline bool maskTestBit(const std::uint64_t* words, std::uint32_t bit) {
-  return ((words[bit >> 6] >> (bit & 63u)) & 1u) != 0;
-}
-
 /// Right of a cut, a missing row included: naCode is above every cut.
 template <typename Codes>
 struct AboveCut {

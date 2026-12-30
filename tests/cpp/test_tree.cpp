@@ -423,13 +423,15 @@ static void testPooledMaskMechanics(ext_rng* rng) {
   }
   check(sidesMatch, "right side holds only right-bound categories");
 
-  std::uint64_t reachable[2];
-  tree.reachableCategoriesWide(store, tree.at(0).leftChild + 1, 0, reachable);
-  check(maskEquals(reachable, tree.maskWordsFor(tree.at(0).rule), 2),
+  std::vector<std::uint64_t> reachable;
+  tree.reachableCategoryWords(store, tree.at(0).leftChild + 1, 0, reachable);
+  check(maskEquals(reachable.data(), tree.maskWordsFor(tree.at(0).rule), 2),
         "right child reaches the mask's categories");
-  tree.reachableCategoriesWide(store, tree.at(0).leftChild, 0, reachable);
-  check(maskPopcount(reachable, 2) == K - 4 && !maskTestBit(reachable, 40) &&
-          maskTestBit(reachable, 0) && maskTestBit(reachable, 68),
+  tree.reachableCategoryWords(store, tree.at(0).leftChild, 0, reachable);
+  check(maskPopcount(reachable.data(), 2) == K - 4 &&
+          !maskTestBit(reachable.data(), 40) &&
+          maskTestBit(reachable.data(), 0) &&
+          maskTestBit(reachable.data(), 68),
         "left child reaches the complement");
 
   // each pooled direction bit is marginally 1/2 under the uniform prior on
@@ -529,8 +531,9 @@ static void testPooledMaskMechanics(ext_rng* rng) {
         "pooled NA takes code K");
   RowedTree missingTree;
   missingTree.initialize(n);
-  missingTree.reachableCategoriesWide(storeMissing, 0, 0, reachable);
-  check(maskPopcount(reachable, 2) == K + 1 && maskTestBit(reachable, 70),
+  missingTree.reachableCategoryWords(storeMissing, 0, 0, reachable);
+  check(maskPopcount(reachable.data(), 2) == K + 1 &&
+          maskTestBit(reachable.data(), 70),
         "the missing pseudo-category enters the reachable set");
 
   printf("ok: pooled mask mechanics\n");
@@ -1145,6 +1148,146 @@ static void testConstantColumnsUnavailable() {
   printf("ok: constant columns are not available\n");
 }
 
+// A level no row has had is no part of a split: a subset rule's categories and
+// an ordered factor's cuts are those of the levels seen, by each query and
+// below a split, until a row has the level.
+static void testUnseenLevelsNotParted() {
+  const size_t n = 60, p = 4;
+  const ColumnKind kinds[p] = {ColumnKind::categorical, ColumnKind::categorical,
+                               ColumnKind::orderedFactor, ColumnKind::numeric};
+  const std::uint32_t counts[p] = {9, 70, 9, 0};
+  // levels 2, 3 and 6
+  std::vector<double> x(n * p), y(n, 0.0);
+  for (size_t j = 0; j < p; ++j)
+    for (size_t i = 0; i < n; ++i)
+      x[i + j * n] = i % 3 == 0 ? 2.0 : (i % 3 == 1 ? 3.0 : 6.0);
+  ColumnStore store;
+  built(store.build(x.data(), n, p, 10, false, kinds, nullptr, 0, counts));
+
+  RowedTree tree;
+  tree.initialize(n);
+  std::vector<std::uint64_t> words;
+  auto interval = [&](int32_t node) {
+    int32_t left, right;
+    tree.splitInterval(store, node, 2, &left, &right);
+    return std::pair<int32_t, int32_t>(left, right);
+  };
+  check(tree.reachableCategories(store, 0, 0) == 0x4cu &&
+          tree.reachableCategoryWords(store, 0, 1, words) == 2 &&
+          words == std::vector<std::uint64_t>{0x4cu, 0u} &&
+          interval(0) == std::pair<int32_t, int32_t>(2, 5),
+        "a split parts the levels seen");
+
+  // levels 3 and 6 go right on every column in turn, 4 and 5 lying between
+  // them; then either side holds one level or two
+  for (int32_t j : {0, 1, 2}) {
+    tree.initialize(n);
+    Rule rule;
+    rule.variableIndex = j;
+    if (j == 0) {
+      rule.setCategoryDirections(0x48u);
+    } else if (j == 1) {
+      const size_t offset = tree.allocateMask(2);
+      maskSetBit(tree.mutableMaskWordsFor(offset), 3);
+      maskSetBit(tree.mutableMaskWordsFor(offset), 6);
+      rule.setMaskOffset(offset);
+    } else {
+      rule.setSplitIndex(2);
+    }
+    tree.birth(store, 0, rule, y.data(), nullptr);
+    bool same = true;
+    for (int32_t side : {0, 1}) {
+      std::vector<std::uint8_t> collected(p), asked(p),
+        expected = {1, 1, 1, 1};
+      expected[static_cast<size_t>(j)] = side == 1;
+      const int32_t node = tree.at(0).leftChild + side;
+      tree.collectAvailableVariables(store, node, collected.data());
+      for (size_t v = 0; v < p; ++v)
+        asked[v] = tree.variableAvailable(store, node, static_cast<int32_t>(v));
+      same = same && collected == expected && asked == expected;
+    }
+    check(same, "a side with one level seen has no split left on the factor");
+  }
+  check(interval(tree.at(0).leftChild + 1) == std::pair<int32_t, int32_t>(3, 5),
+        "the cuts below a split run from the first level seen to the last");
+
+  tree.initialize(n);
+  for (size_t j = 0; j < 3; ++j) store.setCell(3, j, 7.0);
+  check(tree.reachableCategories(store, 0, 0) == 0xccu &&
+          tree.reachableCategoryWords(store, 0, 1, words) == 2 &&
+          words == std::vector<std::uint64_t>{0xccu, 0u} &&
+          interval(0) == std::pair<int32_t, int32_t>(2, 6),
+        "a level is parted once a row has had it");
+  printf("ok: a split parts no level that no row has had\n");
+}
+
+// A flat tree of a sampler whose factor held levels that this store's never has
+// builds with the side it gives them, which prediction reads. An ordered
+// factor's split past the last level seen is marked and merged, though missing
+// values occupy its far side.
+static void testBuildWithUnseenLevels() {
+  const size_t n = 60;
+  const double na = std::nan("");
+  std::vector<double> x(n);
+  for (size_t i = 0; i < n; ++i) x[i] = i % 3 == 2 ? na : 1.0 + (i % 3);
+  auto leaf = [](double value) {
+    FlatNode node;
+    node.value = value;
+    return node;
+  };
+  FlatNode split;
+  split.variable = 0;
+  std::vector<double> params;
+
+  for (std::uint32_t numLevels : {6u, 70u}) {
+    const ColumnKind kind = ColumnKind::categorical;
+    ColumnStore store;
+    built(store.build(x.data(), n, 1, 10, false, &kind, nullptr, 0,
+                      &numLevels));
+    // levels 2 and 4 right, of which rows have 1 and 2
+    const std::uint64_t masks[2] = {0x14u, 0u};
+    const bool pooled = numLevels > 63;
+    setFlatKind(split, expectedFlatKind(store, 0));
+    if (pooled) {
+      split.maskOffset = 0;
+      split.numMaskWords = 2;
+    } else {
+      split.mask = masks[0];
+    }
+    const FlatNode nodes[] = {split, leaf(1.0), leaf(2.0)};
+    RowedTree tree;
+    tree.initialize(n);
+    const bool isBuilt =
+      tree.buildFromFlat(store, nodes, 3, params, 1, nullptr,
+                         pooled ? masks : nullptr, pooled ? 2 : 0);
+    check(isBuilt && (pooled ? tree.maskWordsFor(tree.at(0).rule)[0]
+                             : tree.at(0).rule.categoryDirections()) == 0x14u,
+          "a rule keeps the side of a level that no row here has had");
+  }
+
+  const ColumnKind kind = ColumnKind::orderedFactor;
+  const std::uint32_t numLevels = 6;
+  ColumnStore store;
+  built(store.build(x.data(), n, 1, 10, false, &kind, nullptr, 0, &numLevels));
+  FlatNode cut;
+  cut.variable = 0;
+  cut.value = store.cutPoints[0][3];
+  cut.flags = flatMissingGoesRight;
+  setFlatKind(cut, FlatKind::ordinal);
+  const FlatNode nodes[] = {cut, leaf(1.0), leaf(4.0)};
+  RowedTree tree;
+  tree.initialize(n);
+  const bool marked = tree.buildFromFlat(store, nodes, 3, params) &&
+                      tree.holdsSplitOutsideInterval();
+  tree.place(store);
+  const bool occupied = tree.bottomNodesAreOccupied();
+  tree.collapse(store, nullptr, params);
+  check(marked && occupied && tree.at(0).isBottom() &&
+          std::fabs(params[0] - 2.0) < 1e-12,
+        "a cut past the last level seen is merged");
+  printf("ok: a build with levels no row has had\n");
+}
+
 static void testBuildOutsideInterval() {
   const size_t n = 90;
   std::vector<double> x(n);
@@ -1263,4 +1406,6 @@ void runTreeTests(ext_rng* rng) {
   testWeightedRuleMass();
   testOpenColumnsPrior();
   testConstantColumnsUnavailable();
+  testUnseenLevelsNotParted();
+  testBuildWithUnseenLevels();
 }

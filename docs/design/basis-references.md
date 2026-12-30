@@ -240,7 +240,7 @@ Kept as records, none a copy of a row:
 - the coding record (with the formula's terms) and the response's coding
 - `basis.levels` and `basis.scale`
 - `n.cuts`, `sigma`, `useQuantiles`, `missing`
-- what a sampler writes: `missing.seen`, `varied`, `cutPoints`, `response.range`, `forest.calibration` and
+- what a sampler writes: `missing.seen`, `varied`, `levels.seen`, `cutPoints`, `response.range`, `forest.calibration` and
   `standardization`
 
 The caller's frame and the row positions are dropped. The frame's column names are kept for dec-B682.

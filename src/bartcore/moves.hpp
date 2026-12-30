@@ -1446,6 +1446,8 @@ inline void findGoodOrdinalRules(const MoveContext& ctx, const Tree& tree,
 
   *lower = std::max(leftIndex, leftMax + 1);
   *upper = std::min(rightIndex, rightMin - 1);
+  // a split beneath keeps a level seen between it and this cut
+  ctx.data.narrowToLevelsSeen(static_cast<size_t>(variableIndex), lower, upper);
 }
 
 inline bool categoricalSubtreeIsValid(const Tree& tree, int32_t nodeIndex,
@@ -1745,26 +1747,29 @@ double changeMove(const MoveContext& ctx, const L& leaf, ext_rng* rng, Tree& tre
 }
 
 /// ordinalRuleIsValid: every descendant split on variableIndex must fall
-/// inside the interval implied by its ancestors.
-inline bool ordinalRuleIsValid(const Tree& tree, int32_t nodeIndex,
-                               int32_t variableIndex, int32_t leftIndex,
-                               int32_t rightIndex) {
+/// inside the interval implied by its ancestors, narrowed as splitInterval's
+/// is.
+inline bool ordinalRuleIsValid(const ColumnStore& data, const Tree& tree,
+                               int32_t nodeIndex, int32_t variableIndex,
+                               int32_t leftIndex, int32_t rightIndex) {
   const Node& node(tree.at(nodeIndex));
   if (node.isBottom()) return true;
 
   if (node.rule.variableIndex == variableIndex) {
     int32_t splitIndex = node.rule.splitIndex();
+    data.narrowToLevelsSeen(static_cast<size_t>(variableIndex), &leftIndex,
+                            &rightIndex);
     if (splitIndex < leftIndex || splitIndex > rightIndex) return false;
-    return ordinalRuleIsValid(tree, node.leftChild, variableIndex, leftIndex,
-                              splitIndex - 1) &&
-           ordinalRuleIsValid(tree, node.leftChild + 1, variableIndex,
+    return ordinalRuleIsValid(data, tree, node.leftChild, variableIndex,
+                              leftIndex, splitIndex - 1) &&
+           ordinalRuleIsValid(data, tree, node.leftChild + 1, variableIndex,
                               splitIndex + 1, rightIndex);
   }
 
-  return ordinalRuleIsValid(tree, node.leftChild, variableIndex, leftIndex,
-                            rightIndex) &&
-         ordinalRuleIsValid(tree, node.leftChild + 1, variableIndex, leftIndex,
-                            rightIndex);
+  return ordinalRuleIsValid(data, tree, node.leftChild, variableIndex,
+                            leftIndex, rightIndex) &&
+         ordinalRuleIsValid(data, tree, node.leftChild + 1, variableIndex,
+                            leftIndex, rightIndex);
 }
 
 /// categoricalSubtreeIsValid: every split on variableIndex in the subtree
@@ -1847,7 +1852,8 @@ inline bool ruleIsValid(const MoveContext& ctx, const Tree& tree, int32_t nodeIn
 
   int32_t leftIndex, rightIndex;
   tree.splitInterval(ctx.data, nodeIndex, variableIndex, &leftIndex, &rightIndex);
-  return ordinalRuleIsValid(tree, nodeIndex, variableIndex, leftIndex, rightIndex);
+  return ordinalRuleIsValid(ctx.data, tree, nodeIndex, variableIndex, leftIndex,
+                            rightIndex);
 }
 
 template <MoveScorableLeafModel L, TreeRows Rows, typename ResidT = double>

@@ -111,6 +111,8 @@ struct MultinomialRecord {
 struct RecreationRecord {
   const std::uint8_t* missingSeen; ///< p: which columns have held a missing value
   const std::uint8_t* varied;      ///< p: which have held more than one value
+  /// p lists: the codes of the levels a factor column has held
+  const std::vector<std::vector<std::uint32_t>>* levelsSeen;
   bartcore::SuppliedCutGrid cutGrid;
   bartcore::SuppliedStandardization standardization;
   /// Of several forests, the response's scale and units, 0 for none.

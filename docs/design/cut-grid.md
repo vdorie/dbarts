@@ -27,6 +27,9 @@ position holding its value, so the restored chain did not continue as stored.
   finite value beside missing ones, holds one point; a column with no finite value one point at 0. A column whose
   rows all hold one code, a missing value having its own, is chosen for no split whatever its grid
   ([`ColumnStore::hasVaried`](../../src/bartcore/data.hpp)).
+- A factor's grid, or its mask, spans its declared levels, and a split parts those that a row has held since the
+  data were given ([`ColumnStore::levelsSeen`](../../src/bartcore/data.hpp)):
+  [Levels that no row has](#levels-that-no-row-has).
 - Under the default rule (`useQuantiles = FALSE`) a numeric column with at least two and fewer than `n.cuts`
   distinct finite values holds one point in each gap between neighboring values, the quantile rule's grid for
   the same values, and the tree prior and every proposal choose a gap with probability in proportion to its
@@ -59,6 +62,38 @@ position holding its value, so the restored chain did not continue as stored.
   value, if no sampler of this version wrote it; the build marks it and the pass that merges an empty side
   merges it, the install reporting itself altered
   ([`Tree::holdsSplitOutsideInterval`](../../src/bartcore/tree.hpp)).
+
+## Levels that no row has
+
+A factor keeps its declared levels, as `subset()` leaves them: a prediction or a replaced predictor may hold one
+that no row has. A split that parts such levels alone sends every row one way. It was drawn and refused, so
+trees came out smaller: with 2 levels in use and 4 empty, 23.6 splits a draw over 20 trees for 27.9 with none
+empty, and on an ordered factor 23.0 for 27.8 (8 seeds, standard errors 0.2 to 0.3). Such a split is now not
+drawn.
+
+- What a row has held is recorded by column as `hasVaried` is: judged when the data are given, raised by each
+  later write, put back with a refused one, and carried by the data object's `levels.seen` to a copy, a reload and
+  `setData(sampler$data)`. A set that only grows keeps every split in a tree one that the prior can draw, and does
+  not follow the values where a predictor is itself drawn given the trees.
+- On an unordered factor a rule parts the levels seen
+  ([`Tree::reachableCategories`](../../src/bartcore/tree.hpp)), and every other level goes left. The two sides of
+  a rule are alike to the prior, so for one level that is a side at random, as it was; several go together, where
+  each went its own way. The draws are those of the factor without the levels, to the bit.
+- On an ordered factor the positions at a node run from the first level seen there to the last
+  ([`ColumnStore::narrowToLevelsSeen`](../../src/bartcore/data.hpp)), to the bit the fit without the levels past
+  them. A position between two levels seen stays, so a gap is chosen in proportion to its width, as a numeric
+  column's is, and a level in the gap is predicted from either side of it.
+- An ordered factor of one level beside missing values is split between the two, as one that declares no other
+  level is. For that the level above it, or below the last, counts as seen from then on
+  ([`ColumnStore::markNeighborBesideMissing`](../../src/bartcore/data.hpp)); the cut between them stays in the
+  interval whatever level comes next. Below the last level the held rows go right and not left, so there the fit is
+  that of the factor without the levels in distribution and not to the bit.
+- A stored tree may give a side to a level that this sampler's rows have not held. The build takes it
+  ([`Tree::buildFromFlat`](../../src/bartcore/tree.hpp)) and prediction reads it until the rule is redrawn. An
+  ordered factor's split past the levels seen is merged, as one outside its interval is, so `setState` without
+  `forceUpdate` declines a state that holds one.
+- The order of a monotone fit is held at every declared level, since a prediction can be asked for there. Two
+  leaves that share only an unseen level are ordered, so such a fit is not the one without the level.
 
 ## Where the splits go when a grid is replaced
 

@@ -3028,7 +3028,8 @@ static void testPriorResetContract(ext_rng* /*rng*/) {
 // Ordinal: a descendant splitting on the same variable must fall inside the
 // interval its ancestors leave, INCLUSIVE at both ends - the cut one past
 // either bound is the rule that would put two members of one leaf on opposite
-// sides of an ancestor cut.
+// sides of an ancestor cut. An ordered factor's interval ends at the levels
+// seen, past which a cut parts no two rows.
 //
 // Categorical: a rule's direction mask must be a nonempty STRICT subset of the
 // categories reaching the node. Equality is the case a gauge that only tests
@@ -3063,8 +3064,9 @@ static void testMoveValidityPredicates() {
 
   // the root's rule leaves [0, 48] to the left child and [50, 99] to the right
   auto ordinalValid = [&]() {
-    return ordinalRuleIsValid(tree, 0, 0, 0,
-                              static_cast<int32_t>(ordinalStore.numCuts[0]) - 1);
+    return ordinalRuleIsValid(
+      ordinalStore, tree, 0, 0, 0,
+      static_cast<int32_t>(ordinalStore.numCuts[0]) - 1);
   };
   tree.at(left).rule.setSplitIndex(48);
   check(ordinalValid(), "a descendant AT its ancestor's upper bound is valid");
@@ -3087,6 +3089,29 @@ static void testMoveValidityPredicates() {
   tree.at(left).rule.setSplitIndex(60);  // outside [0, 48]
   check(!ruleIsValid(ordinalCtx, tree, 0, 0),
         "ruleIsValid refuses a descendant outside its ancestor interval");
+
+  // on an ordered factor the bounds are the levels seen, here 0, 2, 4 and 7 of
+  // 8: with the root's cut between 2 and 3, those to the right start at 4
+  std::vector<double> xOrdered(n);
+  for (size_t i = 0; i < n; ++i)
+    xOrdered[i] = std::vector<double>{0, 2, 4, 7}[i % 4];
+  const ColumnKind ordered = ColumnKind::orderedFactor;
+  const std::uint32_t numLevels = 8;
+  ColumnStore orderedStore;
+  built(orderedStore.build(xOrdered.data(), n, 1, 100, false, &ordered, nullptr,
+                           0, &numLevels));
+  MoveContext orderedCtx{orderedStore, prior, 0.5, 0.1, 0.0, 0.0, 0.5,
+                         nullptr,      2.0,   scratch};
+  auto orderedValid = [&](int32_t leftCut, int32_t rightCut) {
+    tree.at(0).rule.setSplitIndex(2);
+    tree.at(left).rule.setSplitIndex(leftCut);
+    tree.at(right).rule.setSplitIndex(rightCut);
+    return ruleIsValid(orderedCtx, tree, 0, 0);
+  };
+  check(orderedValid(0, 4) && orderedValid(1, 6),
+        "a descendant between two levels seen on its side is valid");
+  check(!orderedValid(0, 3),
+        "a descendant past the levels seen on its side is not");
 
   ColumnKind type = ColumnKind::categorical;
   ColumnStore categoricalStore;

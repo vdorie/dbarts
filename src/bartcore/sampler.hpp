@@ -309,6 +309,7 @@ public:
     options_.useQuantiles = data_.useQuantiles;
     options_.missingSeen = nullptr;
     options_.varied = nullptr;
+    options_.levelsSeen = nullptr;
     options_.suppliedCutGrid = {};
     // a view's leaf derives its constants over the view's own rows
     options_.suppliedStandardization = {};
@@ -3878,13 +3879,15 @@ private:
   /// every chain shares it after a creation or a re-anchor.
   void recordAnchor() { chains_[0]->getScale(anchorMin_, anchorMax_); }
 
-  /// Raises the flags options_.missingSeen and options_.varied name over the
-  /// ones the build read from the data. Runs before any chain is built: no tree
+  /// Raises what options_.missingSeen, varied and levelsSeen record over what
+  /// the build read from the data. Runs before any chain is built: no tree
   /// holds a rule yet, so no direction is owed a draw.
   void adoptColumnFlags() {
     ColumnStore::raiseFlags(data_.hasMissing, options_.missingSeen);
     ColumnStore::raiseFlags(data_.hasVaried, options_.varied);
+    data_.raiseLevelsSeen(options_.levelsSeen);
     options_.missingSeen = options_.varied = nullptr;  // borrowed
+    options_.levelsSeen = nullptr;
   }
 
   /// A first-sight draw across the chains, each from its own generator
@@ -3995,6 +3998,7 @@ private:
     const size_t* columns = nullptr;
     std::vector<xint_t> oldCodes;
     std::vector<std::uint8_t> oldHasMissing, oldHasVaried;
+    std::vector<std::vector<std::uint64_t>> oldLevelsSeen;
     std::vector<std::vector<double>> oldCuts;
     std::vector<std::uint32_t> oldNumCuts;
     std::vector<std::vector<double>> oldCutMass;
@@ -4021,6 +4025,7 @@ private:
       std::vector<xint_t> fresh(data.train.codes.size(), 0);
       oldHasMissing = data.hasMissing;
       oldHasVaried = data.hasVaried;
+      oldLevelsSeen = data.levelsSeen;
       if (updateCuts) {
         // a refreshed grid may hold another count than the one it replaces
         oldCuts = data.cutPoints;
@@ -4045,6 +4050,7 @@ private:
       data.train.codes = std::move(oldCodes);
       data.hasMissing = std::move(oldHasMissing);
       data.hasVaried = std::move(oldHasVaried);
+      data.levelsSeen = std::move(oldLevelsSeen);
       if (updateCuts) {
         data.cutPoints = std::move(oldCuts);
         data.numCuts = std::move(oldNumCuts);
@@ -4075,6 +4081,7 @@ private:
     const size_t* columns;
     size_t count;
     std::vector<std::uint8_t> oldHasMissing, oldHasVaried;
+    std::vector<std::vector<std::uint64_t>> oldLevelsSeen;
     std::vector<std::vector<double>> oldCuts;
     std::vector<std::uint32_t> oldNumCuts;
     std::vector<std::vector<double>> oldCutMass;
@@ -4099,6 +4106,7 @@ private:
       std::vector<double> scratch;
       oldHasMissing.resize(count);
       oldHasVaried.resize(count);
+      oldLevelsSeen.resize(count);
       oldCuts.resize(updateCuts ? count : 0);
       oldNumCuts.resize(updateCuts ? count : 0);
       oldCutMass.resize(updateCuts ? count : 0);
@@ -4108,6 +4116,7 @@ private:
         size_t j = columns[k];
         oldHasMissing[k] = data.hasMissing[j];
         oldHasVaried[k] = data.hasVaried[j];
+        oldLevelsSeen[k] = data.levelsSeen[j];
         if (updateCuts) {
           oldCuts[k] = data.cutPoints[j];
           oldNumCuts[k] = data.numCuts[j];
@@ -4132,6 +4141,7 @@ private:
           data.restoreColumn(j, records[k]);
         data.hasMissing[j] = oldHasMissing[k];
         data.hasVaried[j] = oldHasVaried[k];
+        data.levelsSeen[j] = std::move(oldLevelsSeen[k]);
         if (updateCuts) {
           data.cutPoints[j] = std::move(oldCuts[k]);
           data.numCuts[j] = oldNumCuts[k];
