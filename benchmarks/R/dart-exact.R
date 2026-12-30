@@ -24,7 +24,13 @@
 #               constant one;
 #   prior       the sampler's own draw of the prior, the one
 #               $samplePriorPredictive makes, for five trees. Seven in eight
-#               forests drawn have an empty leaf.
+#               forests drawn have an empty leaf;
+#   large       one tree over binomial rows, their leaves integrated on a grid. The
+#               rows take the gamma latents of rows of large totals, given which
+#               the draw of the tree is one block, kept or refused by a ratio, so
+#               the weights must be drawn from the splits that stand. The table of
+#               normals is made worse until 4 to 9 blocks in 10 are refused
+#               (setGammaRowTestSettings), which leaves the answer what it was.
 # Compared: how often each column is used and its splits, the means of its weight,
 # of lambda and of the fit in each cell. For the weight w of a constant column, and
 # for the sum w of a block's weights, the mean of lambda w^2 as well: the trees say
@@ -45,7 +51,7 @@
 #
 # Quick mode runs 1,000 chains of 1,000 sweeps a design, about 15 seconds each on
 # an arm64 core, and 50,000 prior draws, 10 seconds; full mode four times as many, with
-# `check`. The bound is |z| <= 4.5 on 133 reads, which a right sampler fails on
+# `check`. The bound is |z| <= 4.5 on 150 reads, which a right sampler fails on
 # about one fresh seed in 1,000. The seeds are fixed, so a given build passes or
 # does not. A sampler that draws s from Dirichlet(alpha / q + splits), as if every
 # column could split at every node, that splits on constant columns and refuses
@@ -57,17 +63,18 @@
 # of the prior, made from the root down without the listing, about half a minute a
 # design.
 #
-# Usage: Rscript dart-exact.R [quick] [check] [rule] [constraint] [prior]; all
-# three arms when none is named
+# Usage: Rscript dart-exact.R [quick] [check] [rule] [constraint] [prior] [large];
+# all four arms when none is named
 
 suppressPackageStartupMessages(library(dbarts))
 
 args <- commandArgs(trailingOnly = TRUE)
 quick <- "quick" %in% args
 check <- "check" %in% args || !quick
-armNames <- intersect(c("rule", "constraint", "prior"), args)
+allArms <- c("rule", "constraint", "prior", "large")
+armNames <- intersect(allArms, args)
 if (length(armNames) == 0L) {
-  armNames <- c("rule", "constraint", "prior")
+  armNames <- allArms
 }
 numChains <- if (quick) 1000L else 4000L
 # lambda is read once a round, and the reads of lambda w^2 need many
@@ -107,7 +114,8 @@ fiveColumns <- list(
 )
 
 # 'constants' are the constant columns, "number" and "level"; 'classes' are the
-# columns that vary, block by block
+# columns that vary, block by block. The rows are binomial where 'trials' has each
+# cell's two of them, with successes near what plogis(means) expects
 makeDesign <- function(
   data,
   n.trees,
@@ -115,15 +123,22 @@ makeDesign <- function(
   rho = NULL,
   constants = character(),
   max.order = Inf,
-  blocks = NULL
+  blocks = NULL,
+  trials = NULL
 ) {
   columns <- c(names(data$levels), constants)
   cellOfRow <- rep(seq_along(data$means), each = 2L)
+  y <- if (is.null(trials)) {
+    data$means[cellOfRow] + c(-0.1, 0.1)
+  } else {
+    successes <- round(trials * plogis(2 * data$means[cellOfRow] - 2))
+    cbind(successes, trials - successes)
+  }
   list(
     levels = data$levels,
     cells = data$cells,
     cellOfRow = cellOfRow,
-    y = data$means[cellOfRow] + c(-0.1, 0.1),
+    y = y,
     n.trees = n.trees,
     a = a,
     b = 1,
@@ -163,6 +178,9 @@ designs <- list(
   ),
   prior = list(
     "five trees" = makeDesign(threeColumns, 5L, a = 0.25)
+  ),
+  large = list(
+    "one tree" = makeDesign(threeColumns, 1L, trials = rep(c(3, 7), 7L))
   )
 )
 
@@ -381,9 +399,18 @@ partitionMass <- function(trees, logSums, times = 1) {
 # The cells' mean responses about the middle of the response's range, and the
 # leaves' sd as the package calibrates it: a tree's leaves have the variance
 # (range / 2 / k)^2 over the number of trees, and with one tree a block, each
-# block taking an equal part, that is so there too
+# block taking an equal part, that is so there too. Of binomial rows, the cells'
+# successes and failures and the log-odds' leaf sd
 responseOf <- function(d) {
   y <- d$y
+  if (is.matrix(y)) {
+    return(list(
+      range = 1,
+      shift = 0,
+      counts = rowsum(y, d$cellOfRow),
+      leafSd = pi * sqrt(3) / kLeaf / sqrt(d$n.trees)
+    ))
+  }
   shift <- (min(y) + max(y)) / 2
   list(
     range = max(y) - min(y),
@@ -395,9 +422,35 @@ responseOf <- function(d) {
 }
 sharesLeaf <- function(leaf) outer(leaf, leaf, `==`)
 
+# a leaf's log likelihood and prior over a grid of its value, for binomial rows
+leafGrid <- function(response, inLeaf) {
+  value <- seq(-7, 7, by = 0.01) * response$leafSd
+  counts <- colSums(response$counts[inLeaf, , drop = FALSE])
+  list(
+    value = value,
+    logMass = counts[1L] *
+      plogis(value, log.p = TRUE) +
+      counts[2L] * plogis(-value, log.p = TRUE) +
+      dnorm(value / response$leafSd, log = TRUE) +
+      log(0.01)
+  )
+}
+
 # log likelihood of the cells' means, up to a constant, and the posterior mean of
 # the fit, given the leaves of each tree
 givenLeaves <- function(response, leaves) {
+  if (!is.null(response$counts)) {
+    stopifnot(length(leaves) == 1L)
+    logLikelihood <- 0
+    fit <- numeric(nrow(response$counts))
+    for (leaf in unique(leaves[[1L]])) {
+      grid <- leafGrid(response, leaves[[1L]] == leaf)
+      mass <- exp(grid$logMass - max(grid$logMass))
+      logLikelihood <- logLikelihood + max(grid$logMass) + log(sum(mass))
+      fit[leaves[[1L]] == leaf] <- sum(mass * grid$value) / sum(mass)
+    }
+    return(list(logLikelihood = logLikelihood, fit = fit))
+  }
   prior <- response$leafSd^2 * Reduce(`+`, lapply(leaves, sharesLeaf))
   root <- chol(prior + diag(response$noiseVariance))
   z <- backsolve(root, response$centered, transpose = TRUE)
@@ -699,6 +752,15 @@ drawExact <- function(d, exact, n) {
 # each tree's fit in each cell, a column a tree, given the trees' leaves: a draw
 # of the prior, moved by what the response says of its error
 drawFits <- function(response, leaves) {
+  if (!is.null(response$counts)) {
+    fit <- numeric(nrow(response$counts))
+    for (leaf in unique(leaves[[1L]])) {
+      grid <- leafGrid(response, leaves[[1L]] == leaf)
+      mass <- exp(grid$logMass - max(grid$logMass))
+      fit[leaves[[1L]] == leaf] <- sample(grid$value, 1L, prob = mass)
+    }
+    return(matrix(fit))
+  }
   numCells <- length(response$centered)
   fits <- vapply(
     leaves,
@@ -720,7 +782,8 @@ makeSampler <- function(d, n.chains, seed) {
   x$f <- factor(x$f, levels = 0:2)
   x$number <- 0.5
   x$level <- factor("a", levels = c("a", "b"))
-  dbarts(
+  isBinomial <- is.matrix(d$y)
+  sampler <- dbarts(
     x[d$columns],
     d$y,
     n.trees = d$n.trees,
@@ -728,7 +791,7 @@ makeSampler <- function(d, n.chains, seed) {
     base = base,
     split.probs = dart(a = d$a, b = d$b, rho = d$statedRho, update.delay = 0L),
     leaf.prior = normal(kLeaf),
-    family = gaussian(sigma = fixed(sigma^2)),
+    family = if (isBinomial) binomial else gaussian(sigma = fixed(sigma^2)),
     interactions = if (is.finite(d$max.order)) {
       dbartsForests$interactions(max.order = d$max.order)
     },
@@ -750,6 +813,10 @@ makeSampler <- function(d, n.chains, seed) {
       seed = seed
     )
   )
+  if (isBinomial) {
+    dbarts:::setGammaRowTestSettings(sampler, leastTotal = 1, excess = 1)
+  }
+  sampler
 }
 
 # A tree as a state holds it, in pre-order: the column of a split or -1 for a
@@ -823,7 +890,7 @@ startAt <- function(sampler, d, draws) {
   expected <- vapply(
     draws,
     function(draw) response$shift + rowSums(draw$fits)[d$cellOfRow],
-    d$y
+    numeric(length(d$cellOfRow))
   )
   stopifnot(isTRUE(all.equal(
     as.vector(sampler$getFitsWithoutOffset()),
@@ -866,6 +933,14 @@ runChains <- function(d, exact, seed) {
       )
   }
   colnames(sums) <- readNames(d, FALSE)
+  if (is.matrix(d$y)) {
+    blocks <- colSums(dbarts:::gammaBlockCounts(sampler))
+    refused <- blocks[["refused"]] / blocks[["blocks"]]
+    cat(sprintf("  blocks refused: %.3f\n", refused))
+    if (!(refused > 0.4 && refused < 0.9)) {
+      stop("the share of the blocks refused is not what the arm is for")
+    }
+  }
   sums / numRounds
 }
 

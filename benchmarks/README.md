@@ -646,13 +646,14 @@ dart-exact is the gate for `dart()`, where a split takes its column from those
 that can still split at the node, by weights drawn with the trees. It lists every
 tree over two yes/no columns and a factor of three levels, with rows in 7 of their
 12 cells, and works out the posterior of the trees, the weights and their
-concentration alpha by quadrature. Three arms: `rule` (one tree; two; two beside
+concentration alpha by quadrature. Four arms: `rule` (one tree; two; two beside
 two constant columns, rho given), `constraint` (`interactions()` with a maximum
-order of 2 and of 1; two blocks) and `prior` (the sampler's own prior draw, five
-trees). Each of 1,000 short chains starts at its own exact draw, and the spread of
-the chains gives the standard errors, bounded at |z| 4.5 on 133 reads. A sampler
-that draws the weights as if every column could split at every node misses in all
-seven designs, by 12 to 512 standard errors. Quick mode is about 2 minutes;
+order of 2 and of 1; two blocks), `prior` (the sampler's own prior draw, five
+trees) and `large` (one tree on binomial rows of large totals). Each of 1,000
+short chains starts at its own exact draw, and the spread of the chains gives the
+standard errors, bounded at |z| 4.5 on 150 reads. A sampler that draws the weights
+as if every column could split at every node misses in all seven designs of the
+first three arms, by 12 to 512 standard errors. Quick mode is about 2 minutes;
 `check` also holds each exact answer to a finer quadrature and to weighted draws
 of the prior, as full mode always does. fresh-latents-exact.R has a `dart()` part
 too: one logistic tree against its exact posterior, with latents drawn afresh and
@@ -707,6 +708,29 @@ center is over every row.
 
     Rscript benchmarks/R/change-balance.R        # full
     Rscript benchmarks/R/change-balance.R quick  # fast smoke
+
+A row of a large total (its count plus the shape, or its trials, times its
+weight) takes gamma latents, given which a sweep of the trees is one block, kept or
+refused by a ratio. At the shipped settings a refusal is rare and a fault in what
+it does would hide, so the arms that hold these rows to an exact posterior have
+every row take the latents, whatever its total, by normals made worse until 4 to 9
+blocks in 10 are refused (`dbarts:::setGammaRowTestSettings`), which leaves the
+posterior what it was; an arm whose share is outside those limits fails. The arms
+are `large` of four gates and one more arm of three:
+
+- negbin-exact `large`: the seven arms above, and five on counts of a large mean, on
+  a shape of 1e6, both also at the shipped normals, and with the least total amid the
+  rows';
+- logistic-reference `large`: one tree under every kind of move, and three trees of
+  one leaf each, which a sweep in one fixed order gets wrong;
+- probit-k-scale-exact `large`: k after a refusal, with an offset, a mask and counts,
+  and, at the shipped normals, k where every leaf's rows are of one kind, which
+  fails where more than 1 block in 10 is refused;
+- level-shift-exact `logistic large`: the level move ahead of the block;
+- linear-exact, monotone-reference and dart-exact: a linear leaf, a monotone tree,
+  whose moves and leaves are drawn in reverse in a sweep back, and `dart()`.
+
+    Rscript benchmarks/R/negbin-exact.R quick large
 
 frequency-exact is the gate for frequency weights (docs/plans/frequency-weights.md,
 S7). Seven arms hold a weighted fit to the fit on its rows written out, draw for

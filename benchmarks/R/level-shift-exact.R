@@ -63,6 +63,13 @@
 # In "logistic-latent" that order is valid, every step conditioning on the
 # current latents, and the arm passes it.
 #
+# `logistic large` is the "logistic" arm with every row taking the gamma latents
+# of rows of large totals, given which the draws of the trees are one block, kept
+# or refused by a ratio. The shift comes ahead of the block and is no part of it,
+# and the larger sampler's step conditions on the forest's fit alone, whichever
+# trees stand. The table of normals is made worse until 4 to 9 blocks in 10 are
+# refused (setGammaRowTestSettings), which leaves the posterior what it was.
+#
 # Sizes. One chain, 20 batches; the standard errors are batch-means errors
 # over them, and each statistic must lie within 5 of them: a t_19 tail of
 # 8e-5 per statistic, about 6e-4 per run. The sds' errors come from the
@@ -72,21 +79,27 @@
 # 25,000 in both modes, about 11 seconds each: at 2,500 the latents drawn
 # after the trees read 3.7 to 8 standard errors out, not reliably past 5.
 #
-# Usage: Rscript level-shift-exact.R [quick] [logistic | logistic-latent]
+# Usage: Rscript level-shift-exact.R [quick]
+#   [logistic [large] | logistic-latent]
 
 suppressPackageStartupMessages(library(dbarts))
 source(system.file("common", "capiConsumer.R", package = "dbarts"))
 
 args <- commandArgs(trailingOnly = TRUE)
 quick <- "quick" %in% args
-arm <- setdiff(args, "quick")
+large <- "large" %in% args
+arm <- setdiff(args, c("quick", "large"))
 if (length(arm) == 0L) {
   arm <- "gaussian"
 }
 if (
-  length(arm) != 1L || !arm %in% c("logistic", "logistic-latent", "gaussian")
+  length(arm) != 1L ||
+    !arm %in% c("logistic", "logistic-latent", "gaussian") ||
+    (large && arm != "logistic")
 ) {
-  stop("usage: level-shift-exact.R [quick] [logistic | logistic-latent]")
+  stop(
+    "usage: level-shift-exact.R [quick] [logistic [large] | logistic-latent]"
+  )
 }
 
 numBatches <- 20L
@@ -527,6 +540,9 @@ runLogisticArm <- function(givenLatents) {
     power = 2
   ))
   sampler$setActiveRows(active)
+  if (large) {
+    dbarts:::setGammaRowTestSettings(sampler, leastTotal = 1, excess = 2.5)
+  }
   calibration <- sampler$getLeafPrior()
   stopifnot(
     all(sampler$getK() == k),
@@ -645,6 +661,14 @@ runLogisticArm <- function(givenLatents) {
     all(sampler$getK() == k)
   )
   acceptance <- attr(record, "accepted")
+  if (large) {
+    blocks <- dbarts:::gammaBlockCounts(sampler)
+    refused <- blocks[, "refused"] / blocks[, "blocks"]
+    cat(sprintf("blocks refused: %.3f\n", refused))
+    if (!(refused > 0.4 && refused < 0.9)) {
+      stop("the share of the blocks refused is not what the arm is for")
+    }
+  }
   record <- rbind(
     record,
     colSums(record[numCells + seq_len(K), , drop = FALSE])

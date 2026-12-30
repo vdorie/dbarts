@@ -2795,6 +2795,8 @@ for (v in c("logistic", "bcf.logistic", "nbinom")) {
               )
             )
           )
+          # at their shipped settings such rows take no Polya-Gamma latent
+          dbarts:::setGammaRowTestSettings(s, leastTotal = Inf)
           s$run(0L, 2L)
           s$setWeights(c(1001, rep(1000, n - 1L)))
           before <- s$getLatentStepCounts()[1L, "steps"]

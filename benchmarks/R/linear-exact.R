@@ -27,6 +27,12 @@
 # a re-derivation; tests/cpp's testLeafStandardizationRows and
 # test-leaf-standardization-rows.R hold those to literals.
 #
+# A third arm has binomial rows in place of the gaussian ones, all taking the
+# gamma latents of rows of large totals, given which the draws of the trees are
+# one block, kept or refused by a ratio. Its table of normals is made worse until
+# 4 to 9 blocks in 10 are refused (setGammaRowTestSettings), which leaves the
+# distribution what it was. A leaf's two coefficients are integrated on a grid.
+#
 # The single-tree fits below run swap at 0.1 rather than the shipped zero:
 # swap is the only proposal that rotates a child's rule up the tree, and with
 # one tree the change move cannot re-root once the splits beneath the root
@@ -119,13 +125,13 @@ cat(sprintf("enumerated %d trees\n", length(trees)))
 
 # ---- exact posterior ----
 #
-# Per leaf with design U = [1, u] over its members (unit weights), the ridge
+# Per gaussian leaf with design U = [1, u] over its members (unit weights), the ridge
 # marginal drops the same n- and w-only terms the engine drops:
 #   0.5 p log(ridge) - 0.5 log det M - 0.5 (z'z - b' M^-1 b) / sigma^2,
 #   M = U'U + ridge I, b = U'z, p = 2,
 # and the conditional posterior mean of the coefficients is M^-1 b.
 
-leafFit <- function(cells) {
+gaussianLeaf <- function(cells) {
   idx <- cell >= cells[1L] & cell <= cells[2L]
   design <- cbind(1, u[idx])
   z <- zScaled[idx]
@@ -143,30 +149,61 @@ leafFit <- function(cells) {
   )
 }
 
-logW <- numeric(length(trees))
-numLeaves <- integer(length(trees))
-fitScaled <- matrix(0, length(trees), K)
-for (t in seq_along(trees)) {
-  lw <- trees[[t]]$logPrior
-  leafOfCell <- integer(K)
-  betas <- vector("list", length(trees[[t]]$leaves))
-  for (li in seq_along(trees[[t]]$leaves)) {
-    cellRange <- trees[[t]]$leaves[[li]]
-    lf <- leafFit(cellRange)
-    lw <- lw + lf$logML
-    betas[[li]] <- lf$beta
-    leafOfCell[cellRange[1L]:cellRange[2L]] <- li
+# Per leaf of binomial rows, on a grid of both coefficients: the rows'
+# log-likelihood by cell, under the prior, independent normals of sd logitSd.
+
+set.seed(12L)
+trials <- rep_len(c(1, 2, 3, 6), n)
+successes <- rbinom(n, trials, plogis(1.5 * muCell[cell]))
+logitSd <- pi * sqrt(3) / kLeaf # the logistic leaf scale at one tree
+successesByCell <- as.vector(tapply(successes, cell, sum))
+trialsByCell <- as.vector(tapply(trials, cell, sum))
+coefficients <- expand.grid(
+  b0 = seq(-6, 6, by = 0.04) * logitSd,
+  b1 = seq(-6, 6, by = 0.04) * logitSd
+)
+binomialLeaf <- function(cells) {
+  logMass <- with(
+    coefficients,
+    dnorm(b0, 0, logitSd, log = TRUE) + dnorm(b1, 0, logitSd, log = TRUE)
+  )
+  for (p in cells[1L]:cells[2L]) {
+    eta <- coefficients$b0 + coefficients$b1 * uTest[p]
+    logMass <- logMass +
+      successesByCell[p] * plogis(eta, log.p = TRUE) +
+      (trialsByCell[p] - successesByCell[p]) * plogis(-eta, log.p = TRUE)
   }
-  logW[t] <- lw
-  numLeaves[t] <- length(trees[[t]]$leaves)
-  for (p in seq_len(K)) {
-    beta <- betas[[leafOfCell[p]]]
-    fitScaled[t, p] <- beta[1L] + beta[2L] * uTest[p]
-  }
+  logML <- logSumExp(logMass)
+  list(
+    beta = colSums(exp(logMass - logML) * coefficients),
+    logML = logML + 2 * log(0.04 * logitSd)
+  )
 }
-w <- exp(logW - logSumExp(logW))
-exactSizes <- vapply(seq_len(K), function(s) sum(w[numLeaves == s]), 0)
-exactFit <- (colSums(w * fitScaled) + 0.5) * yRange + min(y)
+
+# the posterior of the tree's size and the mean fit in each cell, over a leaf's
+# mean coefficients and log marginal likelihood by leafFit
+exactPosterior <- function(leafFit) {
+  logW <- numeric(length(trees))
+  numLeaves <- integer(length(trees))
+  fit <- matrix(0, length(trees), K)
+  for (t in seq_along(trees)) {
+    logW[t] <- trees[[t]]$logPrior
+    numLeaves[t] <- length(trees[[t]]$leaves)
+    for (cells in trees[[t]]$leaves) {
+      leaf <- leafFit(cells)
+      logW[t] <- logW[t] + leaf$logML
+      p <- cells[1L]:cells[2L]
+      fit[t, p] <- leaf$beta[1L] + leaf$beta[2L] * uTest[p]
+    }
+  }
+  w <- exp(logW - logSumExp(logW))
+  list(
+    sizes = vapply(seq_len(K), function(s) sum(w[numLeaves == s]), 0),
+    fit = colSums(w * fit)
+  )
+}
+exactGaussian <- exactPosterior(gaussianLeaf)
+exactGaussian$fit <- (exactGaussian$fit + 0.5) * yRange + min(y)
 
 # ---- engine arms ----
 
@@ -180,7 +217,15 @@ ctl <- dbartsControl(
   updateState = TRUE,
   seed = engineSeed
 )
-engineArm <- function(xs, ys, weights = NULL) {
+# excess, where given, has every row take gamma latents, by a table so much worse
+engineArm <- function(
+  exact,
+  xs,
+  ys,
+  weights = NULL,
+  family = dbartsFamilies$gaussian(sigma = dbarts:::fixed(1)),
+  excess = NULL
+) {
   # the test rows are read for their fits alone, so the notice that weights
   # do not reach them says nothing here
   sampler <- withCallingHandlers(
@@ -199,7 +244,7 @@ engineArm <- function(xs, ys, weights = NULL) {
         birth = 0.5
       ),
       leaf.prior = linear(1L, k = kLeaf),
-      family = gaussian(sigma = fixed(1)),
+      family = family,
       n.trees = 1L,
       n.cuts = K - 1L
     ),
@@ -210,6 +255,9 @@ engineArm <- function(xs, ys, weights = NULL) {
     }
   )
   stopifnot(is.null(sampler$data@offset))
+  if (!is.null(excess)) {
+    dbarts:::setGammaRowTestSettings(sampler, leastTotal = 1, excess = excess)
+  }
 
   nBatch <- as.integer(ceiling(nKept / batchSize))
   engineLeaves <- integer(0L)
@@ -230,15 +278,28 @@ engineArm <- function(xs, ys, weights = NULL) {
     engineFits <- cbind(engineFits, r$test)
   }
   stopifnot(length(engineLeaves) == ncol(engineFits))
-  list(leaves = engineLeaves, fits = engineFits)
+  list(
+    exact = exact,
+    leaves = engineLeaves,
+    fits = engineFits,
+    blocks = if (!is.null(excess)) dbarts:::gammaBlockCounts(sampler)
+  )
 }
 outRows <- 200L
 arms <- list(
-  "every row in" = engineArm(x, y),
+  "every row in" = engineArm(exactGaussian, x, y),
   "200 rows out at the first value" = engineArm(
+    exactGaussian,
     c(x, rep(1, outRows)),
     c(y, rep(mean(y), outRows)),
     rep(c(1, 0), c(n, outRows))
+  ),
+  "binomial rows of gamma latents" = engineArm(
+    exactPosterior(binomialLeaf),
+    x,
+    cbind(successes, trials - successes),
+    family = binomial,
+    excess = 1
   )
 )
 
@@ -269,12 +330,24 @@ report <- function(label, engineValue, exactValue, se) {
 for (label in names(arms)) {
   engineLeaves <- arms[[label]]$leaves
   engineFits <- arms[[label]]$fits
+  exact <- arms[[label]]$exact
+  blocks <- arms[[label]]$blocks
   cat(sprintf(
     "\n%s: engine draws %d (thin %d)\n",
     label,
     length(engineLeaves),
     nThin
   ))
+  if (!is.null(blocks)) {
+    refused <- blocks[, "refused"] / blocks[, "blocks"]
+    asMeant <- refused > 0.4 && refused < 0.9
+    cat(sprintf(
+      "blocks refused: %.3f -> %s\n",
+      refused,
+      if (asMeant) "as required" else "FAIL: not what the arm is for"
+    ))
+    anyFailure <- anyFailure || !asMeant
+  }
   cat(sprintf(
     "%-12s %10s %10s %10s %8s\n",
     "statistic",
@@ -288,7 +361,7 @@ for (label in names(arms)) {
     anyFailure <- report(
       sprintf("P(%d leaves)", s),
       mean(engineLeaves == s),
-      exactSizes[s],
+      exact$sizes[s],
       batchMeanSE(engineLeaves == s)
     ) ||
       anyFailure
@@ -296,7 +369,7 @@ for (label in names(arms)) {
   anyFailure <- report(
     "P(3+ leaves)",
     mean(engineLeaves >= 3L),
-    sum(exactSizes[3:4]),
+    sum(exact$sizes[3:4]),
     batchMeanSE(engineLeaves >= 3L)
   ) ||
     anyFailure
@@ -306,7 +379,7 @@ for (label in names(arms)) {
     anyFailure <- report(
       sprintf("E[f(x=%d)]", p),
       mean(engineFits[p, ]),
-      exactFit[p],
+      exact$fit[p],
       batchMeanSE(engineFits[p, ])
     ) ||
       anyFailure

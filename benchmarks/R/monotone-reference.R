@@ -8,6 +8,13 @@
 # with fixed sigma, so the constrained integrals are 1-D/2-D (part a) or a 3-D
 # monotone-cone integral over three ordered leaves (part b).
 #
+# Each part is also run on binomial rows that all take the gamma latents of rows
+# of large totals, given which the draws of the trees are one block, kept or
+# refused by a ratio; after a refusal a tree draws its leaves in the reverse
+# order and only then makes its move. Their table of normals is made worse until 4
+# to 9 blocks in 10 are refused (setGammaRowTestSettings), which leaves the
+# distribution what it was.
+#
 # Usage: Rscript monotone-reference.R [quick]
 
 suppressPackageStartupMessages(library(dbarts))
@@ -28,27 +35,20 @@ batchMeanSE <- function(v, nBatches = 200L) {
   sd(bm) / sqrt(nBatches)
 }
 
-# One leaf's unconstrained gaussian posterior N(mean, sd^2) from its scaled
-# sufficient statistic (sum z, count) under a leaf prior sd priorSd.
-leafPosterior <- function(sumZ, n, residVar, priorSd) {
-  priorPrec <- 1 / priorSd^2
-  postPrec <- n / residVar
-  variance <- 1 / (priorPrec + postPrec)
-  list(mean = (sumZ / residVar) * variance, sd = sqrt(variance))
-}
-
 # ---- shared design helpers -------------------------------------------------
 
+# The leaf counts and the fits at testX of one chain. excess, where given, has
+# every row take gamma latents, by a table so much worse.
 runSampler <- function(
   y,
   x,
   testX,
-  nodeScale,
-  priorSigma,
+  family,
   nBurn,
   nKept,
   batch,
-  seed
+  seed,
+  excess = NULL
 ) {
   ctl <- dbartsControl(
     n.chains = 1L,
@@ -68,16 +68,16 @@ runSampler <- function(
     power = power,
     base = base,
     leaf.prior = normal(k),
-    # fixed() takes the residual VARIANCE on the original scale, so the engine's
-    # internal (range-scaled) residual variance is priorSigma^2 / yRange^2 =
-    # (priorSigma / yRange)^2, matching residVar in the quadrature
-    family = gaussian(sigma = fixed(priorSigma^2)),
+    family = family,
     monotone = monotone(directions, prior = "leaf"),
     n.trees = 1L,
     n.cuts = length(unique(x)) - 1L
   )
   stopifnot(sampler$control@proposal.probs[["birth_death"]] == 1)
   stopifnot(is.null(sampler$data@offset))
+  if (!is.null(excess)) {
+    dbarts:::setGammaRowTestSettings(sampler, leastTotal = 1, excess = excess)
+  }
 
   nBatch <- as.integer(ceiling(nKept / batch))
   leaves <- integer(0L)
@@ -93,12 +93,52 @@ runSampler <- function(
     )
     fits <- cbind(fits, r$test)
   }
-  list(leaves = leaves, fitsScaled = (fits - min(y)) / (max(y) - min(y)) - 0.5)
+  if (!is.null(excess)) {
+    blocks <- dbarts:::gammaBlockCounts(sampler)
+    refused <- blocks[, "refused"] / blocks[, "blocks"]
+    asMeant <- refused > 0.4 && refused < 0.9
+    anyFailure <<- anyFailure || !asMeant
+    cat(sprintf(
+      "blocks refused: %.3f -> %s\n",
+      refused,
+      if (asMeant) "as required" else "FAIL: not what the arm is for"
+    ))
+  }
+  list(leaves = leaves, fits = fits)
+}
+# several runs' results as one
+pooled <- function(runs) {
+  list(
+    leaves = do.call(c, lapply(runs, `[[`, "leaves")),
+    fits = do.call(cbind, lapply(runs, `[[`, "fits"))
+  )
+}
+
+# A cell's log-likelihood on a grid of its leaf's value, less a constant: of
+# gaussian rows on the engine's scale, and of binomial ones.
+gaussianCell <- function(grid, sumZ, n, residVar) {
+  v <- sumZ * grid / residVar - 0.5 * n * grid^2 / residVar
+  v - max(v)
+}
+binomialCell <- function(grid, successes, trials) {
+  v <- successes *
+    plogis(grid, log.p = TRUE) +
+    (trials - successes) * plogis(-grid, log.p = TRUE)
+  v - max(v)
 }
 
 base <- 0.5
 power <- 2
 k <- 2
+# the leaf scales at one tree, a leaf prior's sd being the scale over k
+gaussianScale <- 0.5
+logisticScale <- pi * sqrt(3)
+# fixed() takes the residual VARIANCE on the original scale, so the engine's
+# internal (range-scaled) residual variance is noiseSd^2 / yRange^2 =
+# (noiseSd / yRange)^2, matching residVar in the quadrature
+gaussianFamily <- function(noiseSd) {
+  dbartsFamilies$gaussian(sigma = dbarts:::fixed(noiseSd^2))
+}
 
 anyFailure <- FALSE
 report <- function(label, engineValue, exactValue, se) {
@@ -117,6 +157,48 @@ report <- function(label, engineValue, exactValue, se) {
 }
 
 # ---- part (a): one-cut enumerable gate (root vs single ordered split) -------
+
+# holds pooled runs to the posterior whose two cells' log-likelihoods on the grid
+# are 'cells', under a leaf prior of sd priorSd, before its inflation
+checkOneCut <- function(grid, cells, priorSd, runs) {
+  d <- grid[2L] - grid[1L]
+  priorSdC <- cScale * priorSd
+
+  # root: one unconstrained leaf over both cells
+  f0 <- exp(cells[[1L]] + cells[[2L]]) * dnorm(grid, 0, priorSd)
+  logMLroot <- log(sum(f0) * d)
+  meanRoot <- sum(grid * f0) / sum(f0)
+
+  # split: {mu_L <= mu_R}, both c-inflated; the constrained prior normalizer is
+  # P(X <= Y) = 1/2 for X, Y iid N(0, priorSdC^2)
+  fL <- exp(cells[[1L]]) * dnorm(grid, 0, priorSdC)
+  fR <- exp(cells[[2L]]) * dnorm(grid, 0, priorSdC)
+  cumL <- cumsum(fL)
+  cumGL <- cumsum(grid * fL)
+  coneZ <- sum(fR * cumL)
+  logMLsplit <- log(2 * coneZ * d^2)
+  meanL <- sum(fR * cumGL) / coneZ
+  meanR <- sum(grid * fR * cumL) / coneZ
+
+  # the CGM structure prior over {root, split}: with a single available cut the
+  # two children admit no further split, so their depth-1 growth is forced to 0
+  # (each a leaf w.p. 1) and the split's prior is just base
+  priorRoot <- log(1 - base)
+  priorSplit <- log(base)
+  logW <- c(priorRoot + logMLroot, priorSplit + logMLsplit)
+  w <- exp(logW - logSumExp(logW))
+  fitExact <- c(
+    w[1L] * meanRoot + w[2L] * meanL,
+    w[1L] * meanRoot + w[2L] * meanR
+  )
+
+  isSplit <- as.double(runs$leaves == 2L)
+  report("P(split)", mean(isSplit), w[2L], batchMeanSE(isSplit))
+  for (b in 1:2) {
+    fit <- runs$fits[b, ]
+    report(sprintf("fit[bin %d]", b), mean(fit), fitExact[b], batchMeanSE(fit))
+  }
+}
 
 cat("part (a): one-cut structure posterior and constrained fit\n")
 {
@@ -138,10 +220,6 @@ cat("part (a): one-cut structure posterior and constrained fit\n")
   yRange <- max(y) - min(y)
   z <- (y - min(y)) / yRange - 0.5
   residVar <- (noiseSd / yRange)^2
-  nodeScale <- 0.5
-  priorSd <- nodeScale / k
-  priorSdC <- cScale * priorSd
-
   sumZ <- tapply(z, cell, sum)
   nCell <- as.integer(table(cell))
 
@@ -149,123 +227,74 @@ cat("part (a): one-cut structure posterior and constrained fit\n")
   gHi <- 3
   d <- if (quick) 0.001 else 0.0005
   grid <- seq(gLo, gHi, by = d)
-  reduced <- function(mu, sumZ, n) {
-    exp(sumZ * mu / residVar - 0.5 * n * mu^2 / residVar)
-  }
-
-  # root: one unconstrained leaf over both cells
-  f0 <- reduced(grid, sum(sumZ), sum(nCell)) * dnorm(grid, 0, priorSd)
-  logMLroot <- log(sum(f0) * d)
-  meanRoot <- sum(grid * f0) / sum(f0)
-
-  # split: {mu_L <= mu_R}, both c-inflated; the constrained prior normalizer is
-  # P(X <= Y) = 1/2 for X, Y iid N(0, priorSdC^2)
-  fL <- reduced(grid, sumZ[[1L]], nCell[1L]) * dnorm(grid, 0, priorSdC)
-  fR <- reduced(grid, sumZ[[2L]], nCell[2L]) * dnorm(grid, 0, priorSdC)
-  cumL <- cumsum(fL)
-  cumGL <- cumsum(grid * fL)
-  coneZ <- sum(fR * cumL)
-  logMLsplit <- log(2 * coneZ * d^2)
-  meanL <- sum(fR * cumGL) / coneZ
-  meanR <- sum(grid * fR * cumL) / coneZ
-
-  # the CGM structure prior over {root, split}: with a single available cut the
-  # two children admit no further split, so their depth-1 growth is forced to 0
-  # (each a leaf w.p. 1) and the split's prior is just base
-  priorRoot <- log(1 - base)
-  priorSplit <- log(base)
-  logW <- c(priorRoot + logMLroot, priorSplit + logMLsplit)
-  w <- exp(logW - logSumExp(logW))
-  pSplitExact <- w[2L]
-  fitExact <- c(
-    w[1L] * meanRoot + w[2L] * meanL,
-    w[1L] * meanRoot + w[2L] * meanR
-  )
-
   runs <- lapply(seq_len(if (quick) 1L else 2L), function(s) {
     runSampler(
       y,
       x,
       x[c(1L, nPer + 1L), , drop = FALSE],
-      nodeScale,
-      noiseSd,
+      gaussianFamily(noiseSd),
       nBurn,
       ndpost,
       batch,
       300L + s
     )
   })
-  leaves <- do.call(c, lapply(runs, `[[`, "leaves"))
-  fitsScaled <- do.call(cbind, lapply(runs, `[[`, "fitsScaled"))
+  runs <- pooled(runs)
+  runs$fits <- (runs$fits - min(y)) / yRange - 0.5
+  checkOneCut(
+    grid,
+    lapply(1:2, function(b) gaussianCell(grid, sumZ[[b]], nCell[b], residVar)),
+    gaussianScale / k,
+    runs
+  )
+}
 
-  report(
-    "P(split)",
-    mean(leaves == 2L),
-    pSplitExact,
-    batchMeanSE(as.double(leaves == 2L))
-  )
-  report(
-    "fit[bin 1]",
-    mean(fitsScaled[1L, ]),
-    fitExact[1L],
-    batchMeanSE(fitsScaled[1L, ])
-  )
-  report(
-    "fit[bin 2]",
-    mean(fitsScaled[2L, ]),
-    fitExact[2L],
-    batchMeanSE(fitsScaled[2L, ])
+cat("part (a), binomial rows of gamma latents\n")
+{
+  set.seed(208L)
+  trials <- rep_len(c(1, 2, 3, 6), length(cell))
+  successes <- rbinom(length(cell), trials, c(0.4, 0.55)[cell])
+  runs <- lapply(seq_len(if (quick) 1L else 2L), function(s) {
+    runSampler(
+      cbind(successes, trials - successes),
+      x,
+      x[c(1L, nPer + 1L), , drop = FALSE],
+      binomial,
+      nBurn,
+      ndpost,
+      batch,
+      310L + s,
+      excess = 3
+    )
+  })
+  grid <- seq(-14, 14, by = if (quick) 0.002 else 0.0005)
+  checkOneCut(
+    grid,
+    lapply(1:2, function(b) {
+      binomialCell(grid, sum(successes[cell == b]), sum(trials[cell == b]))
+    }),
+    logisticScale / k,
+    pooled(runs)
   )
 }
 
 # ---- part (b): fixed 3-leaf double-bounded interior leaf posterior ----------
 
-cat("\npart (b): 3-leaf monotone-cone leaf posterior (means and covariances)\n")
-{
-  ndpost <- if (quick) 40000L else 200000L
-  batch <- 2000L
-  nBurn <- 4000L
-
-  set.seed(913L)
-  nPer <- 25L
-  cell <- rep(1:3, each = nPer)
-  x <- matrix(as.double(cell), ncol = 1L, dimnames = list(NULL, "x1"))
-  # separated enough that 3 leaves carry substantial posterior mass, but with a
-  # non-monotone middle so the interior leaf is genuinely double-bounded
-  muCell <- c(0.25, 0.1, 0.6)
-  noiseSd <- 0.35
-  y <- muCell[cell] + rnorm(length(cell), sd = noiseSd)
-
-  yRange <- max(y) - min(y)
-  z <- (y - min(y)) / yRange - 0.5
-  residVar <- (noiseSd / yRange)^2
-  nodeScale <- 0.5
-  priorSdC <- cScale * nodeScale / k # all three leaves are constrained
-
-  sumZ <- tapply(z, cell, sum)
-  nCell <- as.integer(table(cell))
-  post <- lapply(1:3, function(b) {
-    leafPosterior(sumZ[[b]], nCell[b], residVar, priorSdC)
-  })
-
+# holds pooled runs' sweeps of three leaves to the posterior whose three cells'
+# log-likelihoods on the grid are 'cells', under a leaf prior of sd priorSd,
+# before its inflation
+checkThreeLeaves <- function(grid, cells, priorSd, runs) {
   # 3-D constrained posterior moments over {mu1 <= mu2 <= mu3} for independent
-  # per-leaf normals, by cumulative sums (O(grid)): each leaf's unconstrained
-  # posterior times the ordering indicator. The interior mean's O(d) cumsum
-  # discretization must sit well below the sampler MCse (~2e-4): at d = 0.0015 it
-  # biased E[mu2] by ~3e-4 and spuriously inflated its z to ~3.2; 1e-4 converges
-  # it (E[mu2] stable past the fifth decimal), so the z reflects sampler-vs-truth
-  # agreement, not grid error.
-  d <- if (quick) 0.001 else 1e-04
-  grid <- seq(-2, 2.5, by = d)
-  p1 <- dnorm(grid, post[[1L]]$mean, post[[1L]]$sd)
-  p2 <- dnorm(grid, post[[2L]]$mean, post[[2L]]$sd)
-  p3 <- dnorm(grid, post[[3L]]$mean, post[[3L]]$sd)
+  # leaves, by cumulative sums (O(grid)): each leaf's unconstrained posterior
+  # times the ordering indicator
+  d <- grid[2L] - grid[1L]
+  p <- lapply(cells, function(v) exp(v) * dnorm(grid, 0, cScale * priorSd))
   # E[mu1^a mu2^b mu3^c] over the cone {mu1<=mu2<=mu3} by nested cumulative sums:
   #   sum_k g_k^c p3_k * cumsum_j( g_j^b p2_j * cumsum_i(g_i^a p1_i) )_k
   coneMoment <- function(a, b, cc) {
-    cA <- cumsum(grid^a * p1)
-    Bk <- cumsum(grid^b * p2 * cA)
-    sum(grid^cc * p3 * Bk) * d^3
+    cA <- cumsum(grid^a * p[[1L]])
+    Bk <- cumsum(grid^b * p[[2L]] * cA)
+    sum(grid^cc * p[[3L]] * Bk) * d^3
   }
   Z <- coneMoment(0, 0, 0)
   m1 <- coneMoment(1, 0, 0) / Z
@@ -287,21 +316,7 @@ cat("\npart (b): 3-leaf monotone-cone leaf posterior (means and covariances)\n")
     m23 - m2 * m3
   )
 
-  runs <- lapply(seq_len(if (quick) 1L else 3L), function(s) {
-    runSampler(
-      y,
-      x,
-      x[c(1L, nPer + 1L, 2L * nPer + 1L), , drop = FALSE],
-      nodeScale,
-      noiseSd,
-      nBurn,
-      ndpost,
-      batch,
-      900L + s
-    )
-  })
-  leaves <- do.call(c, lapply(runs, `[[`, "leaves"))
-  fitsScaled <- do.call(cbind, lapply(runs, `[[`, "fitsScaled"))
+  leaves <- runs$leaves
   keep <- which(leaves == 3L)
   cat(sprintf(
     "3-leaf sweeps: %d of %d (%.1f%%)\n",
@@ -309,7 +324,7 @@ cat("\npart (b): 3-leaf monotone-cone leaf posterior (means and covariances)\n")
     length(leaves),
     100 * length(keep) / length(leaves)
   ))
-  mu <- fitsScaled[, keep, drop = FALSE]
+  mu <- runs$fits[, keep, drop = FALSE]
 
   report("E[mu1]", mean(mu[1L, ]), meanExact[1L], batchMeanSE(mu[1L, ]))
   report(
@@ -341,6 +356,88 @@ cat("\npart (b): 3-leaf monotone-cone leaf posterior (means and covariances)\n")
   report("Cov[mu1,mu2]", mean(cp), covExact[4L], batchMeanSE(cp))
   cp <- (mu[2L, ] - mean(mu[2L, ])) * (mu[3L, ] - mean(mu[3L, ]))
   report("Cov[mu2,mu3]", mean(cp), covExact[6L], batchMeanSE(cp))
+}
+
+cat("\npart (b): 3-leaf monotone-cone leaf posterior (means and covariances)\n")
+{
+  ndpost <- if (quick) 40000L else 200000L
+  batch <- 2000L
+  nBurn <- 4000L
+
+  set.seed(913L)
+  nPer <- 25L
+  cell <- rep(1:3, each = nPer)
+  x <- matrix(as.double(cell), ncol = 1L, dimnames = list(NULL, "x1"))
+  # separated enough that 3 leaves carry substantial posterior mass, but with a
+  # non-monotone middle so the interior leaf is genuinely double-bounded
+  muCell <- c(0.25, 0.1, 0.6)
+  noiseSd <- 0.35
+  y <- muCell[cell] + rnorm(length(cell), sd = noiseSd)
+
+  yRange <- max(y) - min(y)
+  z <- (y - min(y)) / yRange - 0.5
+  residVar <- (noiseSd / yRange)^2
+
+  sumZ <- tapply(z, cell, sum)
+  nCell <- as.integer(table(cell))
+
+  # The cone's cumulative sums are off by O(d) at the interior mean, which must sit
+  # well below the sampler MCse (~2e-4): at d = 0.0015 it biased E[mu2] by ~3e-4
+  # and spuriously inflated its z to ~3.2; 1e-4 converges it (E[mu2] stable past
+  # the fifth decimal), so the z reflects sampler-vs-truth agreement, not grid
+  # error.
+  d <- if (quick) 0.001 else 1e-04
+  grid <- seq(-2, 2.5, by = d)
+
+  runs <- lapply(seq_len(if (quick) 1L else 3L), function(s) {
+    runSampler(
+      y,
+      x,
+      x[c(1L, nPer + 1L, 2L * nPer + 1L), , drop = FALSE],
+      gaussianFamily(noiseSd),
+      nBurn,
+      ndpost,
+      batch,
+      900L + s
+    )
+  })
+  runs <- pooled(runs)
+  runs$fits <- (runs$fits - min(y)) / yRange - 0.5
+  checkThreeLeaves(
+    grid,
+    lapply(1:3, function(b) gaussianCell(grid, sumZ[[b]], nCell[b], residVar)),
+    gaussianScale / k,
+    runs
+  )
+}
+
+cat("\npart (b), binomial rows of gamma latents\n")
+{
+  set.seed(914L)
+  trials <- rep_len(c(1, 2, 3, 6), length(cell))
+  successes <- rbinom(length(cell), trials, c(0.4, 0.35, 0.7)[cell])
+  runs <- lapply(seq_len(if (quick) 1L else 3L), function(s) {
+    runSampler(
+      cbind(successes, trials - successes),
+      x,
+      x[c(1L, nPer + 1L, 2L * nPer + 1L), , drop = FALSE],
+      binomial,
+      nBurn,
+      ndpost,
+      batch,
+      910L + s,
+      excess = 1
+    )
+  })
+  grid <- seq(-14, 14, by = if (quick) 0.002 else 0.0005)
+  checkThreeLeaves(
+    grid,
+    lapply(1:3, function(b) {
+      binomialCell(grid, sum(successes[cell == b]), sum(trials[cell == b]))
+    }),
+    logisticScale / k,
+    pooled(runs)
+  )
 }
 
 if (anyFailure) {

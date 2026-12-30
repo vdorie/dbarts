@@ -37,6 +37,16 @@
 # distribution, which tests/cpp's quantile tests check: at 1e-5 a row's
 # precision is about 2.5e-6.
 #
+# Two more arms are for rows of large totals. Such a row takes gamma latents and
+# the draws of the trees given them are one block, kept or refused by a ratio; at
+# a refusal the order of the trees turns round. Here binomial rows of any size
+# take them, by a table of normals made worse until 4 to 9 blocks in 10 are
+# refused (setGammaRowTestSettings), which leaves the distribution what it was.
+# Both are fits to a few rows of each cell. One is of one tree with all five kinds
+# of move on. The other is of three trees that stay one leaf each: their sum has a posterior that is an integral in
+# one dimension, and only an order that turns keeps it. Both are judged by the
+# means of the leaf values' sums, by z against batch means, failing above 4.
+#
 # Part 2 (requires the BART package): posterior mean test probabilities
 # against BART::lbart / BART::pbart at ensemble scale (n.trees = 50/200),
 # under exactly matched priors (leaf sd qlogis(0.975) / (k sqrt(ntree)) for
@@ -62,10 +72,10 @@
 # gates' job, not this one's.
 #
 # Usage: Rscript logistic-reference.R [quick | smoke] [exact] [latent]
-#   [fractional] [bart]
+#   [fractional] [large] [bart]
 # exact runs part 1's logistic and probit arms, latent its six arms of the
-# Polya-Gamma rule, fractional its two arms at fractional weights and bart
-# part 2; with none named, exact and bart, so the latent and fractional arms
+# Polya-Gamma rule, fractional its two arms at fractional weights, large its two
+# of large totals and bart part 2; with none named, exact and bart, so the others
 # run where they are named (exact-gates.yaml's job for the latent ones). smoke
 # runs a few hundred draws a fit to check the script runs, its verdict
 # meaningless.
@@ -75,7 +85,7 @@ suppressPackageStartupMessages(library(dbarts))
 args <- commandArgs(trailingOnly = TRUE)
 quick <- "quick" %in% args
 smoke <- "smoke" %in% args
-parts <- intersect(c("exact", "latent", "fractional", "bart"), args)
+parts <- intersect(c("exact", "latent", "fractional", "large", "bart"), args)
 if (length(parts) == 0L) {
   parts <- c("exact", "bart")
 }
@@ -560,6 +570,140 @@ if ("fractional" %in% parts) {
     ) ||
       anyFailure
   }
+}
+
+# the arms of large totals (see the header)
+if ("large" %in% parts) {
+  largeNdpost <- if (smoke) {
+    2000L
+  } else if (quick) {
+    2000000L
+  } else {
+    4000000L
+  }
+  batchMeanSE <- function(v, numBatches = 100L) {
+    sd(colMeans(matrix(v, ncol = numBatches))) / sqrt(numBatches)
+  }
+  # holds the mean of the trees' sum in each cell, in a fit to 'rows' of x1 whose
+  # rows all take gamma latents and an offset of 'level', to 'exact', which is of
+  # the first cells or all
+  checkLarge <- function(name, exact, response, rows, level, excess, ...) {
+    set.seed(1L)
+    sampler <- dbarts(
+      x1[rows, , drop = FALSE],
+      response,
+      test = x1.test,
+      offset = rep(level, length(rows)),
+      offset.test = rep(level, 4L),
+      family = binomial,
+      leaf.prior = normal(sd = qlogis(0.975) / k),
+      power = power,
+      n.cuts = 3L,
+      ...
+    )
+    dbarts:::setGammaRowTestSettings(sampler, leastTotal = 1, excess = excess)
+    sampler$setTestOffset(NULL) # engine fits exclude the offset
+    draws <- t(sampler$run(exactBurn, largeNdpost)$test)[,
+      seq_along(exact),
+      drop = FALSE
+    ]
+    se <- apply(draws, 2L, batchMeanSE)
+    z <- (colMeans(draws) - exact) / se
+    counts <- dbarts:::gammaBlockCounts(sampler)
+    refused <- counts[, "refused"] / counts[, "blocks"]
+    asMeant <- refused > 0.4 && refused < 0.9
+    fails <- !all(abs(z) <= 4)
+    cat(sprintf(
+      "%-22s exact %s | sampler %s | se %.4f (%.3f sd) | z %s%s\n",
+      name,
+      paste(sprintf("%.4f", exact), collapse = " "),
+      paste(sprintf("%.4f", colMeans(draws)), collapse = " "),
+      max(se),
+      max(se / apply(draws, 2L, sd)),
+      paste(sprintf("%+.1f", z), collapse = " "),
+      if (fails) " <- FAIL" else ""
+    ))
+    cat(sprintf(
+      "%-22s blocks refused: %.3f -> %s\n",
+      "",
+      refused,
+      if (asMeant) "as required" else "FAIL: not what the arm is for"
+    ))
+    fails || !asMeant
+  }
+  singleChain <- function(...) {
+    dbartsControl(
+      keepTrainingFits = FALSE,
+      n.chains = 1L,
+      n.threads = 1L,
+      updateState = FALSE,
+      ...
+    )
+  }
+
+  # A few rows of each cell, its lowest and its highest, so that the cuts are the
+  # other arms' and a tree changes often: over all of them a run would have to
+  # be many times as long.
+  few <- order(x1)[c(1L, 2L, 24L, 25L) + rep(nPerCell * (0:3), each = 4L)]
+  fewCell <- cell[few]
+  stopifnot(identical(fewCell, findInterval(x1[few, 1L], cuts) + 1L))
+  set.seed(4243L)
+  fewTrials <- rep_len(c(1, 2, 3, 6), length(few))
+  fewSuccesses <- rbinom(
+    length(few),
+    fewTrials,
+    c(0.2, 0.4, 0.6, 0.8)[fewCell]
+  )
+  fewResponse <- cbind(fewSuccesses, fewTrials - fewSuccesses)
+  fewOffset <- qlogis(sum(fewSuccesses) / sum(fewTrials))
+  anyFailure <- checkLarge(
+    "large, every move",
+    exactPosterior(
+      logisticLogProbability,
+      plogis,
+      rep(fewOffset, 4L),
+      qlogis(0.975) / k,
+      as.vector(tapply(fewSuccesses, fewCell, sum)),
+      as.vector(tapply(fewTrials, fewCell, sum))
+    )$link,
+    fewResponse,
+    few,
+    fewOffset,
+    excess = 2,
+    n.trees = 1L,
+    base = base,
+    control = singleChain(
+      proposal.probs = c(
+        birth_death = 0.3,
+        swap = 0.1,
+        change = 0.2,
+        perturb = 0.2,
+        rule_gibbs = 0.2,
+        birth = 0.5
+      )
+    )
+  ) ||
+    anyFailure
+
+  # Three trees, a second leaf's prior probability 1e-12: a leaf's draw is as
+  # much the prior's as the rows'.
+  sumGrid <- seq(-12, 12, by = 0.001)
+  logMass <- dnorm(sumGrid, 0, qlogis(0.975) / k, log = TRUE) +
+    sum(fewSuccesses) * plogis(sumGrid - 1, log.p = TRUE) +
+    sum(fewTrials - fewSuccesses) * plogis(1 - sumGrid, log.p = TRUE)
+  mass <- exp(logMass - max(logMass))
+  anyFailure <- checkLarge(
+    "large, three leaves",
+    sum(sumGrid * mass) / sum(mass),
+    fewResponse,
+    few,
+    -1,
+    excess = 4,
+    n.trees = 3L,
+    base = 1e-12,
+    control = singleChain()
+  ) ||
+    anyFailure
 }
 
 # ---- part 2: BART package comparison (informational) ----

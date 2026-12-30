@@ -58,6 +58,17 @@
 # its latent counts, and fails where its draws are not the ones it is there for
 # (steps under the route or in counts-rule) or a close call was made.
 #
+# With `large` named, the logistic pure, mixed, offset, mask and counts arms run
+# with every row taking the gamma latents of rows of large totals, given which
+# the draw of the leaves is one block, kept or refused by a ratio: the sums k is
+# drawn from must be those of the leaves that stand, and a row out of the
+# likelihood is no part of the ratio. Their table of normals is made worse until
+# 4 to 9 blocks in 10 are refused (setGammaRowTestSettings), which leaves the
+# posterior what it was. The pure arm keeps the table of every fit: its rows go
+# with k to where the other kind is not expected at all, past the table's end,
+# and it fails where more than 1 block in 10 is refused there. No mixing bound
+# is on it: that is the collapsed move's, read under the other latents.
+#
 # STATISTICS. P(k < q_j) at the exact deciles q_j, j = 0.1, 0.25, 0.5, 0.75,
 # 0.9, and E[mu_l] on each unseparated leaf, each a z against a 50-batch
 # batch-means error, failing above 4.5. And one mixing bound per link: the
@@ -110,18 +121,20 @@
 # held again after 50 more, which puts it back on it, its k starting at the
 # spread in force; it reads lone-factor's oracle.
 #
-# Usage: Rscript probit-k-scale-exact.R [quick] [route] [probit] [logistic]
+# Usage: Rscript probit-k-scale-exact.R [quick] [route | large] [probit] [logistic]
 #   [pure] [mixed] [offset] [mask] [counts] [counts-rule] [shared]
 #   [shared-factor] [shared-offset] [lone-factor] [lone-factor-released]
 #   [shared-leave] [shared-leave-counts] [pure-half-cauchy]
 #   [mixed-half-cauchy] [mixed-half-t]
-# With no link named both run; with no arm named, every arm of each link.
+# With no link named both run; with no arm named, every arm of each link. large
+# runs its five logistic arms, or those of them named.
 
 suppressPackageStartupMessages(library(dbarts))
 
 args <- commandArgs(trailingOnly = TRUE)
 quick <- "quick" %in% args
 route <- "route" %in% args
+large <- "large" %in% args
 halfTArms <- c("pure-half-cauchy", "mixed-half-cauchy", "mixed-half-t")
 singleArms <- c(
   "pure",
@@ -155,13 +168,16 @@ armsOf <- list(
   probit = c(singleArms[1:4], sharedArms, halfTArms),
   logistic = c(singleArms, "shared", "shared-factor")
 )
+if (large) {
+  armsOf <- list(logistic = c("pure", "mixed", "offset", "mask", "counts"))
+}
 armNames <- intersect(allArms, args)
 if (length(armNames) == 0L) {
   armNames <- allArms
 }
-links <- intersect(c("probit", "logistic"), args)
+links <- intersect(names(armsOf), args)
 if (length(links) == 0L) {
-  links <- c("probit", "logistic")
+  links <- names(armsOf)
 }
 
 n <- 150L
@@ -417,6 +433,19 @@ latentCheck <- function(sampler, arm, before) {
   ))
   !met
 }
+# the share of an arm's blocks that were refused, where its rows take gamma
+# latents
+blockCheck <- function(sampler, arm, before) {
+  counts <- dbarts:::gammaBlockCounts(sampler) - before
+  refused <- counts[, "refused"] / counts[, "blocks"]
+  met <- if (arm == "pure") refused < 0.1 else refused > 0.4 && refused < 0.9
+  cat(sprintf(
+    "         blocks refused: %.3f%s\n",
+    refused,
+    if (met) "" else " <- FAIL: not what the arm is for"
+  ))
+  !met
+}
 
 anyFailure <- FALSE
 heldSd <- 0.7
@@ -507,6 +536,14 @@ for (link in links) {
     if (link == "logistic") {
       before <- latentSettings(sampler, arm)
     }
+    if (large) {
+      dbarts:::setGammaRowTestSettings(
+        sampler,
+        leastTotal = 1,
+        excess = if (arm == "pure") 0 else 4
+      )
+    }
+    blocksBefore <- dbarts:::gammaBlockCounts(sampler)
     armSweeps <- if (latentSteps(link, arm)) stepSweeps else numSweeps
     started <- proc.time()[[3L]]
     run <- sampler$run(2000L, as.integer(armSweeps / thin))
@@ -533,6 +570,7 @@ for (link in links) {
     )
     failed <- anyNA(c(zP, zMu)) || any(abs(c(zP, zMu)) > zBound)
     mixingFailed <- arm == "pure" &&
+      !large &&
       !latentSteps(link, arm) &&
       !(max(errorP) < mixingBound)
     cat(sprintf(
@@ -559,6 +597,9 @@ for (link in links) {
     anyFailure <- anyFailure || failed || mixingFailed
     if (link == "logistic") {
       anyFailure <- latentCheck(sampler, arm, before) || anyFailure
+    }
+    if (large) {
+      anyFailure <- blockCheck(sampler, arm, blocksBefore) || anyFailure
     }
   }
 
