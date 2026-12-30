@@ -104,7 +104,9 @@ for (name in names(readable)) {
   unread$setOffset(offset)
   expect_identical(sampler$getLatents(), latents, info = name)
   if (name == "binomial") {
-    residuals <- kappa[[name]] / latents - offset -
+    residuals <- kappa[[name]] /
+      latents -
+      offset -
       sampler$getFitsWithoutOffset()
     expect_equal(
       sampler$getSumsOfSquaredResiduals(),
