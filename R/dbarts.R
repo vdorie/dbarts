@@ -568,10 +568,7 @@ expandHazardTest <- function(data, K) {
     return(data)
   }
   n.test <- dataNumTestRows(data)
-  x.test <- appendHazardPeriodColumn(
-    hazardRowSubset(dataTestRows(data), rep(seq_len(n.test), times = K)),
-    rep(seq_len(K), each = n.test)
-  )
+  x.test <- rowsAtPeriods(dataTestRows(data), K)
   record <- dataAt(data)
   if (is.null(record)) {
     dataTestRows(data) <- x.test
@@ -598,6 +595,16 @@ expandHazardTest <- function(data, K) {
     lapply(data@read.values.test, rowsOf, rows)
   }
   data
+}
+
+# The rows 'x' once for each of the K periods, the periods slowest, with the
+# period appended. Offsets and weights laid beside them repeat the same way.
+rowsAtPeriods <- function(x, K) {
+  n <- NROW(x)
+  appendHazardPeriodColumn(
+    hazardRowSubset(x, rep(seq_len(n), times = K)),
+    rep(seq_len(K), each = n)
+  )
 }
 
 # Append the ordinal period column (named "period") as the LAST column, the
@@ -1636,22 +1643,12 @@ dbarts <- function(
       )
     }
     # a held-out subject has no event time to place it by, so 'test' expands
-    # to every one of the SAME K training periods (the shape
-    # hazardSurvivalProbabilities's own newdata expansion builds, reused here
-    # via appendHazardPeriodColumn); type = "survival" then reads the
-    # stored per-period draws straight off the fit (R/bart.R)
+    # to every one of the SAME K training periods, as
+    # hazardSurvivalProbabilities expands newdata; type = "survival" then
+    # reads the stored per-period draws straight off the fit (R/bart.R)
     if (hazardTestGiven) {
       n.test <- NROW(test)
-      matchedCall$test <- if (is.data.frame(test)) {
-        bigTest <- test[rep(seq_len(n.test), times = K), , drop = FALSE]
-        bigTest[["period"]] <- rep(seq_len(K), each = n.test)
-        bigTest
-      } else {
-        appendHazardPeriodColumn(
-          hazardRowSubset(test, rep(seq_len(n.test), times = K)),
-          rep(seq_len(K), each = n.test)
-        )
-      }
+      matchedCall$test <- rowsAtPeriods(test, K)
       offsetTestForExpansion <- if (missing(offset.test)) {
         evaluateOffsetArgument(hazardOffsetArgument, test)
       } else {

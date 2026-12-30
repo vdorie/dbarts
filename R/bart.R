@@ -4845,17 +4845,6 @@ hazardSurvivalProbabilities <- function(
       } else {
         bigX[, periodCol] <- periodValues
       }
-    } else if (is.data.frame(newdata)) {
-      offset <- predictTermOffset(
-        object$fit$data,
-        newdata,
-        offset,
-        own = own
-      )
-      n <- nrow(newdata)
-      subjectNames <- observationRowNames(newdata)
-      bigX <- newdata[rep(seq_len(n), times = K), , drop = FALSE]
-      bigX[["period"]] <- rep(seq_len(K), each = n)
     } else {
       offset <- predictTermOffset(
         object$fit$data,
@@ -4864,12 +4853,11 @@ hazardSurvivalProbabilities <- function(
         own = own
       )
       subjectNames <- observationRowNames(newdata)
-      newdata <- as.matrix(newdata)
+      if (!is.data.frame(newdata)) {
+        newdata <- as.matrix(newdata)
+      }
       n <- nrow(newdata)
-      bigX <- appendHazardPeriodColumn(
-        newdata[rep(seq_len(n), times = K), , drop = FALSE],
-        rep(seq_len(K), each = n)
-      )
+      bigX <- rowsAtPeriods(newdata, K)
     }
 
     if (is.null(newdata)) {

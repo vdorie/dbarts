@@ -292,12 +292,7 @@ resolveAtTest <- function(
 ## its sampler reads them.
 atPeriodRows <- function(rows, periods) {
   if (!is.null(periods)) {
-    n <- NROW(rows$rows)
-    period <- rep(seq_len(periods), each = n)
-    rows$rows <- appendHazardPeriodColumn(
-      hazardRowSubset(rows$rows, rep(seq_len(n), times = periods)),
-      if (is.data.frame(rows$rows)) period else as.double(period)
-    )
+    rows$rows <- rowsAtPeriods(rows$rows, periods)
   }
   rows
 }
