@@ -580,6 +580,31 @@ runScenarios <- function() {
     recordChannels(bc, res, K)
   })
 
+  # (m) K = 3 GROUPED COUNTS of 20 to 2,000 trials: rows of 100 and more take
+  # gamma latents, so that each category's trees are kept or refused as one.
+  result$k3large <- local({
+    set.seed(6013L)
+    K <- 3L
+    x <- matrix(runif(n * p), n, p)
+    eta <- cbind(2 * (x[, 1L] - 0.5), x[, 2L] - x[, 3L], x[, 4L])
+    probs <- exp(eta) / rowSums(exp(eta))
+    trials <- round(exp(runif(n, log(20), log(2000))))
+    counts <- t(vapply(
+      seq_len(n),
+      function(i) rmultinom(1L, trials[i], probs[i, ])[, 1L],
+      integer(K)
+    ))
+    set.seed(7013L)
+    bc <- dbarts(
+      dbartsData(x, counts = counts, test = x[seq_len(25L), , drop = FALSE]),
+      family = "multinomial",
+      control = makeControl(),
+      n.trees = n.trees
+    )
+    res <- bc$run(n.burn, n.samples)
+    recordChannels(bc, res, K)
+  })
+
   result
 }
 

@@ -113,7 +113,7 @@ matrixPath <- file.path(
 # Deliberate: update these when the matrix, or the set of checks, changes on
 # purpose. nonDash counts the non-"-" alternatives parsed per table.
 pinNonDash <- c(table1 = 50L, table2 = 24L)
-pinChecks <- c(table1 = 61L, table2 = 27L, prose = 281L)
+pinChecks <- c(table1 = 61L, table2 = 27L, prose = 285L)
 
 pinStop <- function(what, got, pinned) {
   stop(
@@ -2816,6 +2816,43 @@ for (v in c("logistic", "bcf.logistic", "nbinom")) {
         )
       },
       anchor = "unchanged rows of large count step again"
+    )
+  })
+}
+largeAnchor <- "A row whose latent would be Polya-Gamma of shape 100 or more"
+# the parts of a sweep that are kept or refused, each as a whole
+partsOfSweep <- c(
+  logistic = 1L,
+  nbinom = 1L,
+  multinom = nlevels(factor(mkXY(1L)$label)),
+  bcf.logistic = 3L # the trees of both forests and the coefficients drawn
+)
+partsRun <- function(s, n.sweeps) {
+  before <- dbarts:::gammaBlockCounts(s)[1L, "blocks"]
+  s$run(0L, n.sweeps)
+  dbarts:::gammaBlockCounts(s)[1L, "blocks"] - before
+}
+for (v in names(partsOfSweep)) {
+  local({
+    v <- v
+    addCheck(
+      "prose",
+      sprintf("rows of large totals %s", v),
+      "S",
+      function(s, seed) {
+        effect(partsRun(s, 3L) == 0, "no gamma latent at a small total")
+        s$setWeights(rep(200, n))
+        effect(
+          partsRun(s, 3L) == 3 * partsOfSweep[[v]],
+          "each part of a sweep kept or refused"
+        )
+        if (v == "bcf.logistic") {
+          s$setForestWeights(2L, rep(0.5, n))
+          effect(partsRun(s, 3L) == 0, "Polya-Gamma where a forest weighs so")
+        }
+      },
+      setup = function(seed) buildBase(v, seed),
+      anchor = largeAnchor
     )
   })
 }

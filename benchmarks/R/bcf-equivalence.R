@@ -619,6 +619,27 @@ runScenarios <- function() {
     recordChannels(bc, res)
   })
 
+  # (o2) binomial rows of 20 to 2,000 trials: those of 100 and more take gamma
+  # latents, so that the trees of each forest, and then its amplitudes, are
+  # kept or refused as one.
+  result$latent_logistic_large <- local({
+    d <- makeBinaryData(n, p, 8020L, plogis)
+    set.seed(8120L)
+    trials <- round(exp(runif(n, log(20), log(2000))))
+    successes <- rbinom(n, trials, plogis(2 * d$x[, 1L] - 1 + 0.5 * d$z))
+    set.seed(9020L)
+    bc <- dbarts(
+      d$x,
+      cbind(successes, trials - successes),
+      family = "logistic",
+      forests = bcfForests(d$z, n.trees.tau, pi / sqrt(3)),
+      control = makeControl(),
+      n.trees = n.trees.mu
+    )
+    res <- bc$run(n.burn, n.samples)
+    recordChannels(bc, res)
+  })
+
   # (p)-(s) the numeric multiplier and a held forest with no basis
   # (docs/plans/forest-multiplier.md, push 2): a forest whose basis is a dose
   # takes its default from the dose's standard deviation, taken once at
