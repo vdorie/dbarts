@@ -72,7 +72,7 @@ holed <- complete
 holed$x1[gone] <- NA
 asked <- complete[1:2, ]
 asked$x1[1L] <- NA
-refusal <- "test predictors have missing values in 'x1', which carried none in training"
+refusal <- "test predictors have missing values in 'x1', which had none in training"
 
 # ---- a column never missing: no record, and predict refuses (dec-B322) ----
 

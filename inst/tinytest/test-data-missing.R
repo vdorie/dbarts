@@ -215,7 +215,7 @@ test.df.x2na$x2[1L] <- NA_real_
 expect_error(sampler.keep$predict(test.df.x2na), pattern = "'x2'")
 expect_error(
   sampler.keep$predict(test.df.x2na),
-  pattern = "carried none in training"
+  pattern = "had none in training"
 )
 
 # the acceptance half: an NA in a training-incomplete column (x1) still

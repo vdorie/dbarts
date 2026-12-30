@@ -1074,14 +1074,9 @@ testColumnLabels <- function(columns, x.train) {
   )
 }
 
-## 'naActionHint' is set by the predict methods, whose callers can choose
-## another na.action; the sampler's methods keep the default and say nothing.
-refuseTestMissingness <- function(
-  x.test,
-  x.train,
-  naActionHint = FALSE,
-  missing.seen = NULL
-) {
+## Every call gives the one message: a fit's own test rows take no na.action, so
+## the advice names predict()'s.
+refuseTestMissingness <- function(x.test, x.train, missing.seen = NULL) {
   offending <- unroutableTestColumns(x.test, x.train, missing.seen)
   # every NA sits in a column that carried training NAs: every one has a
   # learned route, and nothing is refused
@@ -1091,15 +1086,9 @@ refuseTestMissingness <- function(
   stop(
     "test predictors have missing values in ",
     testColumnLabels(offending, x.train),
-    ", which carried none in training: a split rule learns a route for NA ",
-    "only on a column that had missing values when the trees were grown, ",
-    "so these rows have no route to take",
-    if (naActionHint) {
-      paste0(
-        "; use na.action = na.pass to return NA for them, or na.omit to ",
-        "drop them"
-      )
-    }
+    ", which had none in training, so these rows cannot be predicted. Leave ",
+    "them out, or use predict() on a fit with na.action = na.pass to give ",
+    "NA for them or na.omit to drop them"
   )
 }
 
@@ -1308,16 +1297,11 @@ resolvePredictRows <- function(
   keep <- rownames(frame) %in% rownames(kept)
   # the default's refusal, on the rows kept
   if (all(keep)) {
-    refuseTestMissingness(x.test, x.train, naActionHint = TRUE, missing.seen)
+    refuseTestMissingness(x.test, x.train, missing.seen)
     refuseExtraMissingness(extra, naActionHint = TRUE, labels)
     return(NULL)
   }
-  refuseTestMissingness(
-    x.test[keep, , drop = FALSE],
-    x.train,
-    naActionHint = TRUE,
-    missing.seen
-  )
+  refuseTestMissingness(x.test[keep, , drop = FALSE], x.train, missing.seen)
   refuseExtraMissingness(
     lapply(extra, `[`, keep),
     naActionHint = TRUE,

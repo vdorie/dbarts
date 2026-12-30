@@ -99,12 +99,12 @@ expect_error(
 # is refused as the whole test set refuses it, a label and a number alike
 expect_error(
   sampler.col$setTestPredictor(c("a", NA, "c", "d", "d", "a"), column = "g"),
-  pattern = "test predictors have missing values in 'g', which carried none in training",
+  pattern = "test predictors have missing values in 'g', which had none in training",
   fixed = TRUE
 )
 expect_error(
   sampler.col$setTestPredictor(replace(test.gap$x1, 2L, NA), column = "x1"),
-  pattern = "test predictors have missing values in 'x1', which carried none in training",
+  pattern = "test predictors have missing values in 'x1', which had none in training",
   fixed = TRUE
 )
 expect_identical(unname(sampler.col$data@x.test), unname(whole))
