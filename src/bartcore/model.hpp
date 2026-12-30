@@ -5207,6 +5207,29 @@ private:
   long untilPoll_ = pollDraws;
 };
 
+/// Draws row \p row, whose total \p rows takes, into its working weight and
+/// response, the arguments up to \p rng being GammaRowSet::draw's. It counts as
+/// one unit draw with \p poll; where the run asked to stop, throws
+/// RefreshCanceled with nothing drawn or written.
+inline void drawGammaRow(
+  GammaRowSet& rows,
+  std::size_t row,
+  const RowTotals& totals,
+  double overallOdds,
+  double anchor,
+  double fit,
+  ext_rng* rng,
+  InterruptPoll& poll,
+  double& weight,
+  double& response
+) {
+  if (poll.charge(1)) throw RefreshCanceled();
+  const GammaRowDraw drawn =
+    rows.draw(row, totals, overallOdds, anchor, fit, rng);
+  weight = drawn.weight;
+  response = drawn.response;
+}
+
 /// Numerically stable log(1 + exp(x)): the logistic log-likelihood's building
 /// block, guarding against overflow for large x.
 inline double logOnePlusExp(double x) {
@@ -6869,12 +6892,9 @@ public:
         double offset = offset_ != nullptr ? offset_[i] : 0.0;
         const double shape = polyaGammaShape(i);
         if (gammaRows_.takes(shape)) {
-          if (refreshPoll_.charge(1)) throw RefreshCanceled();
           if (gammaRows_.empty()) overallOdds = oddsOfRowsIn();
-          const GammaRowDraw drawn = gammaRows_.draw(
-            i, totalsOf(i), overallOdds, offset, totalFits[i], rng);
-          omega_[i] = drawn.weight;
-          working_[i] = drawn.response;
+          drawGammaRow(gammaRows_, i, totalsOf(i), overallOdds, offset,
+                       totalFits[i], rng, refreshPoll_, omega_[i], working_[i]);
           clearRowMark(i);
           continue;
         }
@@ -8881,11 +8901,8 @@ private:
         double a = anchor(i);
         const double b = polyaGammaShape(i);
         if (gammaRows_.takes(b)) {
-          if (refreshPoll_.charge(1)) throw RefreshCanceled();
-          const GammaRowDraw drawn = gammaRows_.draw(
-            i, totalsOf(i), std::exp(a), a, totalFits[i], rng);
-          omega_[i] = drawn.weight;
-          working_[i] = drawn.response;
+          drawGammaRow(gammaRows_, i, totalsOf(i), std::exp(a), a, totalFits[i],
+                       rng, refreshPoll_, omega_[i], working_[i]);
           clearRowMark(i);
           continue;
         }

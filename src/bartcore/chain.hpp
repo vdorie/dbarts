@@ -2714,8 +2714,7 @@ public:
 
     void undo() noexcept {
       isOpen_ = false;
-      // a tree a throw stopped may have moved unnoted
-      if (chain_.treeInFlight_ != noTree) noteMove(chain_.treeInFlight_);
+      // a tree that a throw stopped has nothing left to settle
       chain_.treeInFlight_ = noTree;
       forest_.kSumSquaredParams = 0.0;
       forest_.kNumLeaves = 0.0;
@@ -2732,9 +2731,6 @@ public:
         tree.fillBottom(0, tree.bottomScratch);
         chain_.addToKStatistic(forest_, t);
       }
-      // the trees give out marks they gave before, and what is held for a
-      // leaf is found by its mark
-      if constexpr (L::hasVectorParams) forest_.leaf.invalidateStatistics();
       std::swap(forest_.totalFits, start_.totalFits);
     }
 
