@@ -3191,18 +3191,9 @@ public:
   /// kept names the saved draws a re-anchor restates (restateSavedDraws).
   void setOffset(const double* offset, bool updateScale,
                  SavedDrawSlots kept = SavedDrawSlots()) {
-    response_->markEveryRow();
-    double previousSigmaScale = varianceScaleAnchor();
-    double previousScale = response_->fitScale();
-    double previousShift = response_->fitShift();
-    response_->setOffset(offset, updateScale, &sigma_);
-    // an offset moves the gaussian transform, so the variance forest's prior
-    // and surface are restated on the new working scale
-    if constexpr (leafSupportsVarianceForest)
-      if (varianceForest_) reanchorVarianceForest(previousSigmaScale);
-    // and a named leaf-prior sd against the data's new scale
-    if (updateScale) translateNamedSds();
-    restateSavedDraws(previousScale, previousShift, kept);
+    changeTransform(updateScale, kept, [&] {
+      response_->setOffset(offset, updateScale, &sigma_);
+    });
   }
   /// The sweep hook's offset write: setOffset with the transform held and no
   /// saved slot named, so neither the variance forest's anchor nor a saved
@@ -3387,16 +3378,9 @@ public:
   /// names the saved draws a re-anchor restates (restateSavedDraws).
   void setResponse(const double* y, bool updateScale,
                    SavedDrawSlots kept = SavedDrawSlots()) {
-    response_->markEveryRow();
-    double previousSigmaScale = varianceScaleAnchor();
-    double previousScale = response_->fitScale();
-    double previousShift = response_->fitShift();
-    response_->setResponse(y, updateScale, &sigma_);
-    // see setOffset: the same re-anchoring under the other pointer
-    if constexpr (leafSupportsVarianceForest)
-      if (varianceForest_) reanchorVarianceForest(previousSigmaScale);
-    if (updateScale) translateNamedSds();
-    restateSavedDraws(previousScale, previousShift, kept);
+    changeTransform(updateScale, kept, [&] {
+      response_->setResponse(y, updateScale, &sigma_);
+    });
   }
   /// Dropped where sigma is not a parameter: a kind of response with no
   /// residual scale holds it at its definition, and under a variance forest
@@ -3462,17 +3446,11 @@ public:
   /// skip. Every row is marked, a negative-binomial row's location moving with
   /// the transform.
   void moveScale(double min, double max, SavedDrawSlots kept) {
-    response_->markEveryRow();
-    double sigmaOriginal = sigma();
-    double previousSigmaScale = varianceScaleAnchor();
-    double previousScale = response_->fitScale();
-    double previousShift = response_->fitShift();
-    response_->restoreScale(min, max);
-    setSigma(sigmaOriginal);
-    if constexpr (leafSupportsVarianceForest)
-      if (varianceForest_) reanchorVarianceForest(previousSigmaScale);
-    translateNamedSds();
-    restateSavedDraws(previousScale, previousShift, kept);
+    changeTransform(true, kept, [&] {
+      double sigmaOriginal = sigma();
+      response_->restoreScale(min, max);
+      setSigma(sigmaOriginal);
+    });
   }
 
   /// Rewrites the saved draws in \p kept from the response transform that was
@@ -7185,6 +7163,25 @@ private:
   }
   void translateNamedSds() {
     for (Forest<L, ResidT>& forest : forests_) translateNamedSd(forest);
+  }
+
+  /// Marks every row and runs \p change, a write to the response that may move
+  /// its transform and that keeps sigma's original-scale value, then restates
+  /// what else the chain holds against the transform: the variance forest's
+  /// prior and surface, a named leaf-prior sd and the saved draws \p kept
+  /// names. \p rederives is false for a change that holds the transform, which
+  /// leaves the k in force as it is.
+  template <typename Change>
+  void changeTransform(bool rederives, SavedDrawSlots kept, Change&& change) {
+    response_->markEveryRow();
+    double previousSigmaScale = varianceScaleAnchor();
+    double previousScale = response_->fitScale();
+    double previousShift = response_->fitShift();
+    change();
+    if constexpr (leafSupportsVarianceForest)
+      if (varianceForest_) reanchorVarianceForest(previousSigmaScale);
+    if (rederives) translateNamedSds();
+    restateSavedDraws(previousScale, previousShift, kept);
   }
 
   /// Gives a sharer the group's leaf prior, the single-forest chain's from the
