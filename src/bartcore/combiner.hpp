@@ -18,6 +18,7 @@
 
 #include "data.hpp"
 #include "leaf_map.hpp"
+#include "logsum.hpp"
 #include "model.hpp"
 #include "moves.hpp"
 #include "test_leaf_map.hpp"
@@ -2642,18 +2643,8 @@ private:
     double margin = -HUGE_VAL;
     for (std::size_t j = 0; j < numCategories_; ++j)
       if (j != f)
-        margin = logSumExp2(margin, rawFits(j, forests)[i]);
+        margin = logSumExp(margin, rawFits(j, forests)[i]);
     return margin;
-  }
-
-  /// Stable two-term log-sum-exp. An empty one is passed as -HUGE_VAL, and
-  /// the other term is then returned as it is.
-  static double logSumExp2(double a, double b) {
-    if (a == -HUGE_VAL) return b;
-    if (b == -HUGE_VAL) return a;
-    double hi = a > b ? a : b;
-    double lo = a > b ? b : a;
-    return hi + std::log1p(std::exp(lo - hi));
   }
 
   const ColumnStore& data_;

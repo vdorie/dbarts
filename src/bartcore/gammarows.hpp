@@ -58,6 +58,7 @@
 #include <external/random.h>
 
 #include "log_gamma_mixture.hpp"
+#include "logsum.hpp"
 
 namespace bartcore {
 
@@ -121,8 +122,10 @@ static_assert(
 
 /// The precision of the normal that holds back a row whose kernel is
 /// exp(\p tilt s psi) f(e), f of shape \p a: with it a row far below its count
-/// goes up by about \p longestMove of the sds of f and no further. 0 where the
-/// kernel asks for no longer move by itself.
+/// goes up by about \p longestMove of the sds of f and no further. A row that
+/// LeftTail holds, its normals the wider, goes up by as many as 13 of them, but
+/// from too far left to overshoot. 0 where the kernel asks for no longer move by
+/// itself.
 inline double heldPrecision(double tilt, double a, double longestMove) {
   if (tilt <= 0.0) return 0.0;
   const double h = longestMove / std::sqrt(a);
@@ -208,15 +211,19 @@ auto withLogGammaMixture(double theta, double x, double excess, Body body) {
 /// them: the fits of a few would refuse every block to come.
 ///
 /// Normals of one sd, their means spread as exp(sqrt(a) mean), add up to
-/// exp(sqrt(a) x) to the letter. Those of means up to an edge add up to it times
-/// Phi((kEdge - x) / kSd), and that is this part, which takes over where the
-/// table ends: the two together are within 5 percent of f from there on. A row
-/// it falls to is held by a normal about its fit, of kSd / sqrt(a) in psi.
+/// exp(sqrt(a) x) to the letter. Those of means up to kEdge + kSd^2 sqrt(a) add up
+/// to it times Phi((kEdge - x) / kSd), and that is this part, which takes over
+/// where the table ends: the two together are within 5 percent of f from there
+/// on. A row it falls to is held by a normal about its fit, of kSd / sqrt(a) in
+/// psi.
 class LeftTail {
 public:
-  /// Whether x is where it counts, past 8 sds from the edge being nothing.
+  /// Whether g has this part at \p theta and \p x. From 8.5 sds past the edge on
+  /// it is under the rounding of the table's g, so that to leave it out there
+  /// changes nothing. A nearer cut would not be exact: a row that one of these
+  /// normals took past it would have to have its block refused.
   static bool reaches(double theta, double x) {
-    return x < kEdge + 8.5 * kSd && theta == 1.0 / rootA();
+    return x < kEdge + 8.5 * kSd && isLeastCenter(theta);
   }
 
   explicit LeftTail(double x)
@@ -224,10 +231,7 @@ public:
       log_(rootA() * (rootA() + x) + ext_pnorm(room_, 0.0, 1.0, 1, 1)) {}
 
   /// The log of its density and one of the log \p other together.
-  double logWith(double other) const {
-    const double larger = std::max(log_, other);
-    return larger + std::log1p(std::exp(std::min(log_, other) - larger));
-  }
+  double logWith(double other) const { return logSumExp(log_, other); }
   /// Its share of a density of the log \p both.
   double shareOf(double both) const { return std::exp(log_ - both); }
   /// 1 over a normal's sd in x.
@@ -244,6 +248,9 @@ private:
   static constexpr double kSd = 2.0;
 
   static double rootA() { return std::sqrt(centralShape(0.0)); }
+  /// Whether \p theta is that of an m of 0. It is one over the root of the
+  /// center wherever it is formed, so equal to the bit.
+  static bool isLeastCenter(double theta) { return theta == 1.0 / rootA(); }
 
   double room_;
   double log_;

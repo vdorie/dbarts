@@ -1,7 +1,8 @@
 #ifndef BARTCORE_LOGSUM_HPP
 #define BARTCORE_LOGSUM_HPP
 
-// A sum of logarithms over rows, kept as a running product.
+// The log of a sum given by its logs, and a sum of logs over rows kept as a
+// running product.
 
 #include <array>
 #include <bit>
@@ -10,6 +11,16 @@
 #include <cstdint>
 
 namespace bartcore {
+
+/// log(exp(\p a) + exp(\p b)). Where one is minus infinity, a sum of nothing,
+/// the other is returned as it is.
+inline double logSumExp(double a, double b) {
+  if (a == -HUGE_VAL) return b;
+  if (b == -HUGE_VAL) return a;
+  const double larger = a > b ? a : b;
+  const double smaller = a > b ? b : a;
+  return larger + std::log1p(std::exp(smaller - larger));
+}
 
 /// The sums S_k = sum_i m_i log(f_ik) over rows i, for numLanes values of k at
 /// once, at a log for every few hundred bits the products grow by instead of
