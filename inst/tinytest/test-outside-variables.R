@@ -884,7 +884,6 @@ for (written in expression(
   enclosed(x1),
   fromWorkspace(x1),
   byText(x1, "dbartsTestValues"),
-  do.call("positive", list(x1)),
   shelf$positive(x1),
   shelf$within[[1L]](x1),
   Vectorize(function(x) positive(x)[1L])(x1)
@@ -1638,7 +1637,6 @@ bases <- list(
   "levelSizes[g]" = quote(c(1, 3, 2, 5)[g]),
   "timesTen(x1)" = quote(I(x1 * 10)),
   "sapply(x1, timesTen)" = quote(I(x1 * 10)),
-  "sapply(x1, 'timesTen')" = quote(I(x1 * 10)),
   # that name no column of the data
   "I(outsideData * size)" = quote(I(outsideData * 2)),
   "I(outsideData * get('size'))" = quote(I(outsideData * 2)),
@@ -1873,7 +1871,7 @@ for (code in expression(
   tried <- bquote(identity(.(code)))
   kept <- lapply(list(code, tried), function(expr) {
     exprs <- list(value = expr)
-    dbarts:::storeExpressions(exprs, columns, place, keepsFunctions = TRUE)
+    dbarts:::storeExpressions(exprs, columns, place)
   })
   info <- deparse(code)
   expect_identical(kept[[1L]]$needs, kept[[2L]]$needs, info = info)

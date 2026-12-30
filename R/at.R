@@ -57,33 +57,17 @@ isAt <- function(x) inherits(x, "dbartsAt")
 
 ## What the names in an expression of at() stand for where it was written, for
 ## a name that turns out to be no column of the rows: 'values', each variable's
-## value then, a function of the user's included; 'functions', each package
-## function by its qualified name; and 'absent', the names that were nothing.
+## value then and each function's, but for base R's; and 'absent', the names that
+## were nothing.
 keepOutsideNames <- function(expr, env) {
-  result <- list(values = list(), functions = list(), absent = character())
-  keep <- function(name, value) {
-    if (is.function(value) && isPackageCode(value)) {
-      result$functions[[name]] <<- qualifyFunctionName(as.name(name), env)
-    } else {
-      result$values[name] <<- list(value)
-    }
-  }
   read <- atNamesRead(expr)
-  for (name in read$variables) {
-    if (exists(name, envir = env)) {
-      keep(name, get(name, envir = env))
-    } else {
-      result$absent <- c(result$absent, name)
-    }
-  }
-  for (name in read$functions) {
-    value <- get0(name, envir = env, mode = "function")
-    # one that is nowhere the expression may make itself
-    if (!is.null(value)) {
-      keep(name, value)
-    }
-  }
-  result
+  list(
+    values = c(
+      valuesNamed(read$variables, env),
+      valuesNamed(read$functions, env, "function")
+    ),
+    absent = Filter(function(name) !exists(name, envir = env), read$variables)
+  )
 }
 
 ## The names an expression of at() reads: 'variables', 'functions' that it
@@ -904,9 +888,6 @@ atWhole <- function(value, n) {
 ## for where it was written.
 atMask <- function(base, set, kept) {
   outside <- list2env(kept$values, parent = baseenv())
-  for (name in names(kept$functions)) {
-    assign(name, eval(kept$functions[[name]], baseenv()), envir = outside)
-  }
   for (name in kept$absent) {
     makeActiveBinding(name, atAbsent(name), outside)
   }
@@ -1577,8 +1558,7 @@ fitRowWeights <- function(object) {
 
 ## The variables of its rows that a basis written as code reads.
 basisRowVariables <- function(term) {
-  terms <- basisTerms(term)
-  unique(unlist(columnsNamed(attr(terms, "needs"))))
+  unique(unlist(columnsNamed(attr(term$terms, "needs"))))
 }
 
 ## The bases of 'forests' (fitForests) at the stacked rows: those of 'given', and

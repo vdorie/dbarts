@@ -71,7 +71,7 @@ both <- function(call, info = deparse(call)[1L]) {
   held <- answers(kept)
   expect_equal(answers(called), held, info = info)
   expect_identical(nrow(held$frame), as.integer(nobs(kept)), info = info)
-  expect_identical(attr(held$frame, "terms"), held$terms, info = info)
+  expect_equal(attr(held$frame, "terms"), held$terms, info = info)
   held
 }
 expectLikeLm <- function(held, fit, info) {

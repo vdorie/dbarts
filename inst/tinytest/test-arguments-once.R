@@ -18,8 +18,7 @@ dTest <- d[1:4, ]
 xTest <- x[1:4, ]
 
 # Each argument has a counter of its own, so that one call counts many. It is
-# code of base functions alone: an offset's expression is stored with the fit,
-# which refuses a function from no package. The counters are an option, since an
+# code of base functions alone. The counters are an option, since an
 # environment written into an expression may hold a value for each row, which
 # has the expression evaluated again to see.
 counter <- new.env()

@@ -306,12 +306,10 @@
       \item \code{names(fit)} no longer lists \code{yhat.test}, or, on a
             binary \code{bart} fit without an offset, \code{binaryOffset},
             when the fit has none; test with \code{is.null} rather than \code{names}.
-      \item A formula calling a function from no package, such as one
-            defined in the session, is refused, naming it; compute the
-            column in \code{data} instead. A fit stores its formula's terms
-            and \code{offset} expression without their environment, so it
-            predicts the same after a reload and carries no frame of the
-            function it was made in.
+      \item A fit stores its formula's terms and \code{offset} expression
+            with the constants and functions that they use and without
+            their environment, so it predicts the same after a reload and
+            carries no frame of the function it was made in.
       \item A term of the formula whose value in a row depends on the other
             rows, such as \code{cut(age, 4)}, \code{rank(x)} or
             \code{I(x - mean(x))}, is an error at the fit; add it to

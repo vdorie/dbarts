@@ -1549,27 +1549,6 @@ expandForestBasis <- function(
   basis
 }
 
-## The terms of a basis written as code, from the record its fit kept of it, with
-## what other rows need for them as their "needs" (storeTerms), in an environment
-## that has the values the fit read first. One that names no column of the data
-## has all of its variables outside.
-basisTerms <- function(term) {
-  terms <- term$terms
-  if (is.null(terms)) {
-    return(NULL)
-  }
-  if (length(term$values) > 0L) {
-    environment(terms) <- list2env(term$values, parent = environment(terms))
-  }
-  if (!is.null(attr(terms, "needs"))) {
-    return(terms)
-  }
-  terms <- storeTerms(terms, NULL, keepsEnvironment = TRUE)
-  needs <- attr(terms, "needs")
-  attr(terms, "needs")$outside <- setdiff(columnsRead(terms), needs$held)
-  terms
-}
-
 ## One forest's basis at new rows, from the record its fit kept of a basis
 ## written as code (buildCodeBasis): R's terms rebuild every term from what
 ## the fitted rows gave it, a center, a scale or knots (computeTermVariables),
@@ -1587,7 +1566,7 @@ replayForestBasis <- function(
   rows = "'newdata'",
   instead = "give that basis at the new rows with 'bases ='"
 ) {
-  terms <- basisTerms(term)
+  terms <- term$terms
   orGiven <- paste0(", or ", instead)
   if (!is.data.frame(newdata)) {
     newdata <- readColumns(newdata, columnsRead(terms))
@@ -1620,9 +1599,7 @@ replayForestBasis <- function(
       orGiven
     )
   }
-  # what no training row read is not found in the caller's environment either
-  frame <- computeTermVariables(newdata, terms, environment(terms))
-  frame <- frame[modelFrameNames(terms)]
+  frame <- computeTermVariables(newdata, terms)[modelFrameNames(terms)]
   # a model frame has them, or model.matrix() makes another
   attr(frame, "terms") <- terms
   basisColumns(

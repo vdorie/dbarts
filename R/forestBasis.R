@@ -1435,57 +1435,25 @@ buildCodeBasis <- function(read, rows = NULL, allowEmptyColumns = FALSE) {
 }
 
 ## What builds the columns of a basis written as code at new rows, `read` its
-## reading (readForestBasis): R's terms with their environment, the `levels` it
-## has columns for, NULL for a numeric one, the basis's text, the `values` the
-## fit read of what else it names, constants, tables and functions of the
-## user's, and, where it reads variables outside the data, their values at the
-## training rows.
+## reading (readForestBasis): R's terms with what other rows need for them
+## (storeTerms), the `levels` it has columns for, NULL for a numeric one, the
+## basis's text, and, where it reads variables outside the data, their values at
+## the training rows. Where it names no column of the data all of its variables
+## are outside.
 basisRecord <- function(read, levels) {
-  terms <- attr(read$frame, "terms")
-  # code that names no column was evaluated once, where it was written, and is
-  # not again before its record is asked what other rows need (basisTerms). That
-  # is told by the variables as they were, a table as long as the data among them
-  if (is.null(read$data)) {
-    terms <- withScaleByName(terms)
-    place <- environment(terms)
-    code <- attr(terms, "variables")
-    # none where the code names no variable
-    named <- as.character(columnsRead(terms))
-    if (readsByString(code)) {
-      named <- union(named, namesByString(code, list(), place))
-    }
-    named <- named[vapply(named, exists, NA, envir = place)]
-    values <- mget(named, envir = place, inherits = TRUE)
-    perRow <- vapply(values, function(x) NROW(x) == nrow(read$frame), NA)
-    exprs <- as.list(attr(terms, "predvars"))[-1L]
-    names(exprs) <- names(read$frame)
-    byRow <- lapply(exprs, function(expr) {
-      storeExpression(expr, NULL, place, keepsFunctions = TRUE)$byRow
-    })
-    refuseRowsTogether(exprs, byRow, place, read$frame)
-    environment(terms) <- list2env(values[perRow], parent = place)
-    stored <- structure(terms, training = values[perRow])
-    own <- functionsOfUser(code, place)
-    values <- c(values[!perRow], own[!names(own) %in% named])
-  } else {
-    stored <- storeTerms(
-      terms,
-      read$data,
-      keepsEnvironment = TRUE,
-      frame = read$frame,
-      total = nrow(read$frame)
-    )
-    values <- attr(stored, "needs")$values
-    attr(stored, "needs")$values <- list()
-  }
-  training <- attr(stored, "training")
+  terms <- storeTerms(
+    attr(read$frame, "terms"),
+    read$data,
+    frame = read$frame,
+    total = nrow(read$frame),
+    columns = as.character(names(read$data))
+  )
+  training <- attr(terms, "training")
   c(
     list(
-      terms = structure(stored, training = NULL),
+      terms = structure(terms, training = NULL),
       levels = levels,
-      label = read$label,
-      # as a list, so that the records of equal fits are identical()
-      values = values
+      label = read$label
     ),
     if (!is.null(training)) list(training = training)
   )

@@ -105,8 +105,8 @@ Today's shapes and routes:
   [ran, m4-main.R]), its names `"5%"`, `"10%"`, ... always distinct; `as.character()` gives 0.1 + 0.2 and 0.3 the
   same label; an array may carry repeated dimnames, indexing by one returning the first.
   Base R and the recommended packages export no `at`; 0.9-34 had none.
-- Outside names [ran, m1-main.R, m1-cran.R, m1-aes.R]: a dbarts fit fixes a formula's outside names at fit time and
-  refuses a function from no package ([`qualifyFunctionName`](../../R/data.R)); lm and 0.9-34's `bart2` read the
+- Outside names [ran, m1-main.R, m1-cran.R, m1-aes.R]: a dbarts fit fixes a formula's outside names at fit time,
+  functions as values among them ([`storeExpression`](../../R/data.R)); lm and 0.9-34's `bart2` read the
   formula's environment at each predict; formulas and ggplot2 `aes()` objects made in a for loop all read the loop
   variable's last value. scratch/tm-plan/m-premises.md lists these and the premises behind dec-B942 to dec-B944.
 - C API: `dbarts_sampler_numTestObservations` and the run's test channel are
@@ -183,9 +183,8 @@ z)))` [ran, p4-capture.R], whose outside names are read in `do.call`'s caller.
 
 Outside names (dec-B941, P20). When at() runs it walks each expression's names (`all.names()`, so `d` and `shift`
 in `shift(x) + d` alike) and reads each from where at() was called, with inheritance: a value is kept as it is
-(R shares it until either copy is modified); a function from a package or base is kept as its qualified name, as
-[`qualifyFunctionName`](../../R/data.R) does for a formula; a function from no package is kept as the function
-itself; a name found nowhere is recorded as absent. At resolution the mask is the setting's rows over the kept
+(R shares it until either copy is modified); a function is kept as the function itself, as
+[`storeExpression`](../../R/data.R) does for a formula; a name found nowhere is recorded as absent. At resolution the mask is the setting's rows over the kept
 values, over nothing: a column wins over a kept value of the same name, and a name that is neither a column nor
 kept is refused before anything runs ("'d' did not exist when at() was written"). A door that stores the object
 (`test =` of `bart`, `rbart_vi`, `dbartsData` and `dbarts`, `$setTestPredictor`, `$setTestPredictorAndOffset`)

@@ -445,10 +445,16 @@ samplers[["frame, dense"]] <- make(
 for (shape in names(samplers)) {
   s <- samplers[[shape]]
   before <- recordsOf(s$data)
+  # the terms of each keep the functions they call in an environment of their own
   frame <- model.frame(s$data)
   made <- methods::new("dbartsSampler", s$control, s$model, s$data)
   expectRecords(recordsOf(made$data), before, paste(shape, "new"))
-  expect_identical(model.frame(made$data), frame, info = paste(shape, "new"))
+  expect_equal(
+    model.frame(made$data),
+    frame,
+    tolerance = 0,
+    info = paste(shape, "new")
+  )
   draws <- s$run()
   # rows turned off after creation are off at the new sampler's
   if (shape != "mask") {
@@ -467,7 +473,12 @@ for (shape in names(samplers)) {
   for (way in names(ways)) {
     info <- paste(shape, way)
     expectRecords(recordsOf(ways[[way]]$data), before, info)
-    expect_identical(model.frame(ways[[way]]$data), frame, info = info)
+    expect_equal(
+      model.frame(ways[[way]]$data),
+      frame,
+      tolerance = 0,
+      info = info
+    )
   }
 
   if (shape %in% refusesData) {
@@ -486,7 +497,7 @@ for (shape in names(samplers)) {
   for (other in ways) {
     info <- paste(shape, "setData")
     expectRecords(recordsOf(other$data), before, info)
-    expect_identical(model.frame(other$data), frame, info = info)
+    expect_equal(model.frame(other$data), frame, tolerance = 0, info = info)
   }
   expect_identical(own$run(), ways[[2L]]$run(), info = paste(shape, "setData"))
 }

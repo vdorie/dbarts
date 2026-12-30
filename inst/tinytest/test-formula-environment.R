@@ -2,7 +2,7 @@
 # that is no data column frozen at its fit-time value and with no environment
 # of its own, so it carries neither its caller's frame nor the global
 # environment, and predicts from newdata alone, before and after a reload. A
-# formula calling a function from no package is refused.
+# function of the user's is kept with it as a value.
 
 source(
   system.file("common", "reload.R", package = "dbarts"),
@@ -172,34 +172,57 @@ for (rhs in c("ns(x, 3)", "bs(x, 3)", "scale(x)", "log(x + 1)", "I(x^2)")) {
   )
 }
 
-# ---- a function from no package is refused at fit, naming it
+# ---- a function of the user's is a column of its values, and is kept
 
-myTransform <- function(v) v^2
-expect_error(
-  do.call(bart, c(list(y ~ myTransform(x), d), fitArgs)),
-  pattern = "the formula calls 'myTransform', a function from no package"
+ownFit <- function(formula, data, ...) {
+  bmi <- function(w, h) w / h^2
+  environment(formula) <- environment()
+  written <- substitute(list(...))
+  do.call(bart, c(list(formula, data), as.list(written)[-1L], fitArgs))
+}
+bodies <- transform(d, wt = 50 + 60 * x, ht = 1.5 + o^2 / 20)
+bodies$made <- bodies$wt / bodies$ht^2
+for (terms in list(
+  list(y ~ x + bmi(wt, ht), y ~ x + made),
+  list(y ~ x + mapply(bmi, wt, ht), y ~ x + made),
+  list(y ~ x + offset(bmi(wt, ht)), y ~ x + offset(made)),
+  list(
+    y ~ forest(x) + forest(x, basis = bmi(wt, ht)),
+    y ~ forest(x) + forest(x, basis = made)
+  )
+)) {
+  info <- deparse1(terms[[1L]])
+  fit <- ownFit(terms[[1L]], bodies)
+  byHand <- ownFit(terms[[2L]], bodies)
+  expect_equal(fit$yhat.train, byHand$yhat.train, info = info)
+  expect_equal(
+    unname(predict(reloadOf(fit), bodies[5:1, ])),
+    unname(predict(byHand, bodies[5:1, ])),
+    info = info
+  )
+}
+fit <- ownFit(y ~ bmi(wt, ht) + x, bodies)
+expect_identical(
+  dimnames(fit$varcount)[[length(dim(fit$varcount))]],
+  c("bmi(wt, ht)", "x")
 )
-expect_error(
-  dbarts::xbart(y ~ myTransform(x), d, n.reps = 1L, verbose = FALSE),
-  pattern = "the formula calls 'myTransform'"
+own <- function(v) v^2
+fit <- bart(
+  y ~ x,
+  d,
+  offset = own(o),
+  test = d[1:3, ],
+  n.trees = 5L,
+  n.samples = 5L,
+  n.burn = 5L,
+  n.chains = 1L,
+  n.threads = 1L,
+  verbose = FALSE,
+  keepTrees = TRUE
 )
-# and in the offset expression, on either interface
-expect_error(
-  do.call(bart, c(list(y ~ x, d, offset = quote(myTransform(o))), fitArgs)),
-  pattern = "the 'offset' expression calls 'myTransform', a function from no package"
-)
-expect_error(
-  bart(
-    d["x"],
-    d$y,
-    offset = myTransform(d$o),
-    n.trees = 5L,
-    n.samples = 5L,
-    n.burn = 5L,
-    n.chains = 1L,
-    verbose = FALSE
-  ),
-  pattern = "the 'offset' expression calls 'myTransform'"
+expect_equal(fit$fit$data@offset.test, d$o[1:3]^2)
+expect_silent(
+  dbarts::xbart(y ~ own(x), d, n.reps = 1L, n.threads = 1L, verbose = FALSE)
 )
 
 # ---- xbart and bartBT inside a function carry no frame either
@@ -255,7 +278,13 @@ rm(
   ns,
   rhs,
   fit.basis,
-  myTransform,
+  own,
+  ownFit,
+  bodies,
+  terms,
+  info,
+  byHand,
+  fit,
   xbartInside,
   bartBTInside
 )

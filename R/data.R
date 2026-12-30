@@ -1554,54 +1554,6 @@ expressionDataNames <- function(expr, withParts = FALSE) {
   ))
 }
 
-## The function a call names, as a stored expression resolves it with no
-## environment: a base function by its own name, a package function as
-## pkg::name, and either by the function itself where the name is not its own,
-## f after f <- exp. A function from no package is refused by name, since nothing
-## would carry it to another session.
-qualifyFunctionName <- function(head, env) {
-  name <- as.character(head)
-  fn <- get0(name, envir = env, mode = "function")
-  if (is.null(fn)) {
-    return(head)
-  }
-  if (!isPackageCode(fn)) {
-    stop(
-      "the formula calls '",
-      name,
-      "', a function from no package; a fit stores its formula without ",
-      "the environment that function lives in, so compute the column in ",
-      "'data' instead"
-    )
-  }
-  fnEnv <- environment(fn)
-  # a generic that attaching a package made of a function of another is that
-  # function still
-  if (methods::is(fn, "genericFunction")) {
-    fnEnv <- asNamespace(fn@package)
-    fn <- get0(name, envir = fnEnv, mode = "function", ifnotfound = fn)
-  }
-  if (
-    is.primitive(fn) ||
-      identical(fnEnv, baseenv()) ||
-      identical(fnEnv, .BaseNamespaceEnv)
-  ) {
-    return(if (identical(get0(name, envir = baseenv()), fn)) head else fn)
-  }
-  package <- getNamespaceName(fnEnv)
-  if (identical(package, "base")) {
-    return(head)
-  }
-  if (!identical(get0(name, envir = fnEnv, inherits = FALSE), fn)) {
-    return(fn)
-  }
-  call(
-    if (name %in% getNamespaceExports(fnEnv)) "::" else ":::",
-    as.name(package),
-    as.name(name)
-  )
-}
-
 ## The names an expression has as its own, `a` in { a <- o; a * 2 }; `<<-` gives
 ## it none, and nor does one that is made of its old value, v <- 2 * v.
 namesAssigned <- function(expr) {
@@ -1616,62 +1568,6 @@ namesAssigned <- function(expr) {
     if (assigns) as.character(expr[[2L]]),
     unlist(lapply(as.list(expr)[-1L], namesAssigned))
   )
-}
-
-## Whether `name`, called in a function that has the names `own`, is a package's
-## function.
-isPackagesOwn <- function(name, own, env) {
-  fn <- if (!name %in% own) get0(name, envir = env, mode = "function")
-  !is.null(fn) && isPackageCode(fn)
-}
-
-## `expr` with every function call qualified (qualifyFunctionName), so that it
-## evaluates with no environment but base; `functions` are the variables that
-## hold a function, `f` in sapply(x, f). In a function written out its arguments
-## and the names it assigns stay, and so does a function from no package, which
-## the caller finds by the value it then lacks.
-qualifyFunctions <- function(expr, env, functions = character()) {
-  qualify <- function(e, own = NULL) {
-    if (is.symbol(e)) {
-      if (as.character(e) %in% setdiff(functions, own)) {
-        e <- qualifyFunctionName(e, env)
-      }
-      return(e)
-    }
-    if (!is.call(e)) {
-      return(e)
-    }
-    head <- e[[1L]]
-    if (is.symbol(head) && as.character(head) %in% c("::", ":::")) {
-      return(e)
-    }
-    if (identical(head, as.name("function"))) {
-      parts <- c(as.list(e[[2L]]), e[[3L]])
-      own <- c(own, names(e[[2L]]), unlist(lapply(parts, namesAssigned)), "")
-      arguments <- as.list(e[[2L]])
-      isEmpty <- vapply(arguments, identical, NA, quote(expr = ))
-      arguments[!isEmpty] <- lapply(arguments[!isEmpty], qualify, own)
-      arguments <- if (length(arguments) > 0L) as.pairlist(arguments)
-      # without the record of its source, which has other code
-      return(as.call(list(head, arguments, qualify(e[[3L]], own))))
-    }
-    positions <- seq_along(e)[-1L]
-    if (is.symbol(head) && as.character(head) %in% c("$", "@")) {
-      positions <- 2L
-    }
-    if (!is.symbol(head)) {
-      e[[1L]] <- qualify(head, own)
-    } else if (is.null(own) || isPackagesOwn(as.character(head), own, env)) {
-      e[[1L]] <- qualifyFunctionName(head, env)
-    }
-    for (i in positions) {
-      if (!identical(e[[i]], quote(expr = ))) {
-        e[i] <- list(qualify(e[[i]], own))
-      }
-    }
-    e
-  }
-  qualify(expr)
 }
 
 ## Whether `value` has the rows `part` of `all`, two values of one expression. A
@@ -1822,6 +1718,23 @@ isPackageCode <- function(x) {
 
 isOwnFunction <- function(x) is.function(x) && !isPackageCode(x)
 
+## What the `names` stand for in `place`, as a list by name, without those that
+## stand for nothing; with `mode` "function", what a call of each finds. Base R's
+## own are left out, being found by name anywhere, one that a package has made a
+## generic of among them.
+valuesNamed <- function(names, place, mode = "any") {
+  names <- as.character(names)
+  names <- names[vapply(names, exists, NA, envir = place, mode = mode)]
+  values <- mget(names, envir = place, mode = mode, inherits = TRUE)
+  isBase <- function(name) {
+    base <- get0(name, envir = baseenv(), mode = mode)
+    !is.null(base) &&
+      (identical(values[[name]], base) ||
+        methods::is(values[[name]], "genericFunction"))
+  }
+  values[!vapply(names, isBase, NA)]
+}
+
 ## The functions of the user's that an expression calls or hands on, f(x) and
 ## sapply(x, f), and with `byString` sapply(x, "f"), by name.
 functionsOfUser <- function(expr, place, byString = TRUE) {
@@ -1914,12 +1827,12 @@ isUserCall <- function(expr, place) {
 ## value is the training rows' own: it, or a part of it, has a value for each row
 ## when the variables it reads have one row fewer, as rates$v, with(rates, v) and
 ## 1:40 do, or it reads no column and has more than one value; `values`, what
-## else it reads, by name, with those of
-## `outside` beside them; and `training`, the value of one that is held. `known`
-## is the expression's value on the training rows, where its caller has it.
+## else it reads, by name, with those of `outside` beside them; `functions`, those
+## that it calls, but for base R's; and `training`, the value of one that is held.
+## `known` is the expression's value on the training rows, where its caller has
+## it.
 ##
-## With `keepsFunctions` the calls are not qualified, for a caller that keeps the
-## environment, and with `once`, for weights, no function of the user's is run
+## With `once`, for weights, no function of the user's is run
 ## and no value is given for the training rows. With `isArgument`, for an offset
 ## or weights, and for an offset() term, one whose value goes by the other rows,
 ## x - mean(x), is held too, where any other term stops. `place` is where it
@@ -1930,7 +1843,6 @@ storeExpression <- function(
   env,
   columns = names(data),
   known = NULL,
-  keepsFunctions = FALSE,
   once = FALSE,
   isArgument = FALSE,
   place = variablesPlace(data, env)
@@ -2086,13 +1998,6 @@ storeExpression <- function(
       byRow <- asked
     }
   }
-  if (!keepsFunctions) {
-    isFunction <- vapply(values, is.function, NA)
-    # a function that the fit does not keep
-    isHeld <- isHeld || length(functionsOfUser(expr, place, FALSE)) > 0L
-    expr <- qualifyFunctions(expr, place, names(values)[isFunction])
-    values <- values[!isFunction]
-  }
   training <- if (!once && (isHeld || length(reads) == 0L)) valueOf(expr)
   isHeld <- isHeld || (length(reads) == 0L && length(training) != 1L)
   list(
@@ -2103,6 +2008,7 @@ storeExpression <- function(
     named = named,
     held = isHeld,
     values = values[!names(values) %in% named],
+    functions = valuesNamed(functionsNamed(expr), place, "function"),
     training = if (isHeld) training
   )
 }
@@ -2115,8 +2021,9 @@ storeExpression <- function(
 ## - `outside`, those that the fit found outside its data, `columns` in '...';
 ## - `held`, the variables that have the training rows' own values;
 ## - `named`, for each of `held` the data's columns that it reads;
-## - `values`, what else they are evaluated with (storedValues). New rows are
-##   never read from the values that the training rows have of a column.
+## - `values`, what else they are evaluated with (storedValues), a function of the
+##   user's with what it was made beside. New rows are never read from the values
+##   that the training rows have of a column.
 storeExpressions <- function(exprs, data, env, ...) {
   place <- variablesPlace(data, env)
   stored <- lapply(exprs, storeExpression, data, env, ..., place = place)
@@ -2125,7 +2032,10 @@ storeExpressions <- function(exprs, data, env, ...) {
   values <- do.call(c, lapply(answers, `[[`, "values"))
   # a column for one variable is a column for all of them
   needed <- unique(unlist(lapply(answers, `[[`, "reads")))
-  values <- values[!names(values) %in% needed & !duplicated(names(values))]
+  values <- c(
+    values[!names(values) %in% needed],
+    do.call(c, lapply(answers, `[[`, "functions"))
+  )
   columns <- lapply(stored, function(x) {
     as.character(unique(c(x$reads, intersect(names(x$values), needed))))
   })
@@ -2141,7 +2051,7 @@ storeExpressions <- function(exprs, data, env, ...) {
       )))),
       held = as.character(names(exprs)[held]),
       named = lapply(stored[held], `[[`, "named"),
-      values = as.list(values)
+      values = as.list(values[!duplicated(names(values))])
     )
   )
 }
@@ -2199,19 +2109,18 @@ predictorTerms <- function(modelTerms, data, ...) {
 
 ## A terms record whose variables are stored to be evaluated on other rows, with
 ## what those need for them as its "needs" (storeExpressions). A variable that is
-## held is read as a column of its own name. With `keepsEnvironment` the record's
-## own environment stays, and the user's functions that the terms name are among
-## the values. "training" has the training rows' values of what is outside the
+## held is read as a column of its own name. The record keeps no environment but
+## base R's. "training" has the training rows' values of what is outside the
 ## data or held, for its caller to take off the record (takeTerms): new rows are
 ## never read from them. Given `total`, the number of rows of the data, a variable
 ## that new rows cannot give is refused (refuseRowsTogether, which has the rest).
 storeTerms <- function(
   terms,
   data,
-  keepsEnvironment = FALSE,
   frame = NULL,
   rows = NULL,
-  total = NULL
+  total = NULL,
+  ...
 ) {
   terms <- withScaleByName(terms)
   predvars <- attr(terms, "predvars")
@@ -2222,7 +2131,7 @@ storeTerms <- function(
     structure(as.list(predvars)[-1L], names = modelFrameNames(terms)),
     data,
     environment(terms),
-    keepsFunctions = keepsEnvironment
+    ...
   )
   if (!is.null(total)) {
     asked <- read$stored[!vapply(read$stored, `[[`, NA, "held")]
@@ -2243,13 +2152,7 @@ storeTerms <- function(
       names(read$stored)
     ))
   ))
-  if (keepsEnvironment) {
-    own <- functionsOfUser(predvars, environment(terms))
-    values <- read$needs$values
-    read$needs$values <- c(values, own[!names(own) %in% names(values)])
-  } else {
-    environment(terms) <- baseenv()
-  }
+  environment(terms) <- baseenv()
   attr(terms, "needs") <- read$needs
   held <- vapply(read$stored, `[[`, NA, "held")
   training <- c(
@@ -2457,8 +2360,8 @@ withoutTraining <- function(forests) {
 
 ## A terms record as model.frame() takes it, with the values it was stored with
 ## for environment.
-evaluableTerms <- function(terms, parent = baseenv()) {
-  environment(terms) <- storedValues(attr(terms, "needs"), parent)
+evaluableTerms <- function(terms) {
+  environment(terms) <- storedValues(attr(terms, "needs"))
   attr(terms, "needs") <- NULL
   terms
 }
@@ -2742,9 +2645,9 @@ formulaTermOffset <- function(x.train, newdata, argument) {
 ## An argument with a value for each row as written, `what`, for the data object's
 ## written slot, so that predict and the test-set default evaluate it again on
 ## new rows (evaluateArgument), as predict.lm does lm's call$offset: `formula`, a
-## one-sided formula of the expression, whose environment is base's, or its own
-## with `keepsFunctions`; `text`, the expression
-## for messages, NULL for a plain vector; `needs`, what other rows need for it
+## one-sided formula of the expression, whose environment is base's; `text`, the
+## expression for messages, NULL for a plain vector; `needs`, what other rows
+## need for it
 ## (storeExpressions); and `training`, what the training rows have in the place
 ## of the columns, for partial dependence. '...' is storeExpression's.
 argumentRecord <- function(
@@ -2752,36 +2655,24 @@ argumentRecord <- function(
   expr,
   env,
   data,
-  keepsFunctions = FALSE,
   ...
 ) {
   read <- storeExpressions(
     structure(list(expr), names = what),
     data,
     env,
-    keepsFunctions = keepsFunctions,
     isArgument = TRUE,
     ...
   )
   stored <- read$stored[[1L]]
   # held, it is evaluated for the training rows alone, with all that it reads
   training <- if (stored$held) {
-    stored$values
+    c(stored$values, stored$functions)
   } else {
     stored$values[stored$outside]
   }
-  keepsPlace <- keepsFunctions && !stored$held
   list(
-    formula = stats::as.formula(
-      call("~", stored$expr),
-      env = if (!keepsPlace) {
-        baseenv()
-      } else if (is.environment(data)) {
-        data
-      } else {
-        env
-      }
-    ),
+    formula = stats::as.formula(call("~", expr), env = baseenv()),
     text = if (is.language(expr)) deparse1(expr),
     needs = read$needs,
     training = training
@@ -2802,20 +2693,7 @@ offsetArgumentRecord <- function(
     expr <- written$expr
     env <- written$env
   }
-  # a function from no package is refused, as in a formula
-  tryCatch(
-    argumentRecord("offset", expr, env, data, columns = columns, known = value),
-    error = function(e) {
-      stop(
-        sub(
-          "^the formula calls",
-          "the 'offset' expression calls",
-          conditionMessage(e)
-        ),
-        call. = FALSE
-      )
-    }
-  )
+  argumentRecord("offset", expr, env, data, columns = columns, known = value)
 }
 
 ## A multinomial fit's offset matrix as an offset argument: one row for each
@@ -2832,14 +2710,7 @@ weightsArgumentRecord <- function(expr, env, data) {
   if (isHandedOn(expr)) {
     expr <- eval(expr)
   }
-  record <- argumentRecord(
-    "weights",
-    expr,
-    env,
-    data,
-    keepsFunctions = callsUser(expr, variablesPlace(data, env)),
-    once = TRUE
-  )
+  record <- argumentRecord("weights", expr, env, data, once = TRUE)
   record$training <- NULL
   if (length(record$needs$columns$weights) > 0L) record
 }
@@ -2860,8 +2731,7 @@ evaluateArgument <- function(argument, rows, training = FALSE) {
   if (!isHeld && !all(read %in% c(names(columns), names(own)))) {
     return(NULL)
   }
-  values <- storedValues(argument$needs, environment(argument$formula), own)
-  eval(expr, columns, values)
+  eval(expr, columns, storedValues(argument$needs, training = own))
 }
 
 ## A formula fit's 'offset' expression evaluated as model.frame evaluates
@@ -3271,7 +3141,7 @@ computedColumnsAdvice <- function(rows, terms) {
 ## 'rows' with the variables of 'terms' that are not plain columns of it
 ## computed, under the names model.frame() gives them. The formula is evaluated
 ## for those alone, and not at all where there are none.
-computeTermVariables <- function(rows, terms, parent = baseenv()) {
+computeTermVariables <- function(rows, terms) {
   variables <- as.list(attr(terms, "variables"))[-1L]
   plain <- which(vapply(variables, is.name, NA))
   if (length(plain) == length(variables)) {
@@ -3281,7 +3151,7 @@ computeTermVariables <- function(rows, terms, parent = baseenv()) {
     terms <- dropTermVariables(terms, plain)
   }
   computed <- stats::model.frame(
-    evaluableTerms(terms, parent),
+    evaluableTerms(terms),
     data = rows,
     na.action = stats::na.pass
   )

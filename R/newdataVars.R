@@ -56,7 +56,6 @@ newdataVars <- function(
     exprs,
     data,
     env,
-    keepsFunctions = TRUE,
     once = once,
     isArgument = isArgument
   )$needs
