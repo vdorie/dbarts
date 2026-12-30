@@ -849,6 +849,8 @@ for (i in seq_along(doors)) {
   told(function(object) object[c(9:2, 30:60), ], c(9:2, 30:60))
   told(placed[["as text"]][[1L]], seq_along(completeRows))
   told(placed[["recorded, unnamed"]][[1L]], completeRows)
+  # with no row gone and no value changed the rows are in their places
+  told(renamed, seq_len(n))
   # with na.omit's record of more rows than are left
   told(
     function(object) head(stats::na.omit(object), 30L),

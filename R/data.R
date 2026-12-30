@@ -4888,11 +4888,12 @@ besideRowIndex <- function(na.action, told, sparse = list(), variables = NULL) {
 ## Returns the frame it gave, of `n` rows, with the columns in the order given;
 ## `at`, which rows of 'given' its rows are, and `left`, those that it left out,
 ## as the row names say or, where they are numbered anew, the function's record of
-## the rows it left out, if it accounts for as many as are gone. Each is NULL where
-## neither tells, and `at` also where a record alone does and a value changed,
-## since the rows may be in another order. Further whether the frame holds what the
-## rows `at` did, `intact`; and the names of the columns of another class, levels
-## or width, `recast`. The frame's record of the rows left out is `left`.
+## the rows it left out, if it accounts for as many as are gone. With none gone it
+## needs no record. Each is NULL where neither tells, and `at` also where no name
+## does and a value changed, since the rows may be in another order. Further
+## whether the frame holds what the rows `at` did, `intact`; and the names of the
+## columns of another class, levels or width, `recast`. The frame's record of the
+## rows left out is `left`.
 callNaAction <- function(
   na.action,
   given,
@@ -4945,7 +4946,7 @@ callNaAction <- function(
   record <- attr(kept, "na.action")
   at <- if (is.character(names)) match(names, row.names(given))
   # where no row has a name that it was given
-  byRecord <- all(is.na(at)) && count < n && length(record) == n - count
+  byRecord <- all(is.na(at)) && length(record) == n - count
   if (byRecord) {
     at <- setdiff(seq_len(n), record)
   }
@@ -4973,11 +4974,12 @@ callNaAction <- function(
       },
       NA
     ))
+  isTold <- intact || !byRecord
   list(
     frame = kept,
     n = count,
-    at = if (intact || !byRecord) at,
-    left = left,
+    at = if (isTold) at,
+    left = if (isTold || length(left) > 0L) left,
     intact = intact,
     recast = names(given)[recast]
   )
