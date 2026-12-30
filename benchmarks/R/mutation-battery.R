@@ -1522,7 +1522,7 @@ mutations <- c(
         "        squaredNorm += glue_.standing[j] * glue_.standing[j];\n"
       ),
       c(kLarge("bcf-latent-exact.R"), kCppSuite("gammablock")),
-      "rows of large totals: a forest's prior variance is drawn from the amplitudes proposed though they are refused; few are, and those lie near the ones that stand, so a statistic made for it moves by 2 percent and reading the code is what holds it"
+      "rows of large totals: a forest's prior variance is drawn from the amplitudes proposed though they are refused; those lie near the ones that stand, so that a statistic made for it moved by its standard error, 2 percent, and reading the code is what holds it"
     ),
     r3s(
       "m130",
