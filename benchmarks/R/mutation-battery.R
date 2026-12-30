@@ -487,6 +487,10 @@ kTests <- function(...) {
   )
 }
 kGate <- function(name) kScript(file.path("benchmarks/R", name), "quick")
+# a gate's arms of rows of large totals
+kLarge <- function(name, arms = character(0)) {
+  kScript(file.path("benchmarks/R", name), c("quick", "large", arms))
+}
 r3 <- function(id, file, text, mutant, killers, note) {
   mk(id, file, text, mutant, "KILL_EXPECTED", killers, note)
 }
@@ -1233,6 +1237,114 @@ mutations <- c(
       ),
       kCppSuite("gammarows"),
       "rows of large totals: the center of a row's latent follows the fit it is drawn at; killed by the chains of one row against quadrature"
+    ),
+    r3(
+      "m106",
+      "src/bartcore/chain.hpp",
+      paste0(
+        "            forest.direction =\n",
+        "              backward ? SweepDirection::forward : SweepDirection::backward;\n"
+      ),
+      "",
+      c(kLarge("logistic-reference.R"), kCppSuite("gammablock")),
+      "rows of large totals: a refused sweep does not turn the order of the trees"
+    ),
+    r3(
+      "m107",
+      "src/bartcore/gammarows.hpp",
+      "    return isKept;",
+      "    return true;",
+      c(kLarge("negbin-exact.R"), kGate("linear-exact.R")),
+      "rows of large totals: a block that is to be refused is kept"
+    ),
+    r3(
+      "m108",
+      "src/bartcore/chain.hpp",
+      paste0(
+        "      forest_.kSumSquaredParams = 0.0;\n",
+        "      forest_.kNumLeaves = 0.0;\n"
+      ),
+      "",
+      c(
+        kLarge("probit-k-scale-exact.R", "mixed"),
+        kCppSuite("gammablock")
+      ),
+      "rows of large totals: k is drawn from the leaves that were refused beside those that stand"
+    ),
+    r3(
+      "m109",
+      "src/bartcore/chain.hpp",
+      "      std::swap(forest_.totalFits, start_.totalFits);",
+      "",
+      c(kLarge("negbin-exact.R"), kCppSuite("gammablock")),
+      "rows of large totals: a refusal leaves the refused trees' total fits"
+    ),
+    r3(
+      "m110",
+      "src/bartcore/model.hpp",
+      paste0(
+        "        if (!isActive(i)) continue;\n",
+        "        double offset = offset_ != nullptr ? offset_[i] : 0.0;\n",
+        "        const double shape = polyaGammaShape(i);"
+      ),
+      paste0(
+        "        double offset = offset_ != nullptr ? offset_[i] : 0.0;\n",
+        "        const double shape = polyaGammaShape(i);"
+      ),
+      c(
+        kLarge("probit-k-scale-exact.R", "mask"),
+        kCppSuite("gammablock")
+      ),
+      "rows of large totals: a row the mask leaves out is in the ratio that decides a block"
+    ),
+    r3(
+      "m111",
+      "src/bartcore/chain.hpp",
+      "      if (isOpen_) undo();",
+      "",
+      kCppSuite("gammablock"),
+      "rows of large totals: a sweep stopped inside its block keeps the trees drawn so far"
+    ),
+    r3(
+      "m112",
+      "src/bartcore/chain.hpp",
+      "          constexpr bool leavesTakeTurns = TreeDrawLeafModel<L>;",
+      "          constexpr bool leavesTakeTurns = false;",
+      kGate("monotone-reference.R"),
+      "rows of large totals: in a sweep back a monotone tree moves first and then draws its leaves in their forward order"
+    ),
+    r3(
+      "m113",
+      "src/bartcore/chain.hpp",
+      "        if (reversed) std::reverse(bottoms.begin(), bottoms.end());",
+      "",
+      kGate("monotone-reference.R"),
+      "rows of large totals: in a sweep back a monotone tree's leaves are drawn in their forward order"
+    ),
+    # an even number of refusals so far is the direction of the first sweep
+    r3(
+      "m114",
+      "src/bartcore/gammarows.hpp",
+      "      longestMove_ = GammaRows::drawLongestMove(rng);",
+      "      longestMove_ = kLongestMoves[counts_.refused % 2];",
+      kLarge("negbin-exact.R"),
+      "rows of large totals: how far the latents' centers move is chosen by the direction of the sweep"
+    ),
+    r3(
+      "m115",
+      "src/bartcore/gammarows.hpp",
+      "                        proposed - logRatio_;",
+      "                        proposed;",
+      kLarge("logistic-reference.R"),
+      "rows of large totals: the ratio leaves out the block's start"
+    ),
+    r3(
+      "m116",
+      "src/bartcore/gammarows.hpp",
+      "    return -rootA() * kSd -\n",
+      "    return -\n",
+      kCppSuite("gammarows"),
+      "rows of large totals: to the left of the table a row's normal is drawn as if all of them had one weight"
     )
   )
 )
