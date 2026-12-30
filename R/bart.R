@@ -322,15 +322,22 @@ samplerBasisTerms <- function(sampler) {
 }
 
 ## Warns, before the run of a fit that keeps its trees, of the terms whose value
-## in a row goes by the other rows (goesByRows), so that the run can be stopped.
+## in a row goes by the other rows, so that the run can be stopped.
 warnOtherRows <- function(sampler, keepTrees) {
   terms <- c(
     list(predictorAttr(sampler$data, "terms")),
     lapply(unname(samplerBasisTerms(sampler)), `[[`, "terms")
   )
-  names <- lapply(terms, function(x) attr(x, "needs")$byRows)
-  names <- sub("^offset\\((.*)\\)$", "\\1", unique(unlist(names)))
-  if (keepTrees && length(names) > 0L) {
+  if (keepTrees) {
+    warnByRows(unlist(lapply(terms, function(x) attr(x, "needs")$byRows)))
+  }
+}
+
+## The warning of the terms `names`, the `byRows` of storeExpressions or of
+## newdataVars; stan4bart gives it too.
+warnByRows <- function(names) {
+  names <- sub("^offset\\((.*)\\)$", "\\1", unique(names))
+  if (length(names) > 0L) {
     several <- length(names) > 1L
     warning(
       "predict() will not work for new rows: ",

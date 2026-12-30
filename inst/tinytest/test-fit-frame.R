@@ -918,6 +918,22 @@ for (own in list(beside, stored)) {
   }
 }
 
+# a response that goes by the other rows is made of the rows given
+fit <- bart(
+  y - mean(y) ~ a,
+  d,
+  n.trees = 3L,
+  n.samples = 2L,
+  n.burn = 0L,
+  n.chains = 1L,
+  n.threads = 1L,
+  verbose = FALSE
+)
+expect_equal(
+  as.vector(model.frame(fit, data = d[1:5, ])[[1L]]),
+  d$y[1:5] - mean(d$y[1:5])
+)
+
 # --- the contrasts of other rows are the fit's -------------------------------
 coded <- data.frame(y = rnorm(40L), x = rnorm(40L), l = rep_len(0:1, 40L) > 0)
 coded$g <- factor(rep_len(c("u", "v", "w"), 40L))

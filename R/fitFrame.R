@@ -463,8 +463,12 @@ refuseOtherRows <- function(what, expr, data, rows, env) {
   needs <- newdataVars(
     structure(list(expr), names = what),
     data,
-    env,
+    env
   )
+  # a response that goes by the other rows, scale(y), is made of those given
+  if (what == "response" && length(needs$byRows) > 0L) {
+    return(invisible(NULL))
+  }
   isHeld <- length(needs$held) > 0L
   lacking <- if (!isHeld) setdiff(needs$columns[[what]], names(rows))
   if (!isHeld && length(lacking) == 0L) {

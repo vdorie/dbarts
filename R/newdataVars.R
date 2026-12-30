@@ -6,6 +6,8 @@
 ##           a held one, its own name
 ##  outside  those of `columns` that are not in `data`, held variables left out
 ##  held     the variables whose values belong to the training rows
+##  byRows   those of `held` whose value in a row goes by the other rows, of which
+##           a fit that keeps its trees warns (warnByRows)
 ##  env      where the variables are evaluated on new rows: the values kept from
 ##           the fit, within `env`
 ## With `once`, for weights, a function of the user's is believed and not run.
@@ -59,6 +61,7 @@ newdataVars <- function(
     columns = needs$columns,
     outside = needs$outside,
     held = needs$held,
+    byRows = needs$byRows,
     env = place
   )
 }

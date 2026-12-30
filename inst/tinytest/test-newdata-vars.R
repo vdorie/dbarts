@@ -63,7 +63,7 @@ result <- newdataVars(
 )
 expect_identical(
   names(result),
-  c("columns", "outside", "held", "env")
+  c("columns", "outside", "held", "byRows", "env")
 )
 expect_identical(
   result$columns,
