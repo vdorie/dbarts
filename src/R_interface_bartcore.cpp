@@ -4039,7 +4039,7 @@ bool installForests(bartcore::SamplerBase& sampler, SEXP donorStateExpr,
 // dataExpr, the sampler's data object, at the $setPredictor door; thrown for
 // the entry's guard to raise once the frames beneath have unwound.
 template <typename Update>
-bartcore::PredictorUpdateResult predictorUpdateOrRefuse(
+auto predictorUpdateOrRefuse(
     SEXP dataExpr, std::optional<bartcore::LeafStandardizationError>& refused,
     Update update) {
   try {
@@ -5484,12 +5484,10 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
     bartcore::Results empty;
     bool canceled = false;
     bartcore_bridge::CapturedError error;
-    GetRNGstate();
     captureExceptions(error, [&]() {
       canceled =
         holder.run(numBurnIn, 0, empty, bartcore_host::userInterrupted);
     });
-    PutRNGstate();
     if (error.status == DBARTS_NOT_FINITE) return nonFiniteSweepCarrier(error);
     if (error.failed()) Rf_error("%s", error.message);
     if (canceled) bartcore_bridge::raiseInterrupt();
@@ -5661,10 +5659,6 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
     callbackValuesExpr = installChannel(
       "callback", allocChannel(REALSXP, {numCallbackValues}));
   }
-  // GetRNGstate can raise (a malformed .Random.seed under warn = 2), so it
-  // precedes the run and what it owns; nothing between here and the run touches
-  // R's stream
-  GetRNGstate();
 
   bartcore::Results results;
   results.sigma = hasSigma ? REAL(sigmaExpr) : NULL;
@@ -5715,8 +5709,8 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   bool canceled = false;
   bartcore_bridge::CapturedError error, callbackFailure;
   // Everything the run owns lives in this closure, so all of it is freed before
-  // anything below can longjmp (PutRNGstate and the tallies allocate, and every
-  // failure raises): a longjmp runs no destructor in this frame.
+  // anything below can longjmp (the tallies allocate, and every failure
+  // raises): a longjmp runs no destructor in this frame.
   captureExceptions(error, [&]() {
     std::optional<bartcore_bridge::FitDraws> fitDraws;
     if (layout.isFit) {
@@ -5755,7 +5749,6 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
                           bartcore::SweepHook(), drawHook, &stop);
     if (callbackRun) callbackRun->takeFailure(callbackFailure);
   });
-  PutRNGstate();
   // the sweep check's stop is handed back for R to raise with the call the
   // user made; every other failure is raised here
   if (error.status == DBARTS_NOT_FINITE) {
@@ -5937,30 +5930,17 @@ SEXP bartcore_runWithCallback(SEXP ptrExpr, SEXP numBurnInExpr,
 
 // The prior draws refuse from the bottom of the grow recursion and stop for an
 // interrupt between trees, by throwing: the engine never raises into R, so the
-// exception unwinds its frames and the raise happens here, with R's stream
-// handed back first - a longjmp out of the bracket would leave it checked out.
+// exception unwinds its frames and the entry's guard raises it.
 SEXP bartcore_sampleTreesFromPrior(SEXP ptrExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
-  bartcore_bridge::CapturedError error;
-  GetRNGstate();
-  captureExceptions(error, [&]() {
-    holder.sampler->sampleTreesFromPrior(bartcore_host::userInterrupted);
-  });
-  PutRNGstate();
-  if (error.failed()) raiseFailure(error);
+  holder.sampler->sampleTreesFromPrior(bartcore_host::userInterrupted);
   return R_NilValue;
 }
 
 SEXP bartcore_sampleLeafParametersFromPrior(SEXP ptrExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
-  bartcore_bridge::CapturedError error;
-  GetRNGstate();
-  captureExceptions(error, [&]() {
-    holder.sampler->sampleNodeParametersFromPrior(
-      bartcore_host::userInterrupted);
-  });
-  PutRNGstate();
-  if (error.failed()) raiseFailure(error);
+  holder.sampler->sampleNodeParametersFromPrior(
+    bartcore_host::userInterrupted);
   return R_NilValue;
 }
 
@@ -5971,14 +5951,8 @@ SEXP bartcore_sampleLeafParametersFromPrior(SEXP ptrExpr) {
 // to ask.
 SEXP bartcore_sampleVarianceForestFromPrior(SEXP ptrExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
-  bartcore_bridge::CapturedError error;
-  GetRNGstate();
-  captureExceptions(error, [&]() {
-    holder.sampler->sampleVarianceForestFromPrior(
-      bartcore_host::userInterrupted);
-  });
-  PutRNGstate();
-  if (error.failed()) raiseFailure(error);
+  holder.sampler->sampleVarianceForestFromPrior(
+    bartcore_host::userInterrupted);
   return R_NilValue;
 }
 
@@ -5988,15 +5962,9 @@ SEXP bartcore_sampleVarianceForestFromPrior(SEXP ptrExpr) {
 static SEXP drawHyperparametersFromPrior(BartcoreHolder& holder,
                                          int maxForestAttempts,
                                          std::size_t& attemptsMade) {
-  bartcore_bridge::CapturedError error;
-  bartcore::PriorHyperparameterDraw drawn;
-  GetRNGstate();
-  captureExceptions(error, [&]() {
-    drawn = holder.sampler->sampleHyperparametersFromPrior(
+  bartcore::PriorHyperparameterDraw drawn =
+    holder.sampler->sampleHyperparametersFromPrior(
       static_cast<std::size_t>(maxForestAttempts));
-  });
-  PutRNGstate();
-  if (error.failed()) Rf_error("%s", error.message);
 
   const char* names[] = {"forests.drawn", "attempts", "k",
                          "split.probabilities", "residual.df", "shape",
@@ -6067,12 +6035,10 @@ SEXP bartcore_growFromRoot(SEXP ptrExpr, SEXP numSweepsExpr) {
   if (numSweeps == NA_INTEGER || numSweeps <= 0)
     Rf_error("n.sweeps must be a positive integer");
   bartcore_bridge::CapturedError error;
-  GetRNGstate();
   captureExceptions(error, [&]() {
     holder.sampler->growFromRoot(static_cast<size_t>(numSweeps),
                                  bartcore_host::userInterrupted);
   });
-  PutRNGstate();
   if (error.status == DBARTS_NOT_FINITE) return nonFiniteSweepCarrier(error);
   if (error.failed()) raiseFailure(error);
   return R_NilValue;
@@ -7674,8 +7640,6 @@ SEXP bartcore_setCutPoints(SEXP ptrExpr, SEXP cutPointsExpr,
 
 SEXP bartcore_updatePredictorPerObservation(SEXP ptrExpr, SEXP dataExpr,
                                             SEXP xExpr, SEXP columnExpr) {
-  // the engine's refusal of a leaf covariate's values is held across
-  // PutRNGstate, which can raise
   return unwindProtect(
     [&, refused = std::optional<bartcore::LeafStandardizationError>{}]()
       mutable -> SEXP {
@@ -7707,27 +7671,15 @@ SEXP bartcore_updatePredictorPerObservation(SEXP ptrExpr, SEXP dataExpr,
                          static_cast<size_t>(column - 1), REAL(xExpr),
                          numObservations);
 
-    // R's, so freed on a raise as on the return: GetRNGstate raises on a
-    // malformed .Random.seed
+    // R's, so freed on a raise as on the return
     bool* installed =
       reinterpret_cast<bool*>(R_alloc(numObservations, sizeof(bool)));
 
-    bool treesAreValid = false;
-    GetRNGstate();  // scan-order permutation
-    try {
-      treesAreValid = holder.sampler->updatePredictorPerObservation(
-        REAL(xExpr), static_cast<size_t>(column - 1), installed);
-    } catch (const bartcore::LeafStandardizationError& error) {
-      refused = error;
-    }
-    PutRNGstate();
-    // worded once R's stream is handed back and the handler left, as the
-    // wording reads the data object
-    if (refused)
-      throw std::runtime_error(bartcore_bridge::leafStandardizationMessage(
-        dataExpr, *refused, refused->column,
-        bartcore_bridge::LeafRefusalDoor::setPredictor,
-        bartcore_bridge::LeafConstantsSource::sampler));
+    bool treesAreValid =
+      bartcore_bridge::predictorUpdateOrRefuse(dataExpr, refused, [&]() {
+        return holder.sampler->updatePredictorPerObservation(
+          REAL(xExpr), static_cast<size_t>(column - 1), installed);
+      });
 
     // The sequential guard admits no empty leaf and no monotone tree out of
     // order, so an invalid rebuild is an internal invariant violation; fail
@@ -7797,16 +7749,14 @@ SEXP bartcore_updatePredictorPerObservationJointly(SEXP ptrsExpr,
       reinterpret_cast<bool*>(R_alloc(numObservations, sizeof(bool)));
 
     bool treesAreValid = false;
-    GetRNGstate();  // scan-order permutation
     try {
       treesAreValid = bartcore::updatePredictorPerObservationJointly(
         samplers.data(), numSamplers, REAL(xExpr), columns.data(), installed);
     } catch (const bartcore::JointLeafStandardizationError& error) {
       refused = error;
     }
-    PutRNGstate();
-    // named in the refusing sampler's data object, once R's stream is handed
-    // back and the handler left, as the single-sampler entry words its own
+    // named in the refusing sampler's data object, once the handler is left,
+    // as the wording reads it
     if (refused)
       throw std::runtime_error(bartcore_bridge::leafStandardizationMessage(
         VECTOR_ELT(datasExpr, static_cast<R_xlen_t>(refused->sampler)),

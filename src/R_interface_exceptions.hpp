@@ -25,9 +25,9 @@ namespace bartcore_bridge {
 /// This is the one conversion on the R side. Every .Call entry is registered
 /// through GuardedEntry, which runs the entry under it, and unwindProtect runs
 /// its closure under it, because R_UnwindProtect is itself a C frame. A caller
-/// that must act between the failure and the raise (free a buffer by hand, hand
-/// back R's stream, release a sampler left part-way, add context to the
-/// message) still captures for itself and raises after.
+/// that must act between the failure and the raise (free a buffer by hand,
+/// release a sampler left part-way, add context to the message) still captures
+/// for itself and raises after.
 template <typename Body>
 SEXP callRaisingExceptions(Body&& body) {
   SEXP result = R_NilValue;
