@@ -310,8 +310,9 @@ public:
     const bool up = totals.goesUp(overallOdds);
     const double sign = up ? 1.0 : -1.0;
     // x exp(s psi): a gamma variable of rate 1 times 1 / (1 + exp(-s psi)),
-    // written so that no factor leaves the doubles before the product does
-    const double root = std::exp(0.5 * sign * psi);
+    // written so that no factor leaves the doubles before the product does; the
+    // second is 1 to the last bit well before s psi is 700
+    const double root = std::exp(0.5 * std::min(sign * psi, 700.0));
     const double unscaled = ext_rng_simulateGamma(rng, totals.total(), 1.0);
     const double rate = unscaled * root / (root + 1.0 / root);
     const double m = ext_rng_simulatePoisson(rng, kPoissonShare * rate);

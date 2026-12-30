@@ -314,8 +314,9 @@ double kernelsAreOff(
     const GammaRowDraw drawn =
       rows.draw(totals, row.overallOdds, GammaRows::drawLongestMove(rng), psi,
                 rng, latent);
-    // x comes back from its origin with two roundings of sqrt(a) psi, here
-    // under 1,500, and moves the logs by under 1,000 times that
+    // x comes back from its origin with two roundings of sqrt(a) psi, which
+    // move the logs by under 1,000 times as much where that is under 1,500, and
+    // by some 10 times where a row far to the right has it under 50,000
     const double again = rows.logRatio(latent, psi);
     same = same && std::fabs(again - drawn.logRatio) <= 1e-9;
     const double from = psi - drawn.response;
@@ -346,7 +347,7 @@ double kernelsAreOff(
   return worst;
 }
 
-/// Rows of every kind, at 4.5 of the standard errors in 58 places: one in 2,500
+/// Rows of every kind, at 4.5 of the standard errors in 62 places: one in 2,400
 /// for all by chance.
 void testKernels() {
   ext_rng* rng = createRng(62);
@@ -378,6 +379,12 @@ void testKernels() {
   for (double psi : {-26.0, -29.0, -31.0, -80.0, -1100.0})
     worst = std::max(
       worst, kernelsAreOff({RowTotals::ofTrials(0.0, 500.0), 0.01}, psi, 1.0,
+                           0.0, rng));
+  // all successes, going up from where exp(psi) is past every double; an
+  // ordinary fit takes a lone such row there
+  for (double psi : {1415.0, 3000.0})
+    worst = std::max(
+      worst, kernelsAreOff({RowTotals::ofTrials(100.0, 0.0), 0.001}, psi, 0.1,
                            0.0, rng));
   printf("gammarows: the kernels over the latents, greatest |z| %.2f\n", worst);
   check(worst <= 4.5, "gammarows: the kernels average to the likelihood");
@@ -543,9 +550,32 @@ void testChains() {
   printf("ok: a row's chain\n");
 }
 
+/// Whether 200 draws of \p totals at \p psi, and their ratios there and at the
+/// response, are the numbers they must be.
+bool drawsAreFinite(
+  const GammaRows& rows, const RowTotals& totals, double overallOdds,
+  double psi, ext_rng* rng
+) {
+  bool finite = true;
+  for (int i = 0; i < 200; ++i) {
+    GammaLatent latent;
+    const GammaRowDraw drawn =
+      rows.draw(totals, overallOdds, GammaRows::drawLongestMove(rng), psi, rng,
+                latent);
+    const double again = rows.logRatio(latent, psi);
+    const double next = rows.logRatio(latent, drawn.response);
+    finite = finite && std::isfinite(drawn.response) &&
+             std::isfinite(drawn.weight) && drawn.weight > 0.0 &&
+             std::isfinite(drawn.logRatio) && std::isfinite(again) &&
+             !std::isnan(next);
+  }
+  return finite;
+}
+
 /// Counts and shapes at the ends of what a fit may hold stay finite, at fits
 /// from where the mean is the count to so far off that the expected number is
-/// near the ends that GammaRows::draw() names.
+/// near the ends that GammaRows::draw() names; and so do trials, all of one
+/// kind, whose fit runs off with them.
 void testRange() {
   ext_rng* rng = createRng(64);
   const GammaRows rows;
@@ -558,21 +588,23 @@ void testRange() {
       for (double overallMean : {1e-3, 1.0, 1e6}) {
         for (double away : {-300.0, -30.0, -3.0, 0.0, 3.0, 30.0, 300.0}) {
           const double psi = std::log(std::max(y, 0.5)) - std::log(r) + away;
-          for (int i = 0; i < 200; ++i) {
-            GammaLatent latent;
-            const GammaRowDraw drawn = rows.draw(
-              totals, overallMean / r, GammaRows::drawLongestMove(rng), psi,
-              rng, latent
-            );
-            const double again = rows.logRatio(latent, psi);
-            const double next = rows.logRatio(latent, drawn.response);
-            finite = finite && std::isfinite(drawn.response) &&
-                     std::isfinite(drawn.weight) && drawn.weight > 0.0 &&
-                     std::isfinite(drawn.logRatio) && std::isfinite(again) &&
-                     !std::isnan(next);
-          }
+          finite =
+            drawsAreFinite(rows, totals, overallMean / r, psi, rng) && finite;
           ++numRows;
         }
+      }
+    }
+  }
+  for (double trials : {100.0, 1e6, 1e150}) {
+    for (double overallOdds : {1e-160, 1.0, 1e160}) {
+      for (double away : {700.0, 1400.0, 1415.0, 2000.0, 1e5}) {
+        finite = drawsAreFinite(rows, RowTotals::ofTrials(trials, 0.0),
+                                overallOdds, away, rng) &&
+                 finite;
+        finite = drawsAreFinite(rows, RowTotals::ofTrials(0.0, trials),
+                                overallOdds, -away, rng) &&
+                 finite;
+        numRows += 2;
       }
     }
   }
