@@ -324,13 +324,15 @@ stays open to splits when it is given one value, in a copy, a reload and
 `sampler$setData(sampler$data)` too. Its `levels.seen` slot, written
 with them and `NULL` as created, records in the same way the levels that
 each factor column has held, as a list with one entry per predictor
-column: the positions of the levels, or `NULL` for a numeric column. Its
-`status` slot is `NULL` as created; on the data object an `aft` sampler
-holds it records the censoring status in force, 1 for an event and 0 for
-a censored row, which `setResponse(status = )` rewrites and a copy or a
-reload is created from. Its `useQuantiles` slot is `NA` as created; on
-the data object a sampler holds it records whether the cut points are
-placed at the predictors' quantiles (see `useQuantiles` in
+column: the positions of the levels, or `NULL` for a numeric column; an
+ordered factor that has held one level and missing values lists a level
+next to it too. Its `status` slot is `NULL` as created; on the data
+object an `aft` sampler holds it records the censoring status in force,
+1 for an event and 0 for a censored row, which `setResponse(status = )`
+rewrites and a copy or a reload is created from. Its `useQuantiles` slot
+is `NA` as created; on the data object a sampler holds it records
+whether the cut points are placed at the predictors' quantiles (see
+`useQuantiles` in
 [`dbartsControl`](https://vdorie.github.io/dbarts/reference/dbartsControl.md)),
 the value the sampler's control then carries.
 
@@ -398,6 +400,10 @@ not, and one with neither by position where the counts agree: an entry
 for a covariate the leaves do not take is not read, and a covariate
 without one is derived.
 
+Printing one gives a short summary of it;
+[`model.frame.dbartsData`](https://vdorie.github.io/dbarts/reference/model.frame.dbartsData.md)
+gives the data and `str` every slot.
+
 ## See also
 
 [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md),
@@ -418,334 +424,10 @@ df$y <- df$x + 0.5 * (df$g == "b") + rnorm(n, 0, 0.1)
 ## the formula interface; 'g' enters as one categorical predictor
 data <- dbartsData(y ~ x + g, df)
 data
-#> An object of class "dbartsData"
-#> Slot "y":
-#> <'y' is read with model.frame(o)>
-#> 
-#> Slot "x":
-#> <'x' is read with model.frame(o)>
-#> 
-#> Slot "varTypes":
-#> [1] 0 1
-#> 
-#> Slot "x.test":
-#> NULL
-#> 
-#> Slot "test.at":
-#> NULL
-#> 
-#> Slot "read.values":
-#> NULL
-#> 
-#> Slot "read.values.test":
-#> NULL
-#> 
-#> Slot "weights":
-#> NULL
-#> 
-#> Slot "weights.test":
-#> NULL
-#> 
-#> Slot "offset":
-#> NULL
-#> 
-#> Slot "offset.test":
-#> NULL
-#> 
-#> Slot "n.cuts":
-#> [1] NA NA
-#> 
-#> Slot "sigma":
-#> [1] NA
-#> 
-#> Slot "missing":
-#> [1] "incorporate"
-#> 
-#> Slot "na.action":
-#> NULL
-#> 
-#> Slot "rowNames":
-#> NULL
-#> 
-#> Slot "missing.seen":
-#> NULL
-#> 
-#> Slot "varied":
-#> NULL
-#> 
-#> Slot "levels.seen":
-#> NULL
-#> 
-#> Slot "cutPoints":
-#> NULL
-#> 
-#> Slot "response.range":
-#> NULL
-#> 
-#> Slot "forest.calibration":
-#> NULL
-#> 
-#> Slot "standardization":
-#> NULL
-#> 
-#> Slot "response.type":
-#> [1] "numeric"
-#> 
-#> Slot "response.n.levels":
-#> [1] NA
-#> 
-#> Slot "response.levels":
-#> NULL
-#> 
-#> Slot "bases":
-#> NULL
-#> 
-#> Slot "bases.test":
-#> NULL
-#> 
-#> Slot "basis.levels":
-#> NULL
-#> 
-#> Slot "basis.scale":
-#> NULL
-#> 
-#> Slot "basis.written":
-#> NULL
-#> 
-#> Slot "counts":
-#> NULL
-#> 
-#> Slot "counts.as.factor":
-#> [1] NA
-#> 
-#> Slot "offset.category":
-#> NULL
-#> 
-#> Slot "offset.category.test":
-#> NULL
-#> 
-#> Slot "status":
-#> NULL
-#> 
-#> Slot "time":
-#> NULL
-#> 
-#> Slot "survival":
-#> NULL
-#> 
-#> Slot "ordinal.codes":
-#> [1] FALSE
-#> 
-#> Slot "useQuantiles":
-#> [1] NA
-#> 
-#> Slot "written":
-#> NULL
-#> 
-#> Slot "frame":
-#>             x g            y
-#> 1  0.16804153 a  0.177577428
-#> 2  0.80751640 c  0.760531131
-#> 3  0.38494235 b  0.993684793
-#> 4  0.32773432 a  0.265626355
-#> 5  0.60210067 a  0.697894896
-#> 6  0.60439405 a  0.519816750
-#> 7  0.12463344 a  0.009659326
-#> 8  0.29460092 a  0.244830643
-#> 9  0.57760992 b  1.014011813
-#> 10 0.63097927 b  1.005901046
-#> 11 0.51201590 a  0.335204293
-#> 12 0.50502391 c  0.506964701
-#> 13 0.53403535 c  0.651273625
-#> 14 0.55724944 b  1.127721920
-#> 15 0.86791949 b  1.276516351
-#> 16 0.82970869 a  0.841611818
-#> 17 0.11144915 c -0.011854548
-#> 18 0.70368836 b  1.330332559
-#> 19 0.89748826 a  0.905008414
-#> 20 0.27973255 b  0.857943974
-#> 21 0.22820188 a  0.244923711
-#> 22 0.01532989 a -0.034990768
-#> 23 0.12898156 b  0.499862880
-#> 24 0.09338193 a  0.052575161
-#> 25 0.23688501 b  0.621328776
-#> 26 0.79114741 c  0.745552247
-#> 27 0.59973157 c  0.703889559
-#> 28 0.91014771 b  1.424777615
-#> 29 0.56042455 b  1.032684790
-#> 30 0.75570477 b  1.387674186
-#> 31 0.37917189 c  0.320629695
-#> 32 0.37328098 c  0.481533368
-#> 33 0.17029064 a  0.168516403
-#> 34 0.45330732 b  0.924658735
-#> 35 0.25841396 b  0.806339550
-#> 36 0.33626595 a  0.152153052
-#> 37 0.88958303 c  0.883719720
-#> 38 0.20194630 c  0.120276483
-#> 39 0.57918604 b  1.272290346
-#> 40 0.20763203 b  0.589972076
-#> 41 0.28146879 a  0.344054654
-#> 42 0.78628120 a  0.874243472
-#> 43 0.17301935 b  0.697341157
-#> 44 0.57074752 c  0.628454551
-#> 45 0.41928296 c  0.279732169
-#> 46 0.26762217 c  0.232456352
-#> 47 0.04780944 c  0.026730705
-#> 48 0.10349305 a  0.133342322
-#> 49 0.31403146 a  0.441749469
-#> 50 0.80064106 b  1.251978519
-#> 51 0.22932470 c  0.253527651
-#> 52 0.21299844 a  0.275760383
-#> 53 0.87710091 c  0.727522408
-#> 54 0.99322196 b  1.454490179
-#> 55 0.84424702 a  1.054661032
-#> 56 0.91043655 c  0.964278766
-#> 57 0.47126973 c  0.405456058
-#> 58 0.22441841 a  0.254249106
-#> 59 0.12781466 c  0.132526675
-#> 60 0.27968351 a  0.272371030
-#> 
-#> Slot "active":
-#> NULL
-#> 
-#> Slot "model.frame":
-#> NULL
-#> 
-#> Slot "layout":
-#> NULL
-#> 
-#> Slot "term.templates":
-#> NULL
-#> 
-#> Slot "sparse.from.indicators":
-#> [1] FALSE
-#> 
-#> Slot "x.sparse":
-#> NULL
-#> 
-#> Slot "pending":
-#> NULL
-#> 
-#> Slot "rows":
-#> NULL
-#> 
-#> Slot "rows.total":
-#> NULL
-#> 
-#> Slot "frame.columns":
-#> [1] "x" "g" "y"
-#> 
-#> Slot "frame.source":
-#> [1] "frame"
-#> 
-#> Slot "build":
-#> $formula
-#> y ~ x + g
-#> <environment: 0x55595aa489f8>
-#> 
-#> $weights
-#> NULL
-#> 
-#> $offset
-#> NULL
-#> 
-#> $factors
-#> [1] "categorical"
-#> 
-#> $coding
-#> $coding$x
-#> $dense
-#> $dense[[1]]
-#> numeric(0)
-#> 
-#> $dense[[2]]
-#> factor()
-#> Levels: a b c
-#> 
-#> 
-#> $sparse
-#> NULL
-#> 
-#> $map
-#> [1] 1 2
-#> 
-#> $numObservations
-#> [1] 0
-#> 
-#> $columnNames
-#> [1] "x" "g"
-#> 
-#> attr(,"class")
-#> [1] "dbartsMixedMatrix"
-#> attr(,"term.labels")
-#> [1] "x" "g"
-#> attr(,"varTypes")
-#> [1] 0 1
-#> attr(,"factor.levels")
-#> attr(,"factor.levels")[[1]]
-#> NULL
-#> 
-#> attr(,"factor.levels")[[2]]
-#> [1] "a" "b" "c"
-#> 
-#> attr(,"terms")
-#> ~x + g
-#> attr(,"variables")
-#> list(x, g)
-#> attr(,"factors")
-#>   x g
-#> x 1 0
-#> g 0 1
-#> attr(,"term.labels")
-#> [1] "x" "g"
-#> attr(,"order")
-#> [1] 1 1
-#> attr(,"intercept")
-#> [1] 1
-#> attr(,"response")
-#> [1] 0
-#> attr(,".Environment")
-#> <environment: base>
-#> attr(,"predvars")
-#> list(x, g)
-#> attr(,"dataClasses")
-#>         y         x         g 
-#> "numeric" "numeric"  "factor" 
-#> attr(,"response.variable")
-#> y
-#> attr(,"needs")
-#> attr(,"needs")$columns
-#> attr(,"needs")$columns$x
-#> [1] "x"
-#> 
-#> attr(,"needs")$columns$g
-#> [1] "g"
-#> 
-#> 
-#> attr(,"needs")$outside
-#> character(0)
-#> 
-#> attr(,"needs")$held
-#> character(0)
-#> 
-#> attr(,"needs")$named
-#> named list()
-#> 
-#> attr(,"needs")$values
-#> list()
-#> 
-#> 
-#> $coding$missing.seen
-#> [1] FALSE FALSE
-#> 
-#> 
-#> $nobs
-#> [1] 60
-#> 
-#> $nobs.likelihood
-#> [1] 60
-#> 
-#> 
+#> dbarts data: 60 observations, 2 predictors (x, g)
+#>   response: y
+#>   no weights, offset or test set
+#>   model.frame() gives the data, str() every slot
 
 ## the same data through the backwards-compatible x/y interface, with a
 ## test set that is coded against the training level table

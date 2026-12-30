@@ -571,6 +571,9 @@ and `mirror` are for the package's own use and are not settings: the
 arguments the call named, and the values a sampler last wrote to its
 control.
 
+Printing one gives a short summary: the numbers most often set and any
+other setting that differs from its default. `str` shows every slot.
+
 ## See also
 
 [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)
@@ -584,108 +587,12 @@ control <- dbartsControl(n.chains = 1L, n.threads = 1L,
                          n.burn = 0L, n.samples = 1L, seed = 7L,
                          updateState = FALSE)
 control
-#> An object of class "dbartsControl"
-#> Slot "binary":
-#> [1] FALSE
-#> 
-#> Slot "verbose":
-#> [1] FALSE
-#> attr(,"dbarts.unwritten")
-#> [1] FALSE
-#> 
-#> Slot "keepTrainingFits":
-#> [1] TRUE
-#> 
-#> Slot "keepFits":
-#> [1] TRUE
-#> attr(,"dbarts.unwritten")
-#> [1] TRUE
-#> 
-#> Slot "keepForestFits":
-#> [1] TRUE
-#> 
-#> Slot "useQuantiles":
-#> [1] FALSE
-#> 
-#> Slot "levelGibbs":
-#> [1] NA
-#> 
-#> Slot "rescaleTrees":
-#> [1] TRUE
-#> 
-#> Slot "keepTrees":
-#> [1] FALSE
-#> attr(,"dbarts.unwritten")
-#> [1] FALSE
-#> 
-#> Slot "storage":
-#> [1] "double"
-#> 
-#> Slot "n.samples":
-#> [1] 1
-#> 
-#> Slot "n.burn":
-#> [1] 0
-#> 
-#> Slot "n.trees":
-#> [1] 75
-#> 
-#> Slot "n.chains":
-#> [1] 1
-#> 
-#> Slot "n.threads":
-#> [1] 1
-#> 
-#> Slot "n.thin":
-#> [1] 1
-#> 
-#> Slot "printEvery":
-#> [1] 100
-#> 
-#> Slot "printCutoffs":
-#> [1] 0
-#> 
-#> Slot "categoricalExhaustiveCap":
-#> [1] 10
-#> 
-#> Slot "testFitParallelCutoff":
-#> [1] 65536
-#> 
-#> Slot "predictParallelCutoff":
-#> [1] 50000
-#> 
-#> Slot "sparseDensityThreshold":
-#> [1] 0.2
-#> 
-#> Slot "proposal.probs":
-#> birth_death        swap      change     perturb  rule_gibbs       birth 
-#>         0.6         0.0         0.4         0.0         0.0         0.5 
-#> 
-#> Slot "n.perturb.cuts":
-#> [1] 1
-#> 
-#> Slot "seed":
-#> [1] 7
-#> 
-#> Slot "updateState":
-#> [1] FALSE
-#> 
-#> Slot "freshLatentsAfterChange":
-#> [1] TRUE
-#> 
-#> Slot "call":
-#> `NA`()
-#> 
-#> Slot "supplied":
-#> [1] "n.samples"   "n.burn"      "n.chains"    "n.threads"   "seed"       
-#> [6] "updateState"
-#> 
-#> Slot "n.cuts":
-#> NULL
-#> 
-#> Slot "mirror":
-#> NULL
-#> 
+#> dbarts control
+#>   n.chains: 1, n.trees: 75, n.threads: 1
+#>   n.burn: 0, kept draws (per chain): 1, n.thin: 1
+#>   seed: 7
+#>   not at default: updateState = FALSE
+#>   str() gives every slot
 
 n <- 50L
 x <- matrix(runif(n * 2L), n, 2L)

@@ -609,12 +609,14 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   a factor column a matrix is refused by name, since its codes could not
   say which values are labels. A matrix that carries column names is
   matched by name, a name that is not the sampler's being refused, and
-  one with none is read by position, with no message. Otherwise, a
-  numeric predictor vector of length equal to that with which the
-  sampler was created. Can be of a distinct number of rows for
-  `setTestPredictor`. A column update (`column` given) on a column coded
-  from a factor takes that column's labels instead, for `setPredictor`
-  and `setTestPredictor` alike: a factor, character vector or
+  one with none is read by position, with no message. Inside a loop,
+  where every column is a number, a numeric matrix, such as
+  `as.matrix(d)`, is faster than a data frame. Otherwise, a numeric
+  predictor vector of length equal to that with which the sampler was
+  created. Can be of a distinct number of rows for `setTestPredictor`. A
+  column update (`column` given) on a column coded from a factor takes
+  that column's labels instead, for `setPredictor` and
+  `setTestPredictor` alike: a factor, character vector or
   [`sparseFactor`](https://vdorie.github.io/dbarts/reference/sparseFactor.md),
   matched by label against the training levels, as a whole data-frame
   update is coded; a data frame gives the columns that `column` names,
@@ -1733,7 +1735,8 @@ Route changes through the `set*` methods instead.
 
   A `dbartsModel` holding the parsed tree, leaf, and residual priors,
   together with any monotonicity, interaction, and block constraints.
-  Replace with `setModel`.
+  Printing it gives a short summary of its priors; `str` shows every
+  slot. Replace with `setModel`.
 
 - `data`:
 
@@ -2386,13 +2389,15 @@ re-quantization see current data. The collection is by reference for
 data-frame-built samplers (only the affected column changes hands) but
 requires copying the full predictor matrix when the sampler was built
 from a matrix, so tight loops that mutate predictors every iteration are
-better served by data-frame input. The remaining per-call overhead is a
+better served by a sampler made from a data frame. That is about what
+the sampler was made from, not about what `setPredictor` is handed in
+the loop (see its argument `x`). The remaining per-call overhead is a
 few tens of microseconds of R method dispatch and bookkeeping - the
 price of R-level consistency. Predictor mutation has no counterpart in
 the flat C interface (`dbarts.h`), which reaches the per-sweep
 conditioning channels and leaves every whole-data channel to these
 methods, so a client that mutates predictors every iteration is served
-by data-frame input rather than by dropping below R.
+by a sampler made from a data frame rather than by dropping below R.
 
 ### Infrastructure methods
 
