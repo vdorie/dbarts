@@ -1492,10 +1492,18 @@ mutations <- c(
     r3(
       "m126",
       "src/bartcore/model.hpp",
-      "                                 totalFits[i] + anchor(i), beside.get(),",
-      "                                 totalFits[i] + anchor(i), const_cast<ext_rng*>(rng),",
+      "beside.get(), refreshPoll_, drawn[i]))",
+      "const_cast<ext_rng*>(rng), refreshPoll_, drawn[i]))",
       kCppSuite("gammablock"),
       "rows of large totals: a read of the latents draws them by the chain's own next numbers"
+    ),
+    r3(
+      "m128",
+      "src/bartcore/model.hpp",
+      "    if (weighsByNormals_) composePrecisions();\n",
+      "",
+      kTests("test-state-empty-leaf-merge.R"),
+      "rows of large totals: a merge of leaves weighs them by the last sweep's normals"
     )
   )
 )
