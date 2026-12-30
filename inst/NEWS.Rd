@@ -918,7 +918,8 @@
             that estimates the starting sigma makes no copy of it.
             \code{predict} on a fit of one forest to a continuous response
             holds its draws once, where it held them twice, and on a binary
-            fit twice, where it held them three times.
+            fit twice, where it held them three times if the new rows had
+            names.
             \code{\link{dbarts-package}} has a \sQuote{Memory} section
             giving a fit's footprint and the options that control it.
       \item \code{bart} and a sampler's \code{$run} take a compiled
