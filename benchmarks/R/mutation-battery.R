@@ -725,15 +725,15 @@ mutations <- c(
     ),
     r3(
       "m52",
-      "R/bart.R",
-      "bigX[[\"period\"]] <- rep(seq_len(K), each = n)",
-      "bigX[[\"period\"]] <- rep(seq_len(K), times = n)",
+      "R/dbarts.R",
+      "rep(seq_len(K), each = n)",
+      "rep(seq_len(K), times = n)",
       kTests(
         "test-hazard.R",
         "test-hazard-factors.R",
         "test-predict-na-action.R"
       ),
-      "hazard type = \"survival\" on a data.frame newdata: period column misaligned with the period-major rows"
+      "hazard rows repeated over the periods (test rows and newdata): period column misaligned with the period-major rows"
     ),
     r3(
       "m53",
