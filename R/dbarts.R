@@ -4381,7 +4381,7 @@ dbartsSampler <- setRefClass(
       # has read the layout of the object it was made from
       .self$dataHeld <- samplerFrameData(
         .self$dataHeld,
-        !is.null(model@hazard.periods),
+        length(model@hazard.periods),
         forestColumnLabels(model)
       )
       # as the engine holds it: a mask of all ones is none

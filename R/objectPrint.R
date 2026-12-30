@@ -121,14 +121,15 @@ dataSummaryLines <- function(data) {
   }
   # a hazard sampler's rows are each subject's at periods 1, 2 and on, the
   # period its data's last column
-  isHazard <- isTRUE(recordedSlot(data, "layout")$hazard)
+  periods <- recordedSlot(data, "layout")$hazard
+  isHazard <- isTRUE(periods > 0L)
   size <- if (isHazard) {
     x <- dataPredictors(data)
-    period <- as.vector(x[, ncol(x)])
+    subjects <- sum(as.vector(x[, ncol(x)]) == 1)
     paste0(
-      countText(sum(period == 1), "subject"),
+      countText(subjects, "subject"),
       " over ",
-      countText(max(period), "period")
+      countText(periods, "period")
     )
   } else {
     countText(summaryRows(data), "observation")

@@ -556,7 +556,7 @@ formulaOfTerms <- function(terms, data, env) {
   every <- predictorAttr(data, "term.labels")
   sparse <- setdiff(
     every,
-    c(termNames(terms), if (isTRUE(data@layout$hazard)) "period")
+    c(termNames(terms), if (isTRUE(data@layout$hazard > 0L)) "period")
   )
   # a term with no column stays behind the one before it
   places <- match(termNames(terms), every, nomatch = 0L)

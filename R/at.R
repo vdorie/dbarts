@@ -187,7 +187,7 @@ atBaseOfData <- function(
   what = "this fit"
 ) {
   layout <- data@layout
-  isHazard <- isTRUE(layout$hazard)
+  isHazard <- isTRUE(layout$hazard > 0L)
   held <- decodeHeldFrame(data, as.given = TRUE)
   names <- dataRowNames(data, "train")
   rows <- NULL
@@ -295,7 +295,7 @@ atBaseOfData <- function(
 ## The rows of a hazard fit's data, 'held' as a frame, that are the subjects at
 ## their first period, each before the rest of its own; NULL for another fit.
 hazardFirstRows <- function(data, held) {
-  if (!isTRUE(data@layout$hazard)) {
+  if (!isTRUE(data@layout$hazard > 0L)) {
     return(NULL)
   }
   period <- if (identical(data@layout$kind, "matrix")) {

@@ -1074,9 +1074,14 @@ testColumnLabels <- function(columns, x.train) {
   )
 }
 
-## Every call gives the one message: a fit's own test rows take no na.action, so
-## the advice names predict()'s.
-refuseTestMissingness <- function(x.test, x.train, missing.seen = NULL) {
+## A fit's own test rows take no na.action, so the way on is predict(), which
+## has one and needs the trees; 'inPredict' is a caller that is already there.
+refuseTestMissingness <- function(
+  x.test,
+  x.train,
+  missing.seen = NULL,
+  inPredict = FALSE
+) {
   offending <- unroutableTestColumns(x.test, x.train, missing.seen)
   # every NA sits in a column that carried training NAs: every one has a
   # learned route, and nothing is refused
@@ -1087,8 +1092,13 @@ refuseTestMissingness <- function(x.test, x.train, missing.seen = NULL) {
     "test predictors have missing values in ",
     testColumnLabels(offending, x.train),
     ", which had none in training, so these rows cannot be predicted. Leave ",
-    "them out, or use predict() on a fit with na.action = na.pass to give ",
-    "NA for them or na.omit to drop them"
+    "them out, or ",
+    if (inPredict) {
+      "use na.action = na.pass"
+    } else {
+      "fit with keepTrees = TRUE and call predict(fit, newdata, na.action = na.pass)"
+    },
+    " to give NA for them, or na.omit to drop them"
   )
 }
 
@@ -1297,11 +1307,16 @@ resolvePredictRows <- function(
   keep <- rownames(frame) %in% rownames(kept)
   # the default's refusal, on the rows kept
   if (all(keep)) {
-    refuseTestMissingness(x.test, x.train, missing.seen)
+    refuseTestMissingness(x.test, x.train, missing.seen, inPredict = TRUE)
     refuseExtraMissingness(extra, naActionHint = TRUE, labels)
     return(NULL)
   }
-  refuseTestMissingness(x.test[keep, , drop = FALSE], x.train, missing.seen)
+  refuseTestMissingness(
+    x.test[keep, , drop = FALSE],
+    x.train,
+    missing.seen,
+    inPredict = TRUE
+  )
   refuseExtraMissingness(
     lapply(extra, `[`, keep),
     naActionHint = TRUE,
@@ -6772,7 +6787,7 @@ dbartsData <- function(
       !is.list(frameData)
   ) {
     # the variables came from an environment: the object holds the model frame
-    result <- samplerFrameData(result, hazard = FALSE)
+    result <- samplerFrameData(result, hazard = 0L)
   }
   result
 }

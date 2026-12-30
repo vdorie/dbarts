@@ -1029,16 +1029,17 @@ dataResponseLabel <- function(object) {
 ## columns of a mixed design stay beside it in one dgCMatrix. A sampler of
 ## several forests holds each forest's basis as a '(basis.<label>)' column, a
 ## number or a factor, and the mask of the rows it keeps as '(active)'. A
-## sampler's own data are taken as they are. `hazard` names the response by the
-## Surv() call's status, `labels` the forests' labels.
-samplerFrameData <- function(block, hazard = FALSE, labels = character()) {
+## sampler's own data are taken as they are. `hazard` is the count of a hazard
+## fit's periods, 0 for any other, and names the response by the Surv() call's
+## status; `labels` are the forests' labels.
+samplerFrameData <- function(block, hazard = 0L, labels = character()) {
   if (dataHoldsModelFrame(block)) {
     return(block)
   }
   numObservations <- dataNumObservations(block)
   counts <- dataCounts(block)
   label <- dataResponseLabel(block)
-  name <- if (hazard) {
+  name <- if (hazard > 0L) {
     hazardResponseName(label)
   } else if (is.null(label)) {
     "y"
@@ -1138,7 +1139,7 @@ decodeHeldFrame <- function(object, as.given = FALSE) {
   if (!identical(layout$kind, "matrix")) {
     return(withRowNames(
       withSamplerColumns(
-        decodeBlockFrame(block, isTRUE(layout$hazard), as.given),
+        decodeBlockFrame(block, isTRUE(layout$hazard > 0L), as.given),
         object
       ),
       object

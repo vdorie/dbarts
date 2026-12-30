@@ -2715,7 +2715,7 @@ bartcoreSamplerSetData <- function(
 
   framed <- samplerFrameData(
     newData,
-    !is.null(sampler$model@hazard.periods)
+    length(sampler$model@hazard.periods)
   )
   holdInterrupts(sampler = sampler, store = store, {
     # the engine takes the data first: refused, the record is left as it was

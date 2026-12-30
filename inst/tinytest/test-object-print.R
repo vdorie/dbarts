@@ -492,6 +492,18 @@ expect_identical(
   printed(hazard$data),
   hazardLines("5 subjects", 11, "(event)")
 )
+# the periods are the fit's grid, however far the times reach
+expect_identical(
+  printed(
+    dbarts(
+      x5,
+      survival,
+      family = hazard(breaks = c(0, 2, 4, 6)),
+      control = control
+    )$data
+  ),
+  hazardLines("5 subjects", 7, "(event)")
+)
 if (requireNamespace("survival", quietly = TRUE)) {
   later <- data.frame(u = x5[1:3, 1L], t = survival[1:3, 1L], e = c(1, 0, 1))
   hazard$setData(dbartsData(survival::Surv(t, e) ~ u, later))

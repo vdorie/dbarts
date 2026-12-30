@@ -696,11 +696,7 @@ atSamplerBases <- function(sampler, set, bases) {
       asCreated = FALSE
     )
   }
-  periods <- set$record$periods
-  if (is.null(periods)) {
-    return(bases)
-  }
-  atPerRow(bases, set$base$n, V, periods = periods)
+  atPerRow(bases, set$base$n, V, periods = set$record$periods)
 }
 
 ## $samplePriorPredictive at an at() object, the settings the last margin.

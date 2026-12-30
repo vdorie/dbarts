@@ -64,9 +64,12 @@ fit <- quick(x, y)
 # --- the default, NULL and names ---
 
 expect_error(predict(fit, newX), "'b'.*na.pass.*na.omit")
-# a fit's own test rows are refused in the same words
-refusal <- function(expr) tryCatch(expr, error = conditionMessage)
-expect_identical(refusal(quick(x, y, newX)), refusal(predict(fit, newX)))
+# a fit's own test rows take no na.action, so their refusal sends one to predict
+expect_error(
+  quick(x, y, newX),
+  "keepTrees = TRUE and call predict\\(fit, newdata, na.action = na.pass\\)"
+)
+expect_error(predict(fit, newX), "or use na.action = na.pass")
 expect_error(predict(fit, newX, na.action = NULL), "'b'")
 routed <- predict(fit, newX[routable, ])
 expect_identical(lastNames(routed), newNames[routable])
