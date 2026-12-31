@@ -2173,7 +2173,9 @@ public:
   /// Nothing is drawn here or at the setResponse that follows. An allocation
   /// that fails does so with no chain written.
   void setSurvivalStatus(const double* status) override {
-    for (auto& chain : chains_) chain->reserveSurvivalStatus(status);
+    const auto numCensored = static_cast<size_t>(
+      std::count(status, status + data_.numObservations, 0.0));
+    for (auto& chain : chains_) chain->reserveSurvivalStatus(numCensored);
     for (auto& chain : chains_) chain->setSurvivalStatus(status);
   }
   void setSigma(double sigmaOriginalScale) override {

@@ -5391,9 +5391,9 @@ public:
   /// changes at once. Default: ignore it, for a family that carries no
   /// censoring.
   virtual void setSurvivalStatus(const double* /*status*/) {}
-  /// Makes the room setSurvivalStatus(status) needs, so that the set after it
-  /// allocates nothing.
-  virtual void reserveSurvivalStatus(const double* /*status*/) {}
+  /// Makes the room setSurvivalStatus needs for a status that censors
+  /// \p numCensored rows, so that the set after it allocates nothing.
+  virtual void reserveSurvivalStatus(std::size_t /*numCensored*/) {}
 
   virtual const double* latents() const { return nullptr; }
   /// latents() and workingResponse() as a caller outside the sweep reads them.
@@ -7436,8 +7436,8 @@ public:
   /// the observed time the latent overwrites. A row leaving the censored set
   /// takes that time back - data, not a draw - and a row entering it takes it
   /// as its bound. The new set is written behind the old one it is read from,
-  /// which is then dropped, so that after reserveSurvivalStatus(status)
-  /// nothing here allocates.
+  /// which is then dropped, so that after reserveSurvivalStatus nothing here
+  /// allocates.
   ///
   /// No working-response rebuild: the setResponse that follows does it once
   /// for the pair, and its memcpy supersedes these bounds when the log-times
@@ -7465,12 +7465,8 @@ public:
                            censoredIndices_.begin() + held);
     censorBound_.erase(censorBound_.begin(), censorBound_.begin() + held);
   }
-  void reserveSurvivalStatus(const double* status) override {
-    if (status == nullptr) return;
-    const std::size_t both =
-      censoredIndices_.size() +
-      static_cast<std::size_t>(
-        std::count(status, status + numObservations_, 0.0));
+  void reserveSurvivalStatus(std::size_t numCensored) override {
+    const std::size_t both = censoredIndices_.size() + numCensored;
     censoredIndices_.reserve(both);
     censorBound_.reserve(both);
   }

@@ -3400,8 +3400,8 @@ public:
   }
   /// Each makes the room its setter needs, so that a sampler can make every
   /// chain's before it writes to the first.
-  void reserveSurvivalStatus(const double* status) {
-    response_->reserveSurvivalStatus(status);
+  void reserveSurvivalStatus(std::size_t numCensored) {
+    response_->reserveSurvivalStatus(numCensored);
   }
   void reserveForestBasis(std::size_t f, std::size_t numColumns) {
     if (combiner_) combiner_->reserveForestBasis(f, numColumns);
