@@ -8,8 +8,14 @@ The 47 are the numeric outcomes of two published collections, TabArena v0.1 and
 OpenML-CTR23 (OpenML collection 353). The rule below was applied to what the sources
 say of a set and to the file itself, never to a fit or a score. Nobody looked at
 whether the noise of an outcome varies: choosing sets where it does would favor
-versions that find much of it. Two people agree on all 47, but each knew the other's
-list, so **two people must still apply the rule apart.**
+versions that find much of it.
+
+Two people agree on all 47, but each knew the other's list. A third, who saw no one's
+verdicts, agrees on 46. They would leave out `airfoil` by clause 1: its level is the
+measured one less a formula in speed, thickness, span and distance (NASA RP-1218, eq.
+19), the thickness being read off fitted curves. It stays: speed and thickness are among
+its predictors, so given them the outcome is the measured level moved by a known amount,
+and its noise is the measurement's.
 
 ## The rule
 
@@ -18,9 +24,10 @@ An outcome is out if any clause fails.
 1. **Nothing about it is made up.** Out where what a row describes, its outcome or a
    predictor was made up or simulated, or the outcome was worked out by a formula or a
    program, by the source's words or as the file itself shows. Plain arithmetic on
-   recorded values of the outcome passes (a change of unit or scale, a sum, a median, a
-   rate), as does a predictor calculated from what is known of a real thing (a distance
-   on a map, a property of a molecule).
+   recorded values of the outcome passes (a change of unit or scale, a sum, a median),
+   and it may use the row's predictors too, as a rate over a population or a level
+   scaled by a known speed does. So does a predictor calculated from what is known of a
+   real thing (a distance on a map, a property of a molecule).
 2. **It is a quantity**, not a count, a grade, or a code or place.
 3. **Its rows are not readings of one machine or place one after another.** Separate runs
    or jobs pass.

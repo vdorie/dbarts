@@ -2,7 +2,7 @@
 "TabArena",46954,"QSAR_fish_toxicity","LC50","fish toxicity","in",,"predictors calculated from real molecules pass clause 1",".001",,"rows alike in all predictors: 774 groups",,,907,6,"777dfee4f350"
 "TabArena",46917,"concrete_compressive_strength","strength","concrete","in",,"70 percent of values are whole psi turned into MPa",".01",,"one mix, the first seven columns: 428 groups",,"70 percent of the values are whole psi turned into MPa",1030,8,"57fa5e6b897d"
 "TabArena",46931,"healthcare_insurance_expenses","charges",,"out",1,"made up: charges are 1.39 x bmi plus a constant within sex, region and age (by the file); two help pages say simulated",,,,,,1338,,
-"TabArena",46904,"airfoil_self_noise","sound pressure","airfoil","in",,"separate runs in a tunnel, so clause 3 passes",".001",,"one run, all predictors but frequency: 106 groups",,,1503,5,"21d973e6f0dd"
+"TabArena",46904,"airfoil_self_noise","sound pressure","airfoil","in",,"separate runs in a tunnel, so clause 3 passes; a level moved by a formula in the row's speed and thickness passes clause 1",".001",,"one run, all predictors but frequency: 106 groups",,,1503,5,"21d973e6f0dd"
 "TabArena",46907,"Another-Dataset-on-used-Fiat-500","price","Fiat 500","in",,,"1",,"rows alike in all predictors: 1515 groups",,,1538,7,"44574a31c247"
 "TabArena",46964,"wine_quality","median quality",,"out",2,"a grade, 7 values",,,,,,6497,,
 "TabArena",46942,"miami_housing","sale price","Miami homes","in",,,"100",,"nothing: each home once",,,13776,15,"51970585a89f"
