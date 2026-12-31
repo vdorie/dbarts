@@ -168,5 +168,34 @@ if (.Platform$OS.type != "windows") {
   )
   setTimeLimit()
   expect_identical(forked, list(list(sampler$run(0L, 2L)$test), list(NULL)))
+
+  # so are the threads that whole chains run on
+  sampler <- dbarts::dbarts(
+    x,
+    y,
+    control = dbarts::dbartsControl(
+      n.chains = 2L,
+      n.threads = 2L,
+      updateState = FALSE
+    ),
+    n.trees = 5L
+  )
+  invisible(sampler$run(0L, 2L))
+  setTimeLimit(elapsed = 60)
+  forked <- tryCatch(
+    parallel::mclapply(
+      1L:2L,
+      function(i) {
+        fit <- if (i == 1L) sampler$run(0L, 2L)$train
+        rm(sampler, inherits = TRUE)
+        gc()
+        list(fit)
+      },
+      mc.cores = 2L
+    ),
+    error = conditionMessage
+  )
+  setTimeLimit()
+  expect_identical(forked, list(list(sampler$run(0L, 2L)$train), list(NULL)))
   rm(x, y, control, sampler, partition, forked)
 }

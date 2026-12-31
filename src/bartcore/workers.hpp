@@ -2,6 +2,7 @@
 #define BARTCORE_WORKERS_HPP
 
 #include <algorithm>
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <exception>
@@ -35,40 +36,6 @@ inline std::size_t threadsFor(std::size_t numRows, std::size_t numTrees,
   return std::max(std::min(worth, most), std::size_t(1));
 }
 
-/// Starts numWorkers threads, worker w running body(w), with SIGINT blocked
-/// across the spawn so the workers inherit the block and a Ctrl-C reaches only
-/// the calling thread, whose mask is restored before return. body is copied
-/// into each thread, so it must capture only what outlives the caller's join.
-/// A spawn that fails (std::system_error at the process thread limit) must not
-/// unwind past a joinable std::thread, which is std::terminate: stopStarted
-/// tells the workers already running to finish early, they are joined, and the
-/// exception is rethrown on the caller's thread with workers left empty.
-template <typename Body, typename StopStarted>
-void spawnWorkers(std::vector<std::thread>& workers, std::size_t numWorkers,
-                  const Body& body, StopStarted&& stopStarted) {
-  workers.reserve(numWorkers);
-#ifndef _WIN32
-  sigset_t interruptSet, previousSet;
-  sigemptyset(&interruptSet);
-  sigaddset(&interruptSet, SIGINT);
-  pthread_sigmask(SIG_BLOCK, &interruptSet, &previousSet);
-#endif
-  try {
-    for (std::size_t w = 0; w < numWorkers; ++w) workers.emplace_back(body, w);
-  } catch (...) {
-#ifndef _WIN32
-    pthread_sigmask(SIG_SETMASK, &previousSet, nullptr);
-#endif
-    stopStarted();
-    for (std::thread& worker : workers) worker.join();
-    workers.clear();
-    throw;
-  }
-#ifndef _WIN32
-  pthread_sigmask(SIG_SETMASK, &previousSet, nullptr);
-#endif
-}
-
 /// Threads that share the pieces of one job after another with the thread that
 /// hands them out, and sleep between jobs.
 ///
@@ -78,14 +45,36 @@ class WorkerPool {
 public:
   /// Starts \p numHelpers threads. Throws, leaving none, where the system
   /// refuses one or the memory for it.
+  ///
+  /// SIGINT is blocked while they start, so that they inherit the block and a
+  /// Ctrl-C reaches only the calling thread: a helper running R's handler could
+  /// longjmp across threads. (On Windows R's console Ctrl-C already runs on the
+  /// main thread.)
   explicit WorkerPool(std::size_t numHelpers) {
-    spawnWorkers(helpers_, numHelpers, [this](std::size_t) { help(); },
-                 [this]() { stop(); });
+    helpers_.reserve(numHelpers);
+#ifndef _WIN32
+    sigset_t interruptSet, previousSet;
+    sigemptyset(&interruptSet);
+    sigaddset(&interruptSet, SIGINT);
+    pthread_sigmask(SIG_BLOCK, &interruptSet, &previousSet);
+#endif
+    std::exception_ptr refusal;
+    try {
+      while (helpers_.size() < numHelpers)
+        helpers_.emplace_back([this]() { help(); });
+    } catch (...) {
+      refusal = std::current_exception();
+    }
+#ifndef _WIN32
+    pthread_sigmask(SIG_SETMASK, &previousSet, nullptr);
+#endif
+    if (refusal) {
+      // a std::thread that is destroyed unjoined ends the process
+      stop();
+      std::rethrow_exception(refusal);
+    }
   }
-  ~WorkerPool() {
-    stop();
-    for (std::thread& helper : helpers_) helper.join();
-  }
+  ~WorkerPool() { stop(); }
   WorkerPool(const WorkerPool&) = delete;
   WorkerPool& operator=(const WorkerPool&) = delete;
 
@@ -96,16 +85,42 @@ public:
   /// throw: that ends the process.
   template <typename Piece>
   void run(std::size_t numPieces, const Piece& piece) {
+    std::unique_lock<std::mutex> lock = handOut(numPieces, piece);
+    takePieces(lock);
+    allDone_.wait(lock, [this]() { return allEnded(); });
+  }
+
+  /// As run(), for a caller with work that only it may do: the helpers, of which
+  /// there must be one, take every piece, and the caller calls whileWaiting()
+  /// about every 0.1 seconds until they are done. The last piece to end wakes
+  /// it, so the call returns then. \p whileWaiting must not throw either.
+  template <typename Piece, typename WhileWaiting>
+  void runOnHelpers(std::size_t numPieces, const Piece& piece,
+                    const WhileWaiting& whileWaiting) noexcept {
+    std::unique_lock<std::mutex> lock = handOut(numPieces, piece);
+    while (!allDone_.wait_for(lock, std::chrono::milliseconds(100),
+                              [this]() { return allEnded(); })) {
+      lock.unlock();
+      whileWaiting();
+      lock.lock();
+    }
+  }
+
+private:
+  /// Wakes the helpers to a job, and returns with the mutex held.
+  template <typename Piece>
+  std::unique_lock<std::mutex> handOut(std::size_t numPieces,
+                                       const Piece& piece) {
     std::unique_lock<std::mutex> lock(mutex_);
     piece_ = std::cref(piece);
     next_ = 0;
     numPieces_ = numPieces;
     pieceOrStop_.notify_all();
-    takePieces(lock);
-    allDone_.wait(lock, [this]() { return numRunning_ == 0; });
+    return lock;
   }
 
-private:
+  bool allEnded() const { return next_ == numPieces_ && numRunning_ == 0; }
+
   /// Takes pieces until none is left to take, some perhaps still running on
   /// other threads. \p lock is held at the call and at the return, not while a
   /// piece runs.
@@ -131,12 +146,14 @@ private:
     }
   }
 
+  /// Ends the helpers, each once its piece is done.
   void stop() {
     {
       std::lock_guard<std::mutex> lock(mutex_);
       stopped_ = true;
     }
     pieceOrStop_.notify_all();
+    for (std::thread& helper : helpers_) helper.join();
   }
 
   std::vector<std::thread> helpers_;

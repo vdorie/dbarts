@@ -667,6 +667,27 @@ void testPoolWaitsForItsHelper() {
         "worker pool: a job ends with the helper that is still at it");
 }
 
+/// A job left to the helpers has all its pieces run by them while the caller does
+/// its own work, one after another where there are more pieces than helpers.
+void testPoolLeavesTheCallerFree() {
+  WorkerPool pool(2);
+  const auto caller = std::this_thread::get_id();
+  std::atomic<bool> answered(false);
+  std::atomic<int> numByHelpers(0);
+  pool.runOnHelpers(
+    5,
+    [&](std::size_t) {
+      const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(10);
+      while (!answered.load() && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::yield();
+      numByHelpers += answered.load() && std::this_thread::get_id() != caller;
+    },
+    [&]() { answered.store(true); });
+  check(numByHelpers.load() == 5,
+        "worker pool: the helpers run a job while its caller does other work");
+}
+
 /// Runs a job of two pieces, one of them on a helper, and returns how many such
 /// jobs that thread has now helped with, 0 where the caller ran both. The count
 /// is the thread's own: a thread's id, or a pool's address, may be used again.
@@ -762,6 +783,7 @@ void testThreadsMoveNoBit(const DoorData& data, std::size_t numTest,
 void testTestRowThreads() {
   testPoolRunsEachPieceOnce();
   testPoolWaitsForItsHelper();
+  testPoolLeavesTheCallerFree();
   testPoolIsKept();
   testThreadsForWork();
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);

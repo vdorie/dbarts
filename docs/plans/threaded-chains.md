@@ -73,7 +73,7 @@ posterior's identity against the code (scratch/pcthreads/crit/critique.md, not t
 
 What exists:
 - [`Sampler::run`](../../src/bartcore/sampler.hpp) starts min(numThreads, numChains) workers at each call
-  through [`spawnWorkers`](../../src/bartcore/workers.hpp), with SIGINT masked on POSIX, a cancel flag the main
+  through retired: [`spawnWorkers`](../../src/bartcore/workers.hpp) (threads it keeps, since 2026-12-31), with SIGINT masked on POSIX, a cancel flag the main
   thread sets after its 100 ms interrupt poll, progress queued through
   [`QueuedProgressSink`](../../src/bartcore/sampler.hpp), and the first exception a chain throws rethrown after
   the join. It joins every worker before it returns, so chains meet only at the end of a run.

@@ -5,7 +5,6 @@
 #include <atomic>
 #include <cassert>
 #include <chrono>
-#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -16,7 +15,6 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -125,33 +123,27 @@ struct CallbackRelay {
   }
 };
 
-/// Runs body(w) for every w in [0, numWorkers), each on a thread of its own,
-/// and returns once all have finished; the caller's thread waits for them,
-/// doing about every 0.1 seconds the work only it may do: whileWaiting(), which
-/// it calls once more after the join, and pollInterrupt, where set, whose answer
-/// of true sets \p canceled for the bodies to read. The last body to finish
-/// wakes the caller, so the call returns then and not at the next poll. The
-/// first exception a body throws, or a failed spawn, sets \p canceled too and
-/// is rethrown here after the join.
+/// Runs body(w) for every w below \p pool's number of helpers, on those, and
+/// returns once all have finished; the caller's thread waits for them, doing
+/// about every 0.1 seconds the work only it may do: whileWaiting(), which it
+/// calls once more at the end, and pollInterrupt, where set, whose answer of
+/// true sets \p canceled for the bodies to read. The first exception a body
+/// throws sets \p canceled too and is rethrown here once all have finished.
 ///
 /// Returns whether \p canceled is set. The poll has then taken the user's
 /// interrupt, which no later one will see, and the bodies may all have ended
 /// without reading the flag, so only the caller can pass the interrupt on.
 template <typename Body, typename WhileWaiting>
-[[nodiscard]] bool runWorkers(std::size_t numWorkers, const Body& body,
-                std::atomic<bool>& canceled,
-                const std::function<bool()>& pollInterrupt,
-                WhileWaiting&& whileWaiting) {
+[[nodiscard]] bool runWorkers(WorkerPool& pool, const Body& body,
+                              std::atomic<bool>& canceled,
+                              const std::function<bool()>& pollInterrupt,
+                              WhileWaiting&& whileWaiting) {
   std::mutex mutex;
-  std::condition_variable allFinished;
-  std::size_t numRunning = numWorkers;
   std::exception_ptr firstError;
   auto cancel = [&canceled]() {
     canceled.store(true, std::memory_order_relaxed);
   };
-  // the catch stays inside the thread's body, where the count below is taken
-  // down for every worker: an exception may not leave a std::thread
-  auto worker = [&](std::size_t w) {
+  auto guardedBody = [&](std::size_t w) {
     try {
       body(w);
     } catch (...) {
@@ -162,37 +154,13 @@ template <typename Body, typename WhileWaiting>
       }
       cancel();
     }
-    bool last;
-    {
-      std::lock_guard<std::mutex> lock(mutex);
-      last = --numRunning == 0;
-    }
-    // notified with the mutex released: the one waiter wakes to an unheld
-    // lock, and the count it re-tests is already zero
-    if (last) allFinished.notify_one();
   };
-  // spawned with SIGINT blocked, so a Ctrl-C reaches only this thread, whose
-  // poll turns it into a cooperative cancel; a worker running R's handler
-  // could longjmp across threads. (On Windows R's console Ctrl-C already runs
-  // on the main thread.)
-  std::vector<std::thread> workers;
-  spawnWorkers(workers, numWorkers, worker, cancel);
-  {
-    // wait_for tests the count under the lock a worker takes to lower it, so a
-    // worker that finishes while the lock is free below is not slept through
-    std::unique_lock<std::mutex> lock(mutex);
-    while (!allFinished.wait_for(lock, std::chrono::milliseconds(100),
-                                 [&numRunning]() { return numRunning == 0; })) {
-      // both may re-enter the host, so they run off the lock
-      lock.unlock();
-      whileWaiting();
-      if (pollInterrupt && !canceled.load(std::memory_order_relaxed) &&
-          pollInterrupt())
-        cancel();
-      lock.lock();
-    }
-  }
-  for (std::thread& worker : workers) worker.join();
+  pool.runOnHelpers(pool.numHelpers(), guardedBody, [&]() {
+    whileWaiting();
+    if (pollInterrupt && !canceled.load(std::memory_order_relaxed) &&
+        pollInterrupt())
+      cancel();
+  });
   whileWaiting();
   if (firstError) std::rethrow_exception(firstError);
   return canceled.load(std::memory_order_relaxed);
@@ -716,9 +684,10 @@ public:
             cancelFlag.store(true, std::memory_order_relaxed);
       };
       canceled =
-        runWorkers(numWorkers, runChains, cancelFlag, pollInterrupt, [&]() {
-          if (options_.verbose) progress.flush();
-        });
+        runWorkers(chainPool_.withHelpers(numWorkers), runChains, cancelFlag,
+                   pollInterrupt, [&]() {
+                     if (options_.verbose) progress.flush();
+                   });
     }
 
     if (callbackStop != nullptr) *callbackStop = relay.stop;
@@ -1017,8 +986,10 @@ public:
                                    error.what());
         }
       };
-      canceled = runWorkers(numWorkers, replayBlock, cancelFlag, pollInterrupt,
-                            []() {});
+      // of its own: two threads may predict from one sampler at once
+      WorkerPool pool(numWorkers);
+      canceled =
+        runWorkers(pool, replayBlock, cancelFlag, pollInterrupt, []() {});
     }
     if (canceled) throw Interrupted("the prediction was interrupted");
   }
@@ -2369,7 +2340,8 @@ public:
       for (size_t c = w; c < numChains; c += numWorkers)
         chains_[c]->growForestFromRoot(numSweeps, c, &workerCancel);
     };
-    if (runWorkers(numWorkers, growChains, cancelFlag, pollInterrupt, []() {}))
+    if (runWorkers(chainPool_.withHelpers(numWorkers), growChains, cancelFlag,
+                   pollInterrupt, []() {}))
       throw Interrupted(Chain<L, ResidT>::growStopped);
   }
 
@@ -4516,6 +4488,9 @@ private:
   const ResponseFacts* facts_;
   ColumnStore data_;
   std::vector<std::unique_ptr<Chain<L, ResidT>>> chains_;
+  // the threads that whole chains run on, kept from run to run: a caller may
+  // run a sweep at a time
+  KeptWorkerPool chainPool_;
   size_t currentSampleNum_ = 0;  // next saved-tree slot, wrapping circularly
   // the sampler's response transform, held apart from each chain's: what the
   // leaf prior's k is relative to and what an installed state is read

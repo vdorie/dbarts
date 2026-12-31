@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <functional>
+#include <set>
 #include <thread>
 
 #include "bridge_core.hpp"  // ShippedSweepHook
@@ -2663,8 +2664,9 @@ static void testInterruptInLastBody() {
     return true;
   };
   std::atomic<size_t> ended(0);
+  WorkerPool pool(2);
   const bool stopped = runWorkers(
-    2,
+    pool,
     [&](size_t) {
       const auto deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(10);
@@ -2712,6 +2714,51 @@ static void testInterruptInLastBody() {
         "a grow stopped at its last trees: the sampler runs on");
   for (size_t c = numChains; c > 0; --c) ext_rng_destroy(rngs[c - 1]);
   printf("ok: interrupt in the last body\n");
+}
+
+// The chains of a sampler with a thread for each run on threads that it keeps:
+// one run's are the next one's and a grow's, and none is the caller's.
+static void testChainThreadsAreKept() {
+  const size_t n = 200, numChains = 2;
+  std::vector<double> x, y;
+  makeMutationData(x, y, n);
+  std::vector<ext_rng*> rngs;
+  for (size_t c = 0; c < numChains; ++c) {
+    rngs.push_back(ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL));
+    ext_rng_setSeed(rngs[c], 77u + static_cast<std::uint_least32_t>(c));
+  }
+  SamplerOptions options;
+  options.numTrees = 5;
+  options.numChains = options.numThreads = numChains;
+  ConstantLeafSampler sampler(x.data(), y.data(), n, 2, nullptr, nullptr,
+                              ResponseFamily::gaussian, 1.0, 3.0,
+                              0.37804942330213542, options, rngs.data());
+  // each chain waits for the other to begin, so that neither thread runs both
+  std::thread::id ran[numChains];
+  std::atomic<size_t> numBegun(0);
+  auto noteThread = [&](ChainView&, size_t c, size_t, bool) {
+    ran[c] = std::this_thread::get_id();
+    ++numBegun;
+    const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (numBegun.load() < numChains &&
+           std::chrono::steady_clock::now() < deadline)
+      std::this_thread::yield();
+    return false;
+  };
+  Results none;
+  std::set<std::thread::id> threads;
+  for (int run = 0; run < 3; ++run) {
+    numBegun.store(0);
+    sampler.run(0, 1, none, {}, sweepHookOf(noteThread));
+    threads.insert(ran, ran + numChains);
+    if (run == 1) sampler.growFromRoot(1);
+  }
+  check(threads.size() == numChains &&
+          threads.count(std::this_thread::get_id()) == 0,
+        "chains on threads: three runs and a grow have the same two");
+  for (size_t c = numChains; c > 0; --c) ext_rng_destroy(rngs[c - 1]);
+  printf("ok: a sampler keeps its chains' threads\n");
 }
 
 // The prior draws and the grow from the root told to stop part way. Two
@@ -20370,6 +20417,7 @@ void runSamplerTests(ext_rng* rng) {
   testPredictFanOutRethrowsWorkerFailure();
   testPredictFanOutInterrupt();
   testInterruptInLastBody();
+  testChainThreadsAreKept();
   testPriorDrawInterrupt();
   testSetData(rng);
   testSetResponseScaleLock(rng);

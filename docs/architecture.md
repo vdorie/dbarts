@@ -678,7 +678,10 @@ called from one. The two paths of a run:
   thread; progress prints directly and the interrupt poll runs between
   sweeps, throttled to roughly every 100ms.
 - **Worker threads** (more than one): each of W workers runs every W-th
-  chain. Workers never call into R, so progress lines are queued
+  chain. The sampler keeps them from run to run
+  ([`KeptWorkerPool`](../src/bartcore/workers.hpp)), a grow from the root using
+  the same, where a prediction starts its own, since two threads may predict
+  from one sampler at once. Workers never call into R, so progress lines are queued
   (`QueuedProgressSink`) for the main thread to print, and cancellation is an
   atomic flag the main thread sets after polling for an interrupt. The main
   thread waits on a condition variable the last chain signals, so the call
