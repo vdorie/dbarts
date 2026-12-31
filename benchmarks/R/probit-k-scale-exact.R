@@ -37,7 +37,8 @@
 #   counts  logistic only: mixed, counts 1 to 3 as weights;
 #   pure-half-cauchy, mixed-half-cauchy  k ~ half-Cauchy(2), so the k prior's
 #           factor in the conditional is the half-t's. Its density at 0 is not
-#           zero, so the exact posterior is integrated from a smaller k;
+#           zero and its tail is long, so the exact posterior is integrated
+#           from a smaller k to a larger;
 #   mixed-half-t  the forest's sd under a half-t of 3 degrees of freedom whose
 #           scale is half the leaf scale, so (k / 2)^2 ~ F(3, 1).
 #
@@ -186,8 +187,11 @@ control <- dbartsControl(
 
 # ---- the exact posterior ----
 
+# a half-t's k has a tail of 1 / k^2 above as well as mass near 0: stopping at
+# 50 left 0.002 of the logistic mixed-half-cauchy arm's posterior out
 logKGrid <- function(prior) {
-  seq(log(if (prior$half.t) 1e-6 else 1e-3), log(50), length.out = 4001L)
+  ends <- if (prior$half.t) c(1e-6, 1e5) else c(1e-3, 50)
+  seq(log(ends[1L]), log(ends[2L]), length.out = 4001L)
 }
 muStep <- 0.004
 muGrid <- seq(-80, 80, by = muStep)
@@ -254,7 +258,10 @@ exactPosterior <- function(tree, logCdf, y, o, active, w, prior) {
     byK <- vapply(
       exp(logK),
       function(k) {
-        logWeight <- logLik + dnorm(muGrid, 0, leafScale / k, log = TRUE)
+        # an sd under the grid's step is held at it, the likelihood being flat
+        # over either
+        sd <- max(leafScale / k, muStep)
+        logWeight <- logLik + dnorm(muGrid, 0, sd, log = TRUE)
         weight <- exp(logWeight - max(logWeight))
         c(
           logSumExp(logWeight) + log(muStep),
