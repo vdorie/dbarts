@@ -246,14 +246,15 @@ jobs:
           ${{ matrix.samples }} ${{ matrix.thin }}
 
   # The joint-distribution checks of the Polya-Gamma families
-  # (benchmarks/R/geweke-mc.R family=, full mode): the marginal-conditional
-  # and successive-conditional simulators of (theta, omega, y) against each
-  # other. Statistical like the SBC arms, each arm's band Bonferroni'd to a 5%
+  # (benchmarks/R/geweke-mc.R family=, full mode): the marginal-conditional and
+  # successive-conditional simulators of (theta, omega, y) against each other.
+  # Statistical like the SBC arms, each arm's band Bonferroni'd to a 5%
   # false-alarm level over its functionals, so it runs here, on the schedule,
-  # rather than gating pushes. The logistic arm, the slowest, took 5.4 minutes on one x86 core. An arm that fires is run
-  # again at five further seeds before it fails (the script's header has the
-  # rule), which makes that 33 minutes; the step's limit allows a runner twice as
-  # slow, and the job's the setup beside it.
+  # rather than gating pushes. The logistic arm, the slowest, took 5.4 minutes
+  # on one x86 core. An arm that fires is run again at five further seeds before
+  # it fails (the script's header has the rule), which makes that 33 minutes;
+  # the step's limit allows a runner twice as slow, and the job's the setup
+  # beside it.
   geweke-latent:
     runs-on: ubuntu-latest
 
@@ -304,21 +305,22 @@ jobs:
         timeout-minutes: 70
         run: Rscript benchmarks/R/geweke-mc.R family=${{ matrix.family }}
 
-  # The two Polya-Gamma arms of the matrix's count, logistic at unit weights
-  # and binomial rows, each run as chunks on distinct seeds, as neither fits one
+  # The two Polya-Gamma arms of the matrix's count, logistic at unit weights and
+  # binomial rows, each run as chunks on distinct seeds, as neither fits one
   # job: each chunk saves its ranks and sbc-chunks-merge reads them as one run
-  # at the matrix's level. Both arms run at R = 200, L = 150 and sbc.R's 4000-sweep burn (ten times the first
-  # 400-sweep block, past which their ladders show no transient); thin clears
-  # the worst ACF-under-0.1 lag each ladder read over 24 prior-drawn datasets,
-  # 18 for logistic and 113 for binomial. On one x86 core a replication took 61
-  # seconds (logistic) and 145 (binomial) with latent draws that cost more than
-  # these, so a chunk is under 100 minutes there; the step limit, 200 minutes,
-  # allows a runner twice as slow and the job's 240 the setup beside it. At
-  # R = 200 the band flags a shift of 0.4 posterior standard deviations in one functional about 93% of the time,
-  # and 0.3 about 55%; it almost never flags a scale error of 20 to 30%, so
-  # these arms also flag a functional whose outer-tenth ranks fail a binomial
-  # test at the same level, which flags a posterior 20% too narrow about 52%
-  # of the time.
+  # at the matrix's level. Both arms run at R = 200, L = 150 and sbc.R's
+  # 4000-sweep burn (ten times the first 400-sweep block, past which their
+  # ladders show no transient); thin clears the worst ACF-under-0.1 lag each
+  # ladder read over 24 prior-drawn datasets, 18 for logistic and 113 for
+  # binomial. On one x86 core a replication took 61 seconds (logistic) and 145
+  # (binomial) with latent draws that cost more than these, so a chunk is under
+  # 100 minutes there; the step limit, 200 minutes, allows a runner twice as
+  # slow and the job's 240 the setup beside it. At R = 200 the band flags a
+  # shift of 0.4 posterior standard deviations in one functional about 93% of
+  # the time, and 0.3 about 55%; it almost never flags a scale error of 20 to
+  # 30%, so these arms also flag a functional whose outer-tenth ranks fail a
+  # binomial test at the same level, which flags a posterior 20% too narrow
+  # about 52% of the time.
   sbc-chunks:
     runs-on: ubuntu-latest
 

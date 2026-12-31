@@ -289,6 +289,22 @@ expect_true(state1[[1L]]$shape > 0)
 expect_true(is.finite(state1[[1L]]$shape))
 expect_equal(length(state1[[1L]]$latents), n)
 
+# setData() starts every latent as creation does
+held <- function(counts) {
+  dbarts(
+    x,
+    counts,
+    family = dbartsFamilies$nbinom(shape = 4),
+    control = control,
+    verbose = FALSE,
+    n.trees = n.trees
+  )
+}
+swapped <- held(y)
+invisible(swapped$run(0L, 2L))
+swapped$setData(dbartsData(x, y + 1))
+expect_identical(swapped$getLatents(), held(y + 1)$getLatents())
+
 # a zero (default) offset is kept for this fixed-unit-scale family, as probit's
 offsetSampler <- dbarts(
   x,

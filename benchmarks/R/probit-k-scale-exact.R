@@ -49,10 +49,11 @@
 # the leaves that stand, whichever prior k has and in each forest that shares
 # it, and a row out of the likelihood is no part of the ratio. Their table of
 # normals is made worse until 4 to 9 blocks in 10 are refused
-# (setGammaRowTestSettings), which leaves the posterior what it was. The pure arm keeps the table of every fit: its rows go
-# with k to where the other kind is not expected at all, past the table's end,
-# and it fails where more than 1 block in 10 is refused there. No mixing bound
-# is on it: that is the collapsed move's, read under the other latents.
+# (setGammaRowTestSettings), which leaves the posterior what it was. The pure
+# arm keeps the table of every fit: its rows go with k to where the other kind
+# is not expected at all, past the table's end, and it fails where more than 1
+# block in 10 is refused there. No mixing bound is on it: that is the collapsed
+# move's, read under the other latents.
 #
 # STATISTICS. P(k < q_j) at the exact deciles q_j, j = 0.1, 0.25, 0.5, 0.75,
 # 0.9, and E[mu_l] on each unseparated leaf, each a z against a 50-batch

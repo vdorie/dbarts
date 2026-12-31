@@ -97,7 +97,8 @@ trials and not on an argument for its size. Its exactness is as the rest's.
 
 **Up or down.** The precision a row is held with grows with its expected number of successes going up, of failures
 going down. The rarer is the better guide, by two guesses at the odds: those of the row's own data, and those of the data
-as a whole at the row's offset. The row goes up if their product is at most 1 ([`RowTotals::goesUp`](../../src/bartcore/gammarows.hpp)).
+as a whole, for a count at the row's offset and for trials whatever the offsets. The row goes up if their product is at
+most 1 ([`RowTotals::goesUp`](../../src/bartcore/gammarows.hpp)).
 
 **Claim.** Which rows, up or down, a and kappa may be any functions of the data, N, r, the offsets, m, and coins thrown apart from
 the state. They may not depend on the current fit, nor on the direction of
@@ -140,7 +141,9 @@ reverse is the sweep back, B = P_T ... P_1:
 W(S') / W(S)) go there and *keep* d. Otherwise stay at S and *turn* d round.
 
 A block that begins with every leaf value of its forest at 0, as a fit starts, is kept whatever its ratio. That set has probability 0, so no
-claim here changes. A linear leaf's values are its coefficients. "Begins" is as the sweep finds the leaves, before the shift of level.
+claim here changes; with k held at Inf, where every chain stays in it, the sweep proposes the fit it has and the ratio
+is 1. A linear leaf's values are its coefficients. "Begins" is as the sweep finds the leaves, before the shift of
+level.
 
 **Claim.** The step leaves (S given (A, b)) x (d a fair coin) invariant. *Proof.* Write p for gamma W, normalized, and
 alpha(S, S') for the probability. What arrives at (S', F) is what an accepted sweep forward brings, and what stood at (S', B) and

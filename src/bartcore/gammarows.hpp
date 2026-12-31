@@ -113,8 +113,9 @@ struct RowTotals {
   /// Whether the row goes up, by the rarer of successes and failures, since its
   /// weight grows with the expected number of what it goes by. That is told by
   /// two guesses, the row's own odds and \p overallOdds, those of the data as a
-  /// whole at the row's offset. The product is at most 1 just when the larger
-  /// of their two shares of successes is at most the larger share of failures.
+  /// whole: a count's at its offset, a trials row's whatever the offsets
+  /// (oddsOfRows). The product is at most 1 just when the larger of their two
+  /// shares of successes is at most the larger share of failures.
   bool goesUp(double overallOdds) const { return ownOdds * overallOdds <= 1.0; }
 };
 

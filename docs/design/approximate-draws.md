@@ -61,7 +61,7 @@ A redrawn row is PG(b, psi) given that every try was decided, so its distributio
 in total variation, of PG(b, psi). By quadrature of the program's own enclosures over the proposal that chance is at most
 5.6e-14 for a piece of any shape the rule makes and 1.9e-14 for a fraction, and at most 2.1e-15 b for a row of shape b
 in pieces: under 1e-12 at any total below 100, and 2e-9 at a million, which only a fit with a forest weight or a read
-of the latents draws so. With the certified density these were as large: 1e-14 to 4e-14 a piece, 4e-10 at a million.
+of the latents draws so. With the certified density these were smaller: 1e-14 to 4e-14 a piece, 4e-10 at a million.
 
 A far larger error, in the units and the pieces alike, is that the uniform which picks a draw's root lies on a grid of
 2^-32; a row has at most about half as many pieces as units.
