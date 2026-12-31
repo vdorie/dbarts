@@ -964,7 +964,7 @@ armTrials <- function() {
   exactMean <- colSums(reported * w)
   exactSd <- sqrt(colSums(reported^2 * w) - exactMean^2)
 
-  first <- which(group == 1L)[1L]
+  first <- match(seq_along(trials), group)
   fitSeed <- function(seed) {
     set.seed(seed)
     bc <- dbarts(
@@ -978,14 +978,16 @@ armTrials <- function() {
       n.trees = 1L
     )
     bc$setCategoryOffset(offsets[group, ], updateState = FALSE)
-    logP <- log(bc$run(nburn, ndpost)$train[first, , ])
-    drawn <- bc$getLatentStepCounts()
-    # a row of 5 or 50 trials takes rejection draws in one or two categories of
-    # its three, and none in a category near log-odds 0
-    perSweep <- drawn[, "rejections"] / ((nburn + ndpost) * sum(rows[2:4]))
-    if (perSweep < 1 || perSweep > 2 || drawn[, "steps"] > 0) {
+    p <- bc$run(nburn, ndpost)$train[first, , ]
+    # a row of 5 or 50 trials takes rejection draws on average in one or two
+    # categories of its three, those at log-odds of 2.25 or more, and none in a
+    # category near 0
+    far <- rowSums(rowMeans(abs(qlogis(p)) >= 2.25, dims = 2L))
+    perRow <- weighted.mean(far[2:4], rows[2:4])
+    if (perRow < 1 || perRow > 2) {
       stop("arm 9 needs rows on both sides of the rejection draws' edge")
     }
+    logP <- log(p[1L, , ])
     d <- cbind(logP[1L, ] - logP[3L, ], logP[2L, ] - logP[3L, ]) -
       rep(offsets[1L, 1:2] - offsets[1L, 3L], each = ndpost)
     d <- cbind(d, d[, 1L] - d[, 2L])

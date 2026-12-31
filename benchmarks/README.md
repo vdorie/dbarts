@@ -33,128 +33,46 @@ C++20 flags and exits nonzero when a self-check fails.
 timing across code layouts; `BENCH_CELLS=g5:64,t9:512` times only those
 cells.
 
-## kernels/pg_step - the accept-or-keep Polya-Gamma step against the exact sum
-
-Times one row's certified accept-or-keep step (src/bartcore/pgdensity.hpp) against today's exact sum of b
-PG(1, psi) draws, in one process on one core, and reports b*(|psi|), the smallest whole b where the step costs at
-most half the sum (docs/plans/approximate-draws.md, "The per-row rule"). c_R is the step's cost from a fixed x, the
-worst of z in {-3, 0, 3}; the three-evaluation figure is c_R less one log f at x, what a cache of log f at the
-current point would save; "build" is the proposal's build alone, a part of c_R.
-
-    cd benchmarks/kernels && make pg_step && ./pg_step 1.0
-
-S1's timing gate, read on the x86 box (Intel Core i3-14100, GCC 13.3, -O2), idle, the harness pinned to one core
-with taskset, 1 second per cell, at commit a58b8c909 (the S1 tip after its referee's fixes, rebased onto
-3a00499f0); the cache's materiality threshold is the plan's commit 438de939d (ac8de7b16 before the branch's
-rebases). Times in microseconds per row step:
-
-    |psi|  b      K    c_R (z)        3-eval    build  c_S       c_R / c_S
-    0      0.2    1    149.01 (3)     94.12     0.61   -         -
-    0      1      1    83.35 (3)      56.49     0.61   0.13      654.9
-    0      2.5    1    66.03 (3)      45.58     0.61   -         -
-    0      16     1    46.14 (3)      30.77     0.61   1.99      23.1
-    0      64     2    42.01 (3)      32.61     0.99   7.93      5.30
-    0      1e3    3    39.59 (0)      30.14     1.02   123.97    0.319
-    0      1e4    4    39.15 (3)      29.29     0.98   1239.09   0.032
-    0      1e5    6    91.68 (3)      80.78     0.95   12387.09  0.007
-    8      0.2    1    122.40 (3)     70.22     1.05   -         -
-    8      1      2    75.28 (-3)     49.10     1.09   0.16      482.5
-    8      2.5    2    72.11 (-3)     38.99     1.47   -         -
-    8      16     3    46.16 (-3)     34.30     1.84   2.45      18.9
-    8      64     4    41.89 (-3)     29.90     1.85   9.76      4.29
-    8      1e3    8    49.14 (-3)     37.84     1.05   152.43    0.322
-    8      1e4    12   76.91 (3)      66.58     1.08   1523.91   0.050
-    8      1e5    19   691.52 (3)     680.08    1.15   15279.94  0.045
-    50     0.2    10   270.80 (-3)    89.24     1.88   -         -
-    50     1      14   100.49 (-3)    84.04     1.99   0.15      659.9
-    50     2.5    18   113.31 (-3)    92.81     2.04   -         -
-    50     16     26   111.15 (-3)    89.42     2.17   2.38      46.7
-    50     64     34   125.02 (-3)    104.67    2.31   9.52      13.1
-    50     1e3    60   213.32 (0)     193.45    1.59   148.25    1.44
-    50     1e4    95   1362.04 (0)    1342.52   1.89   1486.35   0.916
-    50     1e5    150  53387.14 (0)   53366.99  4.35   14849.17  3.60
-    150    0.2    37   292.92 (-3)    188.15    3.77   -         -
-    150    1      54   264.49 (-3)    220.00    3.08   0.16      1698.1
-    150    2.5    65   284.97 (-3)    241.05    4.47   -         -
-    150    16     96   303.37 (-3)    260.26    3.70   2.44      124.5
-    150    64     128  367.84 (-3)    323.75    4.23   9.72      37.8
-    150    1e3    223  1144.88 (-3)   1102.00   3.19   151.59    7.55
-    150    1e4    353  25632.82 (-3)  25590.42  8.06   1519.09   16.9
-    150    1e5    560  785648.83 (-3) 785606.55 6.19   15194.97  51.7
-
-No step in any cell was a close call. b* per |psi|, from the four- and the three-evaluation costs:
-
-| \|psi\| | b* (four) | b* (three) | three below four | the rule's b*, max(b*, 64) |
-|---|---|---|---|---|
-| 0 | 645 | 497 | 22.9% | 645 |
-| 8 | 628 | 465 | 26.0% | 628 |
-| 50 | never | never | - | never |
-| 150 | never | never | - | never |
-
-The verdicts. The gate, b* <= 1e3 at |psi| <= 8, passes. The cache is material by the plan's threshold (at |psi| 0
-or 8 the three-evaluation b* at least 10 percent below the four-evaluation one): 22.9 and 26.0 percent. The plan
-put the most a cache can move b* at 25 percent, taking the four evaluations as equal; log f costs more than log q
-at small K, so the saved evaluation is 23 to 33 percent of c_R in these cells. The fractional-shape cells above
-70 us: b 0.2 at every |psi| (122 to 293 us) and b 2.5 at |psi| 8, 50 and 150 (72, 113 and 285 us). At |psi| 50 and
-150 the step never reaches half the sum's cost: its cost grows with b there (1.4 ms at b 1e4, |psi| 50; 26 ms and
-0.79 s at b 1e4 and 1e5, |psi| 150), the proposal's K + 1 terms entering every cell bound.
-
 ## kernels/pg_region - what each way to draw a row costs
 
 Times, per cell (b, |psi|), the ways to draw a row's Polya-Gamma latent PG(b, psi): the units, the exact sum of b
-PG(1, psi) draws; one rejection draw of the whole shape; the sum of rejection draws of the shape's pieces; and the
-accept-or-keep step in a running chain with the row's cache. The rule's edges (kRejectionAbsPsi and kPieceSize in
-src/bartcore/pgdraw.hpp, kStepShapeFloor and stepPieces in src/bartcore/pgstep.hpp) are read off these. Shapes from 1
-to 1e6, at |psi| from 0 to 8 and at the |psi| that give one rejection draw a log mean tries, b log1p(e^-|psi|), of 0.01
-to 3; each cell the least of 5 rounds, the ways taken in turn. With `levels` it times instead the evaluator's levels at
-the mean in the order 0, 1, 2 against 2, 0, 1, on shapes 1e5 to 1e7.
+PG(1, psi) draws; one rejection draw of the whole shape; and the sum of rejection draws of the shape's pieces. The
+rule's edges (kRejectionAbsPsi and kPieceSize in src/bartcore/pgdraw.hpp) are read off these. Shapes from 1 to 1e6, at
+|psi| from 0 to 8 and at the |psi| that give one rejection draw a log mean tries, b log1p(e^-|psi|), of 0.01 to 3; each
+cell the least of 5 rounds, the ways taken in turn.
 
-    cd benchmarks/kernels && make pg_region && ./pg_region 0.05 && ./pg_region 0.3 levels
+    cd benchmarks/kernels && make pg_region && ./pg_region 0.05
 
 Microseconds a row on an AMD Ryzen 7 3700X, GCC 13.3, -O2, one core, 0.05 seconds a measurement, nothing else running;
 an earlier run, partly beside one other job, was within 3 percent of 97 in 100 of the times:
 
-              units at |psi|                 pieces at |psi|                        step at |psi|
-    b               0     2.5     2.5    3.25     4.5       6       8       0     2.5    3.25     4.5       6       8
-    1000         43    58.4    39.1    18.7    3.67   0.769   0.141    50.1    53.1    56.8      51    55.4    62.2
-    2000         86     117    78.3    37.4     7.3    1.53   0.227    43.4      49    48.2    52.1    60.5    67.1
-    5000        215     292     194    93.9    18.2    3.77   0.534    44.1    49.2      55    59.7    69.3    79.2
-    10000       431     583     391     187    36.4    7.52    1.05    51.2    59.9    66.1    72.8    85.3     108
-    50000      2157    2912    1954     937     181    37.5    5.14    80.5     133     162     216     264     392
-    100000     4305    5820    3906    1868     363    75.2    10.2     137     253     325     407     601    1200
-    1000000   43025   58288   39078   18793    3636     751     101    2284    5404    8207   14731   11527    8093
+              units at |psi|                 pieces at |psi|
+    b               0     2.5     2.5    3.25     4.5       6       8
+    1000         43    58.4    39.1    18.7    3.67   0.769   0.141
+    2000         86     117    78.3    37.4     7.3    1.53   0.227
+    5000        215     292     194    93.9    18.2    3.77   0.534
+    10000       431     583     391     187    36.4    7.52    1.05
+    50000      2157    2912    1954     937     181    37.5    5.14
+    100000     4305    5820    3906    1868     363    75.2    10.2
+    1000000   43025   58288   39078   18793    3636     751     101
 
-- The step meets the units at a shape of about 1,100 at |psi| 0, so it starts at 1,000.
 - A piece costs 0.07 to 0.13 microseconds, one or two units, whatever its shape, since the test in plain doubles settles
   nearly every try at its size.
 - At |psi| 2 the pieces take 1.1 to 1.2 times as long as the units at shapes over 1; at 2.25 they take 0.83 to 1 times as
   long, and past it always less.
-- The pieces meet the step at about 500 of them at shapes to 5,000, 5,000 at 100,000 and 100,000 at 1e6. With the limit of
-  400 + b / 20 the rule takes the faster of the two, to 5 percent, in 195 of the grid's 200 cells at shapes from 1,000 and
-  |psi| from 2.25; the worst takes 1.7 times as long, at 1e6 and |psi| 4.
 
 The size of a piece was chosen apart from this kernel, over sweeps of 5,000 rows of spread shapes and log-odds: of sizes
 b e^-|psi| from 0.15 to 0.4, 0.25 was the best of five or within 6 percent of the units' time of the best, but at shapes of
-2.5 and 3 just past the edge, by at most 0.04 microseconds a row. On a finer grid timed there, 306 cells of |psi| 2.3 to
-10, the limit left 14 more than 5 percent slower than the faster way, the worst 2.6 times as slow, at 1e6 and |psi| 4.25.
+2.5 and 3 just past the edge, by at most 0.04 microseconds a row.
 
-On an Apple M1 Max, little else running, the three edges hold. Pieces of 0.25 take 0.36 to 0.84 of the units' time at
+On an Apple M1 Max, little else running, the two edges hold. Pieces of 0.25 take 0.36 to 0.84 of the units' time at
 |psi| 2.25 to 2.5 at each of 11 shapes from 1.5 to 200; from 2 to 2.25 the two are within 12 percent of each other from a
-shape of 2 up. No other size of piece is better by over 5 percent in most of the 33 bins past 2.5. Of 81 cells of shapes 1,000
-to 1e6 and |psi| 2.3 to 9 the limit leaves 4 more than 5 percent slower than the faster way, the worst 1.9 times as slow, at
-30,000 and |psi| 4.25; over both machines no other round limit tried saves 1 percent of the time in the mean. Whole fits,
-seconds with the pieces and with the rule before them:
+shape of 2 up. No other size of piece is better by over 5 percent in most of the 33 bins past 2.5. Whole fits, seconds
+with the pieces and with the rule before them:
 
     logistic, 0/1, 2,000 rows, 600 sweeps                         0.23   0.23
     logistic, 10 to 40 trials, log-odds about -4, the same        0.52   1.32
     nbinom, counts of mean 30, the same                           1.59   2.56
-    nbinom, counts of mean 300, 500 rows, 600 sweeps              0.38   3.68
-    nbinom, counts of mean 10,000, 200 rows, 100 sweeps          0.017   2.30
-    logistic, 20,000 trials, about -4, 200 rows, 60 sweeps        1.07   2.93
-
-The level order, timed on an Intel Core i3-14100: level 0 first is faster at shapes to 1e5 at every K timed (to 51);
-level 2 first costs about 3 to 16 ms at shapes 1e5 to 1e7 and wins from b K^2 between about 3e8 and 5e8. pgstep.hpp's
-levelOrder takes level 2 first from b K^2 = 4e8, within 1.3 times of the faster order at every point timed.
 
 ## R/bench-sampler.R - end-to-end timing (the zero-regression gate)
 
@@ -663,9 +581,7 @@ standard errors, bounded at |z| 4.5 on 150 reads. A sampler that draws the weigh
 as if every column could split at every node misses in all seven designs of the
 first three arms, by 12 to 512 standard errors. Quick mode is about 2 minutes;
 `check` also holds each exact answer to a finer quadrature and to weighted draws
-of the prior, as full mode always does. fresh-latents-exact.R has a `dart()` part
-too: one logistic tree against its exact posterior, with latents drawn afresh and
-with latents that may be kept.
+of the prior, as full mode always does.
 
     Rscript benchmarks/R/dart-exact.R quick
     Rscript benchmarks/R/dart-exact.R quick check rule
@@ -960,11 +876,3 @@ The samplers are compiled once, in engine.cpp (engine.hpp lists them). A new
 suite is a file `test_<suite>.cpp` named in the Makefile, a declaration in
 common.hpp, a call in main.cpp under the same name, and its name in one of the
 two lists of the cpp-leak job (cpp-tests.yaml).
-
-Three slow suites run only when named, for their cost: the freed rows' small
-shapes (about 1.5 core-hours), capped K (about 1.75) and the band below the
-mean draw (about 0.1), each on its own core:
-
-    ./test_bartcore slow-pgsmall
-    ./test_bartcore slow-pgcapped
-    ./test_bartcore slow-pgband

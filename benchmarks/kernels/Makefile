@@ -24,15 +24,12 @@ monotone_count: monotone_count.cpp
 monotone_ratio: monotone_ratio.cpp
 	$(CXX) $(OPT) -std=c++17 -o $@ monotone_ratio.cpp
 
-# The ways to draw a Polya-Gamma latent (src/bartcore/pgdraw.hpp, pgstep.hpp):
-# pg_step the certified step from fixed points, pg_region each way's cost a row;
-# external.a's rng references the R API, so libR is linked (never called here).
+# The ways to draw a Polya-Gamma latent (src/bartcore/pgdraw.hpp), each one's cost
+# a row; external.a's rng references the R API, so libR is linked (never called
+# here).
 EXTERNAL_LIB := ../../src/external.a
-PG_HEADERS := ../../src/bartcore/pgdraw.hpp ../../src/bartcore/pgstep.hpp ../../src/bartcore/pgbounds.hpp \
+PG_HEADERS := ../../src/bartcore/pgdraw.hpp ../../src/bartcore/pgbounds.hpp \
   ../../src/bartcore/pgdensity.hpp ../../src/bartcore/ddouble.hpp
-pg_step: pg_step.cpp $(PG_HEADERS) $(EXTERNAL_LIB) $(MISC_LIB)
-	$(CXX) $(OPT) -std=c++20 $(CPPFLAGS) -I../../src -o $@ pg_step.cpp $(EXTERNAL_LIB) $(MISC_LIB) ../../src/rc.a \
-	  $(shell R CMD config --ldflags) -lm
 pg_region: pg_region.cpp $(PG_HEADERS) $(EXTERNAL_LIB) $(MISC_LIB)
 	$(CXX) $(OPT) -std=c++20 $(CPPFLAGS) -I../../src -o $@ pg_region.cpp $(EXTERNAL_LIB) $(MISC_LIB) ../../src/rc.a \
 	  $(shell R CMD config --ldflags) -lm
@@ -63,6 +60,6 @@ $(MISC_LIB):
 	@echo "error: $(MISC_LIB) not found; run 'R CMD INSTALL .' from the package root first" >&2; exit 1
 
 clean:
-	rm -f bench sparse grow_from_root monotone_count monotone_ratio pg_step linear_leaf_factor pg_region
+	rm -f bench sparse grow_from_root monotone_count monotone_ratio linear_leaf_factor pg_region
 
 .PHONY: all clean

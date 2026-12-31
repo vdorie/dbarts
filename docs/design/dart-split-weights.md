@@ -41,8 +41,8 @@ the splits on column j. Under this rule each split on v also brings 1 / s(A), s(
 set A of columns that could split there. A column that was not to be had at a node did not lose there, and the counts
 alone treat it as if it had.
 
-With three yes/no columns, one tree in 8 cells and alpha held at 3, benchmarks/R/fresh-latents-exact.R works the
-posterior mean of the weights out as .454, .313 and .233. The step that counts alone gives .36, .33 and .31.
+With three yes/no columns, one logistic tree in 8 cells and alpha held at 3, the posterior mean of the weights is
+.454, .313 and .233, worked out exactly. The step that counts alone gives .36, .33 and .31.
 
 ## The step
 
@@ -179,13 +179,12 @@ The rule stays (dec-B1142).
 
 - [`benchmarks/R/dart-exact.R`](../../benchmarks/R/dart-exact.R) lists every tree on designs small enough and holds the
   sampler to the exact posterior: one tree and two, constant columns with rho given, `interactions()` with a maximum
-  order of 2 and of 1, two blocks, and the prior draw. Its answer uses none of the step above.
-- [`benchmarks/R/fresh-latents-exact.R`](../../benchmarks/R/fresh-latents-exact.R) does so for one logistic tree with
-  alpha held, once with every latent drawn afresh and once with latents that may be kept.
+  order of 2 and of 1, two blocks, the prior draw, and binomial rows under either kind of latent. Its answer uses
+  none of the step above.
 - [`testColumnWeightsDistribution`](../../tests/cpp/test_grow.cpp) holds a grown tree's first split to its exact
   distribution under unequal weights, at the root and where a column is used up.
 
-The first two fail on the counts alone, which was the step before this one.
+The first fails on the counts alone, which was the step before this one.
 
 ## Decided against
 

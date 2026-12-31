@@ -30,7 +30,9 @@
 #               the draw of the tree is one block, kept or refused by a ratio, so
 #               the weights must be drawn from the splits that stand. The table of
 #               normals is made worse until 4 to 9 blocks in 10 are refused
-#               (setGammaRowTestSettings), which leaves the answer what it was.
+#               (setGammaRowTestSettings), which leaves the answer what it was;
+#   latents     the design of large at the shipped settings, where rows of so few
+#               trials take Polya-Gamma latents and every draw stands.
 # Compared: how often each column is used and its splits, the means of its weight,
 # of lambda and of the fit in each cell. For the weight w of a constant column, and
 # for the sum w of a block's weights, the mean of lambda w^2 as well: the trees say
@@ -63,15 +65,15 @@
 # of the prior, made from the root down without the listing, about half a minute a
 # design.
 #
-# Usage: Rscript dart-exact.R [quick] [check] [rule] [constraint] [prior] [large];
-# all four arms when none is named
+# Usage: Rscript dart-exact.R [quick] [check] [rule] [constraint] [prior] [large]
+#   [latents]; all five arms when none is named
 
 suppressPackageStartupMessages(library(dbarts))
 
 args <- commandArgs(trailingOnly = TRUE)
 quick <- "quick" %in% args
 check <- "check" %in% args || !quick
-allArms <- c("rule", "constraint", "prior", "large")
+allArms <- c("rule", "constraint", "prior", "large", "latents")
 armNames <- intersect(allArms, args)
 if (length(armNames) == 0L) {
   armNames <- allArms
@@ -115,7 +117,8 @@ fiveColumns <- list(
 
 # 'constants' are the constant columns, "number" and "level"; 'classes' are the
 # columns that vary, block by block. The rows are binomial where 'trials' has each
-# cell's two of them, with successes near what plogis(means) expects
+# cell's two of them, with successes near what plogis(means) expects; 'gamma' says
+# that they take gamma latents
 makeDesign <- function(
   data,
   n.trees,
@@ -124,7 +127,8 @@ makeDesign <- function(
   constants = character(),
   max.order = Inf,
   blocks = NULL,
-  trials = NULL
+  trials = NULL,
+  gamma = FALSE
 ) {
   columns <- c(names(data$levels), constants)
   cellOfRow <- rep(seq_along(data$means), each = 2L)
@@ -139,6 +143,7 @@ makeDesign <- function(
     cells = data$cells,
     cellOfRow = cellOfRow,
     y = y,
+    gamma = gamma,
     n.trees = n.trees,
     a = a,
     b = 1,
@@ -180,6 +185,14 @@ designs <- list(
     "five trees" = makeDesign(threeColumns, 5L, a = 0.25)
   ),
   large = list(
+    "one tree" = makeDesign(
+      threeColumns,
+      1L,
+      trials = rep(c(3, 7), 7L),
+      gamma = TRUE
+    )
+  ),
+  latents = list(
     "one tree" = makeDesign(threeColumns, 1L, trials = rep(c(3, 7), 7L))
   )
 )
@@ -813,7 +826,7 @@ makeSampler <- function(d, n.chains, seed) {
       seed = seed
     )
   )
-  if (isBinomial) {
+  if (d$gamma) {
     dbarts:::setGammaRowTestSettings(sampler, leastTotal = 1, excess = 1)
   }
   sampler
@@ -933,7 +946,7 @@ runChains <- function(d, exact, seed) {
       )
   }
   colnames(sums) <- readNames(d, FALSE)
-  if (is.matrix(d$y)) {
+  if (d$gamma) {
     blocks <- colSums(dbarts:::gammaBlockCounts(sampler))
     refused <- blocks[["refused"]] / blocks[["blocks"]]
     cat(sprintf("  blocks refused: %.3f\n", refused))

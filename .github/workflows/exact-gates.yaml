@@ -35,7 +35,7 @@
 # own order can hold across hosts. Everything above them is a shipped-build
 # gate.
 #
-# Three more jobs take the long gates, spread so that the four end at about the
+# Two more jobs take the long gates, spread so that the three end at about the
 # same time. logistic-and-monotone runs two gates of 7 to 12 minutes each in
 # quick mode, side by side:
 #   - the rescaling gate's logistic arms (probit-k-scale-exact.R logistic: the
@@ -448,9 +448,9 @@ jobs:
           } > gates.txt
           bash .github/run-parallel.sh gates.txt
 
-  # Five more of the long gates, so that the four jobs take about as long as each
+  # Four more of the long gates, so that the three jobs take about as long as each
   # other: the monotone enumeration under the joint prior, the rescaling gate's
-  # probit arms and its counts-rule arm, logistic-reference.R's single-tree arms
+  # probit arms, logistic-reference.R's single-tree arms
   # of the Polya-Gamma rule, and outer-step-exact.R's two logistic outer steps at
   # fractional weights. The steps before the gates are the job's above.
   long-gates:
@@ -472,8 +472,8 @@ jobs:
 
       # Two lists, which exact-gates-weekly.yaml reads: it runs the latentArms of
       # this file in a job of their own. On one x86 core the arms take 3.3
-      # minutes (probit), 0.8 (the fractional arms, the large one adding as much),
-      # 2.4 (counts-rule) and 3.9 (logistic-reference).
+      # minutes (probit), 0.8 (the fractional arms, the large one adding as much)
+      # and 3.9 (logistic-reference).
       - name: Run the long gates
         env:
           GATE_ARG: ${{ !(github.event_name == 'workflow_dispatch' && inputs.mode == 'full') && 'quick' || '' }}
@@ -483,7 +483,6 @@ jobs:
             outer-step-exact.R logistic-integrated-fractional logistic-conditional-fractional logistic-conditional-large
           "
           latentArms="
-            probit-k-scale-exact.R logistic counts-rule
             logistic-reference.R latent
           "
           {
@@ -493,53 +492,5 @@ jobs:
               if [ -z "$g" ]; then continue; fi
               printf '%s\t%s\n' "$g $a" "Rscript benchmarks/R/$g $GATE_ARG $a"
             done <<< "$arms$latentArms"
-          } > gates.txt
-          bash .github/run-parallel.sh gates.txt
-
-  # The Polya-Gamma rule's exact gates: the rescaling gate's logistic arms with
-  # the step forced. A job of their own, as the step costs many unit draws a row
-  # and the main job has no room; the rule's other arms are in long-gates.
-  # exact-gates-weekly.yaml runs both lists in full mode, one arm a line so each
-  # has its own limit. On one x86 core the arms take 8.9 minutes (mixed) and 7.9
-  # (counts); fresh-latents-exact.R, the gate of
-  # control@freshLatentsAfterChange in both states and of kept latents under
-  # dart(), about a minute. The route's pure arm, 53 minutes, runs only
-  # weekly: no entry of the mutation battery falls to it alone, its one entry
-  # (m101) also failing the pgrows suite of tests/cpp, which cpp-tests.yaml runs.
-  # geweke-mc.R's joint checks of the latent families are statistical, read at
-  # a 5% false-alarm level, and run on sbc.yaml's schedule.
-  polya-gamma-latents:
-    runs-on: ubuntu-latest
-    # as in the main job
-    timeout-minutes: 60
-
-    env:
-      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
-
-    steps:
-      - *checkout
-      - *bound_apt
-      - *setup_r
-      - *wait
-      - *retry
-      - *dependencies
-      - *install
-
-      # an arm list in the main job's form under its own name, which
-      # exact-gates-weekly.yaml reads and runs in full mode in a job of its own
-      - name: Run the Polya-Gamma rule's gates
-        env:
-          GATE_ARG: ${{ !(github.event_name == 'workflow_dispatch' && inputs.mode == 'full') && 'quick' || '' }}
-        run: |
-          latentArms="
-            probit-k-scale-exact.R logistic route mixed
-            probit-k-scale-exact.R logistic route counts
-            fresh-latents-exact.R
-          "
-          {
-            while read -r g a; do
-              if [ -z "$g" ]; then continue; fi
-              printf '%s\t%s\n' "$g $a" "Rscript benchmarks/R/$g $GATE_ARG $a"
-            done <<< "$latentArms"
           } > gates.txt
           bash .github/run-parallel.sh gates.txt

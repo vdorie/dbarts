@@ -13,10 +13,8 @@
 #   Rscript benchmarks/R/sbc.R probit  200 200 30
 #   Rscript benchmarks/R/sbc.R frequency 200 200 30 # real frequency weights
 #   Rscript benchmarks/R/sbc.R probit-k 600 99 1000  # k drawn under chi(1.5, 2)
-#   Rscript benchmarks/R/sbc.R logistic-step 200 150 20
-#   Rscript benchmarks/R/sbc.R binomial-step 200 150 120
-#     # logistic at unit weights and binomial rows, the Polya-Gamma latents
-#     # drawn by the accept-or-keep step at every unmarked row
+#   Rscript benchmarks/R/sbc.R logistic 200 150 20 # at unit weights
+#   Rscript benchmarks/R/sbc.R binomial 200 150 120
 #   Rscript benchmarks/R/sbc.R ordinal 200 150 30   # family tiers, plan
 #   Rscript benchmarks/R/sbc.R nbinom|t|multinom 200 150 30
 #   Rscript benchmarks/R/sbc.R aft 200 150 30 <burn> # aft/survival, reused
@@ -512,11 +510,6 @@ sbcMakeSampler <- function(config, L, thin, seed, y = NULL) {
   if (!is.null(config$proposalProbs)) {
     ctrlArgs$proposal.probs <- config$proposalProbs
   }
-  # the step arms reuse one sampler across replications, each installed by
-  # setters that read no latent; off, the step still runs after the first
-  if (identical(config$latentMethod, "step")) {
-    ctrlArgs$freshLatentsAfterChange <- FALSE
-  }
   ctrl <- do.call(dbartsControl, ctrlArgs)
   family <- sbcSamplerFamily(config)
   # Student-t errors are a residual DISTRIBUTION on a gaussian response, not a
@@ -574,12 +567,7 @@ sbcMakeSampler <- function(config, L, thin, seed, y = NULL) {
     )
   }
   # weights-on-test-data warns benignly (test predictions stay unweighted)
-  sampler <- suppressWarnings(do.call(dbarts, args))
-  # the Polya-Gamma latents' method, forced in the step arms
-  if (!is.null(config$latentMethod)) {
-    dbarts:::setLatentMethod(sampler, config$latentMethod)
-  }
-  sampler
+  suppressWarnings(do.call(dbarts, args))
 }
 
 # --- k drawn under its hyperprior ------------------------------------------
@@ -2941,7 +2929,7 @@ rankUniformity <- function(
 # arm alarming independently at its own nominal 5%. M is
 # gaussian 7 + probit-k 7 + ordinal 10 + nbinom 3 + t 4 + multinomial 6 + aft 9 +
 # hetero 8 + hetero-aft 10 + monotone-leaf 10 + monotone-joint 10 +
-# logistic-step 6 + binomial-step 6. aft counts
+# logistic 6 + binomial 6. aft counts
 # its censored-latent functional even though a replication that draws an empty
 # censored set contributes no rank there: the count is of functionals READ, not
 # of ranks collected, and an arm whose R varies by replication would otherwise
@@ -2959,8 +2947,8 @@ sbcMatrixConfigs <- c(
   "hetero-aft",
   "monotone-leaf",
   "monotone-joint",
-  "logistic-step",
-  "binomial-step"
+  "logistic",
+  "binomial"
 )
 sbcMatrixFunctionals <- sum(c(
   gaussian = 7L,
@@ -2974,8 +2962,8 @@ sbcMatrixFunctionals <- sum(c(
   `hetero-aft` = 10L,
   `monotone-leaf` = 10L,
   `monotone-joint` = 10L,
-  `logistic-step` = 6L,
-  `binomial-step` = 6L
+  logistic = 6L,
+  binomial = 6L
 ))
 sbcMatrixAlpha <- 0.05 / sbcMatrixFunctionals
 
@@ -3016,10 +3004,10 @@ sbcAsciiHistogram <- function(ranks, L, nBins = 20L, width = 40L) {
 # sbcMatrixAlpha) so that a whole matrix of arms passes with probability ~0.95
 # rather than each arm alarming at its own nominal 5%. k, where the arm draws it,
 # is also flagged when its chi-square p is below alpha: the ecdf band is blind to
-# a smooth pile-up of ranks that the 20 bins see. The arms that force the
-# Polya-Gamma step flag a functional too when its outer-tenth binomial p is
-# below alpha, as a step that over- or under-disperses the latents shows as a
-# posterior of the wrong width.
+# a smooth pile-up of ranks that the 20 bins see. The logistic and binomial arms
+# flag a functional too when its outer-tenth binomial p is below alpha, as
+# latents drawn too widely or too closely show as a posterior of the wrong
+# width.
 sbcReport <- function(
   fit,
   nBins = 20L,
@@ -3082,7 +3070,7 @@ sbcReport <- function(
     if (kGated && u$chisqP < alpha) {
       u$pass <- FALSE
     }
-    widthGated <- identical(fit$config$latentMethod, "step")
+    widthGated <- fit$config$family %in% c("logistic", "binomial")
     if (widthGated && u$outerP < alpha) {
       u$pass <- FALSE
     }
@@ -3749,11 +3737,12 @@ if (sys.nframe() == 0L) {
   if (is.null(burnSweeps) && which %in% c("dart", "dart-sparse")) {
     burnSweeps <- 20000
   }
-  # the two step arms: their 8000-sweep ladders over 24 prior-drawn datasets
-  # show no transient past the first 400-sweep block, so the burn is ten
-  # times that block. The worst ACF-under-0.1 lag is 18 for logistic and 113
-  # for binomial, which thin 20 and 120 clear
-  if (is.null(burnSweeps) && which %in% c("logistic-step", "binomial-step")) {
+  # logistic and binomial: 8000-sweep ladders over 24 prior-drawn datasets show
+  # no transient past the first 400-sweep block, so the burn is ten times that
+  # block. The worst ACF-under-0.1 lag is 18 for logistic and 113 for binomial,
+  # which thin 20 and 120 clear. The ladders ran where a row could keep its last
+  # latent, which mixes no faster than the draws of every row do
+  if (is.null(burnSweeps) && which %in% c("logistic", "binomial")) {
     burnSweeps <- 4000
   }
 
@@ -3879,10 +3868,6 @@ if (sys.nframe() == 0L) {
     cfg
   } else if (which == "probit-k") {
     sbcConfigProbitK()
-  } else if (which %in% c("logistic-step", "binomial-step")) {
-    cfg <- sbcConfig(family = sub("-step$", "", which))
-    cfg$latentMethod <- "step"
-    cfg
   } else {
     sbcConfig(family = which)
   }

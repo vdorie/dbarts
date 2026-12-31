@@ -92,32 +92,18 @@
 # The Polya-Gamma families (family=, below) run the same two simulators over
 # (theta, omega, y), omega the latents: the marginal arm adds omega ~ PG(b, psi)
 # at theta and y, drawn as the sum of b draws of PG(1, psi) by
-# dbartsDrawLatents, which the sampler's accept-or-keep step shares nothing with
-# but the unit draw. A fresh draw shares that; tests/cpp's pgunit suite holds it
-# to PG(1, psi)'s distribution. Where b is not whole, its fraction is drawn from
-# the gamma series of the Polya-Gamma, which the sampler does not use at all.
-# Each refresh of y marks every row, and a marked row is drawn fresh, so the
-# chain runs three sweeps between refreshes and the second and third take the
-# step from the row's own omega: the method is forced to the step
-# (setLatentMethod), except in binomial-rule, which runs the automatic rule with
-# its step region scaled by 40 (setLatentTestSettings) so the binomial rows'
-# trials straddle its edge. The step is lazy, keeping its row without proposing
-# with chance keep= (0.5 by default; setLatentTestSettings' stepKeep): the lazy
-# step keeps every distribution the step keeps, and a row stepped from a value
-# that is not a draw of its conditional (a stale latent, a choice read from
-# omega) stays there where the functionals see it, where the step's proposal,
-# accepted nearly always, would replace it. The recorded triple is (theta_t,
-# omega_t, y_t-1), omega_t being the values the last sweep's trees were drawn
+# dbartsDrawLatents, whose unit draw the sampler's own draws share; tests/cpp's
+# pgunit suite holds it to PG(1, psi)'s distribution. Where b is not whole, its
+# fraction is drawn from the gamma series of the Polya-Gamma, which the sampler
+# does not use at all. The chain runs three sweeps between refreshes of y. The
+# recorded triple is (theta_t, omega_t, y_t-1), omega_t being the values the last sweep's trees were drawn
 # from, so its conditional at theta_t is PG(b, psi) exactly; omega.z, the rows'
 # omega standardized by PG(b, psi)'s mean and sd and summed over sqrt(n), is the
 # omega pivot. nbinom-r starts each chain at a prior draw of r installed through
 # setState, so the chain is stationary from step 0 there too. The arms: logistic
-# (b 1), binomial (trials 2 to 90), binomial-rule, nbinom (r fixed at 5) and
-# nbinom-r (r under its prior, any positive number). An engine mutant that
-# breaks the step's exactness (the mutation battery's Polya-Gamma entries) must
-# fire one of the first four. In nbinom-r r moves on every sweep, so every row
-# is drawn fresh on every sweep: that arm holds the step on r, the fresh draws
-# at shapes that are not whole and their order.
+# (b 1), binomial (trials 2 to 90), nbinom (r fixed at 5) and nbinom-r (r under
+# its prior, any positive number), which holds the step on r, the draws at shapes
+# that are not whole and their order.
 #
 # What nbinom-r catches, on x86-64 in full: an r 3% high at every step puts
 # log.r at z = +11, and at +26 over the further seeds; the Jacobian of log r left
@@ -132,14 +118,12 @@
 # seed is no part of the second test, so a right sampler fails a check in fewer
 # than one stream in a thousand, and a gap wide enough to fire at one seed is
 # about twice the band of five. A run that stops (a precondition, a functional
-# that is no number, latents not drawn as the arm requires) fails at once, at
-# any seed.
+# that is no number) fails at once, at any seed.
 #
 # Usage: Rscript geweke-mc.R [quick] [poison=noise|sigmalag|fshrink|skip]
-#   [family=gaussian|logistic|binomial|binomial-rule|nbinom|nbinom-r]
+#   [family=gaussian|logistic|binomial|nbinom|nbinom-r]
 #   [seed=<integer>]  (the stream's seed, 20260818 by default; none of the
 #   furtherSeeds)
-#   [keep=<0 to 1>]   (a latent family's lazy step, 0.5 by default)
 
 suppressPackageStartupMessages(library(dbarts))
 
@@ -156,7 +140,7 @@ gewekeScriptDir <- function() {
 source(file.path(gewekeScriptDir(), "sbc.R"))
 
 args <- commandArgs(trailingOnly = TRUE)
-unknown <- args[!grepl("^(quick$|poison=|family=|seed=|keep=)", args)]
+unknown <- args[!grepl("^(quick$|poison=|family=|seed=)", args)]
 if (length(unknown) > 0L) {
   stop("unknown argument: ", paste(unknown, collapse = ", "))
 }
@@ -176,16 +160,10 @@ gewekeFamily <- if (length(familyArg) == 0L) {
 }
 stopifnot(
   gewekeFamily %in%
-    c("gaussian", "logistic", "binomial", "binomial-rule", "nbinom", "nbinom-r")
+    c("gaussian", "logistic", "binomial", "nbinom", "nbinom-r")
 )
 latent <- gewekeFamily != "gaussian"
 seedArg <- grep("^seed=", args, value = TRUE)
-keepArg <- grep("^keep=", args, value = TRUE)
-stepKeep <- if (length(keepArg) == 0L) {
-  0.5
-} else {
-  as.numeric(sub("^keep=", "", keepArg[1L]))
-}
 if (latent && poison != "none") {
   stop("the poisons act on the gaussian refresh; a latent family takes none")
 }
@@ -766,14 +744,12 @@ drawSeries <- function(b, psi) {
 ## row's shape b and log-odds psi from the link fit f (the log mean, c
 ## included, for nbinom), and y's mean and variance.
 latentSpec <- function(family) {
-  binomialRows <- family %in% c("binomial", "binomial-rule")
+  binomialRows <- family == "binomial"
   nbinomRows <- family %in% c("nbinom", "nbinom-r")
   list(
     binomialRows = binomialRows,
     nbinomRows = nbinomRows,
     estimatesShape = family == "nbinom-r",
-    method = if (family == "binomial-rule") "rule" else "step",
-    regionScale = if (family == "binomial-rule") 40 else 1,
     family = if (binomialRows) {
       binomial
     } else if (family == "nbinom") {
@@ -813,9 +789,8 @@ latentSpec <- function(family) {
   )
 }
 
-## Fixed design and build response: trials 2 to 90 for binomial rows, so
-## binomial-rule's scaled edge near 25 splits them; nbinom's build counts set
-## its center c once.
+## Fixed design and build response: trials 2 to 90 for binomial rows; nbinom's
+## build counts set its center c once.
 latentDesign <- function(arm, spec) {
   set.seed(arm$designSeed)
   x <- matrix(runif(arm$n * arm$p), arm$n, arm$p)
@@ -845,10 +820,7 @@ latentSampler <- function(arm, spec) {
     n.thin = 1L,
     updateState = FALSE,
     verbose = FALSE,
-    keepTrainingFits = TRUE,
-    # the response drawn between refreshes reads no latent, so the step
-    # stays exact on the rows it does not reach, and it is the step under test
-    freshLatentsAfterChange = FALSE
+    keepTrainingFits = TRUE
   )
   dbarts(
     arm$x,
@@ -900,7 +872,7 @@ latentMarginalPool <- function(sampler, arm, spec, nDraw) {
 }
 
 ## Installs a drawn shape through a stored state: the trees as they stand, the
-## shape replaced, every row marked by the install.
+## shape replaced.
 latentInstallShape <- function(sampler, r) {
   sampler$storeState()
   state <- sampler$state
@@ -909,7 +881,7 @@ latentInstallShape <- function(sampler, r) {
 }
 
 ## One successive-conditional chain from a marginal-conditional draw of
-## (theta, r, y); its first sweep draws omega fresh, every row being marked.
+## (theta, r, y).
 latentChain <- function(sampler, arm, spec) {
   sampler$sampleTreesFromPrior()
   sampler$sampleLeafParametersFromPrior()
@@ -969,13 +941,6 @@ latentCheck <- function(arm, spec, seed) {
       stop("the shape's prior here is not the sampler's; the arms cannot agree")
     }
   }
-  dbarts:::setLatentMethod(chainSampler, spec$method)
-  dbarts:::setLatentTestSettings(
-    chainSampler,
-    regionScale = spec$regionScale,
-    stepKeep = stepKeep
-  )
-
   # predict() feeds the marginal arm and the recorded fits the chain
   generator$sampleTreesFromPrior()
   generator$sampleLeafParametersFromPrior()
@@ -1006,33 +971,6 @@ latentCheck <- function(arm, spec, seed) {
     stop("the build calibration moved during the run; p(theta) is not fixed")
   }
 
-  # the step must have run, with no close call; under the automatic rule
-  # some rows must have taken the units, which the counts do not hold, so
-  # fewer steps than the step-eligible draws. Where r is drawn no row may step,
-  # and the fractions of the shapes must have been drawn, by rejection
-  counts <- chainSampler$getLatentStepCounts()
-  eligible <- nChain * nStep * (sweepsPerRefresh - 1L) * arm$n
-  cat(sprintf(
-    paste0(
-      "latent draws: steps %d of %d step-eligible row draws, rejections %d, ",
-      "splits %d, close calls %d\n"
-    ),
-    counts[1L, "steps"],
-    eligible,
-    counts[1L, "rejections"],
-    counts[1L, "rejection.splits"],
-    counts[1L, "close.calls"]
-  ))
-  asRequired <- if (spec$estimatesShape) {
-    counts[1L, "steps"] == 0 && counts[1L, "rejections"] > 0
-  } else {
-    counts[1L, "steps"] > 0 &&
-      counts[1L, "close.calls"] == 0 &&
-      (spec$method == "step" || counts[1L, "steps"] < eligible)
-  }
-  if (!asRequired) {
-    stop("the latents were not drawn as the arm requires")
-  }
   draws
 }
 
@@ -1041,15 +979,11 @@ gewekeLatent <- function() {
   cat(sprintf(
     paste0(
       "Geweke marginal-conditional check, family %s | %s | %d sweeps a ",
-      "refresh, method %s, region scale %g, step keep %g | band alpha %.5f, ",
-      "|z| < %g\n"
+      "refresh | band alpha %.5f, |z| < %g\n"
     ),
     gewekeFamily,
     if (quick) "quick" else "full",
     sweepsPerRefresh,
-    spec$method,
-    spec$regionScale,
-    stepKeep,
     bandAlpha,
     zBound
   ))
