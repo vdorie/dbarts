@@ -120,29 +120,27 @@ template <typename L>
 inline constexpr bool scoresFromSums = ScalarLeafModel<L>;
 
 /// Whether the score or the draw of one of the leaves at and below
-/// \p branchIndex reads its rows: never where the leaf scoresFromSums, where a
-/// linear leaf has not its sums at hand, and always for a scale leaf.
+/// \p branchIndex reads its rows: never where the leaf scoresFromSums, else
+/// where one of them has not its sums at hand.
 template <typename L>
 bool readsRowsBelow(const L& leaf, Tree& tree, int32_t branchIndex, double k,
                     double residualVariance) {
   if constexpr (scoresFromSums<L>) {
     return false;
-  } else if constexpr (VectorLeafModel<L>) {
+  } else {
     std::vector<int32_t>& bottoms(tree.bottomScratch);
     bottoms.clear();
     tree.fillBottom(branchIndex, bottoms);
     return std::any_of(bottoms.begin(), bottoms.end(), [&](int32_t i) {
       return leaf.readsRows(tree, i, k, residualVariance);
     });
-  } else {
-    return true;
   }
 }
 
 /// The score of the leaves at and below \p branchIndex, \p rows being the
 /// branch's as Tree::forEachLeaf() takes them, or null where none of them is
 /// read (readsRowsBelow).
-template <MoveScorableLeafModel L, typename ResidT = double>
+template <IntegrableLeafModel L, typename ResidT = double>
 BranchScore logLikelihoodForBranch(const MoveContext& ctx, const L& leaf,
                                    Tree& tree, int32_t branchIndex,
                                    const index_t* rows, const ResidT* y,
@@ -189,7 +187,7 @@ const index_t* rowsToScore(const MoveContext& ctx, const L& leaf, Tree& tree,
                            Rows& rows, int32_t nodeIndex, double sigma) {
   if (!readsRowsBelow(leaf, tree, nodeIndex, ctx.k, sigma * sigma))
     return nullptr;
-  if constexpr (VectorLeafModel<L>) BARTCORE_COUNT_PATH(L, Path::leafSumsByLeaf);
+  BARTCORE_COUNT_PATH(L, Path::leafSumsByLeaf);
   return rows.listLeaves(ctx.data, tree);
 }
 
@@ -701,7 +699,7 @@ inline void noop(const char* move, const Tree& tree, int32_t node) {
   proposal(move, true, false, na, na, na);
 }
 
-template <MoveScorableLeafModel L, TreeRows Rows, typename ResidT>
+template <IntegrableLeafModel L, TreeRows Rows, typename ResidT>
 void cutProbe(const MoveContext& ctx, const L& leaf, Tree& tree, Rows& rows,
               int32_t node, const ResidT* y, double sigma) {
   std::FILE* file = stream();
@@ -822,7 +820,7 @@ inline void countShape(const Tree& tree, int32_t i, int* leaves, int* interior,
 /// and weights each by the cut scan's collapsed marginal times the surviving
 /// prior factors; the node's rule is written and restored, and no membership,
 /// leaf statistic or draw is touched.
-template <MoveScorableLeafModel L, TreeRows Rows, typename ResidT>
+template <IntegrableLeafModel L, TreeRows Rows, typename ResidT>
 void nogProbe(const MoveContext& ctx, const L& leaf, Tree& tree, Rows& rows,
               int32_t node, const ResidT* y, double sigma) {
   std::FILE* file = stream();
@@ -906,7 +904,7 @@ void nogProbe(const MoveContext& ctx, const L& leaf, Tree& tree, Rows& rows,
 /// distribution. Pure arithmetic on the cached leaf statistics - the merged
 /// leaf's pair is the two children's sum, which is what makes the weight
 /// vector free.
-template <MoveScorableLeafModel L>
+template <IntegrableLeafModel L>
 void deathProbe(const MoveContext& ctx, const L& leaf, const Tree& tree,
                 int32_t picked, double sigma) {
   std::FILE* file = stream();
@@ -1154,7 +1152,7 @@ bool decideNormalizedMove(const L& leaf, double u, double logBound,
   return u < *ratio;
 }
 
-template <MoveScorableLeafModel L, TreeRows Rows, typename ResidT = double>
+template <IntegrableLeafModel L, TreeRows Rows, typename ResidT = double>
 double birthOrDeathMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
                         Tree& tree, Rows& rows, const ResidT* y, double sigma,
                         bool* stepTaken, bool* stepWasBirth,
@@ -1528,7 +1526,7 @@ inline bool drawCategoricalRuleFromPrior(const MoveContext& ctx, ext_rng* rng,
 /// words are the last allocation, so they go with the rule; where it is taken,
 /// those of the rule it replaces are garbage the chain compacts later. \p move
 /// names the move in the census.
-template <MoveScorableLeafModel L, TreeRows Rows, typename ResidT>
+template <IntegrableLeafModel L, TreeRows Rows, typename ResidT>
 double metropolisJumpToRule(const MoveContext& ctx, const L& leaf, ext_rng* rng,
                             Tree& tree, Rows& rows, int32_t nodeIndex,
                             const Rule& newRule,
@@ -1615,7 +1613,7 @@ double metropolisJumpToRule(const MoveContext& ctx, const L& leaf, ext_rng* rng,
 /// equals its value on the changed tree and always contains the old rule
 /// (>= 1, never zero); a same-variable redraw gives correction 1. Omitting the
 /// correction is the CGM-lineage defect this repairs.
-template <MoveScorableLeafModel L, TreeRows Rows, typename ResidT = double>
+template <IntegrableLeafModel L, TreeRows Rows, typename ResidT = double>
 double changeMove(const MoveContext& ctx, const L& leaf, ext_rng* rng, Tree& tree,
                   Rows& rows, const ResidT* y, double sigma, bool* stepTaken,
                   int32_t* changedNode = nullptr) {
@@ -1856,7 +1854,7 @@ inline bool ruleIsValid(const MoveContext& ctx, const Tree& tree, int32_t nodeIn
                             rightIndex);
 }
 
-template <MoveScorableLeafModel L, TreeRows Rows, typename ResidT = double>
+template <IntegrableLeafModel L, TreeRows Rows, typename ResidT = double>
 double swapMove(const MoveContext& ctx, const L& leaf, ext_rng* rng, Tree& tree,
                 Rows& rows, const ResidT* y, double sigma, bool* stepTaken,
                 int32_t* changedNode = nullptr) {
@@ -2025,7 +2023,7 @@ double swapMove(const MoveContext& ctx, const L& leaf, ext_rng* rng, Tree& tree,
 /// sides of the prior ratio. [lo, hi] guarantees satisfiability but never
 /// occupancy, so a displaced cut can still empty a descendant leaf; the veto
 /// resolves that as it does for change.
-template <MoveScorableLeafModel L, TreeRows Rows, typename ResidT = double>
+template <IntegrableLeafModel L, TreeRows Rows, typename ResidT = double>
 double perturbMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
                    Tree& tree, Rows& rows, const ResidT* y, double sigma,
                    bool* stepTaken, int32_t* changedNode = nullptr) {
@@ -2131,7 +2129,7 @@ double perturbMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
 /// Under the private BARTCORE_RULE_GIBBS_CUT_ONLY build the draw runs over
 /// the incumbent variable's cuts alone and the split variable never moves
 /// through this kernel; the enumerator's own note carries that variant.
-template <MoveScorableLeafModel L, TreeRows Rows, typename ResidT = double>
+template <IntegrableLeafModel L, TreeRows Rows, typename ResidT = double>
 double ruleGibbsMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
                      Tree& tree, Rows& rows, const ResidT* y, double sigma,
                      bool* stepTaken, int32_t* changedNode = nullptr) {
@@ -2283,7 +2281,7 @@ struct MoveSettings {
 /// else, so at a probability of exactly zero each added test IS the test above
 /// it in IEEE, fails wherever that one failed, and control reaches changeMove
 /// at the same stream position.
-template <MoveScorableLeafModel L, TreeRows Rows, typename ResidT = double>
+template <IntegrableLeafModel L, TreeRows Rows, typename ResidT = double>
 double metropolisJumpForTree(const MoveContext& ctx, const L& leaf, ext_rng* rng,
                              Tree& tree, Rows& rows, const ResidT* y,
                              double sigma, bool* stepTaken, StepType* stepType,

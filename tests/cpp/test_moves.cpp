@@ -2390,10 +2390,9 @@ static void testZeroWeightLeafContributesNothing() {
             "the linear leaf's zero-weight slope is its prior draw");
   reseed();
   double varianceDraw = variance.drawFromPosteriorForNode(
-    rng, tree, tree.rowsAt(leftChild), y.data(), zeros.data(), k, sigma * sigma,
-    leftChild);
+    rng, tree, k, sigma * sigma, leftChild);
   reseed();
-  check(varianceDraw == variance.drawFromPrior(rng),
+  check(varianceDraw == variance.drawFromPrior(rng, k),
         "the variance leaf's zero-weight draw is its prior draw");
 
   // ---- the moves: prior x transition is the whole acceptance ----

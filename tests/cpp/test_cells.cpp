@@ -331,10 +331,6 @@ struct SlowWay {
   bool seen = false;
 };
 SlowWay slowWays[] = {
-  {varianceLeaves, Path::leafSumsByLeaf,
-   "not built yet: a node that holds the sum of squares of a variance leaf"},
-  {varianceLeaves, Path::splitListed,
-   "not built yet: a node that holds the sum of squares of a variance leaf"},
   {linearLeaves, Path::leafSumsByLeaf,
    "a linear leaf's U'WU is summed over its listed rows once, a pass over the "
    "rows of every leaf being the slower way to it"},
@@ -568,6 +564,13 @@ void runCell(const Cell& cell, ext_rng* rng) {
     expect(leaves.taken(Path::leafRowsKept) > 0,
            "a leaf whose rows are the same is not worked out again");
   }
+
+  if (cell.withVariance)
+    expect(varianceLeaves.taken(Path::leafSumsInRoll) == numTrees * numSweeps &&
+             varianceLeaves.taken(Path::leafWeightsSummed) == 0 &&
+             varianceLeaves.taken(Path::splitInPlace) > 0,
+           "a variance tree's leaves are summed as its squares are formed and "
+           "its splits scored where their rows lie");
 
   // Each forest's trees are all routed once, and then only those that change.
   const std::size_t numTested = cell.withTest ? numAllTrees : 0;

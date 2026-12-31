@@ -859,9 +859,9 @@ struct SavedTreesTooMany : std::length_error {
 /// ConstantVarianceLeaf trees whose product
 /// s^2(x_i) = prod_j h_j(x_i) modulates the mean forest's precision through the
 /// weight channel (w_i^mean = user_w_i / s^2(x_i)). It is distinctly typed from
-/// the mean Forest<L, ResidT> - a scale leaf, and a MULTIPLICATIVE running residual
-/// (divide by the OTHER trees' product s^2_{-j}, not the additive roll) - so a
-/// Chain holds it as a nullable member, not another Forest<L, ResidT>. Gaussian only.
+/// the mean Forest<L, ResidT> - a scale leaf, and a squared residual rolled from
+/// tree to tree by their factors, not a residual by their fits - so a Chain
+/// holds it as a nullable member, not another Forest<L, ResidT>. Gaussian only.
 struct VarianceForest {
   std::size_t numTrees = 0;
   double birthOrDeathProbability = 0.6, swapProbability = 0.0,
@@ -879,9 +879,18 @@ struct VarianceForest {
   std::vector<double> combinedVariance;      // s^2(x_i) = prod_j h_j(x_i)
   std::vector<double> combinedVarianceTest;  // s^2(x_test_i), length nTest
   TestLeafMap testLeaves;  // which leaf each test row reaches in each tree
-  std::vector<double> meanResidual;      // scratch e_i = y_i - f(x_i), per sweep
-  std::vector<double> divisor;           // scratch s^2_{-j}(x_i), per tree
-  std::vector<double> treeResidual;      // scratch e_i / sqrt(s^2_{-j}), per tree
+  // scratch of a sweep: each row's squared residual over the other trees'
+  // product, u_i e_i^2 / s^2_{-j}(x_i), of the tree j at hand; what each row
+  // adds to its leaf's count, where that is not one for all and no frequency
+  // weight says it (Chain::startVarianceSweep); and the inverses of the leaf
+  // values the tree before drew, by node
+  std::vector<double> scaledSquares;
+  std::vector<double> rowCounts;
+  std::vector<double> inverseMu;
+  template <LeafSum kind>
+  using LeafSums = NodeSums<kind, sumsPerNode<double>>;
+  std::tuple<LeafSums<LeafSum::response>, LeafSums<LeafSum::weightAndResponse>>
+    leafSums;
   // per-forest split-variable restriction (0/1 byte per predictor, 1 =
   // splittable); empty leaves every column available - the default path
   std::vector<std::uint8_t> columnMask;
@@ -907,9 +916,7 @@ struct VarianceForest {
     for (Tree& tree : trees) tree.initialize(n);
     combinedVariance.resize(n);
     setRootFactors(initialVariance);
-    meanResidual.assign(n, 0.0);
-    divisor.assign(n, 1.0);
-    treeResidual.assign(n, 0.0);
+    scaledSquares.assign(n, 0.0);
   }
 
   /// Gives every tree, all of them roots, the factor variance^(1/m'), so that
@@ -919,30 +926,6 @@ struct VarianceForest {
       std::pow(variance, 1.0 / static_cast<double>(numTrees));
     for (std::vector<double>& mu : muByTree) mu.assign(1, factor);
     std::fill(combinedVariance.begin(), combinedVariance.end(), variance);
-  }
-
-  /// The multiplicative roll for tree j: divisor holds s^2_{-j}(x_i) =
-  /// s^2(x_i) / h_j(x_i), the OTHER trees' product EXCLUDING tree j, and
-  /// treeResidual holds the scaled mean residual e_i / sqrt(s^2_{-j}). Excluding
-  /// h_j is the divisor guard: perturbing tree j's own leaf
-  /// must not move its own suffstat, only another tree's leaf may.
-  void formTreeResidual(std::size_t j, const double* meanResidualIn) {
-    std::size_t n = numObservations();
-    withGatheredFits(leafOf, muByTree, [&](const auto& fitOf) {
-      const auto factor = fitOf(j);
-      for (std::size_t i = 0; i < n; ++i) {
-        divisor[i] = combinedVariance[i] / factor(i);
-        treeResidual[i] = meanResidualIn[i] / std::sqrt(divisor[i]);
-      }
-    });
-  }
-
-  /// Folds a drawn factor h of the tree formTreeResidual() was last called for
-  /// back into the combined variance (s^2 = s^2_{-j} * h) at the \p count rows
-  /// of its leaf.
-  void applyLeafFactor(const index_t* rows, std::size_t count, double h) {
-    for (std::size_t k = 0; k < count; ++k)
-      combinedVariance[rows[k]] = divisor[rows[k]] * h;
   }
 };
 
@@ -4270,7 +4253,7 @@ public:
       tree.bottomScratch.clear();
       tree.fillBottom(0, tree.bottomScratch);
       for (int32_t b : tree.bottomScratch)
-        mu[static_cast<size_t>(b)] = vf.leaf.drawFromPrior(rng_);
+        mu[static_cast<size_t>(b)] = vf.leaf.drawFromPrior(rng_, 1.0);
       treeRows(vf, j).place(data_, tree);
       varianceTreeInFlight_ = noTree;
     }
@@ -4688,7 +4671,7 @@ public:
     }
     if (varianceForest_)
       for (size_t j = 0; j < varianceForest_->numTrees; ++j)
-        sumLeaves(*varianceForest_, j, varianceForest_->treeResidual.data(),
+        sumLeaves(*varianceForest_, j, varianceForest_->scaledSquares.data(),
                   response_->workingWeights());
   }
 
@@ -7784,8 +7767,6 @@ private:
       varianceSigmaDf_, workingSigma * workingSigma * varianceSigmaRawScale_,
       varianceForest_->numTrees);
     assert(std::isfinite(varianceForest_->leaf.degreesOfFreedom));
-    varianceForest_->leaf.weightsCount =
-      options_.weightsReading == WeightsReading::frequency;
   }
 
   /// Re-anchor the variance forest after the response model moved the working
@@ -7842,8 +7823,7 @@ private:
 
   /// Divide the user precisions by the current variance surface for the mean
   /// forest's next sweep: meanWeights_[i] = user_w_i / s^2(x_i) (unit weight
-  /// where the user supplied none). One of the two heteroscedastic n-scratch
-  /// vectors (the other is the variance forest's per-tree divisor s^2_{-j}).
+  /// where the user supplied none).
   void formMeanWeights() {
     const VarianceForest& vf = *varianceForest_;
     std::size_t n = data_.numObservations;
@@ -7853,20 +7833,16 @@ private:
         (userWeights == nullptr ? 1.0 : userWeights[i]) / vf.combinedVariance[i];
   }
 
-  /// One variance-forest sweep: backfit each variance tree against the mean
-  /// residual scaled by the OTHER trees' product s^2_{-j} (the multiplicative
-  /// roll), score/move it with the existing conjugate machinery over the scale
-  /// leaf, redraw its leaf factors, and fold them into s^2(x). The scale leaf's
-  /// suffstat carries the user case weights (sum_i w_i e_i^2 / s^2_{-j}).
+  /// One variance-forest sweep: each variance tree in turn is moved and its
+  /// leaves drawn given the squares of the mean residuals \p y - \p meanFits
+  /// over the OTHER trees' product, and s^2(x) formed from them all at the end.
   ///
-  /// The table covers the tree's nodes, each at a positive value, from the move
-  /// on, so an allocation failure in the listing of its leaves' rows leaves no
-  /// tree to settle.
+  /// s^2(x) stands behind the trees until then. Every tree has room for its
+  /// move and its draws ahead of the move, so an allocation failure leaves it
+  /// a value to a leaf, and only the product to be formed again.
   void sweepVarianceForest(const double* y, const double* meanFits) {
     VarianceForest& vf = *varianceForest_;
-    std::size_t n = data_.numObservations;
-    const double* userWeights = response_->workingWeights();
-    for (std::size_t i = 0; i < n; ++i) vf.meanResidual[i] = y[i] - meanFits[i];
+    const double* counts = startVarianceSweep(y, meanFits);
 
     // an all-zero mixture freezes the variance trees; their leaf factors
     // keep being drawn
@@ -7876,8 +7852,10 @@ private:
 
     const OpenColumnsScope openColumns(vf.treePrior, vf.trees, data_);
     for (std::size_t j = 0; j < vf.numTrees; ++j) {
-      BARTCORE_COUNT_PATH(ConstantVarianceLeaf, Path::leafSumsByLeaf);
-      vf.formTreeResidual(j, vf.meanResidual.data());
+      withRowWeights(counts, [&](auto rowCounts) {
+        rollSquaresAndSumLeaves(j, rowCounts);
+      });
+      assert(scaledSquaresMatchTrees(j, y, meanFits));
       MoveContext ctx{data_,
                       vf.treePrior,
                       vf.birthOrDeathProbability,
@@ -7885,7 +7863,7 @@ private:
                       vf.perturbProbability,
                       vf.ruleGibbsProbability,
                       vf.birthProbability,
-                      userWeights,
+                      counts,
                       1.0,  // k: unread by the scale leaf's marginal
                       vf.scratch};
       ctx.perturbWidth = vf.perturbWidth;
@@ -7894,36 +7872,125 @@ private:
       int32_t changedNode = invalidNode;
       if (!structureFrozen) {
         reserveForMove(vf, j);
+        reserveAtLeast(vf.inverseMu, vf.trees[j].nodes.size() + 2);
         // the variance forest takes forest index -1 in the census
         BARTCORE_CENSUS_LOCATION(census::state().sweep, -1,
                                  static_cast<int>(j));
         MappedRows rows = treeRows(vf, j);
         metropolisJumpForTree(ctx, vf.leaf, rng_, vf.trees[j], rows,
-                              vf.treeResidual.data(), 1.0, &stepTaken,
+                              vf.scaledSquares.data(), 1.0, &stepTaken,
                               &stepType, &changedNode);
         if (stepTaken) vf.testLeaves.markStale(j);
         // move-census scaffolding: the settled shape, nothing else
         BARTCORE_CENSUS_TREE(vf.trees[j]);
       }
 
-      std::vector<double>& mu = vf.muByTree[j];
-      mu.resize(vf.trees[j].nodes.size(), 1.0);
-      forEachLeafOf(vf, j, [&](int32_t leaf, const index_t* rows,
-                               std::size_t count) {
-        double& h = mu[static_cast<std::size_t>(leaf)];
-        h = vf.leaf.drawFromPosteriorForNode(
-          rng_, vf.trees[j], rows, vf.treeResidual.data(), userWeights, 1.0,
-          1.0, leaf);
-        vf.applyLeafFactor(rows, count, h);
-      });
+      drawVarianceLeaves(j);
       // a compaction that cannot allocate leaves the pool as it was
       if (!structureFrozen && data_.hasPooledCategorical)
         vf.trees[j].compactMaskPoolIfNeeded(data_);
     }
-    // retires the rounding of the running update above, so the surface is the
-    // one a prediction from these trees forms
     formVarianceProduct();
   }
+
+  /// The response's weights where they are precisions: null where there are
+  /// none, or they are frequencies.
+  const double* precisionWeights() const {
+    return options_.weightsReading == WeightsReading::frequency
+      ? nullptr : response_->workingWeights();
+  }
+
+  /// Starts a sweep of the variance trees: writes u_i e_i^2 / s^2(x_i) to each
+  /// row's scaledSquares, e_i = \p y - \p meanFits being its residual and u_i
+  /// its precision weight, or 1. Returns what each row adds to its leaf's count,
+  /// null where each adds one. A frequency weight is that count, and is no
+  /// precision; a row of precision 0 adds nothing.
+  const double* startVarianceSweep(const double* y, const double* meanFits) {
+    VarianceForest& vf = *varianceForest_;
+    const std::size_t n = data_.numObservations;
+    const double* precisions = precisionWeights();
+    for (std::size_t i = 0; i < n; ++i) {
+      const double e = y[i] - meanFits[i];
+      vf.scaledSquares[i] = (precisions == nullptr ? 1.0 : precisions[i]) * e *
+                            e / vf.combinedVariance[i];
+    }
+    if (precisions == nullptr) return response_->workingWeights();
+    const auto isIn = [](double u) { return u > 0.0; };
+    if (std::all_of(precisions, precisions + n, isIn)) return nullptr;
+    vf.rowCounts.resize(n);
+    std::transform(precisions, precisions + n, vf.rowCounts.begin(),
+                   [&](double u) { return isIn(u) ? 1.0 : 0.0; });
+    return vf.rowCounts.data();
+  }
+
+  /// scaledSquares <- those over the trees other than \p j, whose own factors
+  /// are admitted and the factors tree j - 1 has just drawn retired
+  /// (drawVarianceLeaves), and the sums of j's leaves over them. Tree j's own
+  /// values thus have no part in its sums.
+  template <LeafSum kind>
+  void rollSquaresAndSumLeaves(std::size_t j, RowWeights<kind> counts) {
+    VarianceForest& vf = *varianceForest_;
+    double* const squares = vf.scaledSquares.data();
+    sumLeavesInPass(
+      vf, j, squares, counts,
+      std::get<VarianceForest::LeafSums<kind>>(vf.leafSums),
+      [&](const auto& fitOf, const auto& factor, const auto&... consume)
+        BARTCORE_ALWAYS_INLINE {
+        const auto roll = [&](const auto& previousInverse)
+          BARTCORE_ALWAYS_INLINE {
+          forEachRow<double>(data_.numObservations,
+                             SquareRolled{squares, factor, previousInverse},
+                             consume...);
+        };
+        if (j == 0)
+          roll(ConstantFit{1.0});
+        else
+          roll(GatheredFit{vf.inverseMu.data(), fitOf(j - 1).leafOf,
+                           vf.inverseMu.size()});
+      });
+  }
+
+  /// Draws the leaf values of variance tree \p j from its leaves' sums, and
+  /// takes their inverses for the next tree's roll. Allocates nothing where
+  /// the tree had room made for its move.
+  void drawVarianceLeaves(std::size_t j) {
+    VarianceForest& vf = *varianceForest_;
+    Tree& tree = vf.trees[j];
+    std::vector<double>& mu = vf.muByTree[j];
+    vf.inverseMu.resize(tree.nodes.size());
+    mu.resize(tree.nodes.size(), 1.0);
+    tree.bottomScratch.clear();
+    tree.fillBottom(0, tree.bottomScratch);
+    for (const std::int32_t b : tree.bottomScratch) {
+      const std::size_t leaf = static_cast<std::size_t>(b);
+      mu[leaf] = vf.leaf.drawFromPosteriorForNode(rng_, tree, 1.0, 1.0, b);
+      vf.inverseMu[leaf] = 1.0 / mu[leaf];
+    }
+  }
+
+#ifndef NDEBUG
+  /// Whether the scaledSquares rolled to variance tree \p j are, to rounding,
+  /// those the other trees' leaf values give.
+  bool scaledSquaresMatchTrees(std::size_t j, const double* y,
+                               const double* meanFits) const {
+    const VarianceForest& vf = *varianceForest_;
+    const double* precisions = precisionWeights();
+    bool match = true;
+    withTreeFits(vf, [&](const auto& fitOf) {
+      for (std::size_t i = 0; i < data_.numObservations; ++i) {
+        double product = 1.0;
+        for (std::size_t k = 0; k < vf.numTrees; ++k)
+          if (k != j) product *= fitOf(k)(i);
+        const double e = y[i] - meanFits[i];
+        const double fresh =
+          (precisions == nullptr ? 1.0 : precisions[i]) * e * e / product;
+        match = match && std::fabs(vf.scaledSquares[i] - fresh) <=
+                           1e-10 * fresh + DBL_MIN;
+      }
+    });
+    return match;
+  }
+#endif
 
   /// Forms s^2(x) at the training rows, each row's factors multiplied in tree
   /// order.
@@ -8052,9 +8119,7 @@ private:
     VarianceForest& vf = *varianceForest_;
     vf.leafOf.reset(n, vf.numTrees);
     vf.combinedVariance.assign(n, 1.0);
-    vf.meanResidual.assign(n, 0.0);
-    vf.divisor.assign(n, 1.0);
-    vf.treeResidual.assign(n, 0.0);
+    vf.scaledSquares.assign(n, 0.0);
     meanWeights_.assign(n, 0.0);
     installVarianceSurface();  // combinedVariance just moved
   }
@@ -8196,18 +8261,36 @@ private:
     }
   }
 
-  /// rollAndSetNodeAverages() of a constant leaf, for one kind of sum. Neither
-  /// it nor its pass for one width of the map is forced into its caller: every
-  /// sum at both widths in one function takes the analyzer CRAN runs (rchk) more
-  /// than 16 GB.
+  /// rollAndSetNodeAverages() of a constant leaf, for one kind of sum.
   template <LeafSum kind>
   void rollAndSumLeaves(Forest<L, ResidT>& forest, size_t t, size_t previous,
                         const double* forestY, RowWeights<kind> weights) {
-    BARTCORE_COUNT_PATH(L, Path::leafSumsInRoll);
+    sumLeavesInPass(
+      forest, t, forest.treeY.data(), weights,
+      std::get<TreeSums<kind>>(treeSums_),
+      [&](const auto& fitOf, const auto& fit, const auto&... consume)
+        BARTCORE_ALWAYS_INLINE {
+        rollPass(forest, previous, forestY, fitOf, fit, consume...);
+      });
+  }
+
+  /// Forms the value of every row in \p values and gives the leaves of
+  /// \p forest's tree \p t, a mean forest's or the variance forest's, their sums
+  /// of it, in one pass over the rows. That is pass(fitOf, fit, consume...),
+  /// the trees' fits being fitOf (withTreeFits) and tree t's fit.
+  ///
+  /// Neither this nor its pass for one width of the map is forced into its
+  /// caller: every sum at both widths in one function takes the analyzer CRAN
+  /// runs (rchk) more than 16 GB.
+  template <typename AnyForest, typename Value, LeafSum kind,
+            std::size_t numSums, typename Pass>
+  void sumLeavesInPass(AnyForest& forest, size_t t, Value* values,
+                       RowWeights<kind> weights, NodeSums<kind, numSums>& sums,
+                       const Pass& pass) {
+    BARTCORE_COUNT_PATH(decltype(forest.leaf), Path::leafSumsInRoll);
     if constexpr (kind == LeafSum::weightAndResponse)
-      BARTCORE_COUNT_PATH(L, Path::leafWeightsSummed);
+      BARTCORE_COUNT_PATH(decltype(forest.leaf), Path::leafWeightsSummed);
     Tree& tree(forest.trees[t]);
-    TreeSums<kind>& sums = std::get<TreeSums<kind>>(treeSums_);
     // The sums are reset before the map is read, and the map is read once
     // for the fit and the sums: a call between two reads of its address, or
     // two reads at all under gcc, loads each row's leaf twice.
@@ -8223,9 +8306,7 @@ private:
                tree.at(static_cast<int32_t>(fit.leafOf(i))).isBottom());
 #endif
 
-      rollPass(forest, previous, forestY, fitOf, fit,
-               StoreRow{forest.treeY.data()},
-               AddToNode{fit.leafOf, weights, sums});
+      pass(fitOf, fit, StoreRow{values}, AddToNode{fit.leafOf, weights, sums});
     });
 
     tree.bottomScratch.clear();
@@ -8238,14 +8319,14 @@ private:
       else
         node.setSums(rowSumsOf(sums, leaf, node.numObservations));
     }
-    assert(leafSumsMatchRows(forest, t, weights));
+    assert(leafSumsMatchRows(forest, t, values, weights));
   }
 
 #ifndef NDEBUG
-  /// Whether the sums of tree t's leaves are, to the bit, those of the rows the
-  /// map has in them, each leaf's gone over by itself.
-  template <LeafSum kind>
-  bool leafSumsMatchRows(Forest<L, ResidT>& forest, size_t t,
+  /// Whether the sums of tree t's leaves are, to the bit, those of \p values
+  /// over the rows the map has in them, each leaf's gone over by itself.
+  template <typename AnyForest, typename Value, LeafSum kind>
+  bool leafSumsMatchRows(AnyForest& forest, size_t t, const Value* values,
                          RowWeights<kind> weights) {
     const auto fresh = [&]() {
       if constexpr (kind == LeafSum::response) return weights;
@@ -8255,7 +8336,7 @@ private:
     forEachLeafOf(forest, t,
                   [&](int32_t leaf, const index_t* rows, size_t count) {
       match = match && forest.trees[t].at(leaf).holdsSums(sumRows(
-                         forest.treeY.data(), OneList{rows, count}, fresh));
+                         values, OneList{rows, count}, fresh));
     });
     return match;
   }
