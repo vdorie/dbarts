@@ -1563,6 +1563,9 @@
             that error, where 0.9-34 warned and ran every chain again on
             one thread; and the worker processes load the dbarts the
             session loaded, not the first one on their own library paths.
+      \item A posterior predictive draw of an \code{rbart_vi} fit, in a
+            session with no random seed yet, no longer leaves the session
+            on the fit's random numbers.
       \item \code{makeModelMatrixFromDataFrame} keeps the missing value of
             an integer or logical column, or of an integer or logical
             matrix column, as \code{NA}. 0.9-34 turned it into

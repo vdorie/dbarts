@@ -125,3 +125,13 @@ expect_warning(
   fixed = TRUE
 )
 expect_true(all(is.na(ppd[, tst$m == 0])) && !anyNA(ppd[, tst$m == 1]))
+
+# a predictive draw of a fit, made under the fit's own seed, leaves a session
+# that has no seed yet with none, under the kind of generator it had
+sessionSeed <- get(".Random.seed", envir = globalenv())
+invisible(RNGkind("Wichmann-Hill"))
+rm(".Random.seed", envir = globalenv())
+invisible(extract(fit, "ppd"))
+expect_false(exists(".Random.seed", envir = globalenv()))
+expect_equal(RNGkind()[1L], "Wichmann-Hill")
+assign(".Random.seed", sessionSeed, envir = globalenv())

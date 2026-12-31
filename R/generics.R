@@ -5909,9 +5909,9 @@ sampleFromPPD <- function(
   trials = FALSE,
   out = NULL
 ) {
-  oldSeed <- NULL
   if (!is.null(object[["seed"]])) {
-    oldSeed <- .GlobalEnv$.Random.seed
+    restoreSeed <- protectRandomSeed()
+    on.exit(restoreSeed())
     .GlobalEnv$.Random.seed <- object$seed
   }
 
@@ -6059,9 +6059,6 @@ sampleFromPPD <- function(
       }
       result <- ev + noise
     }
-  }
-  if (!is.null(oldSeed)) {
-    .GlobalEnv$.Random.seed <- oldSeed
   }
 
   if (length(noTrials) > 0L) {

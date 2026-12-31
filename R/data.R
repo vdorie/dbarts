@@ -1576,17 +1576,19 @@ padPredictedRows <- function(x, rows, trailing = 0L, first = FALSE) {
   x
 }
 
-## Leaves R's generator exactly as it was found, removing '.Random.seed' again
-## when it was absent: a placeholder row's answer is discarded, and so is any
-## draw it made. Returns the restoring function for on.exit.
+## Leaves R's generator exactly as it was found: the seed, or in a session with
+## none yet its absence and the kinds of generator, which R keeps apart from it.
+## Returns the restoring function for on.exit.
 protectRandomSeed <- function() {
-  had <- exists(".Random.seed", envir = globalenv(), inherits = FALSE)
-  seed <- if (had) get(".Random.seed", envir = globalenv(), inherits = FALSE)
+  seed <- get0(".Random.seed", envir = globalenv(), inherits = FALSE)
+  kind <- if (is.null(seed)) RNGkind()
   function() {
-    if (had) {
-      assign(".Random.seed", seed, envir = globalenv())
-    } else if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
+    if (is.null(seed)) {
+      # setting a kind makes a seed; the sample kind "Rounding" warns
+      suppressWarnings(RNGkind(kind[1L], kind[2L], kind[3L]))
       rm(".Random.seed", envir = globalenv())
+    } else {
+      assign(".Random.seed", seed, envir = globalenv())
     }
   }
 }
