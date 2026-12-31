@@ -111,6 +111,20 @@ expect_identical(
   moved$getLeafPrior()$leaf.prior@prior.sd,
   halft(3, 1.5)
 )
+# and the engine draws the sd under it: given one state, a sampler moved to a
+# response runs as one made on it, at a sigma held so that nothing else differs
+heldOf <- function(y) {
+  samplerOf(normal(sd = halft(3, 1.5)), y, family = gaussian(sigma = fixed(1)))
+}
+donor <- heldOf(10 * yg)
+invisible(donor$run(0L, 5L))
+donor$storeState()
+moved <- heldOf(yg)
+moved$setResponse(10 * yg, updateScale = TRUE)
+made <- heldOf(10 * yg)
+moved$setState(donor$state)
+made$setState(donor$state)
+expect_identical(drawsOf(moved), drawsOf(made))
 saved <- samplerOf(normal(sd = halft(3, 1.5)))
 invisible(saved$run(0L, 5L))
 saved$storeState()
@@ -185,10 +199,10 @@ expect_identical(
   normal(k = halfcauchy(2))
 )
 
-cells <- function(...) {
-  losses <- xbart(
+lossesOf <- function(..., y = yb) {
+  xbart(
     x,
-    yb,
+    y,
     n.samples = 5L,
     n.reps = 2L,
     n.burn = c(5L, 5L),
@@ -199,6 +213,9 @@ cells <- function(...) {
     drop = FALSE,
     ...
   )
+}
+cells <- function(...) {
+  losses <- lossesOf(...)
   expect_true(all(is.finite(losses)))
   dimnames(losses)[[3L]]
 }
@@ -214,6 +231,21 @@ expect_identical(
   cells(leaf.prior = normal(sd = halfcauchy(1.5))),
   "halfcauchy(1.5)"
 )
+# a halft() with no cell of another kind before it, however it is stated, is the
+# prior it says: at one degree of freedom, halfcauchy()'s losses
+for (y in list(yg, yb)) {
+  for (alone in list(
+    function(prior) lossesOf(leaf.prior = normal(sd = prior), y = y),
+    function(prior) lossesOf(sd = list(prior), y = y),
+    function(prior) lossesOf(leaf.prior = linear("x1", sd = prior), y = y)
+  )) {
+    expect_true(all(is.finite(alone(halft(3, 1.5)))))
+    expect_identical(
+      as.vector(alone(halft(1, 1.5))),
+      as.vector(alone(halfcauchy(1.5)))
+    )
+  }
+}
 
 # --- the refusals ---
 for (prior in list(halft(3, 2), halft(1, 2))) {

@@ -575,22 +575,12 @@ xbart <- function(
   tree.prior@base <- base[1L]
   tree.prior <- resolveSplitProbabilities(tree.prior, data)
 
-  # the leaf model is built at the first cell's k; cellModel swaps the
-  # hyperprior itself as the sweep moves along the axis
-  kValue <- kGridValue(kGrid[[1L]])
-  if (is.null(leafSpec)) {
-    leafPrior <- quote(normal(k))
-    leafPrior[[1L]] <- quoteInNamespace(normal)
-    leafPrior[[2L]] <- kValue
-    leafPrior <- eval(leafPrior)
+  # the leaf prior gives the leaf model alone and states no k or sd: each
+  # cell's hyperprior and anchor, which cellModel writes on the model, say it
+  leafPrior <- if (is(leafSpec, "dbartsLinearPrior")) {
+    resolveLeafCovariates(linear(leafSpec@columns), data)
   } else {
-    # the grid replaces the supplied prior's own k or sd; the leaf model's
-    # shape is all it keeps
-    leafPrior <- if (is(leafSpec, "dbartsLinearPrior")) {
-      resolveLeafCovariates(linear(leafSpec@columns, kValue), data)
-    } else {
-      normal(kValue)
-    }
+    normal()
   }
   leaf.hyperprior <- kGrid[[1L]]
   # an infinite value in a leaf covariate is refused in its own words ahead
@@ -1645,7 +1635,7 @@ resolveKEntry <- function(entry) {
   entry
 }
 
-## The k one grid cell builds its leaf model at: the value a fixed cell
+## A k grid entry as a leaf prior's 'k' states it: the value a fixed cell
 ## holds, or the hyperprior object a modeled one is drawn under.
 kGridValue <- function(entry) {
   if (is(entry, "dbartsFixedHyperprior")) entry@k else entry
