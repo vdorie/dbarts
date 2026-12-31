@@ -928,8 +928,8 @@ std::vector<double> lifeOnOneThread(int family, bool& whole) {
   given.spec.seed = 7 + static_cast<unsigned int>(family);
   given.spec.keepTrees = 1;
   given.spec.numSamplesToStore = 3;
-  // every predict on two threads, however small
-  given.spec.predictParallelCutoff = 1;
+  // so many that a predict of the few rows is worth two threads
+  given.spec.numTrees = 360;
   std::vector<double> values(2 * draws * n + 2);
   double* fits = values.data() + draws * n;
   dbarts_results results = DBARTS_RESULTS_INIT;

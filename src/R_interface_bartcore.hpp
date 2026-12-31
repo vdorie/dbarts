@@ -111,9 +111,6 @@ SEXP bartcore_predictPerForest(SEXP ptr, SEXP x_test, SEXP offset_test,
                                SEXP combineChains);
 /// Test-only: the last replay's fan-out, list(resolved, n.workers, worker).
 SEXP bartcore_lastPredictPartition(void);
-/// Test-only: overrides the replay's traversal cutoff; 0 restores the derived
-/// one. Returns the value it replaced.
-SEXP bartcore_setPredictParallelCutoff(SEXP cutoff);
 /// Test-only: the last test-fit routing, list(n.rows, n.workers).
 SEXP bartcore_lastTestFitPartition(void);
 /// Test-only: per predictor, whether the store keeps it in rank-bitmap

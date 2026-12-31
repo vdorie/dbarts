@@ -124,9 +124,11 @@ expect_false(identical(hashes$text, "0xf41da14c3deb350d"))
 expect_false(identical(hashes$text, "0x8a9c14b4c33496fb"))
 # the token before the test rows' offset had a setter of its own
 expect_false(identical(hashes$text, "0xf404e061e14933f0"))
+# the token before dbarts_sampler_spec lost its two thread cutoffs
+expect_false(identical(hashes$text, "0xa98a2da7432e23b4"))
 # and it does NOT move for doc text outside what it folds, which the token
 # cannot see
-expect_identical(hashes$text, "0xa98a2da7432e23b4")
+expect_identical(hashes$text, "0x8d233fe11d6ccff5")
 
 # the two version components did NOT move: no version of this API has shipped,
 # so whatever they read at the first release becomes the initial contract, and

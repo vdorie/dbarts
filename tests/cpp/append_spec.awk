@@ -52,7 +52,7 @@ function changed(which) { ++count[which]; ++changes }
   print "#include \"spec_append.hpp\""
   changed("include")
 }
-/^  W\(predictParallelCutoff\) V\(sparseDensityThreshold\)$/ {
+/^  W\(categoricalExhaustiveCap\) V\(sparseDensityThreshold\)$/ {
   print $0 " \\"
   print "  W(numForests) W(forestStride) W(forests)"
   changed("spec_fields")

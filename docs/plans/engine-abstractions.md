@@ -69,11 +69,11 @@ every leaf, and the family is a run-time choice (dec-B767). Below them the loops
   `predictVarianceColumns`). The variance entry replays kept trees only, and the
   bridge asks for the variances only of a sampler that keeps trees: gap 4. Two kinds of tree and two kinds of data
   meet there. Test rows during a sweep, and at the prior draw, walk live `Tree`s over the store's codes, at seven
-  sites, threaded above `testFitParallelCutoff` by retired: [`routeTestRows`](../../src/bartcore/chain.hpp) on the C thread
+  sites, threaded from 65,536 test rows by retired: [`routeTestRows`](../../src/bartcore/chain.hpp) on the C thread
   manager. `predict` replays flattened trees ([`FlatNode`](../../src/bartcore/tree.hpp), a double cut value) over new
   data, through [`DoubleCells`](../../src/bartcore/rowtest.hpp) (raw doubles, missing tested before the cut) or
   [`CodeCells`](../../src/bartcore/rowtest.hpp) (codes against `codeThresholdBelow`), threaded above
-  `predictParallelCutoff`. Linear leaves give a value a row, not a leaf: a test row's fit is
+  50,000 rows x trees x draws. Linear leaves give a value a row, not a leaf: a test row's fit is
   retired: [`fitForTestObservation`](../../src/bartcore/model.hpp), read from the leaf's coefficients at any time; flattened
   trees go through `addFlatLinearPredictionsBelow`.
 - **The variance forest.** [`VarianceForest`](../../src/bartcore/chain.hpp) kept a factor a row a tree until S7f
@@ -184,8 +184,9 @@ Ruled by the maintainer (each changes what a user sees):
 
 Settled by the coordinator (dec-A624):
 
-- **Thread cutoffs.** After S4, `testFitParallelCutoff` and `predictParallelCutoff` are re-measured and the measured
-  defaults adopted, wherever a default is written, with no NEWS line, since neither control was in 0.9-34 (S13, C37).
+- **Thread cutoffs.** After S4, the two thread cutoffs are re-measured and the measured defaults adopted, wherever a
+  default is written, with no NEWS line, since neither control was in 0.9-34 (S13, C37). The maintainer's dec-B1150 took
+  both out instead, for one rule.
 - **Monotone leaves on the fold path.** No R door reaches a fold with a monotone constraint, so S6 builds no arm for
   it and pins the refusal.
 - **bench-sampler** runs once a landing, not once a slice.
@@ -895,7 +896,7 @@ A landing of its own (E2) on S4, and before S7b and S7f. On main 2026-12-23 (6e4
   and back; `setTestPredictorAndOffset`; `setTestOffset`; `setData` with new test rows; `setCutPoints`; an accepted
   and a refused `setPredictor`; `setState` from a state stored mid-run (restore) and a warm start; with burn-in and
   `n.thin = 5`; one forest, several (re-run in F once S5 lands), multinomial, a variance forest; constant, linear
-  and gp leaves; 1, 2 and 4 threads above `testFitParallelCutoff`; test-row counts not a multiple of the block. A
+  and gp leaves; 1, 2 and 4 threads above the thread cutoff; test-row counts not a multiple of the block. A
   tests/cpp debug-build check, beside [`assertForestCachesMatchLeaves`](../../src/bartcore/chain.hpp), that at the
   end of each recorded sweep every unmarked tree's map equals a fresh routing, run over the same setter sequences.
   tests/cpp pins that the off-sweep sites give main's bytes for constant, linear and gp leaves. test-hazard-memory.R
@@ -927,7 +928,11 @@ chain and kept across runs. A forked child has it and none of its threads: with 
 and it now lets the pool go and makes its own ([`KeptWorkerPool`](../../src/bartcore/workers.hpp)). The configure probes
 stay: the generator's seed reads the clocks, and std::thread needs the pthread flags. A thread the system refuses costs
 no error, only time.
-The timing against the C manager and the cutoffs are open.
+Step 2 built the same day: [`threadsFor`](../../src/bartcore/workers.hpp) gives the test rows and a prediction one rule
+in the two cutoffs' place, and neither is a `dbartsControl` setting any more (dec-B1150;
+[Work for each thread](../design/engine-constants.md#work-for-each-thread)). The C header's sampler description loses
+its two fields, so its hash moves and stan4bart and treatSens are rebuilt. The timings are open: the pool against the C
+manager, and the rule.
 
 - **States once:** how a set of workers runs and how the first error returns: `runOnWorkers(n, body)`, at the three sites
   that start threads (run, grow-from-root, predict); and a persistent C++ pool the chain owns, for the routing of test
@@ -937,10 +942,9 @@ The timing against the C manager and the cutoffs are open.
   inverted cleanup flags are mended (6 lines) and the three C++ sites share the helper (about 60 lines).
 - **Removes:** the C thread manager in src/misc and its configure probes (about 570 lines out, 120 in).
 - **Then the cutoffs (C37),** once S4b is in: benchmarks/R/constant-testfit-parallel-cutoff.R and
-  constant-predict-parallel-cutoff.R re-measure `testFitParallelCutoff` (65,536 today) and `predictParallelCutoff`
-  (50,000) on both machines, and the measured values become the defaults in every place one is written (`dbartsControl`,
-  the class prototype in R/A_class.R, `SamplerOptions`, `Sampler::predictParallelCutoff`, the bridge's control struct,
-  man/dbartsControl.Rd's usage and its table of defaults). No NEWS line: 0.9-34's `dbartsControl` has neither argument.
+  constant-predict-parallel-cutoff.R re-measure the test rows' (65,536 today) and the prediction's (50,000) on both
+  machines, and the measured values become the defaults in every place one is written. No NEWS line: 0.9-34's
+  `dbartsControl` has neither argument. Dec-B1150 took both cutoffs out instead.
 - **Tier:** engine. **Draws:** none; results are byte-identical at any thread count. **RNG class:** neutral.
 - **Gates:** the neutral battery; `autoreconf -i` with the probes gone, then a `--preclean` install, and the package
   check on Linux and Windows; test and predict fits bitwise at 1, 2 and 4 threads on both sides of each cutoff; an error

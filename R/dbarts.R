@@ -759,8 +759,6 @@ dbartsControl <- function(
   printEvery = 100L,
   printCutoffs = 0L,
   categoricalExhaustiveCap = 10L,
-  testFitParallelCutoff = 65536L,
-  predictParallelCutoff = 50000L,
   sparseDensityThreshold = 0.2,
   proposal.probs = c(
     birth_death = 0.6,
@@ -863,8 +861,6 @@ dbartsControl <- function(
       categoricalExhaustiveCap,
       "integer"
     ),
-    testFitParallelCutoff = coerceOrError(testFitParallelCutoff, "integer"),
-    predictParallelCutoff = coerceOrError(predictParallelCutoff, "integer"),
     sparseDensityThreshold = coerceOrError(sparseDensityThreshold, "numeric"),
     # the partial spellings are filled here rather than at the slot, so the
     # stored mixture is always the resolved six the bridge reads
@@ -1827,12 +1823,10 @@ dbarts <- function(
   }
   # dec-B115: within-chain threading does not ship, so tree sampling never
   # sees more than one thread per chain; a caller-supplied budget above
-  # n.chains is not silently wasted - it still feeds the test-fit pool and
-  # predict's fan-out - but is worth a word since it buys nothing for the
-  # sampler's own sweep. Single site: bart() forwards here with its own
-  # control already built, so this fires for both front doors, once per
-  # session. The row count it names is the control's own testFitParallelCutoff,
-  # so a caller who moved that cutoff is told the number actually in force.
+  # n.chains is not silently wasted - it still serves the fits at test rows and
+  # predict - but is worth a word since it buys nothing for the sampler's own
+  # sweep. Single site: bart() forwards here with its own control already
+  # built, so this fires for both front doors, once per session.
   if (is.na(control@n.threads)) {
     stop(naThreadsControlMessage, call. = FALSE)
   }
@@ -1842,14 +1836,12 @@ dbarts <- function(
       sprintf(
         paste0(
           "n.threads (%d) exceeds n.chains (%d); tree sampling uses at ",
-          "most one thread per chain, so the extra threads serve only ",
-          "test-set fitting above %d rows and predict. Set n.threads to at ",
-          "most n.chains to avoid this warning, which is shown once per ",
-          "session."
+          "most one thread per chain, so the extra threads serve only the ",
+          "fits at test rows and predict(). Set n.threads to at most ",
+          "n.chains to avoid this warning, which is shown once per session."
         ),
         control@n.threads,
-        control@n.chains,
-        control@testFitParallelCutoff
+        control@n.chains
       )
     )
   }
@@ -4781,7 +4773,7 @@ dbartsSampler <- setRefClass(
       }
 
       # settings fixed at creation: the generators, anything shaping the cut
-      # grid, the residual's precision, and the four engine limits, which the
+      # grid, the residual's precision, and the two engine limits, which the
       # sampler reads once when it is created and never again. Accepting one
       # here would leave the stored control disagreeing with the engine, and a
       # re-creation from that stored control would then move the draws under
@@ -4795,8 +4787,6 @@ dbartsSampler <- setRefClass(
         "n.chains",
         "storage",
         "categoricalExhaustiveCap",
-        "testFitParallelCutoff",
-        "predictParallelCutoff",
         "sparseDensityThreshold",
         "seed"
       )) {

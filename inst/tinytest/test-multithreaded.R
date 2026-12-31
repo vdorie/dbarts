@@ -137,15 +137,14 @@ if (.Platform$OS.type != "windows") {
   control <- dbarts::dbartsControl(
     n.chains = 1L,
     n.threads = 2L,
-    updateState = FALSE,
-    testFitParallelCutoff = 200L
+    updateState = FALSE
   )
   sampler <- suppressWarnings(dbarts::dbarts(
     x,
     y,
     matrix(runif(2002L), 1001L),
     control = control,
-    n.trees = 5L
+    n.trees = 150L
   ))
   invisible(sampler$run(0L, 2L))
   partition <- .Call(dbarts:::C_dbarts_bartcore_lastTestFitPartition)

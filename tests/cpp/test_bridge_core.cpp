@@ -661,8 +661,6 @@ void testSpecCoverage(const Samplers& samplers, int kDraw) {
   given.spec.printEvery = 9;
   given.spec.singlePrecisionResidual = 1;
   given.spec.categoricalExhaustiveCap = 7;
-  given.spec.testFitParallelCutoff = 123;
-  given.spec.predictParallelCutoff = 456;
   given.spec.sparseDensityThreshold = 0.35;
   bartcore_bridge::SamplerBuild build;
   build.prepare(&given.spec, given.extension, "e");
@@ -676,8 +674,7 @@ void testSpecCoverage(const Samplers& samplers, int kDraw) {
                dartUpdateAlpha, dartUpdateDelay, numChains, numThreads, numThin,
                keepTrees, numSamplesToStore, verbose, printEvery,
                singlePrecisionResidual, hasSeed, seed, chainSeeds,
-               categoricalExhaustiveCap, testFitParallelCutoff,
-               predictParallelCutoff, sparseDensityThreshold] = given.spec;
+               categoricalExhaustiveCap, sparseDensityThreshold] = given.spec;
   check(options.maxNumCuts == numCuts &&
           options.maxNumCutsPerVariable == maxNumCuts &&
           options.useQuantiles == (useQuantiles != 0) &&
@@ -709,8 +706,6 @@ void testSpecCoverage(const Samplers& samplers, int kDraw) {
           options.fp32Residual == (singlePrecisionResidual != 0),
         "spec coverage: the run");
   check(options.categoricalExhaustiveCap == categoricalExhaustiveCap &&
-          options.testFitParallelCutoff == testFitParallelCutoff &&
-          options.predictParallelCutoff == predictParallelCutoff &&
           options.sparseDensityThreshold == sparseDensityThreshold,
         "spec coverage: the engine's limits");
 

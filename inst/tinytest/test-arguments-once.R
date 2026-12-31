@@ -326,8 +326,6 @@ checkTable(
       treeShift = "auto",
       rescaleTrees = TRUE,
       categoricalExhaustiveCap = 10L,
-      testFitParallelCutoff = 65536L,
-      predictParallelCutoff = 50000L,
       sparseDensityThreshold = 0.2,
       n.perturb.cuts = 1L
     )

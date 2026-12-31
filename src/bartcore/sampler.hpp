@@ -36,26 +36,20 @@ namespace bartcore {
 /// reports is written on the calling thread before any worker starts, so a
 /// test can prove that a thread argument reached the engine and that the
 /// partition covers every slab exactly once - deterministically, without
-/// measuring time. cutoffOverride is the one field a test WRITES: it lets a
-/// fixture small enough to run in a unit test still fan out, which is what
-/// makes an identity-across-thread-counts assertion non-vacuous there.
-///
-/// None of it can change an answer.
+/// measuring time. None of it can change an answer.
 struct PredictPartitionChannel {
   /// The count resolved from the argument and the sampler, floored at 1 and
-  /// BEFORE the slab and cutoff clamps below.
+  /// before the work's own (threadsFor).
   std::size_t resolvedThreads = 0;
-  /// The workers actually run, min(resolvedThreads, slabs), or 1 below cutoff.
+  /// The workers actually run.
   std::size_t numWorkers = 0;
   /// workerForSlab[s] is the worker index that replayed slab s.
   std::vector<std::size_t> workerForSlab;
-  /// When non-zero, the traversal cutoff in force instead of the derived one.
-  std::size_t cutoffOverride = 0;
 };
 
 /// The calling thread's channel. Samplers may predict on several threads at
 /// once, so each has its own: a test reads what its own thread's last replay
-/// wrote, and a cutoff set on one thread reaches no replay on another.
+/// wrote.
 ///
 /// Local to a function because the initializer of an inline thread_local at
 /// namespace scope is emitted in every object that sees it by gcc for Windows,
@@ -917,37 +911,23 @@ public:
                                    forestIndex);
   }
 
-  /// The traversal count below which an out-of-sample replay runs inline on
-  /// the caller's thread. A traversal is one (row, tree, slab) descent. Each
-  /// entry point counts ITS OWN traversals, not forest 0's.
-  ///
-  /// Nothing breaks either side: the partition gives each slab its own output
-  /// range and reduces nothing across workers, so a replay is bitwise
-  /// identical at any worker count and the cutoff buys only time. The value
-  /// is the measured crossover: spawn and join cost tens of microseconds, so
-  /// the fan-out pays once a replay's serial work is a small multiple of that.
-  /// A caller who measures otherwise on their own machine moves it through
-  /// SamplerOptions::predictParallelCutoff; this is the default that field's
-  /// 0 selects.
-  static constexpr size_t predictParallelCutoff = 50000;
-
-  /// Every forest's tree count summed, the traversal weight of a replay that
-  /// walks all of them (multi-location and per-forest).
+  /// Every forest's tree count summed, what a replay that walks all of them
+  /// (multi-location and per-forest) takes each row through.
   size_t totalTreesAcrossForests() const {
     size_t total = 0;
     for (size_t f = 0; f < numForests(); ++f) total += numTreesInForest(f);
     return total;
   }
 
-  /// Runs body(slab, scratch) for every slab in [0, numSlabs), block-
-  /// partitioned contiguously over min(resolved threads, numSlabs) workers.
+  /// Runs body(slab, scratch) for every slab in [0, numSlabs), each taking
+  /// \p numRows rows through \p treesPerSlab trees, block-partitioned
+  /// contiguously over as many workers as all of that is worth (threadsFor), at
+  /// most min(resolved threads, numSlabs).
   ///
   /// numThreads == 0 means the sampler's own count; a resolved count below 1 -
   /// which a sampler whose count was set to 0 produces, that setter storing
   /// what it is given - is floored at 1, because zero workers would leave the
-  /// caller's output buffer entirely unwritten. traversals is this entry's own
-  /// (row x tree x slab) descent count, and below predictParallelCutoff the
-  /// replay stays inline rather than paying for a fan-out it cannot amortize.
+  /// caller's output buffer entirely unwritten.
   ///
   /// Bitwise identity at every thread count is a property of the partition,
   /// not a tolerance: each slab owns its output range whole, the per-row tree
@@ -971,15 +951,16 @@ public:
   /// nothing is left to free.
   ///
   /// pollInterrupt, if set, is called on the caller's thread alone: before the
-  /// first slab and, inline, between two slabs once enough traversals have gone
-  /// by (InterruptPoll::chargeRows), or about every 0.1 seconds of the wait for
-  /// the workers, who stop at their next slab. An answer of true leaves here as
-  /// Interrupted, out then holding some slabs and not others.
+  /// first slab and, inline, between two slabs once enough rows have gone
+  /// through enough trees (InterruptPoll::chargeRows), or about every 0.1
+  /// seconds of the wait for the workers, who stop at their next slab. An answer
+  /// of true leaves here as Interrupted, out then holding some slabs and not
+  /// others.
   ///
   /// A worker finds in its scratch how many it is one of and its last slab.
   template <typename Body>
-  void fanOutPredictSlabs(size_t numSlabs, size_t numThreads,
-                          size_t traversals,
+  void fanOutPredictSlabs(size_t numSlabs, size_t numThreads, size_t numRows,
+                          size_t treesPerSlab,
                           const std::function<bool()>& pollInterrupt,
                           Body&& body) {
     size_t resolved = numThreads != 0 ? numThreads : options_.numThreads;
@@ -991,14 +972,8 @@ public:
       partition.workerForSlab.clear();
       return;
     }
-    // the test seam wins over the caller's setting, which wins over the
-    // calibrated default
-    size_t cutoff = partition.cutoffOverride != 0
-      ? partition.cutoffOverride
-      : (options_.predictParallelCutoff != 0 ? options_.predictParallelCutoff
-                                             : predictParallelCutoff);
-    size_t numWorkers = resolved < numSlabs ? resolved : numSlabs;
-    if (traversals < cutoff) numWorkers = 1;
+    const size_t numWorkers = threadsFor(numRows, numSlabs * treesPerSlab,
+                                         std::min(resolved, numSlabs));
 
     size_t base = numSlabs / numWorkers, remainder = numSlabs % numWorkers;
     partition.numWorkers = numWorkers;
@@ -1018,7 +993,7 @@ public:
       if (pollInterrupt) poll.set(&pollInterrupt);
       for (size_t slab = 0; slab < numSlabs && !canceled; ++slab) {
         body(slab, scratch);
-        canceled = poll.chargeRows(traversals / numSlabs);
+        canceled = poll.chargeRows(numRows * treesPerSlab);
       }
     } else {
       std::vector<PredictScratch> scratch(numWorkers);
@@ -3242,8 +3217,8 @@ private:
                           layout == DrawLayout::byValueMerged};
     const bool holdsDraws = layout != DrawLayout::byDraw;
     fanOutPredictSlabs(
-      numSlabs, numThreads, numSlabs * treesPerSlab * numTestObservations,
-      pollInterrupt, [&](size_t s, PredictScratch& scratch) {
+      numSlabs, numThreads, numTestObservations, treesPerSlab, pollInterrupt,
+      [&](size_t s, PredictScratch& scratch) {
         const size_t chainNum = s / numDraws, draw = s % numDraws;
         const size_t blockLength = order.blockLength(scratch.numWorkers);
         double* dst = out + s * slab;

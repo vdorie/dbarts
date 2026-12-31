@@ -354,8 +354,6 @@ methods::setClass(
     printEvery = "integer",
     printCutoffs = "integer",
     categoricalExhaustiveCap = "integer",
-    testFitParallelCutoff = "integer",
-    predictParallelCutoff = "integer",
     sparseDensityThreshold = "numeric",
     ## the tree-move mixture, resolved to its six canonical names: it selects
     ## the structure move a sweep proposes and, within a birth/death move,
@@ -396,8 +394,6 @@ methods::setClass(
     printEvery = 100L,
     printCutoffs = 0L,
     categoricalExhaustiveCap = 10L,
-    testFitParallelCutoff = 65536L,
-    predictParallelCutoff = 50000L,
     sparseDensityThreshold = 0.2,
     proposal.probs = c(
       birth_death = 0.6,
@@ -664,7 +660,7 @@ methods::setValidity("dbartsControl", function(object) {
     return("'printCutoffs' must be a non-negative integer")
   }
 
-  ## the four engine limits: each is read once, when the sampler is created
+  ## the two engine limits: each is read once, when the sampler is created
   if (
     length(object@categoricalExhaustiveCap) != 1L ||
       is.na(object@categoricalExhaustiveCap) ||
@@ -678,20 +674,6 @@ methods::setValidity("dbartsControl", function(object) {
     return(
       "'categoricalExhaustiveCap' must be at most 30 (2^29 candidates at the cap; 8 to 14 is recommended)"
     )
-  }
-  if (
-    length(object@testFitParallelCutoff) != 1L ||
-      is.na(object@testFitParallelCutoff) ||
-      object@testFitParallelCutoff < 1L
-  ) {
-    return("'testFitParallelCutoff' must be a single positive integer")
-  }
-  if (
-    length(object@predictParallelCutoff) != 1L ||
-      is.na(object@predictParallelCutoff) ||
-      object@predictParallelCutoff < 1L
-  ) {
-    return("'predictParallelCutoff' must be a single positive integer")
   }
   if (
     length(object@sparseDensityThreshold) != 1L ||

@@ -1752,6 +1752,16 @@ void runMultinomialTestRowsArm(const HarnessData& data) {
   for (ext_rng* rng : rngs) ext_rng_destroy(rng);
 }
 
+/// So many rows that the four trees of a harness sampler's chain are worth two
+/// threads (threadsFor).
+std::vector<double> rowsWorthTwoThreads() {
+  constexpr std::size_t numRows = 32736, p = HarnessData::p;
+  std::vector<double> rows(numRows * p);
+  for (std::size_t i = 0; i < numRows * p; ++i)
+    rows[i] = static_cast<double>((i * 37) % numRows) / numRows;
+  return rows;
+}
+
 /// A prediction on two workers: an allocation that fails in either reaches the
 /// caller as a bad_alloc in a prediction failure's words, and one that fails on
 /// the calling thread as the library's own. Two chains that keep no draws, one
@@ -1768,13 +1778,11 @@ void runPredictArm(const HarnessData& data) {
   auto sampler = makeHarnessSampler<ConstantGaussianLeaf>(data, options, rngs);
   Results none;
   sampler->run(4, 0, none);
-  std::vector<double> out(HarnessData::n * 2);
-  const std::size_t savedCutoff = predictPartition().cutoffOverride;
-  predictPartition().cutoffOverride = 1;  // fan out at this size
+  const std::vector<double> rows = rowsWorthTwoThreads();
+  const std::size_t numRows = rows.size() / HarnessData::p;
+  std::vector<double> out(numRows * 2);
   SamplerBase& base = *sampler;
-  auto predict = [&]() {
-    base.predict(data.x.data(), HarnessData::n, 2, out.data());
-  };
+  auto predict = [&]() { base.predict(rows.data(), numRows, 2, out.data()); };
   const long allocations = countAllocations(predict);
   const bool fannedOut = predictPartition().numWorkers == 2;
   long fromWorkers = 0, failed = 0;
@@ -1787,7 +1795,6 @@ void runPredictArm(const HarnessData& data) {
       if (message == "prediction failed: std::bad_alloc") ++fromWorkers;
     }
   }
-  predictPartition().cutoffOverride = savedCutoff;
   if (fannedOut && fromWorkers > 0 && !otherException)
     printf("ok: allocation failure in a threaded prediction (%ld allocations, "
            "%ld failures, %ld in a worker)\n",
@@ -1948,15 +1955,25 @@ void runTestRowThreadsArm(const HarnessData& data) {
     "allocation failure in a sweep whose test rows two threads share";
   SamplerOptions options = birthsAndDeaths(SamplerOptions());
   options.numThreads = 2;
-  options.testFitParallelCutoff = 1;
+  const std::vector<double> rows = rowsWorthTwoThreads();
+  const std::size_t numRows = rows.size() / HarnessData::p;
   HarnessRngs rngs;
   auto make = [&]() {
-    return makeHarnessSampler<ConstantGaussianLeaf>(data, options,
-                                                    rngs.next(20261231u, 1));
+    auto sampler = makeHarnessSampler<ConstantGaussianLeaf>(
+      data, options, rngs.next(20261231u, 1));
+    sampler->setTestPredictors(rows.data(), numRows);
+    return sampler;
   };
+  std::vector<double> fits(2 * numRows, 0.0);
+  Results results;
+  results.testFits = fits.data();
   SamplerStateData stumps;
   make()->getState(stumps);
-  report(failEachAllocation(make, stumps, sweepTestRows<S>), name);
+  report(failEachAllocation(make, stumps,
+                            [&](S& s) { s.run(0, 2, results); }),
+         name);
+  check(testFitPartition.numWorkers.load() == 2,
+        (name + ": they are split over two").c_str());
 
   // swept first, so that a sweep takes no memory after its thread's
   auto makeSwept = [&]() {
@@ -1965,9 +1982,6 @@ void runTestRowThreadsArm(const HarnessData& data) {
     sampler->run(5, 0, none);
     return sampler;
   };
-  std::vector<double> fits(2 * HarnessData::numTest, 0.0);
-  Results results;
-  results.testFits = fits.data();
   for (Failing failing : {Failing::one, Failing::everyLater}) {
     // a second one needs memory for its own trees
     const std::size_t numSweeps = failing == Failing::one ? 2 : 1;

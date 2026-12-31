@@ -16,11 +16,6 @@ source(
 friedman <- testData
 rm(testData)
 
-# A replay this small is far below the traversal cutoff, so it would run inline
-# whatever count it was given and every identity below would be vacuous.
-# Override the cutoff for this file and restore it at the end.
-previousCutoff <- .Call(dbarts:::C_dbarts_bartcore_setPredictParallelCutoff, 1L)
-
 # The channel: the count the engine resolved, the workers it ran, and the
 # slab -> worker map, all recorded before any worker started. Reported as a
 # named logical rather than as expectations, so a failure names WHICH property
@@ -50,7 +45,11 @@ partitionOK <- c(
   balanced = TRUE
 )
 
+# So few rows and draws are worth a second thread only with many trees; with
+# fewer every replay would run on one, whatever count it was given, and every
+# identity below would be vacuous.
 n.samples <- 5L
+n.trees <- 300L
 
 # ---- gaussian, one chain: 5 slabs over 2 workers, so the block sizes are 3
 # and 2 and an even-division assumption in the partition would drop a slab ----
@@ -59,7 +58,7 @@ gaussianFit <- dbarts::bartBT(
   friedman$y,
   ndpost = n.samples,
   nskip = 5L,
-  ntree = 5L,
+  ntree = n.trees,
   nthread = 1L,
   verbose = FALSE,
   keeptrees = TRUE
@@ -79,7 +78,7 @@ chainFit <- dbarts::bartBT(
   friedman$y,
   ndpost = n.samples,
   nskip = 5L,
-  ntree = 5L,
+  ntree = n.trees,
   nchain = 2L,
   nthread = 1L,
   verbose = FALSE,
@@ -110,7 +109,7 @@ yBin <- rbinom(nBin, 1L, pnorm(xBin %*% c(0.12, -0.05, 0.3)))
 binaryFit <- dbarts::bart(
   xBin,
   yBin,
-  n.trees = 5L,
+  n.trees = n.trees,
   n.samples = n.samples,
   n.burn = 5L,
   n.chains = 1L,
@@ -149,7 +148,7 @@ multinomialFit <- dbarts::bart(
   xMulti,
   yMulti,
   family = "multinomial",
-  n.trees = 5L,
+  n.trees = n.trees,
   n.samples = n.samples,
   n.burn = 5L,
   n.chains = 1L,
@@ -172,8 +171,8 @@ yVar <- 2 * xVar[, 1L] + ifelse(xVar[, 1L] < 0.5, 0.3, 1.5) * rnorm(nVar)
 varianceFit <- dbarts::bart(
   xVar,
   yVar,
-  variance = varianceForest(n.trees = 5L),
-  n.trees = 5L,
+  variance = varianceForest(n.trees = n.trees),
+  n.trees = n.trees,
   n.samples = n.samples,
   n.burn = 5L,
   n.chains = 1L,
@@ -216,7 +215,7 @@ bcfSampler <- dbarts::dbarts(
     updateState = FALSE,
     seed = 811L
   ),
-  n.trees = 8L
+  n.trees = n.trees
 )
 bcfBurn <- dbarts:::runWithBurnIn(bcfSampler, bcfSampler$control, TRUE)
 bcfFit <- dbarts:::packageBartResults(
@@ -291,14 +290,9 @@ expect_error(
   "number of threads"
 )
 
-invisible(.Call(
-  dbarts:::C_dbarts_bartcore_setPredictParallelCutoff,
-  previousCutoff
-))
-
 rm(
   friedman,
-  previousCutoff,
+  n.trees,
   partition,
   partitionOK,
   n.samples,

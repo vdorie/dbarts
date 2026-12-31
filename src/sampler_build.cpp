@@ -596,8 +596,6 @@ void SamplerBuild::fillOptions() {
   options_.printEvery = spec_.printEvery;
   options_.fp32Residual = spec_.singlePrecisionResidual != 0;
   options_.categoricalExhaustiveCap = spec_.categoricalExhaustiveCap;
-  options_.testFitParallelCutoff = spec_.testFitParallelCutoff;
-  options_.predictParallelCutoff = spec_.predictParallelCutoff;
   options_.sparseDensityThreshold = spec_.sparseDensityThreshold;
 
   options_.sigmaIsFixed = spec_.sigmaIsFixed != 0 && facts_->hasResidualScale;

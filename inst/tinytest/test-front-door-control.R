@@ -2,7 +2,7 @@
 # tree-move mixture, each riding '...' for one release, and both
 # front doors gain 'control ='. The tree prior's power, base and split.probs
 # are bart()'s own arguments (dec-B512). Covers the retirements (warned once,
-# draws identical to the object spelling), the collision refusals, the four
+# draws identical to the object spelling), the collision refusals, the two
 # engine settings reached through a control from either door, the
 # flat-wins-over-the-slot rule, and the fit-state refusal.
 
@@ -138,18 +138,14 @@ expect_error(
   "cannot be combined with 'sigquant'"
 )
 
-# ---- control reaches the four engine settings from both doors --------------
+# ---- control reaches the two engine settings from both doors ---------------
 
 engineControl <- dbarts::dbartsControl(
   categoricalExhaustiveCap = 7L,
-  testFitParallelCutoff = 111L,
-  predictParallelCutoff = 222L,
   sparseDensityThreshold = 0.35
 )
 engineFit <- fitFC(control = engineControl, keepSampler = TRUE)
 expect_equal(engineFit$fit$control@categoricalExhaustiveCap, 7L)
-expect_equal(engineFit$fit$control@testFitParallelCutoff, 111L)
-expect_equal(engineFit$fit$control@predictParallelCutoff, 222L)
 expect_equal(engineFit$fit$control@sparseDensityThreshold, 0.35)
 # and every setting bart carries a flat name for is still bart's own default,
 # not the control's
@@ -184,8 +180,6 @@ xbartControl <- captured$control
 expect_equal(dim(xval), c(1L, 2L))
 expect_true(all(is.finite(xval)))
 expect_equal(xbartControl@categoricalExhaustiveCap, 7L)
-expect_equal(xbartControl@testFitParallelCutoff, 111L)
-expect_equal(xbartControl@predictParallelCutoff, 222L)
 expect_equal(xbartControl@sparseDensityThreshold, 0.35)
 # the fields the sweep forces stand whatever the control carried
 expect_equal(xbartControl@n.chains, 1L)
@@ -388,12 +382,12 @@ expect_equal(samplesFit$fit$control@n.samples, 7L)
 # a name the control's call never carried leaves the door's own default
 # standing, which for verbose is TRUE
 defaultedFit <- partialFC(
-  control = dbarts::dbartsControl(predictParallelCutoff = 999L),
+  control = dbarts::dbartsControl(categoricalExhaustiveCap = 9L),
   n.samples = 10L,
   keepSampler = TRUE
 )
 expect_true(defaultedFit$fit$control@verbose)
-expect_equal(defaultedFit$fit$control@predictParallelCutoff, 999L)
+expect_equal(defaultedFit$fit$control@categoricalExhaustiveCap, 9L)
 expect_equal(defaultedFit$fit$control@n.burn, 5L)
 
 # ---- a post-construction slot edit still speaks ----------------------------

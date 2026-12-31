@@ -1,14 +1,13 @@
 # Engine constants
 
-Status: MEASURED (2026-09-10), and the four rows that bind are now settings:
-[`categoricalExhaustiveCap`](../../src/bartcore/scan.hpp),
-[`testFitParallelCutoff`](../../src/bartcore/chain.hpp),
-[`predictParallelCutoff`](../../src/bartcore/sampler.hpp) and
+Status: MEASURED (2026-09-10), and two of the rows that bind are now settings:
+[`categoricalExhaustiveCap`](../../src/bartcore/scan.hpp) and
 [`sparseDensityThreshold`](../../src/bartcore/data.hpp) are the
 [`SamplerOptions`](../../src/bartcore/chain.hpp) fields of the same names,
-reached from R as the `dbartsControl` slots of the same names; the predict
-cutoff's default moved to the calibrated 50000. Each per-constant verdict
-below closes with what became of it.
+reached from R as the `dbartsControl` slots of the same names. Two more, the
+thread cutoffs, were settings until 2026-12-31, when one rule of work for each
+thread took their place. Each per-constant verdict below closes with what became
+of it.
 
 Measured on arm64 macOS (10 cores, 32 GB), one
 measurement at a time on an otherwise quiet machine, against the shipped
@@ -149,98 +148,47 @@ What became of it: exposed by ruling (dec-B366, named by dec-B391) as
 a private build; the sweep sets it by control. The default stays where these
 numbers put it.
 
-## Test-fit parallel cutoff
+## Work for each thread
 
-Value 65536, at [`testFitParallelCutoff`](../../src/bartcore/chain.hpp).
-Origin: none recorded beyond the comment naming it a cutoff below which the
-pool is never created. It is the count of test rows below which a chain
-routes its test matrix on its own thread rather than borrowing its share of
-the thread budget.
+[`threadsFor`](../../src/bartcore/workers.hpp) gives a chain's fits at its
+test rows and a prediction one rule (dec-B1150): a thread for each 65536 of
+trees x (rows + 32), a prediction counting the trees of every draw it replays,
+up to the threads the caller allows. It took the place of two cutoffs, 65536
+test rows (retired: [`testFitParallelCutoff`](../../src/bartcore/chain.hpp))
+and 50000 rows x trees x draws
+(retired: [`predictParallelCutoff`](../../src/bartcore/sampler.hpp)), which
+dec-B91 had made settings and no release had.
 
-The sweep is
-["Measures testFitParallelCutoff"](../../benchmarks/R/constant-testfit-parallel-cutoff.R),
-n.train = 2000, 75 trees, one chain, 100 iterations per round, 5 rounds,
-minimum taken, at one thread and at four.
+The first cutoff left out the number of trees and dated from before the leaf
+map, since which the test rows cost under a tenth of what they did.
+Below, 75 trees, one chain, splitting forced at every size, milliseconds a
+recorded sweep, on an M1 Max in use by others (good to a tenth):
 
-| n.test | serial msec/iter | threaded msec/iter | speedup | path taken |
-|---|---|---|---|---|
-| 8192 | 4.630 | 4.600 | 1.007 | serial (both) |
-| 16384 | 8.680 | 8.650 | 1.003 | serial (both) |
-| 32768 | 16.500 | 16.500 | 1.000 | serial (both) |
-| 65536 | 31.000 | 20.080 | 1.544 | threaded |
-| 131072 | 64.260 | 23.630 | 2.719 | threaded |
-| 262144 | 132.070 | 44.430 | 2.973 | threaded |
+| training, test rows | no test rows | 1 thread | 4 threads |
+|---|---|---|---|
+| 1000, 100 | 0.108 | 0.115 | 0.134 |
+| 1000, 1000 | 0.110 | 0.142 | 0.165 |
+| 1000, 10000 | 0.110 | 0.416 | 0.268 |
+| 10000, 10000 | 0.86 | 1.04 | 0.99 |
+| 1000, 1000000 | 0.11 | 28.6 | 7.6 |
 
-Below the cutoff the two columns are the same code and agree to a fraction of
-a percent, which is the check that the sweep measures the routing and nothing
-else. At the cutoff itself threading already wins 1.54x, and the serial cost
-is linear in n.test: at 32768 a caller pays 16.5 msec per iteration on one
-thread where the threaded path, extrapolating its own 131072-to-262144 slope
-back, would cost roughly 8. The cutoff is above the point where fanning out
-pays.
+- *The share.* A row in a tree takes about 0.4 ns at the test rows and 1.2 in a
+  prediction, so 65536 of them are 26 and 80 microseconds. Handing a job to
+  three waiting threads costs the caller about 5, and starting and joining three
+  about 50. In a sweep the caller works too, so too small a share costs the 5
+  and no more; by arithmetic on these figures, a share four times larger loses up
+  to 60 percent of a sweep, near 7000 test rows.
+- *The 32.* In a prediction a tree costs some 30 ns before its first row, as
+  much as 25 rows: 1 row at 400 draws takes 0.93 ms on one thread and 0.34 on
+  four, and a count of rows alone kept it on one.
+- *What it costs where it is wrong:* time only. No draw, fit or prediction
+  depends on the number of threads.
 
-Verdict: BINDS. The cutoff sits past the crossover; the serial path is
-charged to test sets that would already profit from the pool.
+Verdict: a constant and not a setting. `n.threads` is the most a caller allows,
+and 1 turns the splitting off. The sweep is
+["Times the work a thread is worth"](../../benchmarks/R/constant-thread-share.R).
 
-EXPOSED as `SamplerOptions::testFitParallelCutoff` and the control slot of the
-same name, DEFAULT UNMOVED at 65536: the crossover is a property of the host
-and of the test-set width, and the two routing paths are byte-identical, so
-the value a caller measures for their own machine is the one worth taking.
-[`splitTestRows`](../../src/bartcore/chain.hpp) reads the option, and the
-excess-threads warning in [`dbarts`](../../R/dbarts.R) now names the count in
-force rather than a hand-copied literal.
-
-## Predict parallel cutoff
-
-Value 1e7 traversals, at
-[`predictParallelCutoff`](../../src/bartcore/sampler.hpp). Origin, from the
-comment at its definition: an arithmetic estimate, "the measured cost of one
-is ~2.6 ns, so 1e7 of them is ~26 ms of work", chosen to sit comfortably
-above spawn and join cost. dec-B93 asks for it calibrated rather than left
-fixed.
-
-The sweep is
-["Calibrates predictParallelCutoff"](../../benchmarks/R/constant-predict-parallel-cutoff.R).
-Both arms are the same build: the test seam
-[`bartcore_setPredictParallelCutoff`](../../src/R_interface_bartcore.cpp)
-replaces the constant, so cutoff 1 forces the fan-out and a cutoff above the
-whole sweep forces the inline path. Four threads, 7 rounds, minimum taken.
-
-| trees | draws | rows | traversals | serial ms | threaded ms | speedup |
-|---|---|---|---|---|---|---|
-| 10 | 10 | 10 | 1.0e3 | 0.059 | 0.130 | 0.455 |
-| 10 | 10 | 30 | 3.0e3 | 0.063 | 0.127 | 0.495 |
-| 10 | 10 | 100 | 1.0e4 | 0.075 | 0.129 | 0.582 |
-| 10 | 10 | 300 | 3.0e4 | 0.119 | 0.154 | 0.772 |
-| 10 | 10 | 1000 | 1.0e5 | 0.470 | 0.311 | 1.512 |
-| 10 | 10 | 3000 | 3.0e5 | 2.090 | 0.856 | 2.442 |
-| 10 | 10 | 10000 | 1.0e6 | 7.352 | 2.773 | 2.651 |
-| 75 | 200 | 10 | 1.5e5 | 0.537 | 0.275 | 1.951 |
-| 75 | 200 | 100 | 1.5e6 | 2.608 | 0.864 | 3.018 |
-| 75 | 200 | 1000 | 1.5e7 | 52.749 | 15.460 | 3.412 |
-| 75 | 200 | 10000 | 1.5e8 | 638.001 | 179.229 | 3.560 |
-| 75 | 200 | 100000 | 1.5e9 | 6133.886 | 1727.984 | 3.550 |
-
-The crossover is between 3e4 and 1e5 traversals; the fan-out is already at
-1.5x by 1e5 and saturates near 3.5x on four threads. The spawn and join cost
-the sweep isolates is about 60 to 70 microseconds, two orders of magnitude
-below the 26 msec the constant budgets for. The two arms agree where they
-overlap (1.5e5 against 1e5 and 3e5), so the crossover is a property of the
-traversal count and not of the fit shape.
-
-Verdict: BINDS, and by about 200x. A calibrated value on this machine is
-roughly 5e4 traversals; at the shipped 1e7 every replay up to 1e7
-traversals - 46 msec of avoidable serial work at the top of that range - runs
-inline on one thread with the fan-out available.
-
-EXPOSED as `SamplerOptions::predictParallelCutoff` and the control slot of the
-same name, and the DEFAULT MOVED to 50000, per dec-B93. The constant
-[`Sampler::predictParallelCutoff`](../../src/bartcore/sampler.hpp) is that
-default; the option overrides it and
-[`PredictPartitionChannel::cutoffOverride`](../../src/bartcore/sampler.hpp)
-still overrides both, so the test seam is unchanged. Mid-sized replays are
-threaded where they were serial, which is a bitwise-neutral change by the
-partition's own construction and is tested as one.
+NOT YET TIMED on x86, nor with whole sweeps at shares other than 65536.
 
 ## Sparse density threshold
 

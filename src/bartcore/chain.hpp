@@ -143,26 +143,14 @@ struct SamplerOptions {
   const std::uint32_t* maxNumCutsPerVariable = nullptr;
   bool useQuantiles = false;
 
-  // The four engine limits a caller may move (dbartsControl's settings of the
-  // same names). Only the first changes the proposal distribution: moving it
-  // moves the draws, and the other three are time or memory against
-  // byte-identical results.
+  // The engine limits a caller may move (dbartsControl's settings of the same
+  // names). Only the first changes the proposal distribution: moving it moves
+  // the draws, and the other is memory against time for identical draws.
   //
   // Present-category count above which grow-from-root's exact partition
   // enumeration gives way to the sorted prefixes; rides the scan scratch from
   // here. See categoricalExhaustiveCap in scan.hpp for what it protects.
   std::size_t categoricalExhaustiveCap = bartcore::categoricalExhaustiveCap;
-  // Test rows below which a chain routes its test matrix on its own thread
-  // rather than borrowing its share of the thread budget. The two paths are
-  // byte-identical - routing draws no rng and each row writes its own slot -
-  // so this buys time only. The default sits past the crossover: threading
-  // already wins at the cutoff, so test sets somewhat below it run serial
-  // where the pool would be faster.
-  std::size_t testFitParallelCutoff = 65536;
-  // Traversals below which an out-of-sample replay runs inline on the
-  // caller's thread; 0 takes Sampler::predictParallelCutoff, the calibrated
-  // default. Bitwise identical at any worker count, so this buys time only.
-  std::size_t predictParallelCutoff = 0;
   // Nonzero fraction at or below which a CSC-built column takes rank-bitmap
   // storage instead of densified codes; the memory-against-time trade is
   // priced at sparseDensityThreshold in data.hpp. No draw depends on it. Read
@@ -7556,27 +7544,34 @@ private:
     }
   }
 
-  /// Calls fn(begin, end) for ranges that cover the test rows once. Each row
-  /// writes its own output slot and nothing here draws, so splitting the rows
-  /// across this chain's share of the thread budget yields byte-identical
-  /// results at any thread count. One range below the cutoff, where dispatch
-  /// outweighs the work it saves, and one where the system refuses the threads
-  /// or their memory. fn must not throw.
+  /// The trees of the largest forest, the variance forest among them.
+  size_t mostTreesInAForest() const {
+    size_t most = varianceForest_ ? varianceForest_->numTrees : 0;
+    for (const auto& forest : forests_) most = std::max(most, forest.numTrees);
+    return most;
+  }
+
+  /// Calls fn(begin, end) for ranges that cover the test rows once, to take
+  /// them through \p numTrees trees. Each row writes its own output slot and
+  /// nothing here draws, so splitting the rows across this chain's share of the
+  /// sampler's threads yields byte-identical results at any thread count: as
+  /// many ranges as the work is worth (threadsFor), or one where the system
+  /// refuses the threads or their memory. The pool has the threads that the
+  /// largest forest is worth, so that every forest's split finds it as it is. fn
+  /// must not throw.
   template <typename F>
-  void splitTestRows(const F& fn) {
+  void splitTestRows(size_t numTrees, const F& fn) {
     const size_t numTest = data_.numTestObservations;
-    const size_t cutoff = options_.testFitParallelCutoff;
-    const size_t budget =
-      options_.numThreads / std::max(options_.numChains, size_t(1));
-    size_t numRanges = 1;
-    if (budget >= 2 && numTest >= cutoff)
-      numRanges = std::min(budget, numTest / std::max(cutoff / 2, size_t(1)));
+    const size_t most = std::min(
+      options_.numThreads / std::max(options_.numChains, size_t(1)), numTest);
+    const size_t numRanges = threadsFor(numTest, numTrees, most);
     testFitPartition.numRows.store(numTest, std::memory_order_relaxed);
     testFitPartition.numWorkers.store(numRanges, std::memory_order_relaxed);
     WorkerPool* pool = nullptr;
     if (numRanges > 1) {
       try {
-        pool = &testRowPool_.withHelpers(numRanges - 1);
+        pool = &testRowPool_.withHelpers(
+          threadsFor(numTest, mostTreesInAForest(), most) - 1);
       } catch (const std::exception&) {
         // refused: this thread does the rows alone
       }
@@ -7627,7 +7622,7 @@ private:
   void foldOverTestRows(TestLeafMap& map, const std::vector<Tree>& trees,
                         const Fold& fold) {
     map.provideFor(data_.numTestObservations, trees);
-    splitTestRows([&](size_t begin, size_t end) {
+    splitTestRows(trees.size(), [&](size_t begin, size_t end) {
       map.route(data_, trees, begin, end);
       map.leafOf().withRows(
         [&](const auto& rowsOf) { fold(rowsOf, begin, end); });

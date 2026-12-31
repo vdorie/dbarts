@@ -772,12 +772,12 @@ tables. Findings, the step-off figures included: docs/design/probit-k-scale-move
 One script per fixed engine constant (docs/design/engine-constants.md), named
 after the constant it measures: constant-categorical-cap,
 constant-linear-leaf-covariates, constant-perturb-width,
-constant-testfit-parallel-cutoff, constant-predict-parallel-cutoff,
+constant-thread-share,
 constant-sparse-density-threshold, constant-person-period-rows and
 constant-xint-caps. Each prints a table, takes `quick` for a smaller grid, and
 has no baseline and no pass/fail exit.
 
-    Rscript benchmarks/R/constant-predict-parallel-cutoff.R quick
+    Rscript benchmarks/R/constant-thread-share.R quick
 
 Run the timing ones on a quiet machine, one at a time. constant-perturb-width
 sets the window by `dbartsControl(n.perturb.cuts = )`, sweeping 1, 2 and 4 or

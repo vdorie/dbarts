@@ -213,7 +213,7 @@
 /// A consumer may pre-define DBARTS_C_API_HASH to force a mismatch; nothing
 /// but a test of the handshake itself has reason to.
 #ifndef DBARTS_C_API_HASH
-#  define DBARTS_C_API_HASH 0xa98a2da7432e23b4ULL
+#  define DBARTS_C_API_HASH 0x8d233fe11d6ccff5ULL
 #endif
 
 #ifdef __cplusplus
@@ -821,7 +821,9 @@ typedef struct dbarts_sampler_spec_t {
 
   /* the run */
   size_t numChains;         ///< at least 1
-  size_t numThreads;        ///< at least 1
+  size_t numThreads;        ///< the most to use, at least 1: a chain runs on
+                            ///< one, and more serve large test data and
+                            ///< predictions
   size_t numThin;           ///< keep every numThin-th iteration; at least 1
   int keepTrees;
   size_t numSamplesToStore; ///< draws of trees kept a chain, at least 1 with
@@ -837,18 +839,12 @@ typedef struct dbarts_sampler_spec_t {
   uint32_t seed;
   const uint32_t* chainSeeds;
 
-  /* the engine's limits: the first changes what is proposed, the middle two
-     the time alone, and the last the time, the memory and the rounding */
+  /* the engine's limits: the first changes what is proposed, the second the
+     time, the memory and the rounding */
   /// A forest grown from its roots tries every way of splitting a categorical
   /// column's levels in two where at most this many, 2 to 30, reach the node,
   /// and past it only the cuts of those levels sorted by their means.
   size_t categoricalExhaustiveCap;
-  /// Test rows at which a chain shares their fitting among its threads, 0 for
-  /// any number.
-  size_t testFitParallelCutoff;
-  /// Rows times trees times draws at which a prediction is shared among the
-  /// threads, 0 for the initializer's.
-  size_t predictParallelCutoff;
   /// The fraction of rows a compressed sparse column of x stores a value for,
   /// 0 to 1, at or below which the column is kept sparse.
   double sparseDensityThreshold;
@@ -877,7 +873,7 @@ typedef struct dbarts_sampler_spec_t {
     /* numChains, numThreads, numThin */ 4, 1, 1, \
     /* keepTrees, numSamplesToStore, verbose, printEvery */ 0, 0, 0, 100, \
     /* singlePrecisionResidual, hasSeed, seed, chainSeeds */ 0, 0, 0, NULL, \
-    /* the engine's limits */ 10, 65536, 50000, 0.2 }
+    /* the engine's limits */ 10, 0.2 }
 
 /// One forest's facts, an element of the array a dbarts_sampler_info names.
 /// The element has no size of its own: the info's forestStride states it. Zero

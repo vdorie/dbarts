@@ -1481,7 +1481,7 @@ bart <- function(
     }
     controlCall[missingDefaultArgs] <- merged[missingDefaultArgs]
   }
-  # the settings bart spells no flat name for - the four engine limits, the
+  # the settings bart spells no flat name for - the two engine limits, the
   # level Gibbs step, the tree-move mixture - reach the fit through the
   # supplied control alone; with none supplied dbartsControl()'s own defaults
   # already stand, so the call is left as it is
@@ -5646,14 +5646,12 @@ bartBT <- function(
           sprintf(
             paste0(
               "nthread (%d) exceeds nchain (%d); tree sampling uses at ",
-              "most one thread per chain, so the extra threads serve only ",
-              "test-set fitting above %d rows and predict. Set nthread to ",
-              "at most nchain to avoid this warning, which is shown once ",
-              "per session."
+              "most one thread per chain, so the extra threads serve only the ",
+              "fits at test rows and predict(). Set nthread to at most ",
+              "nchain to avoid this warning, which is shown once per session."
             ),
             control@n.threads,
-            control@n.chains,
-            control@testFitParallelCutoff
+            control@n.chains
           ),
           call. = FALSE
         )

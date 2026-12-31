@@ -2514,11 +2514,6 @@ static void testTestFitThreadInvariance() {
   printf("ok: test-fit thread-count invariance\n");
 }
 
-// The saved-tree replay's fan-out: the thread argument's effect on the
-// partition, and the partition's effect on the answer (none). The traversal
-// cutoff is overridden for the duration so a fixture this small still fans
-// out; without that every count would collapse to one worker and an
-// identity-across-counts check would prove nothing.
 // The replay fan-out's failure channel. A worker body that throws must not
 // take the process down (an exception escaping a std::thread body is
 // std::terminate) and must not be reported by raising through R either: R's
@@ -2548,15 +2543,12 @@ static void testPredictFanOutRethrowsWorkerFailure() {
     ~Sentry() { *destroyed = true; }
   };
 
-  size_t savedCutoff = predictPartition().cutoffOverride;
-  predictPartition().cutoffOverride = 1; // force the threaded arm at this size
-
   bool threw = false, unwound = false;
   std::string message;
   try {
     Sentry sentry{&unwound};
     sampler.fanOutPredictSlabs(
-      4, 4, 1000, {}, [](size_t slab, PredictScratch&) {
+      4, 4, 65536, 1, {}, [](size_t slab, PredictScratch&) {
         if (slab == 3) throw std::runtime_error("slab refused");
       });
   } catch (const std::exception& error) {
@@ -2571,18 +2563,16 @@ static void testPredictFanOutRethrowsWorkerFailure() {
   check(unwound, "the frames between the failure and the catch unwound");
 
   // and the inline arm propagates the body's own exception unchanged
-  predictPartition().cutoffOverride = 0;
   bool inlineThrew = false;
   std::string inlineMessage;
   try {
-    sampler.fanOutPredictSlabs(1, 1, 1, {}, [](size_t, PredictScratch&) {
+    sampler.fanOutPredictSlabs(1, 1, 1, 1, {}, [](size_t, PredictScratch&) {
       throw std::runtime_error("inline refused");
     });
   } catch (const std::exception& error) {
     inlineThrew = true;
     inlineMessage = error.what();
   }
-  predictPartition().cutoffOverride = savedCutoff;
   check(inlineThrew && inlineMessage == "inline refused",
         "a one-worker replay lets the body's own exception out");
 
@@ -2606,8 +2596,6 @@ static void testPredictFanOutInterrupt() {
   ConstantLeafSampler sampler(x.data(), y.data(), n, 2, nullptr, nullptr,
                               ResponseFamily::gaussian, 1.0, 3.0,
                               0.37804942330213542, options, &rng);
-  const size_t savedCutoff = predictPartition().cutoffOverride;
-  predictPartition().cutoffOverride = 1;
   const std::thread::id caller = std::this_thread::get_id();
   for (size_t numThreads : {size_t(1), size_t(4)}) {
     int calls = 0;
@@ -2624,9 +2612,9 @@ static void testPredictFanOutInterrupt() {
       std::chrono::steady_clock::now() + std::chrono::seconds(10);
     bool stopped = false;
     try {
-      // a slab of as many traversals as fall between two polls
+      // a slab of as many rows as go by between two polls
       sampler.fanOutPredictSlabs(
-        numSlabs, numThreads, numSlabs * InterruptPoll::pollDraws, stopAtSecond,
+        numSlabs, numThreads, InterruptPoll::pollDraws, 1, stopAtSecond,
         [&](size_t, PredictScratch&) {
           while (numThreads > 1 && !answered.load() &&
                  std::chrono::steady_clock::now() < deadline)
@@ -2643,7 +2631,6 @@ static void testPredictFanOutInterrupt() {
     check(numThreads == 1 ? replayed.load() == 1 : replayed.load() < numSlabs,
           ("a replay " + where + " that stops leaves slabs unread").c_str());
   }
-  predictPartition().cutoffOverride = savedCutoff;
   ext_rng_destroy(rng);
   printf("ok: predict fan-out interrupt\n");
 }
@@ -2836,10 +2823,13 @@ static void testPriorDrawInterrupt() {
   printf("ok: prior draw and grow interrupt\n");
 }
 
+// The saved-tree replay's fan-out: the thread argument's effect on the
+// partition, and the partition's effect on the answer (none).
 static void testPredictThreadPartition() {
   // enough draws that a worker holds several, and that some counts below end a
-  // worker's share with a part of a block, inside a chain
-  const size_t n = 200, nTest = 40, numChains = 2, numSamples = 25;
+  // worker's share with a part of a block, inside a chain; and enough rows that
+  // the 1000 trees of the 50 draws are worth a thread a draw
+  const size_t n = 200, nTest = 3300, numChains = 2, numSamples = 25;
   const size_t numSlabs = numChains * numSamples;
   std::vector<double> x, y;
   makeMutationData(x, y, n);
@@ -2866,9 +2856,6 @@ static void testPredictThreadPartition() {
                               0.37804942330213542, options, rngs.data());
   Results results;
   sampler.run(30, numSamples, results);
-
-  size_t savedCutoff = predictPartition().cutoffOverride;
-  predictPartition().cutoffOverride = 1;
 
   const double sentinel = -9876.5;
   std::vector<double> serial(nTest * numSlabs, sentinel);
@@ -2950,15 +2937,30 @@ static void testPredictThreadPartition() {
           predictPartition().numWorkers == 1 && viaZero == serial,
         "a sampler count of zero floors to one worker, not to none");
 
-  // with the derived cutoff back in force this fixture is far below it, so
-  // the replay stays inline however many threads are asked for
-  predictPartition().cutoffOverride = savedCutoff;
-  sampler.setNumThreads(1);
-  std::vector<double> belowCutoff(nTest * numSlabs, sentinel);
-  sampler.predict(xTest.data(), nTest, 8, belowCutoff.data());
-  check(predictPartition().resolvedThreads == 8 &&
-          predictPartition().numWorkers == 1 && belowCutoff == serial,
-        "a replay below the traversal cutoff runs inline");
+  // the first rows alone, either side of each number of them at which 1000
+  // trees are worth another thread
+  const struct { size_t numRows, worth; } steps[] = {
+    {99, 1}, {100, 2}, {164, 2}, {165, 3}, {230, 3}, {231, 4}};
+  for (const auto& step : steps) {
+    std::vector<double> x(step.numRows * 2), fits(step.numRows * numSlabs);
+    for (size_t j = 0; j < 2; ++j)
+      std::copy_n(xTest.data() + j * nTest, step.numRows,
+                  x.data() + j * step.numRows);
+    for (size_t requested = 1; requested <= 5; ++requested) {
+      std::fill(fits.begin(), fits.end(), sentinel);
+      sampler.predict(x.data(), step.numRows, requested, fits.data());
+      bool same = true;
+      for (size_t s = 0; s < numSlabs; ++s)
+        same &= std::equal(fits.data() + s * step.numRows,
+                           fits.data() + (s + 1) * step.numRows,
+                           serial.data() + s * nTest);
+      check(same &&
+              predictPartition().numWorkers == std::min(requested, step.worth),
+            ("a replay of " + std::to_string(step.numRows) + " rows asked for " +
+             std::to_string(requested) + " threads takes those it is worth")
+              .c_str());
+    }
+  }
 
   for (size_t c = numChains; c > 0; --c) ext_rng_destroy(rngs[c - 1]);
   printf("ok: predict thread partition (%lu slabs)\n",

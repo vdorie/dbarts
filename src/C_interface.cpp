@@ -254,8 +254,7 @@ constexpr std::uint64_t dbarts_fnv1aValue(std::uint64_t hash,
   V(dartRho) V(dartAlpha) V(dartUpdateAlpha) W(dartUpdateDelay) W(numChains) \
   W(numThreads) W(numThin) V(keepTrees) W(numSamplesToStore) V(verbose) \
   W(printEvery) V(singlePrecisionResidual) V(hasSeed) V(seed) W(chainSeeds) \
-  W(categoricalExhaustiveCap) W(testFitParallelCutoff) \
-  W(predictParallelCutoff) V(sparseDensityThreshold)
+  W(categoricalExhaustiveCap) V(sparseDensityThreshold)
 // dbarts_sampler_info: C the caller's fields and W the library's, each of a
 // pointer's width, V its ints. The library writes exactly the W and V ones.
 #define DBARTS_SAMPLER_INFO_FIELDS(C, W, V) \

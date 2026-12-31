@@ -1,6 +1,7 @@
 #ifndef BARTCORE_WORKERS_HPP
 #define BARTCORE_WORKERS_HPP
 
+#include <algorithm>
 #include <condition_variable>
 #include <cstddef>
 #include <exception>
@@ -15,9 +16,25 @@
 #include <vector>
 
 /// \file
-/// The threads the engine starts. None of them calls into R.
+/// The threads the engine starts, and how many a job is worth. None of them
+/// calls into R.
 
 namespace bartcore {
+
+/// The threads to take \p numRows rows through \p numTrees trees, a tree
+/// counted once for each draw of it: one for each 65,536 rows of a tree, at
+/// least 1 and otherwise at most \p most.
+///
+/// So many take several times as long as waking a thread, or starting one, on
+/// the machines timed (docs/design/engine-constants.md). A tree costs as much
+/// before its first row as some 32 rows do, hence the 32. No result depends on
+/// the answer.
+inline std::size_t threadsFor(std::size_t numRows, std::size_t numTrees,
+                              std::size_t most) {
+  constexpr std::size_t rowsPerThread = 65536;
+  const std::size_t worth = numTrees * (numRows + 32) / rowsPerThread;
+  return std::max(std::min(worth, most), std::size_t(1));
+}
 
 /// Starts numWorkers threads, worker w running body(w), with SIGINT blocked
 /// across the spawn so the workers inherit the block and a Ctrl-C reaches only

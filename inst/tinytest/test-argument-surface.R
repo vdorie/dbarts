@@ -396,7 +396,7 @@ controlFormals1_0_0 <- c(
 # formals added after the 1.0-0 freeze. They carry the same parity contract -
 # every one is a bart formal, spelled identically - but stay off the frozen
 # list, which is what keeps that list a snapshot rather than a ratchet.
-# treeShift and the four engine limits below are this list's documented
+# treeShift and the two engine limits below are this list's documented
 # exceptions to the parity contract itself (see below); keepFits and
 # keepForestFits follow the rule.
 controlFormalsAdded <- c(
@@ -405,8 +405,6 @@ controlFormalsAdded <- c(
   "keepFits",
   "keepForestFits",
   "categoricalExhaustiveCap",
-  "testFitParallelCutoff",
-  "predictParallelCutoff",
   "sparseDensityThreshold",
   "proposal.probs",
   "n.perturb.cuts"
@@ -438,8 +436,6 @@ expect_true("keepForestFits" %in% names(formals(dbarts::bart)))
 for (limit in c(
   "rescaleTrees",
   "categoricalExhaustiveCap",
-  "testFitParallelCutoff",
-  "predictParallelCutoff",
   "sparseDensityThreshold",
   "n.perturb.cuts"
 )) {

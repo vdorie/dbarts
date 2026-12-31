@@ -118,7 +118,7 @@ measured where possible, and the ones that bind become settings.
   the control's own default exceeds its default chain count. The
   calibrated-cutoff precedent is threaded predict
   ([8. Measurement, honestly stated](../design/threaded-predict.md#8-measurement-honestly-stated)):
-  [`predictParallelCutoff`](../../src/bartcore/sampler.hpp) has a test-only
+  retired: [`predictParallelCutoff`](../../src/bartcore/sampler.hpp) had a test-only
   `cutoffOverride`, the seam a setting reuses.
 
 ## Decision
@@ -782,9 +782,9 @@ built. What ships instead:
   `bart()`'s own `n.threads` default was already this shape.
 - A budget above `n.chains`, supplied explicitly, is not silently wasted -
   it still reaches the test-fit pool
-  ([`testFitParallelCutoff`](../../src/bartcore/chain.hpp), 65536 test
+  (retired: [`testFitParallelCutoff`](../../src/bartcore/chain.hpp), 65536 test
   rows) and predict's fan-out
-  ([`predictParallelCutoff`](../../src/bartcore/sampler.hpp)) - but it
+  (retired: [`predictParallelCutoff`](../../src/bartcore/sampler.hpp)) - but it
   warns once per fit, naming both counts, that tree sampling itself never
   sees more than one thread per chain.
 - The archived prototype's correctness half (byte-identical draws across
@@ -806,8 +806,8 @@ S5, the constants audit (dec-B91, B93, B110):
     | [`categoricalExhaustiveCap`](../../src/bartcore/scan.hpp) | scan.hpp | above ten present levels the exact partition enumeration degrades to prefix splits | time and acceptance of exact enumeration versus the scan path at 8, 10, 12, 14 present levels |
     | retired: [`LinearGaussianLeaf::maxNumCovariates`](../../src/bartcore/model.hpp) | model.hpp, refused in facade.hpp | a ninth leaf-regression column | fit time and leaf conditioning at 4, 8, 12, 16 designated columns |
     | [`perturbWidth`](../../src/bartcore/moves.hpp) | moves.hpp | the perturb proposal moves one grid position | acceptance and ESS at widths 1, 2, 4 on the standard designs |
-    | [`testFitParallelCutoff`](../../src/bartcore/chain.hpp) | chain.hpp | test fits below 65536 rows stay serial | threaded versus serial wall time across n.test |
-    | [`predictParallelCutoff`](../../src/bartcore/sampler.hpp) | sampler.hpp | predict below 1e7 cells stays serial | threaded versus serial wall time across rows x trees x draws; calibrated per dec-B93 |
+    | retired: [`testFitParallelCutoff`](../../src/bartcore/chain.hpp) | chain.hpp | test fits below 65536 rows stay serial | threaded versus serial wall time across n.test |
+    | retired: [`predictParallelCutoff`](../../src/bartcore/sampler.hpp) | sampler.hpp | predict below 1e7 cells stays serial | threaded versus serial wall time across rows x trees x draws; calibrated per dec-B93 |
     | [`sparseDensityThreshold`](../../src/bartcore/data.hpp) | data.hpp | a column below 0.2 density is stored sparse | memory and gather time either side of 0.2 |
     | retired: [`maxLeafSize_`](../../src/bartcore/model.hpp), retired: [`gp`](../../R/model.R)'s max.leaf.size (dec-B110) | model.hpp, R/model.R | a GP leaf above 256 observations falls back to a constant leaf | fit time and fallback share at 128, 256, 512, 1024 |
     | the person-period row cap, today [`expandDiscreteTimeHazard`](../../R/dbarts.R)'s max.rows | R/dbarts.R, moving to `hazard()` in R/model.R | the expansion refuses above 1e7 rows | expansion time and peak memory at 1e6, 1e7, 3e7 rows |
@@ -878,8 +878,8 @@ own definition with origin and limit -
 [`categoricalExhaustiveCap`](../../src/bartcore/scan.hpp);
 retired: [`LinearGaussianLeaf::maxNumCovariates`](../../src/bartcore/model.hpp) (the cap is gone, dec-B366);
 [`perturbWidth`](../../src/bartcore/moves.hpp);
-[`testFitParallelCutoff`](../../src/bartcore/chain.hpp);
-[`predictParallelCutoff`](../../src/bartcore/sampler.hpp);
+retired: [`testFitParallelCutoff`](../../src/bartcore/chain.hpp) (dec-B1150);
+retired: [`predictParallelCutoff`](../../src/bartcore/sampler.hpp) (dec-B1150);
 [`sparseDensityThreshold`](../../src/bartcore/data.hpp); and
 retired: [`maxLeafSize_`](../../src/bartcore/model.hpp). `ColumnStore::build`'s
 silent xint clamp above `maxNumCutsRepresentable` becomes a refusal

@@ -78,87 +78,70 @@ expect_false(identical(growTrees(12L, 10L), growTrees(12L, 12L)))
 # below either cap the two paths are the same code, so nothing moves
 expect_identical(growTrees(8L, 10L), growTrees(8L, 12L))
 
-## -- testFitParallelCutoff: the two routing paths are byte-identical, so the
-## engine is asked what it resolved. n.threads above n.chains is the documented
-## way to feed the pool, and it warns; that warning is not what is under test.
-testFitWorkers <- function(cutoff, nTest) {
-  set.seed(4L)
-  xTrain <- matrix(rnorm(200L * 2L), 200L)
-  yTrain <- xTrain[, 1L] + rnorm(200L)
-  xTest <- matrix(rnorm(nTest * 2L), nTest)
+## -- how many threads a job gets: one for each 65536 of its trees times its
+## rows, each tree counted as 32 rows more, up to n.threads. No result shows it,
+## so the engine is asked what it resolved. n.threads above n.chains warns; that
+## warning is not what is under test.
+set.seed(4L)
+xTrain <- matrix(rnorm(200L * 2L), 200L)
+yTrain <- xTrain[, 1L] + rnorm(200L)
+xTest <- matrix(rnorm(842L * 2L), 842L)
+testFits <- function(nTest, n.threads) {
   control <- dbarts::dbartsControl(
     n.chains = 1L,
-    n.threads = 4L,
+    n.threads = n.threads,
     updateState = FALSE,
-    testFitParallelCutoff = cutoff
+    seed = 4L
   )
-  sampler <- suppressWarnings(
-    dbarts::dbarts(xTrain, yTrain, xTest, control = control, n.trees = 5L)
-  )
-  fits <- sampler$run(0L, 2L)
+  sampler <- suppressWarnings(dbarts::dbarts(
+    xTrain,
+    yTrain,
+    xTest[seq_len(nTest), ],
+    control = control,
+    n.trees = 150L
+  ))
+  fits <- sampler$run(0L, 2L)$test
   partition <- .Call(dbarts:::C_dbarts_bartcore_lastTestFitPartition)
-  list(
-    workers = partition[["n.workers"]],
-    rows = partition[["n.rows"]],
-    test = fits$test
-  )
+  expect_equal(partition[["n.rows"]], nTest)
+  list(workers = partition[["n.workers"]], fits = fits)
 }
+# 150 trees get their second thread at 842 rows
+alone <- testFits(842L, 1L)
+expect_equal(alone$workers, 1L)
+expect_equal(testFits(841L, 2L)$workers, 1L)
+split <- testFits(842L, 2L)
+expect_equal(split$workers, 2L)
+expect_identical(split$fits, alone$fits)
 
-atDefault <- testFitWorkers(65536L, 2000L)
-lowered <- testFitWorkers(200L, 2000L)
-expect_equal(atDefault$rows, 2000L)
-# 2000 test rows sit far below the default cutoff and far above the lowered one
-expect_equal(atDefault$workers, 1L)
-expect_true(lowered$workers > 1L)
-# and the routing is a time choice only: the fits are bit-for-bit the same
-expect_identical(atDefault$test, lowered$test)
-
-rm(atDefault, lowered)
-
-## -- predictParallelCutoff: same shape, through the replay's own partition
-## channel. The default is calibrated near the measured crossover, so a replay
-## of a few hundred thousand traversals now fans out where the uncalibrated 1e7
-## kept it inline.
-set.seed(5L)
-n <- 400L
-xFit <- matrix(rnorm(n * 2L), n)
-yFit <- xFit[, 1L] + rnorm(n)
-xNew <- matrix(rnorm(500L * 2L), 500L)
-
-predictWorkers <- function(cutoff, threads) {
-  control <- dbarts::dbartsControl(
+# predict counts the trees of every draw: 25 of them in each of 10 draws get
+# their second thread at 493 rows
+sampler <- dbarts::dbarts(
+  xTrain,
+  yTrain,
+  control = dbarts::dbartsControl(
     n.chains = 1L,
-    n.threads = threads,
+    n.threads = 1L,
     n.samples = 10L,
     n.burn = 0L,
     keepTrees = TRUE,
-    updateState = FALSE,
-    predictParallelCutoff = cutoff
-  )
-  set.seed(6L)
-  sampler <- suppressWarnings(
-    dbarts::dbarts(xFit, yFit, control = control, n.trees = 25L)
-  )
-  invisible(sampler$run(0L, 10L))
-  values <- sampler$predict(xNew)
+    updateState = FALSE
+  ),
+  n.trees = 25L
+)
+invisible(sampler$run(0L, 10L))
+predictions <- function(nNew, n.threads) {
+  values <- sampler$predict(xTest[seq_len(nNew), ], n.threads = n.threads)
   partition <- .Call(dbarts:::C_dbarts_bartcore_lastPredictPartition)
   list(workers = partition[["n.workers"]], values = values)
 }
+alone <- predictions(493L, 1L)
+expect_equal(alone$workers, 1L)
+expect_equal(predictions(492L, 2L)$workers, 1L)
+split <- predictions(493L, 2L)
+expect_equal(split$workers, 2L)
+expect_identical(split$values, alone$values)
 
-# 500 rows x 25 trees x 10 draws = 125000 traversals: above the calibrated
-# default, below the 1e7 estimate it replaces
-calibrated <- predictWorkers(50000L, 4L)
-uncalibrated <- predictWorkers(10000000L, 4L)
-expect_true(calibrated$workers > 1L)
-expect_equal(uncalibrated$workers, 1L)
-
-# the partition gives each slab its own output range and reduces nothing across
-# workers, so a replay is bitwise identical however it is dealt out; the moved
-# default changes which fits are threaded and must not change what they are
-expect_identical(calibrated$values, uncalibrated$values)
-expect_identical(calibrated$values, predictWorkers(50000L, 1L)$values)
-
-rm(calibrated, uncalibrated)
+rm(xTrain, yTrain, xTest, testFits, sampler, predictions, alone, split)
 
 ## -- sparseDensityThreshold: the layout choice a CSC-built column takes at
 ## build, which moves no draw, so the store is asked directly.
@@ -220,8 +203,6 @@ if (requireNamespace("Matrix", quietly = TRUE)) {
 ## passing them explicitly leaves the draws untouched
 defaults <- dbarts::dbartsControl()
 expect_equal(defaults@categoricalExhaustiveCap, 10L)
-expect_equal(defaults@testFitParallelCutoff, 65536L)
-expect_equal(defaults@predictParallelCutoff, 50000L)
 expect_equal(defaults@sparseDensityThreshold, 0.2)
 
 fitAt <- function(control) {
@@ -238,8 +219,6 @@ expect_identical(
     n.chains = 1L,
     updateState = FALSE,
     categoricalExhaustiveCap = 10L,
-    testFitParallelCutoff = 65536L,
-    predictParallelCutoff = 50000L,
     sparseDensityThreshold = 0.2
   ))
 )
@@ -267,19 +246,11 @@ capSampler$control@categoricalExhaustiveCap <- 31L
 expect_error(capSampler$copy(), "categorical exhaustive cap")
 rm(capSampler)
 expect_error(
-  dbarts::dbartsControl(testFitParallelCutoff = 0L),
-  "positive integer"
-)
-expect_error(
-  dbarts::dbartsControl(predictParallelCutoff = 0L),
-  "positive integer"
-)
-expect_error(
   dbarts::dbartsControl(sparseDensityThreshold = 1.5),
   "in \\[0, 1\\]"
 )
 
-## and each is fixed once the sampler exists: the engine reads all four at
+## and each is fixed once the sampler exists: the engine reads both at
 ## creation, so setControl refuses rather than storing a value the engine will
 ## never see (and that a re-creation from the stored control would then act on)
 fixedSampler <- dbarts::dbarts(
@@ -289,8 +260,6 @@ fixedSampler <- dbarts::dbarts(
 )
 for (change in list(
   c("categoricalExhaustiveCap", 12),
-  c("testFitParallelCutoff", 1024),
-  c("predictParallelCutoff", 1024),
   c("sparseDensityThreshold", 0.5)
 )) {
   moved <- fixedSampler$control
@@ -412,8 +381,8 @@ expect_identical(
   fixedSays("sparseDensityThreshold", "0.2", "0.3")
 )
 expect_identical(
-  refusedSetting("testFitParallelCutoff", 100000L),
-  fixedSays("testFitParallelCutoff", "65536", "100000")
+  refusedSetting("categoricalExhaustiveCap", 12L),
+  fixedSays("categoricalExhaustiveCap", "10", "12")
 )
 # the remedy: a copy of the sampler's own control, changed, is taken
 control <- fixedSampler$control

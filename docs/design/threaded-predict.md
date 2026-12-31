@@ -212,7 +212,7 @@ clock. `inst/tinytest/test-generics-multithreaded.R` compares
 `identical()` (not a tolerance) across thread counts 1 through 4,
 every response family and predictor source, BCF through both
 `predictForests` and plain `predict` via `predictBlend`, and test sets
-on both sides of the cutoff.
+on both sides of the step to a second thread.
 
 stan4bart's single call site is one line - the extra `numThreads`
 argument on its `dbarts_sampler_predict` call - plus a rebuild forced
@@ -244,8 +244,7 @@ ceiling of roughly 3.8-3.9x at 4 threads and 7.0-7.7x at 8 - **a
 ceiling from a serial fraction, not a measured speedup**. No scaling
 curve has been measured, and the script that would produce one at
 `n.threads` in `{1, 2, 4, 8}` on a quiet machine, under the standing
-`bench-sampler` rule, has not been written; the R-level default ships
-enabled, so that curve gates the cutoff constant, not the default.
+`bench-sampler` rule, has not been written.
 
 ## 9. Critique disposition
 
@@ -306,17 +305,16 @@ edit: the R5 method's own default IS `control@n.threads`, the
 sampler's own count, so an explicit forward would pass the identical
 value. They thread at the fit's count today, through the default.
 
-**The observable carries a cutoff override.** Section 7's deterministic
-channel reports the resolved count, the worker count and the
-slab-to-worker map. It also carries a writable cutoff override, because
-without one every fixture small enough for a unit test falls below the
-traversal cutoff, collapses to one worker, and makes an
-identity-across-thread-counts assertion vacuous. Both halves are
-test-only: `bartcore::predictPartition` in src/bartcore/sampler.hpp,
-reached from R through `dbarts_bartcore_lastPredictPartition` and
-`dbarts_bartcore_setPredictParallelCutoff`, registered under
+**The observable.** Section 7's deterministic channel reports the resolved
+count, the worker count and the slab-to-worker map. It is test-only:
+`bartcore::predictPartition` in src/bartcore/sampler.hpp, reached from R
+through `dbarts_bartcore_lastPredictPartition`, registered under
 src/R_interface.cpp's "below: testing" section beside the SIMD
-dispatch knob. Nothing in the R surface reads either.
+dispatch knob. Nothing in the R surface reads it. It carried a cutoff
+override too, for fixtures too small to fan out, until the rule of work for
+each thread ([`threadsFor`](../../src/bartcore/workers.hpp),
+[Work for each thread](engine-constants.md#work-for-each-thread)) took the
+cutoff's place: a fixture of many trees fans out by it.
 
 Mutation proofs run against the pins: a worker that skips its last slab
 fails 11 tinytest assertions and both engine identity checks; a
@@ -332,6 +330,4 @@ in its own R/generics.R (near line 162) stays correct precisely because the
 formal is appended last.
 
 Open, unchanged: section 8's scaling curve, whose benchmark script has not
-been written; the tuned cutoff constant (`Sampler::predictParallelCutoff`,
-1e7 traversals); and whether the R-level default stays the fit's own count.
-The implementation is correct at any cutoff value.
+been written; and whether the R-level default stays the fit's own count.

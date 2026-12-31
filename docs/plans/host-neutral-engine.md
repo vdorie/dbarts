@@ -387,7 +387,7 @@ Two plain-C structs, one shipped and one internal:
     `dartAlpha`, `dartUpdateAlpha`, `dartUpdateDelay`);
   - run: `numChains`, `numThreads`, `numThin`, `keepTrees`, `numSamplesToStore`, `verbose`, `printEvery`,
     `singlePrecisionResidual`, `hasSeed`, `seed`, `chainSeeds`;
-  - engine limits: `categoricalExhaustiveCap`, `testFitParallelCutoff`, `predictParallelCutoff`, `sparseDensityThreshold`.
+  - engine limits: `categoricalExhaustiveCap`, `sparseDensityThreshold`.
 
   Appended in a later minor when a binding asks (dec-B575), each group taking effect only when its fields are non-zero: the leaf
   models (`leafModel`, giving `dbarts_leaf_model` its first reader, leaf covariates), monotone fits, the

@@ -689,11 +689,11 @@ called from one. The two paths of a run:
 - **splitTestRows** (`chain.hpp`): the one pool that runs inside a chain
   during sampling rather than across chains - a
   [`WorkerPool`](../src/bartcore/workers.hpp) fanning the test rows across this
-  chain's share of the thread budget, serial below `testFitParallelCutoff` test
-  rows. The chain's first split starts it and the
-  chain keeps it, asleep between jobs, so that a loop of one-sweep runs starts
-  no threads. A forked child has the pool without its threads, so there it is
-  let go unfreed and the next split starts another
+  chain's share of the sampler's threads, as many as the work is worth
+  ([`threadsFor`](../src/bartcore/workers.hpp)). The chain's first split starts
+  it and the chain keeps it, asleep between jobs, so that a loop of one-sweep
+  runs starts no threads. A forked child has the pool without its threads, so
+  there it is let go unfreed and the next split starts another
   ([`KeptWorkerPool`](../src/bartcore/workers.hpp)); where the system refuses a
   thread, the chain's own does all the rows. Each worker takes a range
   of the rows through every tree that changed since the last recorded sweep,
@@ -708,8 +708,8 @@ called from one. The two paths of a run:
 **Prediction** (`Sampler::predictColumns`, sampler.hpp) mirrors `run`'s
 worker-thread design: a per-call `n.threads` partitions the (chain, draw)
 work list across a `std::thread` fan-out with no cross-thread reduction, so
-replay is bitwise identical at every thread count, including the inline
-below-cutoff path. `numThreads = 0` means the sampler's own thread count
+replay is bitwise identical at every thread count, one included, where a small
+replay stays (`threadsFor`). `numThreads = 0` means the sampler's own thread count
 (docs/design/threaded-predict.md). The draws go straight into the caller's array,
 a draw's values side by side or, as a fit's `predict` methods ask, a value's
 draws ([`DrawLayout`](../src/bartcore/draw_order.hpp)): a worker then keeps a few

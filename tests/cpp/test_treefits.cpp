@@ -439,9 +439,10 @@ void testTestRowMaps() {
   SamplerOptions options;
   options.numTrees = 6;
   options.numChains = 1;
-  options.testFitParallelCutoff = 1000;
   for (std::size_t numThreads : {1, 2}) {
     options.numThreads = numThreads;
+    // enough of them that the rows are worth two threads
+    options.numTrees = numThreads == 1 ? 6 : 32;
     const std::string threads =
       numThreads == 1 ? "" : ", two threads";
     testLeafDoors<ConstantGaussianLeaf>(data, options, "constant" + threads,
@@ -451,11 +452,12 @@ void testTestRowMaps() {
     linear.numLeafCovariates = 1;
     testLeafDoors<LinearGaussianLeaf>(data, linear, "linear" + threads, moved);
     SamplerOptions variance = options;
-    variance.numVarianceTrees = 5;
+    variance.numVarianceTrees = options.numTrees;
     testLeafDoors<ConstantGaussianLeaf>(data, variance,
                                         "variance forest" + threads, moved);
   }
   options.numThreads = 1;
+  options.numTrees = 6;
   testLeafDoors<ConstantGaussianLeaf, float>(data, options,
                                              "constant, fp32", moved);
   SamplerOptions monotone = options;
@@ -701,13 +703,35 @@ void testPoolIsKept() {
         "kept pool: refused its helpers it says so, and serves again");
 }
 
-/// The fits at a number of test rows that 2, 3 and 4 threads do not divide are
-/// those of one thread to the bit, for a chain and for two at once, each with
-/// threads of its own.
+/// The number of threads a job is worth, at the edges of its rule.
+void testThreadsForWork() {
+  check(threadsFor(131039, 1, 4) == 1 && threadsFor(131040, 1, 4) == 2 &&
+          threadsFor(196575, 1, 4) == 2 && threadsFor(196576, 1, 4) == 3,
+        "threads for work: another for each 65536 rows of a tree, 32 of them "
+        "for the tree itself");
+  check(threadsFor(131040 / 2 - 16, 2, 4) == 2 &&
+          threadsFor(131040 / 2 - 17, 2, 4) == 1,
+        "threads for work: the rows count once a tree");
+  check(threadsFor(0, 4095, 4) == 1 && threadsFor(0, 4096, 4) == 2,
+        "threads for work: a tree of no row costs what 32 rows do");
+  check(threadsFor(1u << 30, 200, 4) == 4,
+        "threads for work: no more than are allowed");
+  check(threadsFor(1u << 30, 200, 0) == 1 && threadsFor(0, 0, 4) == 1,
+        "threads for work: one where none is allowed or there is no work");
+}
+
+/// The fits at \p numTest test rows are those of one thread to the bit, for a
+/// chain and for two at once, each with threads of its own; and forests of 150
+/// trees split them over \p worth threads where as many are allowed.
 template <typename L>
-void testThreadsMoveNoBit(const DoorData& data, SamplerOptions options,
+void testThreadsMoveNoBit(const DoorData& data, std::size_t numTest,
+                          std::size_t worth, SamplerOptions options,
                           const std::string& model) {
-  options.testFitParallelCutoff = data.numTest / 2;
+  options.numTrees = 150;
+  std::vector<double> xTest(numTest * DoorData::p);
+  for (std::size_t j = 0; j < DoorData::p; ++j)
+    std::copy_n(data.xTest.data() + j * data.numTest, numTest,
+                xTest.data() + j * numTest);
   for (std::size_t numChains : {1, 2}) {
     options.numChains = numChains;
     TestDraws alone;
@@ -722,13 +746,13 @@ void testThreadsMoveNoBit(const DoorData& data, SamplerOptions options,
       Sampler<L> sampler(data.x.data(), data.y.data(), DoorData::n, DoorData::p,
                          nullptr, nullptr, ResponseFamily::gaussian, 1.0, 3.0,
                          0.1, options, rngs.data());
-      sampler.setTestPredictors(data.xTest.data(), data.numTest);
-      const TestDraws draws = recordTestDraws(sampler, 2, 5);
+      sampler.setTestPredictors(xTest.data(), numTest);
+      const TestDraws draws = recordTestDraws(sampler, 2, 3);
       if (numThreads == 1) alone = draws;
-      check(draws.numWorkers == numThreads && draws == alone,
-            ("test rows, " + model + ", " + std::to_string(numChains) +
-             " chains: " + std::to_string(numThreads) +
-             " threads each give the fits of one")
+      check(draws.numWorkers == std::min(numThreads, worth) && draws == alone,
+            (std::to_string(numTest) + " test rows, " + model + ", " +
+             std::to_string(numChains) + " chains: " +
+             std::to_string(numThreads) + " threads each give the fits of one")
               .c_str());
       for (ext_rng* rng : rngs) ext_rng_destroy(rng);
     }
@@ -739,20 +763,29 @@ void testTestRowThreads() {
   testPoolRunsEachPieceOnce();
   testPoolWaitsForItsHelper();
   testPoolIsKept();
+  testThreadsForWork();
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
   ext_rng_setSeed(rng, 13);
-  const DoorData data(1001, rng);
+  const DoorData data(1717, rng);
   ext_rng_destroy(rng);
   const std::size_t covariates[] = {1};
-  SamplerOptions options;
-  options.numTrees = 6;
-  testThreadsMoveNoBit<ConstantGaussianLeaf>(data, options, "constant");
-  SamplerOptions linear = options;
+  const SamplerOptions constant;
+  SamplerOptions linear, variance;
   linear.leafCovariateColumns = covariates;
   linear.numLeafCovariates = 1;
-  testThreadsMoveNoBit<LinearGaussianLeaf>(data, linear, "linear");
-  options.numVarianceTrees = 5;
-  testThreadsMoveNoBit<ConstantGaussianLeaf>(data, options, "variance forest");
+  variance.numVarianceTrees = 150;
+  // either side of each number of rows at which 150 trees are worth another
+  // thread, and a number that 4 does not divide
+  const struct { std::size_t numTest, worth; } steps[] = {
+    {841, 1}, {842, 2}, {1278, 2}, {1279, 3}, {1715, 3}, {1716, 4}, {1717, 4}};
+  for (const auto& [numTest, worth] : steps) {
+    testThreadsMoveNoBit<ConstantGaussianLeaf>(data, numTest, worth, constant,
+                                               "constant");
+    testThreadsMoveNoBit<LinearGaussianLeaf>(data, numTest, worth, linear,
+                                             "linear");
+    testThreadsMoveNoBit<ConstantGaussianLeaf>(data, numTest, worth, variance,
+                                               "variance forest");
+  }
 }
 
 // ---- the sum of the trees every totalFitsSumInterval sweeps ----------------

@@ -462,8 +462,6 @@ static R_CallMethodDef R_callMethods[] = {
   // below: testing
   DEF_FUNC("dbarts_bartcore_lastPredictPartition",
            bartcore_lastPredictPartition, 0),
-  DEF_FUNC("dbarts_bartcore_setPredictParallelCutoff",
-           bartcore_setPredictParallelCutoff, 1),
   DEF_FUNC("dbarts_bartcore_lastTestFitPartition",
            bartcore_lastTestFitPartition, 0),
   DEF_FUNC("dbarts_bartcore_columnStorageIsSparse",

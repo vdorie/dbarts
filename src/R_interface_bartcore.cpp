@@ -233,11 +233,9 @@ struct ParsedControl {
   uint32_t treeThinningRate = 1;
   uint32_t printEvery = 100;
   uint32_t printCutoffs = 0;
-  // the four engine limits the control exposes; creation-time, so
+  // the engine limits the control exposes; creation-time, so
   // bartcore_setControl never pushes them
   size_t categoricalExhaustiveCap = bartcore::categoricalExhaustiveCap;
-  size_t testFitParallelCutoff = 65536;
-  size_t predictParallelCutoff = 0;
   double sparseDensityThreshold = bartcore::sparseDensityThreshold;
   bool haveRngSeed = false;
   std::uint_least32_t rngSeed = 0;
@@ -590,16 +588,6 @@ void parseControl(ParsedControl& control, SEXP controlExpr) {
     rc_getInt(slotExpr, "categorical exhaustive cap", RC_LENGTH | RC_EQ,
               rc_asRLength(1), RC_VALUE | RC_GEQ, 2, RC_VALUE | RC_LEQ, 30,
               RC_END));
-
-  REPROTECT_SLOT(slotExpr, controlExpr, "testFitParallelCutoff", slotIndex);
-  control.testFitParallelCutoff = static_cast<size_t>(
-    rc_getInt(slotExpr, "test fit parallel cutoff", RC_LENGTH | RC_EQ,
-              rc_asRLength(1), RC_VALUE | RC_GEQ, 1, RC_END));
-
-  REPROTECT_SLOT(slotExpr, controlExpr, "predictParallelCutoff", slotIndex);
-  control.predictParallelCutoff = static_cast<size_t>(
-    rc_getInt(slotExpr, "predict parallel cutoff", RC_LENGTH | RC_EQ,
-              rc_asRLength(1), RC_VALUE | RC_GEQ, 1, RC_END));
 
   REPROTECT_SLOT(slotExpr, controlExpr, "sparseDensityThreshold", slotIndex);
   control.sparseDensityThreshold =
@@ -2783,8 +2771,6 @@ void fillSpecification(CreationSpec& creation, const ParsedControl& control,
   spec.printEvery = control.printEvery;
   spec.singlePrecisionResidual = control.fp32Residual;
   spec.categoricalExhaustiveCap = control.categoricalExhaustiveCap;
-  spec.testFitParallelCutoff = control.testFitParallelCutoff;
-  spec.predictParallelCutoff = control.predictParallelCutoff;
   creation.extension.skipsRescale = !control.rescaleTrees;
 
   spec.hasSeed = control.haveRngSeed;
@@ -8576,10 +8562,9 @@ SEXP bartcore_lastPredictPartition(void) {
   return resultExpr;
 }
 
-// Test-only companion to the above, for the OTHER parallel cutoff: the row
-// count the last test-fit routing saw and the workers it resolved. It exists
-// so a test can prove that control@testFitParallelCutoff reached the engine,
-// the two routing paths being byte-identical and so invisible in the fits. Its
+// Test-only companion to the above, for a chain's test rows: the row count the
+// last test-fit routing saw and the workers it resolved. It exists so a test
+// can tell how many threads fitted them, which is invisible in the fits. Its
 // single-chain contract is the channel's own (chain.hpp).
 SEXP bartcore_lastTestFitPartition(void) {
   SEXP resultExpr = PROTECT(Rf_allocVector(VECSXP, 2));
@@ -8612,18 +8597,6 @@ SEXP bartcore_columnStorageIsSparse(SEXP ptrExpr) {
     LOGICAL(resultExpr)[j] = store.columnIsSparse(j) ? TRUE : FALSE;
   UNPROTECT(1);
   return resultExpr;
-}
-
-// Test-only companion: replaces the derived traversal cutoff, so a fixture
-// small enough to run in a test still fans out and an identity-across-thread-
-// counts assertion is not vacuous. 0 restores the derived constant. Returns
-// the value it replaced.
-SEXP bartcore_setPredictParallelCutoff(SEXP cutoffExpr) {
-  size_t previous = bartcore::predictPartition().cutoffOverride;
-  bartcore::predictPartition().cutoffOverride = static_cast<size_t>(
-    rc_getInt(cutoffExpr, "predict parallel cutoff", RC_LENGTH | RC_EQ,
-              rc_asRLength(1), RC_VALUE | RC_GEQ, 0, RC_NA | RC_NO, RC_END));
-  return Rf_ScalarInteger(static_cast<int>(previous));
 }
 
 // index conversion around bartcore_bridge::getTrees, which describes the
