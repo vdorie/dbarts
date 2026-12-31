@@ -922,11 +922,11 @@ A landing of its own (E3) on S4: dec-B765's option (a), then dec-A624's first ca
 already share one worker loop, [`runWorkers`](../../src/bartcore/sampler.hpp); the C thread manager that splits test
 rows and the cutoffs remain.
 
-Step 1 built 2026-12-31: [`WorkerPool`](../../src/bartcore/workers.hpp) in the C manager's place, ended with the run
-rather than owned by the chain. A forked child has a kept pool and none of its threads: with the C manager it hung at its
-next run, and with a `WorkerPool` it would hang or abort where it frees the sampler. The configure probes stay: the
-generator's seed reads the clocks, and std::thread needs the pthread flags. A thread the system refuses costs no error,
-only time.
+Step 1 built 2026-12-31: [`WorkerPool`](../../src/bartcore/workers.hpp) in the C manager's place, owned by the
+chain and kept across runs. A forked child has it and none of its threads: with the C manager it hung at its next run,
+and it now lets the pool go and makes its own ([`KeptWorkerPool`](../../src/bartcore/workers.hpp)). The configure probes
+stay: the generator's seed reads the clocks, and std::thread needs the pthread flags. A thread the system refuses costs
+no error, only time.
 The timing against the C manager and the cutoffs are open.
 
 - **States once:** how a set of workers runs and how the first error returns: `runOnWorkers(n, body)`, at the three sites

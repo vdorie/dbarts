@@ -690,9 +690,12 @@ called from one. The two paths of a run:
   during sampling rather than across chains - a
   [`WorkerPool`](../src/bartcore/workers.hpp) fanning the test rows across this
   chain's share of the thread budget, serial below `testFitParallelCutoff` test
-  rows. The run's first split starts it and the run ends it, so that a process
-  forked between runs never holds a pool without its threads; where the system
-  refuses a thread, the chain's own does all the rows. Each worker takes a range
+  rows. The chain's first split starts it and the
+  chain keeps it, asleep between jobs, so that a loop of one-sweep runs starts
+  no threads. A forked child has the pool without its threads, so there it is
+  let go unfreed and the next split starts another
+  ([`KeptWorkerPool`](../src/bartcore/workers.hpp)); where the system refuses a
+  thread, the chain's own does all the rows. Each worker takes a range
   of the rows through every tree that changed since the last recorded sweep,
   noting the leaf each reaches (`TestLeafMap`,
   `test_leaf_map.hpp`; the map itself, a byte a row a tree as the training

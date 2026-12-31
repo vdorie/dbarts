@@ -5,16 +5,17 @@
 #include <cstddef>
 #include <exception>
 #include <functional>
+#include <memory>
 #include <mutex>
 #ifndef _WIN32
-#include <csignal>  // block SIGINT in worker threads
+#include <csignal>   // block SIGINT in worker threads
+#include <unistd.h>  // getpid
 #endif
 #include <thread>
 #include <vector>
 
 /// \file
-/// The threads the engine starts. None of them calls into R, and none outlives
-/// the call that started it, so a process forked between two calls is whole.
+/// The threads the engine starts. None of them calls into R.
 
 namespace bartcore {
 
@@ -53,21 +54,17 @@ void spawnWorkers(std::vector<std::thread>& workers, std::size_t numWorkers,
 }
 
 /// Threads that share the pieces of one job after another with the thread that
-/// hands them out.
+/// hands them out, and sleep between jobs.
 ///
 /// That thread takes pieces too, so a helper slow to wake holds nothing up: it
 /// finds none left.
 class WorkerPool {
 public:
-  /// Starts \p numHelpers threads. Where the system refuses one, or the memory
-  /// for it, there are none, and run() does every piece on its caller's thread.
+  /// Starts \p numHelpers threads. Throws, leaving none, where the system
+  /// refuses one or the memory for it.
   explicit WorkerPool(std::size_t numHelpers) {
-    try {
-      spawnWorkers(helpers_, numHelpers, [this](std::size_t) { help(); },
-                   [this]() { stop(); });
-    } catch (const std::exception&) {
-      // helpers_ is empty: spawnWorkers has joined the ones it started
-    }
+    spawnWorkers(helpers_, numHelpers, [this](std::size_t) { help(); },
+                 [this]() { stop(); });
   }
   ~WorkerPool() {
     stop();
@@ -75,6 +72,8 @@ public:
   }
   WorkerPool(const WorkerPool&) = delete;
   WorkerPool& operator=(const WorkerPool&) = delete;
+
+  std::size_t numHelpers() const { return helpers_.size(); }
 
   /// Calls piece(k) once for each k below \p numPieces, on any of the threads,
   /// and returns when every call has. Allocates nothing. \p piece must not
@@ -133,6 +132,50 @@ private:
   std::size_t next_ = 0, numPieces_ = 0;    ///< The next piece, and their end.
   std::size_t numRunning_ = 0;              ///< Pieces taken and not finished.
   bool stopped_ = false;
+};
+
+/// A pool kept from one job to the next, however long between them, so that
+/// many small jobs start its threads once.
+///
+/// The threads are those of the process that started them. One forked from it
+/// has the pool without them, and can neither free it, which waits for them,
+/// nor have help from it. There it is let go as it is, its memory not given
+/// back, and the next job starts another.
+class KeptWorkerPool {
+public:
+  KeptWorkerPool() = default;
+  ~KeptWorkerPool() { letGoIfForked(); }
+  KeptWorkerPool(const KeptWorkerPool&) = delete;
+  KeptWorkerPool& operator=(const KeptWorkerPool&) = delete;
+
+  /// The pool at hand, or a new one in its place where it has not \p numHelpers
+  /// helpers. Throws as WorkerPool's constructor does, and has none then.
+  WorkerPool& withHelpers(std::size_t numHelpers) {
+    letGoIfForked();
+    if (!pool_ || pool_->numHelpers() != numHelpers) {
+      pool_.reset();
+      pool_ = std::make_unique<WorkerPool>(numHelpers);
+      startedBy_ = thisProcess();
+    }
+    return *pool_;
+  }
+
+private:
+  /// On Windows no process is forked from another, and one number does for all.
+  static long thisProcess() {
+#ifndef _WIN32
+    return static_cast<long>(getpid());
+#else
+    return 0;
+#endif
+  }
+  void letGoIfForked() {
+    if (pool_ && startedBy_ != thisProcess())
+      static_cast<void>(pool_.release());
+  }
+
+  std::unique_ptr<WorkerPool> pool_;
+  long startedBy_ = 0;  ///< The process that made pool_, where there is one.
 };
 
 }  // namespace bartcore

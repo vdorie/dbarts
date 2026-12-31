@@ -127,9 +127,9 @@ rm(fit2, fit, oldSeed)
 
 rm(testData)
 
-# a sampler whose test rows were split over threads runs in a forked child, which
-# has none of its parent's threads, draws there what the parent would and is
-# freed there
+# a sampler keeps the threads that its test rows are split over, and a forked child
+# has the sampler without them: it draws there what the parent would and is freed
+# there, whether it has run there or not
 if (.Platform$OS.type != "windows") {
   set.seed(5L)
   x <- matrix(runif(400L), 200L)
@@ -158,16 +158,16 @@ if (.Platform$OS.type != "windows") {
     parallel::mclapply(
       1L:2L,
       function(i) {
-        fit <- sampler$run(0L, 2L)$test
+        fit <- if (i == 1L) sampler$run(0L, 2L)$test
         rm(sampler, inherits = TRUE)
         gc()
-        fit
+        list(fit)
       },
       mc.cores = 2L
     ),
     error = conditionMessage
   )
   setTimeLimit()
-  expect_identical(forked, rep(list(sampler$run(0L, 2L)$test), 2L))
+  expect_identical(forked, list(list(sampler$run(0L, 2L)$test), list(NULL)))
   rm(x, y, control, sampler, partition, forked)
 }

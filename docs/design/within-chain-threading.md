@@ -202,14 +202,12 @@ The flagship consumer is an embedded single-chain Gibbs sampler calling
 run(0, 1) once per outer sweep. Per-run thread startup (spawn + join ~tens of us
 each) would swamp a per-sweep win, so the pool MUST persist across run() calls.
 
-PRECEDENT (gone since: the pool of test rows now ends with each run. A forked
-child has a kept pool and none of its threads: with the C manager it hung at its
-next run, and with a WorkerPool it would hang or abort where it frees the
-sampler, which joins them. A pool that persists has to answer that).
-testFitPool_ (retired: [`testFitPool_`](../../src/bartcore/chain.hpp), [`splitTestRows`](../../src/bartcore/chain.hpp)) is exactly this
+PRECEDENT. testFitPool_ (retired: [`testFitPool_`](../../src/bartcore/chain.hpp),
+now [`KeptWorkerPool`](../../src/bartcore/workers.hpp); [`splitTestRows`](../../src/bartcore/chain.hpp)) is exactly this
 lifecycle: a pool held as a Chain member, lazily created on first use, resized
 only when the budget changes, reused across calls, destroyed in the Chain
-destructor. The new pool follows it structurally -- a persistent Chain member,
+destructor. A forked child has such a pool and none of its threads, so it lets
+the pool go unfreed and makes its own. The new pool follows it structurally -- a persistent Chain member,
 lazily created when within-chain threading engages, torn down in the destructor
 -- but is a std::barrier pool (section 2), not a misc_mt one. Workers spin/park on
 the barrier between sweeps; run(0, 1) reuses them with no spawn.
