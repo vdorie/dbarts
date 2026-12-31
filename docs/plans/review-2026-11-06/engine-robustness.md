@@ -190,28 +190,32 @@ chains, the forced refresh and the data replacement. All 114 arms pass under
 | a standardization rederive (`rederiveStandardization`, behind setPredictor and `rederiveAfterInstall`) | the covariates gathered again under the constants the leaf holds, every tree's fits rewritten from its blocks, the totals re-summed | the rederive arms, linear and gp, over moved values |
 
 The setters write no tree. Each that every chain takes in turn makes every chain's room first
-(`reserveRowsOut`, `reserveForestBasis`, `reserveCategoryOffset`, `reserveResponse`), so a throw leaves none
-of them written: the setter arms, each family over two chains. `setForestWeights` needs no room.
+(`reserveRowsOut`, `reserveForestBasis`, `reserveCategoryOffset`, `reserveSurvivalStatus`), so a throw leaves
+none of them written. `wholeSetters` in the alloc suite is the one list of them, walked over every family, a
+variance forest, the linear and monotone leaves, two forests and a multinomial, two chains each. Setting an
+offset or a response allocates nothing, with its scale or without.
 
-Not settled, the first and the fourth listed in TODO (allocation-failure-residuals):
+R records a change once the engine has returned. A forced `$setPredictor`, a `$setCutPoints`, a `$setData`,
+a `$setWeights` or a standardization rederive that fails part way would leave the engine on other values than
+the record, or its later trees single leaves, so the bridge releases the sampler (`changeOrRelease`) and the
+next use makes one from the record and the stored state, or asks for that state. New counts, trials or category
+offsets become the holder's only once the engine has taken them, so a failure leaves the ones it reads.
+
+Not settled in the C++ classes, and reached only by code that calls them itself (2026-12-31):
 
 - A data replacement with another row count: the store, each chain's per-row storage, its response and its
-  leaf covariates are sized in turn, so a throw between them leaves them sized for different counts, and
-  the engine's sampler must not be used again. Only code that calls the C++ classes itself could use it: a
-  `$setData` that fails part way releases it (`bartcore_setData`), the next use making one from the stored
-  state or asking for that state, and the C interface has no data replacement.
-- An AFT model's new censoring, or an offset that takes the scale again: the chains take it one after
-  another, so a throw between two leaves them apart until the call is made again.
-- A prior draw of the hyperparameters (`sampleHyperparametersFromPrior`): a throw leaves some chains drawn
-  and the others not. The call promises nothing else.
+  leaf covariates are sized in turn, so a throw between them leaves them sized for different counts, and the
+  sampler must not be used again: its next sweep can read past its rows.
 - A standardization rederive's saved draws, or a linear leaf's in a data replacement: one the rewrite had
   not reached keeps its old basis.
 - A forced setPredictor or a data replacement that first gives a column a missing value: the kept draws'
   rules on it that had not yet drawn the side a missing value takes send it left.
+- A failure inside a forced change resets the tree in flight and every later one to a single leaf.
+- A prior draw of the hyperparameters (`sampleHyperparametersFromPrior`): a throw leaves some chains drawn
+  and the others not. R makes the draw on a sampler of its own.
 
-R reaches the last four only through an allocation failure, which it reports as an error from the call. A
-failed test data replacement, or a data replacement with test rows, leaves the sampler with none: its next
-run records no test fits until test rows are set again.
+A failed test data replacement leaves the sampler with no test rows: its next run records no test fits until
+they are set again.
 
 The reviewer's empty leaf, left by a failure in the constant sweep arm on the second round's code, is
 reachable from R: an allocation failure inside a change, swap or perturb proposal, between its refresh
