@@ -195,11 +195,20 @@ none of them written. `wholeSetters` in the alloc suite is the one list of them,
 variance forest, the linear and monotone leaves, two forests and a multinomial, two chains each. Setting an
 offset or a response allocates nothing, with its scale or without.
 
-R records a change once the engine has returned. A forced `$setPredictor`, a `$setCutPoints`, a `$setData`,
-a `$setWeights` or a standardization rederive that fails part way would leave the engine on other values than
-the record, or its later trees single leaves, so the bridge releases the sampler (`changeOrRelease`) and the
-next use makes one from the record and the stored state, or asks for that state. New counts, trials or category
-offsets become the holder's only once the engine has taken them, so a failure leaves the ones it reads.
+R records a change once the engine has returned. A forced `$setPredictor`, a `$setCutPoints`, a `$setData` or
+a standardization rederive that fails part way would leave the engine on other values than the record, or its
+later trees single leaves, so the bridge releases the sampler (`changeOrRelease`) and the next use makes one
+from the record and the last state stored, without the sweeps since, or asks for a new sampler. New counts,
+trials or category offsets become the holder's only once the engine has taken them, and new weights go in from
+R's vector before the buffer the chains read is written, so a failure leaves the ones in force. No test pins
+these orders, or the release at a forced `$setPredictor` or a `$setCutPoints`: the one hook that fails an
+allocation under R, in the test rows' build, reaches `$setData` alone (2026-12-31). With `updateState = TRUE`
+a failure while the state is stored leaves the change made and the state the last one stored.
+
+Not settled in R (2026-12-31): the engine has taken a change and an allocation fails while its new cut points,
+response range or leaf standardization are read back for the record (`recordDerived`, `recordResponseRange`):
+the sampler runs on as changed, and its record holds the old ones until a later call reads them, so a copy
+draws differently. `$setCutPoints` 7 of 68 failures, `$setPredictor(updateCutPoints = "value")` 8 of 135.
 
 Not settled in the C++ classes, and reached only by code that calls them itself (2026-12-31):
 
