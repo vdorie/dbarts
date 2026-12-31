@@ -181,17 +181,15 @@ expect_identical(model.weights(model.frame(pinned$data)), replace(w2, 1L, 0))
 pinned$setWeights(w2)
 
 # replacement data given WITHOUT weights is unweighted, as at creation and as
-# it is for gaussian - single-trial rows, unit counts. setData keeps each
-# row's latent at an unchanged row count and the next sweep draws every row
-# afresh, never reading the kept value, so the build-vs-swap oracle holds on
-# this conduit too: a sampler created with counts and handed weightless data
-# draws bitwise as one built unweighted.
+# it is for gaussian - single-trial rows, unit counts. setData starts the
+# latents as creation does, so the build-vs-swap oracle holds on this conduit
+# too: a sampler created with counts and handed weightless data draws bitwise as
+# one built unweighted.
 reset <- logisticSamplerWeightSwap(w2)
 unweighted <- logisticSamplerWeightSwap(w1)
-held <- reset$getLatents()
 reset$setData(dbartsData(x, y))
 expect_true(is.null(model.weights(model.frame(reset$data))))
-expect_identical(reset$getLatents(), held)
+expect_identical(reset$getLatents(), unweighted$getLatents())
 expect_identical(reset$run(0L, 2L)$train, unweighted$run(0L, 2L)$train)
 # not vacuous: the counts it was created with would move the draws
 expect_false(identical(
