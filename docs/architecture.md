@@ -147,10 +147,9 @@ the variance forest's `ConstantVarianceLeaf`, all in
 `src/bartcore/model.hpp`) is a compile-time template parameter `L`, threaded
 through `Sampler<L>` -> `Chain<L>` -> `Forest<L>` and the free functions in
 `src/bartcore/moves.hpp` because it sits inside the per-observation and
-per-node-op tiers: `accumulate` and `logIntegratedLikelihoodForNode` must
-inline. The response family is chosen once per chain and called through a
-handful of per-iteration virtual hops, so runtime polymorphism costs it
-nothing.
+per-node-op tiers: `logIntegratedLikelihoodForNode` must inline. The response
+family is chosen once per chain and called through a handful of per-iteration
+virtual hops, so runtime polymorphism costs it nothing.
 
 ## The facade
 
@@ -203,14 +202,12 @@ by two different mechanisms.
 requirements a type must satisfy to instantiate a template.
 `LeafModelCore` is the base requirement, a closed-form
 `logIntegratedLikelihoodForNode`. It refines into `ScalarLeafModel` (one
-parameter per leaf: `ConstantGaussianLeaf`) and `VectorLeafModel`
-(`numParams()` doubles per leaf, fits evaluated per observation:
-`LinearGaussianLeaf`).
+parameter per leaf, scored and drawn from two sums its node holds:
+`ConstantGaussianLeaf` and the variance forest's `ConstantVarianceLeaf`) and
+`VectorLeafModel` (`numParams()` doubles per leaf, fits evaluated per
+observation: `LinearGaussianLeaf`).
 `IntegrableLeafModel` is the union of the two, and it is what the
-templates in `chain.hpp` and `sampler.hpp` are constrained on; the free
-functions in `moves.hpp` take the wider `MoveScorableLeafModel`, which also
-admits `ScaleLeafModel` and so the variance forest's `ConstantVarianceLeaf`,
-a leaf that scores moves without satisfying the mean-model concepts.
+templates in `chain.hpp`, `sampler.hpp` and `moves.hpp` are constrained on.
 
 Every shipped leaf model requires a closed-form marginal likelihood, and one
 kernel samples the tree structure: the conjugate Metropolis-Hastings moves in
@@ -329,7 +326,7 @@ interaction-constraints.md for containment.
 `src/bartcore/moves.hpp` holds five structural moves: birth/death, change,
 swap, perturb and rule_gibbs, the conjugate Metropolis-Hastings proposals and
 their acceptance ratios, as free functions templated on
-`MoveScorableLeafModel`. `metropolisJumpForTree` (a free function in
+`IntegrableLeafModel`. `metropolisJumpForTree` (a free function in
 moves.hpp, called from `Chain`) is the per-iteration, per-tree entry: it
 draws a step type (`StepType::birth/death/swap/change/perturb/ruleGibbs`) and
 dispatches to the corresponding move function. Swap, perturb and rule_gibbs
@@ -565,19 +562,21 @@ built on top of `FlatNode`.
   `rightChild == leftChild + 1` always holds. A `Node` carries its `Rule`,
   how many rows it holds, a mark that names that set of rows, and, for scalar
   and function leaves, the constant-leaf sufficient statistic. Which rows they
-  are is held once for a mean forest, in its map of rows to leaves
-  ([`Forest::leafOf`](../src/bartcore/combiner.hpp), a
+  are is held once, in the forest's map of rows to leaves
+  ([`Forest::leafOf`](../src/bartcore/combiner.hpp) and
+  [`VarianceForest::leafOf`](../src/bartcore/chain.hpp), each a
   [`LeafMap`](../src/bartcore/leaf_map.hpp)): one byte a row and tree, four once
   a tree of the forest passes 256 nodes. A move finds the rows under its node in
   the map, listing them where it must in scratch the chain lends each tree in
   turn ([`MappedRows`](../src/bartcore/tree_rows.hpp)), and writes the map only
-  if it is kept. The variance forest's trees keep a list of their rows
-  each ([`StoredRows`](../src/bartcore/tree_rows.hpp)) in place of the map. What a
-  linear leaf keeps of its rows from one sweep to the next, their
-  cross-products, is keyed by the node's mark
+  if it is kept. What a linear leaf keeps of its rows from one sweep to the
+  next, their cross-products, is keyed by the node's mark
   ([`LeafCache`](../src/bartcore/leaf_cache.hpp)). A constant or linear leaf's
   sums of the residual are taken by leaf in the pass that forms it
-  ([`rollPass`](../src/bartcore/chain.hpp)), so that their rows need no listing.
+  ([`rollPass`](../src/bartcore/chain.hpp)), so that their rows need no listing;
+  a variance leaf's are those of the squared residual over the other trees'
+  product, which rolls from tree to tree by a multiplication
+  ([`SquareRolled`](../src/bartcore/rowpass.hpp)).
   A linear leaf's rows are listed all the same where its cross-products do not
   stand, a logistic fit's changing with every sweep, and where it is drawn from
   the square-root factor

@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <numeric>
@@ -284,26 +283,11 @@ private:
   bool inOrder_ = false;
 };
 
-/// What the moves and the installs ask of a tree's rows.
-template <typename Rows>
-concept TreeRows =
-  requires(Rows rows, const ColumnStore& data, Tree& tree, std::int32_t node) {
-    { rows.reset() } noexcept;
-    { rows.place(data, tree) };
-    { rows.choose(tree, node) };
-    { rows.listLeaves(data, tree) } -> std::same_as<const index_t*>;
-    { rows.split(data, tree) } -> std::same_as<index_t*>;
-    { rows.keep(data, tree) } noexcept;
-    { rows.rowsOfLeaf(tree, node) } -> std::same_as<OneList>;
-  };
-static_assert(TreeRows<MappedRows>);
-
 /// The weight a merge gives a leaf: the number of its rows, or, where weights
 /// is not null, the sum of theirs.
-template <TreeRows Rows>
 struct WeightOfRows {
   const Tree& tree;
-  Rows& rows;
+  MappedRows& rows;
   const double* weights;
 
   double operator()(std::int32_t leaf) const {
@@ -313,9 +297,6 @@ struct WeightOfRows {
     return misc_sumIndexedVectorElements(weights, its.rows, its.n);
   }
 };
-
-template <TreeRows Rows>
-WeightOfRows(const Tree&, Rows&, const double*) -> WeightOfRows<Rows>;
 
 /// The weight a merge gives a leaf whose rows are no longer to be had: the sum
 /// of theirs it holds.

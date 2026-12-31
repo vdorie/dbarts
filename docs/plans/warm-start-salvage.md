@@ -699,8 +699,8 @@ that test holds no monotone recipient and "across grids" above stands alone.
      The last round holds the trees left over and then single leaves, written afresh.
    - After each round `liveTreeVariation` reads each tree's variance over the rows from its fits as
      installed ([`muByTree`](../../src/bartcore/combiner.hpp) through the leaf map, or the fit slab);
-     `liveVarianceTreeVariation` reads the same of the log of
-     [`factorByTree`](../../src/bartcore/chain.hpp). A row weighs by its case weight, and a row out of the
+     `liveVarianceTreeVariation` reads the same of the log of the variance forest's
+     [`muByTree`](../../src/bartcore/chain.hpp). A row weighs by its case weight, and a row out of the
      likelihood, of weight 0 or switched off by its family's mask
      ([`isRowIn`](../../src/bartcore/model.hpp)), is left out. The working weights are not read: dec-B323
      says "over the recipient's rows", and a ranking does not depend on a latent draw.

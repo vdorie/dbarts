@@ -2453,11 +2453,11 @@ public:
   /// Merges in \p tree what collapseEmptyNodes() would, each leaf weighed by
   /// its rows under the resting weights, \p rows having them where the tree
   /// does before and after. Returns whether anything was merged.
-  template <typename Merge = ArithmeticMerge, TreeRows Rows>
-  bool collapseTree(Tree& tree, Rows& rows, std::vector<double>& paramByNode,
-                    size_t paramStride = 1) {
+  template <typename Merge = ArithmeticMerge>
+  bool collapseTree(Tree& tree, MappedRows& rows,
+                    std::vector<double>& paramByNode, size_t paramStride = 1) {
     const bool merged = tree.template collapseEmptyNodes<Merge>(
-      data_, WeightOfRows<Rows>{tree, rows, response_->restingWeights()},
+      data_, WeightOfRows{tree, rows, response_->restingWeights()},
       paramByNode, paramStride);
     if (merged) rows.place(data_, tree);
     return merged;

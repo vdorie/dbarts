@@ -116,7 +116,7 @@ start
 stand under the donor's surface until the next sweep, and `growForestFromRoot` never sweeps the
 variance forest, so its redraws run against the constant initial surface - the staleness
 [`AFTResponse::setOffset`](../../src/bartcore/model.hpp) documents. The active-rows mask composes, `sweepVarianceForest`
-handing the masked composite to the scale leaf, whose [`ConstantVarianceLeaf::accumulate`](../../src/bartcore/model.hpp) drops
+handing the masked composite to the scale leaf, whose retired: [`ConstantVarianceLeaf::accumulate`](../../src/bartcore/model.hpp) drops
 non-positive weights from n and ssr alike; [`bartcore_setActiveRows`](../../src/R_interface_bartcore.cpp) has no variance-forest
 gate, so that composition arrives with the lift, its residue an inactive censored row's stale latent
 entering `vf.meanResidual` before its zero weight annihilates it.

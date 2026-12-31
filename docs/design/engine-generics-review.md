@@ -272,7 +272,7 @@ hyperparameter draws, and a leaf prior richer than one scale per forest.
 
 Leaf models and their concept hierarchy, including the parameter shapes of
 section 3's axis A and the two optional coupling seams:
-[`LeafModelCore`, `ScalarLeafModel`, `VectorLeafModel`, `ScaleLeafModel`, `MoveScorableLeafModel`, `TreeDrawLeafModel`, `ParamScoringLeafModel`, `ConstrainedLeafModel`](../../src/bartcore/model.hpp).
+[`LeafModelCore`, `ScalarLeafModel`, `VectorLeafModel`, `TreeDrawLeafModel`, `ParamScoringLeafModel`, `ConstrainedLeafModel`](../../src/bartcore/model.hpp).
 The three shipped location leaves and the scale leaf:
 [`ConstantGaussianLeaf`, `MonotoneConstantGaussianLeaf`, `LinearGaussianLeaf`, `ConstantVarianceLeaf`](../../src/bartcore/model.hpp).
 

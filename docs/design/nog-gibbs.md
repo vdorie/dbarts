@@ -213,10 +213,10 @@ scan predicate. So the move is available for every response family whose mean fo
 the latent families (probit, logistic, ordinal, nbinom, multinomial, aft, hazard) through the working response and weights the scan
 reads exactly as `computeLeafStats` does, and heteroscedastic through the composed weights.
 
-Three fallbacks, all of which `changeMove` serves today and must keep serving - it is templated on `MoveScorableLeafModel` and runs
+Three fallbacks, all of which `changeMove` serves today and must keep serving - it is templated on `IntegrableLeafModel` and runs
 for all of them. [`LinearGaussianLeaf`](../../src/bartcore/model.hpp) is a vector leaf
 and does not carry the scan's scalar marginal.
-[`ConstantVarianceLeaf`](../../src/bartcore/model.hpp) is a `ScaleLeafModel` and NOT a `ScalarLeafModel`, so the variance forest cannot
+[`ConstantVarianceLeaf`](../../src/bartcore/model.hpp) takes two sums and not the scan's four numbers, so the variance forest cannot
 run this move - a difference from perturb, which reaches [`sweepVarianceForest`](../../src/bartcore/chain.hpp) free. The variance
 forest reads the mean forest's mixture, so at a nonzero share it would spend that share on a no-op; at the shipped default of zero
 nothing is spent, and folding the share into change for the variance forest alone is a door, not this design's business.

@@ -156,7 +156,7 @@ move kept, in the same words.
 - **Heteroscedastic variance forest: SKIPPED, and not because its level is identified.**
   [`ConstantVarianceLeaf`](../../src/bartcore/model.hpp) is not a log-scale gaussian leaf: it is a MULTIPLICATIVE scaled-inverse-
   chi-squared factor, `s^2(x) = prod_j h_j(x)` through
-  [`applyLeafFactor`](../../src/bartcore/chain.hpp). The fiber exists - multiply tree `j`'s leaves by `g_j` with `prod_j g_j = 1`
+  retired: [`applyLeafFactor`](../../src/bartcore/chain.hpp). The fiber exists - multiply tree `j`'s leaves by `g_j` with `prod_j g_j = 1`
   and `s^2(x)` is exactly fixed - but the restricted conditional is a product of inverse-gamma densities on the log-sum-zero
   manifold, with no closed-form projection and no gaussian to condition. **A, skip.** **B, a PAIRWISE variant**: pick two variance
   trees, multiply one by `g` and the other by `1/g`; the conditional of `g` is then

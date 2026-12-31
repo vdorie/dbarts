@@ -76,15 +76,16 @@ every leaf, and the family is a run-time choice (dec-B767). Below them the loops
   `predictParallelCutoff`. Linear leaves give a value a row, not a leaf: a test row's fit is
   retired: [`fitForTestObservation`](../../src/bartcore/model.hpp), read from the leaf's coefficients at any time; flattened
   trees go through `addFlatLinearPredictionsBelow`.
-- **The variance forest.** [`VarianceForest`](../../src/bartcore/chain.hpp) keeps a factor a row a tree
-  ([`factorByTree`](../../src/bartcore/chain.hpp), 8 bytes), which is the only live store of the variance leaf
-  values: [`recoverVarianceLeafValues`](../../src/bartcore/chain.hpp) reads a leaf's value from its first row's
-  slot, and the predictor-mutation rollback restores the state by restoring the partition alone
-  (retired: [`repartitionTrees`](../../src/bartcore/chain.hpp)). It forms each tree's residual with two divisions and a
-  square root a row ([`formTreeResidual`](../../src/bartcore/chain.hpp)), and its leaf
-  ([`ConstantVarianceLeaf`](../../src/bartcore/model.hpp), concept [`ScaleLeafModel`](../../src/bartcore/model.hpp))
-  walks its rows again each time it is scored, counting a positive-weight row once (w times under frequency
-  weights) and adding w r^2. A variance tree costs 2.6 to 3.4 times a mean tree.
+- **The variance forest.** [`VarianceForest`](../../src/bartcore/chain.hpp) kept a factor a row a tree until S7f
+  (retired: [`factorByTree`](../../src/bartcore/chain.hpp), 8 bytes), which was the only live store of the variance leaf
+  values: retired: [`recoverVarianceLeafValues`](../../src/bartcore/chain.hpp) read a leaf's value from its first row's
+  slot, and the predictor-mutation rollback restored the state by restoring the partition alone
+  (retired: [`repartitionTrees`](../../src/bartcore/chain.hpp)). It formed each tree's residual with two divisions and a
+  square root a row (retired: [`formTreeResidual`](../../src/bartcore/chain.hpp)), and its leaf
+  ([`ConstantVarianceLeaf`](../../src/bartcore/model.hpp), concept
+  retired: [`ScaleLeafModel`](../../src/bartcore/model.hpp))
+  walked its rows again each time it was scored, counting a positive-weight row once (w times under frequency
+  weights) and adding w r^2. A variance tree cost 2.6 to 3.4 times a mean tree.
 - **Linear leaves.** [`LinearGaussianLeaf::accumulateNodeStatistics`](../../src/bartcore/model.hpp) reads the
   covariate count from the object at every row.
 - **Stores and leaf types.** Of the four Sampler constructors three build a store and the fourth takes one built
@@ -1334,7 +1335,7 @@ good on a processor without AVX2.
   the map joins their fits; one counting pass over it lists every leaf's rows in order for the draw. A linear leaf's
   cache of cross-products is keyed by a mark on the node, set when a move or a setter touches it, not by a copy of its
   rows. A gp leaf's rows are summed in every tree today, though only a leaf past `gp(max.leaf.size = )` reads the sum:
-  they are summed for those leaves alone. **The variance forest** keeps its lists until S7f.
+  they are summed for those leaves alone. **The variance forest** kept its lists until S7f.
 - **`setPredictor` and `setCutPoints`, a change that may be refused:**
   1. *check:* the trees that split on a moved column are routed under the new codes, counting alone. An empty leaf, or a
      monotone order broken by a new missing direction, refuses. Nothing was written to a map, so a refusal puts back the
@@ -1343,7 +1344,7 @@ good on a processor without AVX2.
      map, the new fit joins, and a row whose total moved is marked for the latent draw. It cannot fail: its room is
      taken in [`prepareRevalidation`](../../src/bartcore/chain.hpp).
 - **One row at a time** (`UpdateSessionImpl`): for mean trees its table of each row's leaf, 4 bytes a row a tree, goes,
-  since nothing writes to it once it is built and the map holds the same. For variance trees it stays until S7f gives
+  since nothing writes to it once it is built and the map holds the same. For variance trees it stayed until S7f gave
   them a map.
 - **A forced change, `setData`, `setState`, warm starts, copies.** All end the same way: route every row from the root
   into the map, take the counts, collapse a node with an empty side through a table from old id to new, weights summed
@@ -1386,7 +1387,7 @@ good on a processor without AVX2.
   and gp.
 - **As built (dec-A727, dec-B1084).** Where the text above and this differ, this holds.
   - No mean forest keeps a list of rows: each finds them in the map. A node carries a mark that names its set of rows,
-    and one cache (src/bartcore/leaf_cache.hpp) holds what linear and gp leaves keep. The variance forest keeps its
+    and one cache (src/bartcore/leaf_cache.hpp) holds what linear and gp leaves keep. The variance forest kept its
     lists, and one row at a time its table, until S7f. A mean tree takes 1 byte a row, 5 before.
   - A map is filled again after a collapse by routing the tree's rows, with no table of old id to new. A linear or gp
     tree's rows are listed by parting them at each split, not by one counting pass. The check of a change that may be
@@ -1460,7 +1461,21 @@ good on a processor without AVX2.
 
 #### S7f. The variance forest
 
-Its own forest type (dec-B987), on S7b's map from the start, with no list and no factor a row.
+Built 2026-12-31, not landed. Its own forest type (dec-B987), on S7b's map, with no list and no factor a row.
+
+- **As built.** Where the text below and this differ, this holds.
+  - The leaf table does not depend on the rows, so `setData` copies nothing: `refreshVarianceForest` works on the table
+    itself, and a merge weighs a leaf by the weights of its rows, summed before the store changes.
+  - A sweep starts with one pass that writes u e^2 / s^2, u the precision weight or 1; its first tree is then rolled as
+    the others are, with 1 for the previous tree's inverse
+    ([`SquareRolled`](../../src/bartcore/rowpass.hpp)).
+  - The counts are chosen at the start of each sweep, not at the data setters: none where every row counts once, the
+    weights where they are frequencies, a 0/1 vector where a precision weight or the mask is 0.
+  - [`ConstantVarianceLeaf`](../../src/bartcore/model.hpp) is a `ScalarLeafModel`, and the mean forest's step that sums a
+    tree's leaves as its rows roll serves both ([`sumLeavesInPass`](../../src/bartcore/chain.hpp)).
+  - s^2 is not formed again where a setter touched no variance tree.
+  - The four scenarios move by about 1e-14, with the same trees on short fits. A variance tree takes 1 byte a row, 12
+    before, and a sweep 24 bytes a row of scratch, 40 before.
 
 - **States once:** a row's place in a variance tree (the map) and how its value rolls: `r[i] * (h_j(i) *
   inverseNewH_{j-1}(i))`, a multiplicative sibling of `ResidualRolled`, the second factor from a table of inverted leaf
@@ -1487,9 +1502,9 @@ Its own forest type (dec-B987), on S7b's map from the start, with no list and no
   against the [`stateFormatVersion`](../../src/R_interface_bartcore.cpp) registry that the state's format holds.
 - **Eight rows at a time:** its scoring takes S7e's loops where its sums are theirs; the multiplying roll stays plain
   C++.
-- **Removes:** [`formTreeResidual`](../../src/bartcore/chain.hpp), [`applyLeafFactor`](../../src/bartcore/chain.hpp),
-  [`recoverVarianceLeafValues`](../../src/bartcore/chain.hpp), the leaf's own row walk,
-  [`ScaleLeafModel`](../../src/bartcore/model.hpp), [`factorByTree`](../../src/bartcore/chain.hpp), and the last use of
+- **Removes:** retired: [`formTreeResidual`](../../src/bartcore/chain.hpp), retired: [`applyLeafFactor`](../../src/bartcore/chain.hpp),
+  retired: [`recoverVarianceLeafValues`](../../src/bartcore/chain.hpp), the leaf's own row walk,
+  retired: [`ScaleLeafModel`](../../src/bartcore/model.hpp), retired: [`factorByTree`](../../src/bartcore/chain.hpp), and the last use of
   a stored list.
 - **Draws:** variance-forest fits alone; the scenarios hetforce, hetswap, hetpartial and hetsetdata recorded anew, all
   others bitwise. **Gates:** heteroscedastic-exact.R, aft-hetero-pit.R, frequency-exact.R; two tests/cpp pins: the node
