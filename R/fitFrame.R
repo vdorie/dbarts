@@ -93,6 +93,8 @@ readFitAgain <- function(object, env) {
   call[[1L]] <- quote(dbarts::bart)
   call[c("n.chains", "n.threads", "seed")] <- list(1L, 1L, 1L)
   call[c("samplerOnly", "verbose")] <- list(TRUE, FALSE)
+  # nobody gets this sampler to run, so it takes what the fit took
+  class(call$samplerOnly) <- "dbartsReadingFit"
   written <- tryCatch(writtenFitFormula(object, env), error = function(e) NULL)
   call$n.trees <- if (formulaHasForestTerm(written)) {
     # a forest() may state its own number, or divide the call's among blocks

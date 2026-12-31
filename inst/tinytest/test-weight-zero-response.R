@@ -106,6 +106,29 @@ expect_identical(
   crossValidated(y, family = "logistic", loss = "log")
 )
 
+# a fit with no kept sampler reads its data again, and takes what the fit took
+# (it was read as a sampler for the caller, which refused the 999)
+filled <- data.frame(x, y = y999, w = w)
+unkept <- suppressMessages(dbarts::bart(
+  y ~ a + b,
+  filled,
+  weights = w,
+  n.trees = 5L,
+  n.samples = 5L,
+  n.burn = 0L,
+  n.chains = 1L,
+  n.threads = 1L,
+  verbose = FALSE
+))
+expect_equal(as.double(model.frame(unkept)$y), as.double(unkept$y))
+expect_equal(as.double(unkept$y), y)
+expect_equal(deparse(formula(terms(unkept))), "y ~ a + b")
+expect_equal(nrow(model.matrix(unkept)), n)
+expect_equal(
+  as.double(model.frame(unkept, data = filled[1:20, ])$y),
+  y999[1:20]
+)
+
 # a sampler, whose weights can change
 samplerOn <- function(y, ...) {
   dbarts::dbarts(x, y, weights = w, n.trees = 5L, ...)

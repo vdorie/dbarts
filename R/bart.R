@@ -2139,7 +2139,10 @@ bart <- function(
     priors,
     sigest = sigest
   )
-  samplerCall$control@samplerOnly <- samplerOnly
+  # whether the sampler goes to a caller, who may then change its weights;
+  # one that only reads a fit's data again (R/fitFrame.R) does not
+  samplerCall$control@samplerOnly <- samplerOnly &&
+    !inherits(matchedCall[["samplerOnly"]], "dbartsReadingFit")
 
   # where no regression was defined the starting sigma is the sd of the
   # response, which the fit records for its summary
