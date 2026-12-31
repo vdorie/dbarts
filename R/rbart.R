@@ -485,8 +485,7 @@ rbart_vi <- function(
       sigestFallback <<- sigmaFallbackRecord(condition)
     }
   )
-  refuseUnsplittableFit(validationSampler$data)
-  warnHeldTerms(validationSampler, control@keepTrees)
+  makeFitSampler(validationSampler, kept = control@keepTrees)
   if (identical(validationSampler$model@family, "ordinal")) {
     stop(
       "a ",

@@ -334,6 +334,23 @@ warnHeldTerms <- function(sampler, keepTrees) {
   }
 }
 
+## A fitting function's sampler: 'expr', which makes it, with the advice on
+## missing test rows ('...'), then the checks that come before a run. A sampler
+## that is what the caller asked for ('samplerOnly') has no run here.
+makeFitSampler <- function(
+  expr,
+  samplerOnly = FALSE,
+  kept = sampler$control@keepTrees,
+  ...
+) {
+  sampler <- withTestMissingAdvice(expr, ..., samplerOnly = samplerOnly)
+  if (!samplerOnly) {
+    refuseUnsplittableFit(sampler$data)
+    warnHeldTerms(sampler, kept)
+  }
+  sampler
+}
+
 ## The warning of the terms `names`, the `held` of storeExpressions or of
 ## newdataVars; stan4bart gives it too.
 warnHeld <- function(names) {
@@ -1794,7 +1811,8 @@ bart <- function(
             "multinomial"
           )
           withTestMissingAdvice(
-            refuseMissingTestWeights(multinomialTestWeights)
+            refuseMissingTestWeights(multinomialTestWeights),
+            samplerOnly = samplerOnly
           )
         }
         matchedCall$weights <- extracted$weights
@@ -2150,8 +2168,10 @@ bart <- function(
   # response, which the fit records for its summary
   sigestFallback <- FALSE
   sampler <- withCallingHandlers(
-    withTestMissingAdvice(
+    makeFitSampler(
       eval(samplerCall, envir = callingEnv),
+      samplerOnly,
+      keepTrees,
       # at the subjects, as 'test' has them
       given = if (family %in% hazardFamilyTokens) {
         "fit, newdata, type = \"survival\""
@@ -2179,8 +2199,6 @@ bart <- function(
   if (isTRUE(samplerOnly)) {
     return(sampler)
   }
-  refuseUnsplittableFit(sampler$data)
-  warnHeldTerms(sampler, keepTrees)
   # read ahead of the run, so a test frame's columns that are not counts are
   # refused before the fit
   binomialTrials <- if (
@@ -2921,7 +2939,7 @@ bart2Multinomial <- function(
     samplerCall$data <- y
   }
 
-  sampler <- withTestMissingAdvice(eval(samplerCall, envir = callingEnv))
+  sampler <- makeFitSampler(eval(samplerCall, envir = callingEnv), samplerOnly)
   # no store: the fresh sampler's state stays the promise read at first use;
   # the offset loses the rows the sampler's na.action dropped
   offset <- alignCategoryColumns(offset, levels(y), "offset")
@@ -2934,8 +2952,6 @@ bart2Multinomial <- function(
   if (isTRUE(samplerOnly)) {
     return(sampler)
   }
-  refuseUnsplittableFit(sampler$data)
-  warnHeldTerms(sampler, control@keepTrees)
   initializeForests(sampler, warm.start, n.grow.sweeps, fromPrior = FALSE)
 
   samples <- bartcoreSamplerRun(
@@ -3029,7 +3045,7 @@ bart2MultinomialCounts <- function(
     samplerCall$data <- y
   }
 
-  sampler <- withTestMissingAdvice(eval(samplerCall, envir = callingEnv))
+  sampler <- makeFitSampler(eval(samplerCall, envir = callingEnv), samplerOnly)
   # no store: the fresh sampler's state stays the promise read at first use;
   # the offset loses the rows the sampler's na.action dropped
   synthesized <- is.null(colnames(y))
@@ -3048,8 +3064,6 @@ bart2MultinomialCounts <- function(
   if (isTRUE(samplerOnly)) {
     return(sampler)
   }
-  refuseUnsplittableFit(sampler$data)
-  warnHeldTerms(sampler, control@keepTrees)
   initializeForests(sampler, warm.start, n.grow.sweeps, fromPrior = FALSE)
 
   samples <- bartcoreSamplerRun(
@@ -3255,12 +3269,10 @@ bart2Ordinal <- function(
     family = "ordinal"
   )
 
-  sampler <- withTestMissingAdvice(eval(samplerCall, envir = callingEnv))
+  sampler <- makeFitSampler(eval(samplerCall, envir = callingEnv), samplerOnly)
   if (isTRUE(samplerOnly)) {
     return(sampler)
   }
-  refuseUnsplittableFit(sampler$data)
-  warnHeldTerms(sampler, control@keepTrees)
   initializeForests(sampler, warm.start, n.grow.sweeps, fromPrior = FALSE)
 
   # one run drives the whole chain, so there is no burn-in channel to keep; the
@@ -3439,12 +3451,10 @@ bart2Negbin <- function(
     family = "nbinom"
   )
 
-  sampler <- withTestMissingAdvice(eval(samplerCall, envir = callingEnv))
+  sampler <- makeFitSampler(eval(samplerCall, envir = callingEnv), samplerOnly)
   if (isTRUE(samplerOnly)) {
     return(sampler)
   }
-  refuseUnsplittableFit(sampler$data)
-  warnHeldTerms(sampler, control@keepTrees)
   initializeForests(sampler, warm.start, n.grow.sweeps, fromPrior = FALSE)
 
   samples <- bartcoreSamplerRun(
@@ -5605,9 +5615,11 @@ bartBT <- function(
   sigestFallback <- FALSE
   sampler <- tryCatch(
     withCallingHandlers(
-      withTestMissingAdvice(
+      makeFitSampler(
         do.call(dbarts::dbarts, args, envir = parent.frame(1L)),
-        "keeptrees = TRUE"
+        sampleronly,
+        keeptrees,
+        keepTrees = "keeptrees = TRUE"
       ),
       dbartsAutoFamilyMessage = function(m) invokeRestart("muffleMessage"),
       dbartsStartingSigmaMessage = function(m) {
@@ -5671,8 +5683,6 @@ bartBT <- function(
   if (sampleronly) {
     return(sampler)
   }
-  refuseUnsplittableFit(sampler$data)
-  warnHeldTerms(sampler, keeptrees)
 
   control <- sampler$control
 

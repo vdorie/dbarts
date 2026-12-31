@@ -1156,12 +1156,17 @@ refuseMissingInTest <- function(..., isDrawn = FALSE) {
 ## 'expr', the reading of a fitting function's data, where a refusal of a missing
 ## value in its test rows goes on to say how its fit can take them: by predict(),
 ## which has an na.action and needs the trees. 'keepTrees' is what asks for
-## them and 'given' what predict() is given.
+## them and 'given' what predict() is given. A caller who asked for the sampler
+## alone ('samplerOnly') has no fit to predict from and gets no advice.
 withTestMissingAdvice <- function(
   expr,
   keepTrees = "keepTrees = TRUE",
-  given = "fit, newdata"
+  given = "fit, newdata",
+  samplerOnly = FALSE
 ) {
+  if (samplerOnly) {
+    return(expr)
+  }
   withCallingHandlers(
     expr,
     dbartsTestMissingError = function(e) {

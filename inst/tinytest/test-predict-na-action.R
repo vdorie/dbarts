@@ -119,6 +119,9 @@ expect_true(all(is.na(predict(
 bare <- "so these rows cannot be predicted. Leave them out$"
 expect_error(dbarts(x, y, newX), bare)
 expect_error(dbartsData(x, y, newX), bare)
+# nor does a sampler asked of a fitting function
+expect_error(quick(x, y, newX, samplerOnly = TRUE), bare)
+expect_error(legacy(testNA, sampleronly = TRUE), bare)
 quiet <- dbartsControl(n.chains = 1L, n.threads = 1L, verbose = FALSE)
 sampler <- dbarts(x, y, n.trees = 3L, control = quiet)
 expect_error(sampler$predict(newX), bare)
