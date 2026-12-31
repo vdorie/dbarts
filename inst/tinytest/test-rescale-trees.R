@@ -1,11 +1,11 @@
 # dbartsControl(rescaleTrees = ): the setting that turns off the step binary
-# fits take to rescale the leaves and k together, every iteration under probit
-# and in a quarter of them under logistic. On by default, which changes no
-# draw; off, the step is left out of every binary fit that draws k and of no
-# other fit. The step's own distribution is a tests/cpp gate and the posterior
-# one the exact-posterior harness; what is here is the surface: the control,
-# which fits it reaches, that $setControl changes it on a live sampler, and
-# that a copy and a reload keep it.
+# and negative binomial fits take to rescale the leaves and k together, every
+# iteration under probit and in a quarter of them under the other two. On by
+# default, which changes no draw; off, the step is left out of every such fit
+# that draws k and of no other fit. The step's own distribution is a tests/cpp
+# gate and the posterior one the exact-posterior harness; what is here is the
+# surface: the control, which fits it reaches, that $setControl changes it on a
+# live sampler, and that a copy and a reload keep it.
 
 source(
   system.file("common", "reload.R", package = "dbarts"),
@@ -18,6 +18,8 @@ x <- matrix(runif(n * 3L), n, 3L, dimnames = list(NULL, c("x1", "x2", "x3")))
 eta <- 1.5 * sin(3 * x[, 1L]) + x[, 2L] - 0.7
 yBinary <- as.numeric(eta + rnorm(n) > 0)
 yGaussian <- eta + rnorm(n)
+yCounts <- rnbinom(n, size = 2, mu = exp(eta))
+heldShape <- dbarts::dbartsFamilies$nbinom(shape = 2)
 counts <- rep(c(1, 2, 3), length.out = n)
 periods <- rep(1:3, length.out = n)
 events <- as.numeric(runif(n) < 0.6)
@@ -84,6 +86,7 @@ fitK <- function(
   rescale,
   family = NULL,
   ...,
+  y = yBinary,
   kind = c("bart", "counts", "hazard")
 ) {
   kind <- match.arg(kind)
@@ -102,7 +105,7 @@ fitK <- function(
     kind,
     bart = do.call(
       dbarts::bart,
-      c(list(x, yBinary, family = family, ...), common)
+      c(list(x, y, family = family, ...), common)
     ),
     counts = dbarts::bart(
       cbind(successes, failures) ~ x1 + x2 + x3,
@@ -137,12 +140,12 @@ fitK <- function(
 
 # a sampler made with dbarts(), of one forest or two sharing one prior, on
 # every chain
-samplerK <- function(rescale, family, twoForests = FALSE) {
+samplerK <- function(rescale, family, twoForests = FALSE, y = yBinary) {
   control <- stepControl(rescale, n.chains = 2L, n.samples = 40L)
   sampler <- if (twoForests) {
     dbarts::dbarts(
       x,
-      yBinary,
+      y,
       family = family,
       forests = list(forest(n.trees = 5L), forest(n.trees = 5L)),
       control = control
@@ -150,7 +153,7 @@ samplerK <- function(rescale, family, twoForests = FALSE) {
   } else {
     dbarts::dbarts(
       x,
-      yBinary,
+      y,
       family = family,
       n.trees = 10L,
       control = control
@@ -203,7 +206,7 @@ rbartK <- function(rescale) {
   list(k = as.vector(fit$k), fits = fit$yhat.train)
 }
 
-# every binary path that draws k: left out, the setting is TRUE and the draws
+# every path that takes the step: left out, the setting is TRUE and the draws
 # are those of TRUE written out; FALSE changes them, k's among them
 paths <- list(
   logistic = function(rescale) fitK(rescale, "logistic"),
@@ -226,6 +229,10 @@ paths <- list(
   },
   xbartLogistic = function(rescale) xbartLoss(rescale, "logistic"),
   xbartProbit = function(rescale) xbartLoss(rescale, "probit"),
+  nbinom = function(rescale) fitK(rescale, "nbinom", y = yCounts),
+  samplerNbinomHeldShape = function(rescale) {
+    samplerK(rescale, heldShape, y = yCounts)
+  },
   rbart = function(rescale) rbartK(rescale)
 )
 for (path in names(paths)) {
@@ -243,9 +250,9 @@ for (path in names(paths)) {
 }
 rm(path, paths, byDefault, on, off)
 
-# a fit the step does not reach draws the same either way: a gaussian one, a
-# logistic one that holds k, and a logistic one whose k prior has an infinite
-# scale
+# a fit the step does not reach draws the same either way: a gaussian one, one
+# of each other kind that holds k, and a logistic and a negative binomial one
+# whose k prior has an infinite scale
 sameBoth <- function(...) {
   fitWith <- function(rescale, y, ...) {
     fit <- dbarts::bart(
@@ -272,19 +279,22 @@ sameBoth <- function(...) {
 expect_true(sameBoth(yGaussian))
 expect_true(sameBoth(yBinary, family = "logistic", k = 2))
 expect_true(sameBoth(yBinary, family = "probit", k = 2))
+expect_true(sameBoth(yCounts, family = "nbinom", k = 2))
+infiniteScale <- dbarts::dbartsPriors$normal(dbarts::dbartsPriors$chi(1.5, Inf))
 expect_true(sameBoth(
   yBinary,
   family = "logistic",
-  leaf.prior = dbarts::dbartsPriors$normal(dbarts::dbartsPriors$chi(1.5, Inf))
+  leaf.prior = infiniteScale
 ))
-rm(sameBoth)
+expect_true(sameBoth(yCounts, family = "nbinom", leaf.prior = infiniteScale))
+rm(sameBoth, infiniteScale)
 
 # ---- $setControl changes it on a live sampler ----
 
-makeSampler <- function(rescale, family = "logistic") {
+makeSampler <- function(rescale, family) {
   dbarts::dbarts(
     x,
-    yBinary,
+    if (family == "nbinom") yCounts else yBinary,
     family = family,
     n.trees = 10L,
     control = stepControl(rescale, n.chains = 2L, n.samples = 20L)
@@ -298,7 +308,7 @@ withRescale <- function(control, rescale) {
 # switched one draws what a copy and a reload of it draw, and not what its
 # unswitched twin draws. Every chain takes the new value, and the stored
 # control carries it to the copy and the reload, which are made from it.
-for (family in c("logistic", "probit")) {
+for (family in c("logistic", "probit", "nbinom")) {
   for (from in c(TRUE, FALSE)) {
     original <- makeSampler(from, family)
     invisible(original$run(0L, 20L))
