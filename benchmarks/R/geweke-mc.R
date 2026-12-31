@@ -95,8 +95,9 @@
 # dbartsDrawLatents, whose unit draw the sampler's own draws share; tests/cpp's
 # pgunit suite holds it to PG(1, psi)'s distribution. A fraction of b, and all of
 # a b of 1,000 or more, which a drawn r often gives, is drawn from the gamma
-# series of the Polya-Gamma, which the sampler does not use at all. The chain runs three sweeps between refreshes of y. The
-# recorded triple is (theta_t, omega_t, y_t-1), omega_t being the values the last sweep's trees were drawn
+# series of the Polya-Gamma, which the sampler does not use at all. The chain
+# runs three sweeps between refreshes of y. The recorded triple is (theta_t,
+# omega_t, y_t-1), omega_t being the values the last sweep's trees were drawn
 # from, so its conditional at theta_t is PG(b, psi) exactly; omega.z, the rows'
 # omega standardized by PG(b, psi)'s mean and sd and summed over sqrt(n), is the
 # omega pivot. nbinom-r starts each chain at a prior draw of r installed through

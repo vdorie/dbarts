@@ -645,8 +645,8 @@ public:
   virtual std::uint64_t closeCalls() const noexcept = 0;
   /// Sampler::setLatentMethod.
   virtual void setLatentMethod(LatentMethod method) = 0;
-  /// Sampler::setLatentTestSettings.
-  virtual void setLatentTestSettings(const LatentTestSettings& settings) = 0;
+  /// Sampler::setLatentTestWidening.
+  virtual void setLatentTestWidening(double widen) = 0;
   /// Sampler::setGammaRowTestSettings.
   virtual void setGammaRowTestSettings(
     const GammaRowTestSettings& settings) = 0;

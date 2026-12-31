@@ -185,44 +185,29 @@ static SEXP setSIMDInstructionSet(SEXP i) {
   return R_NilValue;
 }
 
-/// The C library's function name at each x, or atan2(y, x), as the Polya-Gamma
-/// bounds call it, for the test of the accuracy those bounds assume. name is
-/// one of exp, expm1, log, log1p, sinh, cosh, tanh, atan2, sin, cos and tan.
-static SEXP mathLibrary(SEXP nameExpr, SEXP xExpr, SEXP yExpr) {
+/// The C library's function name at each x, as the Polya-Gamma bounds call it,
+/// for the test of the accuracy those bounds assume. name is one of exp, log and
+/// log1p.
+static SEXP mathLibrary(SEXP nameExpr, SEXP xExpr) {
   const char* name = CHAR(STRING_ELT(nameExpr, 0));
   static const struct {
     const char* name;
     double (*f)(double);
   } functions[] = {
     {"exp", [](double v) { return std::exp(v); }},
-    {"expm1", [](double v) { return std::expm1(v); }},
     {"log", [](double v) { return std::log(v); }},
-    {"log1p", [](double v) { return std::log1p(v); }},
-    {"sinh", [](double v) { return std::sinh(v); }},
-    {"cosh", [](double v) { return std::cosh(v); }},
-    {"tanh", [](double v) { return std::tanh(v); }},
-    {"sin", [](double v) { return std::sin(v); }},
-    {"cos", [](double v) { return std::cos(v); }},
-    {"tan", [](double v) { return std::tan(v); }}
+    {"log1p", [](double v) { return std::log1p(v); }}
   };
   const R_xlen_t n = XLENGTH(xExpr);
   const double* x = REAL(xExpr);
-  SEXP result = PROTECT(Rf_allocVector(REALSXP, n));
-  double* r = REAL(result);
-  if (std::strcmp(name, "atan2") == 0) {
-    if (XLENGTH(yExpr) != n) Rf_error("mathLibrary: x and y differ in length");
-    const double* y = REAL(yExpr);
-    for (R_xlen_t i = 0; i < n; ++i) r[i] = std::atan2(y[i], x[i]);
-    UNPROTECT(1);
-    return result;
-  }
   for (const auto& entry : functions) {
     if (std::strcmp(name, entry.name) != 0) continue;
+    SEXP result = PROTECT(Rf_allocVector(REALSXP, n));
+    double* r = REAL(result);
     for (R_xlen_t i = 0; i < n; ++i) r[i] = entry.f(x[i]);
     UNPROTECT(1);
     return result;
   }
-  UNPROTECT(1);
   Rf_error("mathLibrary: unknown function '%s'", name);
 }
 
@@ -417,8 +402,8 @@ static R_CallMethodDef R_callMethods[] = {
   DEF_FUNC("dbarts_bartcore_getSigmas", bartcore_getSigmas, 1),
   DEF_FUNC("dbarts_bartcore_getShape", bartcore_getShape, 1),
   DEF_FUNC("dbarts_bartcore_setLatentMethod", bartcore_setLatentMethod, 2),
-  DEF_FUNC("dbarts_bartcore_setLatentTestSettings",
-           bartcore_setLatentTestSettings, 2),
+  DEF_FUNC("dbarts_bartcore_setLatentTestWidening",
+           bartcore_setLatentTestWidening, 2),
   DEF_FUNC("dbarts_bartcore_setGammaRowTestSettings",
            bartcore_setGammaRowTestSettings, 3),
   DEF_FUNC("dbarts_bartcore_getGammaBlockCounts",
@@ -489,7 +474,7 @@ static R_CallMethodDef R_callMethods[] = {
   DEF_FUNC("dbarts_setSIMDInstructionSet", setSIMDInstructionSet, 1),
   DEF_FUNC("dbarts_getMaxSIMDInstructionSet", getMaxSIMDInstructionSet, 0),
   DEF_FUNC("dbarts_buildInfo", buildInfo, 0),
-  DEF_FUNC("dbarts_mathLibrary", mathLibrary, 3),
+  DEF_FUNC("dbarts_mathLibrary", mathLibrary, 2),
   DEF_FUNC("dbarts_normalCdf", normalCdf, 3),
   DEF_FUNC("dbarts_assertBound", assertBound, 4),
 

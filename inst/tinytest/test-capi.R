@@ -587,7 +587,7 @@ closeSampler <- function() {
     control = control,
     n.trees = 5L
   )
-  dbarts:::setLatentTestSettings(sampler, widen = 0.05)
+  dbarts:::setLatentTestWidening(sampler, widen = 0.05)
   sampler
 }
 specClose <- closeSampler()

@@ -31,17 +31,8 @@ namespace bartcore {
 /// every row, which draws each whole row exactly as the unit sum always has.
 enum class LatentMethod { rule, rejection, split };
 
-/// Settings only tests use, so they can reach what fits make too rare to
-/// see; the defaults are every fit's.
-struct LatentTestSettings {
-  /// Widens every enclosure a rejection try decides on by this on each side, so
-  /// draws end in close calls, and are made again. One that leaves no try
-  /// decided leaves a draw without an end.
-  double widen = 0.0;
-};
-
 /// The per-chain state of the rule: the count of close calls, the method and
-/// the test-only settings.
+/// the tests' widening.
 /// The chain's generator must be the Mersenne Twister, whose uniforms carry
 /// whole 32-bit words.
 class PolyaGammaRows {
@@ -73,14 +64,13 @@ public:
   std::uint64_t closeCalls() const { return closeCalls_; }
 
   /// Forces \p method on every later draw, or restores the rule.
-  void setMethod(LatentMethod method) {
-    method_ = method;
-    unitSumShape_ =
-      method == LatentMethod::rule ? pgdensity::kWholeShapeEdge : 0.0;
-  }
+  void setMethod(LatentMethod method) { method_ = method; }
 
-  /// Replaces the test-only settings; the defaults are every fit's.
-  void setTestSettings(const LatentTestSettings& settings) { test_ = settings; }
+  /// Widens every enclosure a rejection try decides on by \p widen on each
+  /// side, so a test sees draws end in close calls, and be made again, which
+  /// fits make too rare; 0 is every fit's. One that leaves no try decided
+  /// leaves a draw without an end.
+  void setTestWidening(double widen) { testWiden_ = widen; }
 
 private:
   /// Whether a row's draw is the unit sum: under the rule, at a whole shape and
@@ -93,8 +83,10 @@ private:
   bool isUnitSum(double b, double psi) const {
     namespace pg = pgdensity;
     const double edge = b == 1.0 ? pg::kMeanDrawEdge : pg::kRejectionAbsPsi;
-    return b == 0.0 || (std::fabs(psi) < edge && b < unitSumShape_ &&
-                        b == static_cast<double>(static_cast<std::int64_t>(b)));
+    return b == 0.0 ||
+           (method_ == LatentMethod::rule && std::fabs(psi) < edge &&
+            b < pg::kWholeShapeEdge &&
+            b == static_cast<double>(static_cast<std::int64_t>(b)));
   }
 
   /// draw() at a row isUnitSum() turns away, kept out of line: draw() is
@@ -121,11 +113,11 @@ private:
         drawn.omega = pg::meanDraw(b, absPsi);
         break;
       case pg::LatentDraw::rejection:
-        if (!pg::drawPieces(b, absPsi, rng, words, poll, test_.widen, drawn))
+        if (!pg::drawPieces(b, absPsi, rng, words, poll, testWiden_, drawn))
           return false;
         break;
       case pg::LatentDraw::split:
-        if (!pg::drawSplit(b, psi, rng, words, poll, test_.widen, drawn))
+        if (!pg::drawSplit(b, psi, rng, words, poll, testWiden_, drawn))
           return false;
         break;
       }
@@ -159,9 +151,7 @@ private:
 
   std::uint64_t closeCalls_ = 0;
   LatentMethod method_ = LatentMethod::rule;
-  LatentTestSettings test_;
-  // isUnitSum() takes shapes below this, at 0 the shape 0 alone
-  double unitSumShape_ = pgdensity::kWholeShapeEdge;
+  double testWiden_ = 0.0;
 };
 
 } // namespace bartcore

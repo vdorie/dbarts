@@ -19816,7 +19816,7 @@ static void testInstallsReachBothChains() {
   // are; split, no row takes the rejection draws the rule gives some of them
   auto rule = data.edgeLogistic(51130u), widened = data.edgeLogistic(51130u),
        split = data.edgeLogistic(51130u);
-  widened->setLatentTestSettings(LatentTestSettings{.widen = 0.05});
+  widened->setLatentTestWidening(0.05);
   split->setLatentMethod(LatentMethod::split);
   for (auto* logistic : {rule.get(), widened.get(), split.get()})
     logistic->run(0, 6, none);

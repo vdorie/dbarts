@@ -7074,13 +7074,10 @@ public:
   }
 
   /// A binomial response takes the new trials, one per new row, the
-  /// successes in y. At an unchanged row count each row keeps its omega, as
-  /// the start the next sweep's draw replaces; at another count every row
-  /// cold-starts.
+  /// successes in y. Every row cold-starts.
   void setData(const double* y, const double* offset, const double* weights,
                const double* trials, const double*,
                std::size_t numObservations, double*) override {
-    const bool keepLatents = numObservations == numObservations_;
     if (trials_ != nullptr) trials_ = trials;
     y_ = y;
     offset_ = offset;
@@ -7088,8 +7085,7 @@ public:
     activeRows_.clear();  // length-n and n may have changed
     resizeRows(numObservations);
     if (trials_ != nullptr) computeLogChoose();
-    if (keepLatents) rebuildWorking();
-    else coldStart();
+    coldStart();
     composeRowsIn();
   }
 
@@ -8568,9 +8564,8 @@ public:
   }
 
   /// Data swap: re-anchor c, keep r and tally the counts it is drawn against.
-  /// At an unchanged row count each row keeps its omega, at another count every
-  /// row starts as at creation, at its PG(w (y + r), 0) mean; the next sweep's
-  /// draw replaces it.
+  /// Every row starts as at creation, at its PG(w (y + r), 0) mean; the next
+  /// sweep's draw replaces it.
   void setData(const double* y, const double* offset, const double* weights,
                const double*, const double* active,
                std::size_t numObservations, double*) override {
@@ -8586,7 +8581,6 @@ public:
   void replaceData(const double* y, const double* offset,
                    const double* weights, const double* active,
                    std::size_t numObservations, const double* held) {
-    const bool keepLatents = numObservations == numObservations_;
     y_ = y;
     offset_ = offset;
     weights_ = weights;
@@ -8602,8 +8596,7 @@ public:
       composeRowsIn();
     }
     tallyCounts();
-    if (keepLatents) rebuildWorking();
-    else coldStart();
+    coldStart();
   }
 
   /// Row i's Polya-Gamma shape at the r in force: w_i (y_i + r).

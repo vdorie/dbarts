@@ -28,8 +28,7 @@ monotone_ratio: monotone_ratio.cpp
 # a row; external.a's rng references the R API, so libR is linked (never called
 # here).
 EXTERNAL_LIB := ../../src/external.a
-PG_HEADERS := ../../src/bartcore/pgdraw.hpp ../../src/bartcore/pgbounds.hpp \
-  ../../src/bartcore/pgdensity.hpp ../../src/bartcore/ddouble.hpp
+PG_HEADERS := ../../src/bartcore/pgdraw.hpp ../../src/bartcore/pgbounds.hpp
 pg_region: pg_region.cpp $(PG_HEADERS) $(EXTERNAL_LIB) $(MISC_LIB)
 	$(CXX) $(OPT) -std=c++20 $(CPPFLAGS) -I../../src -o $@ pg_region.cpp $(EXTERNAL_LIB) $(MISC_LIB) ../../src/rc.a \
 	  $(shell R CMD config --ldflags) -lm

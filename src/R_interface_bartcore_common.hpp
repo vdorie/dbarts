@@ -194,7 +194,7 @@ bool distributionDrawsPolyaGamma(AugmentationDistribution distribution);
 /// other distribution draws R's stream itself. caller labels the error a
 /// generator that cannot be created raises; every argument the distribution
 /// reads is the caller's to have validated. widen, 0 but in tests, provokes
-/// close calls (LatentTestSettings). Returns the Polya-Gamma close calls, each
+/// close calls (PolyaGammaRows::setTestWidening). Returns the Polya-Gamma close calls, each
 /// drawn again. Raises R's interrupt when one lands in a Polya-Gamma draw, with
 /// R's stream already written back.
 std::uint64_t drawAugmentation(AugmentationDistribution distribution,

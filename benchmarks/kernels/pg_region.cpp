@@ -10,9 +10,8 @@
 //   (drawPieces), from |psi| 2 on, and how many there are.
 //
 // Each cell is the least of five rounds, the ways taken in turn within a round.
-// The rejection draw costs its tries and, from a mean of about e of them on,
-// the evaluator's calls, so the grid crosses each shape with log-odds and with
-// log mean tries.
+// The rejection draw costs its tries, so the grid crosses each shape with
+// log-odds and with log mean tries.
 //
 // Usage: ./pg_region [seconds per measurement, default 0.05]
 // Build: make pg_region (after an in-place package build).

@@ -8,9 +8,12 @@ the numbers from `scripts/fill.txt` and the tables it names, and runs pdflatex t
 python3 build.py OUTDIR    # writes OUTDIR/proof.tex and OUTDIR/proof.pdf; needs pdflatex on PATH
 ```
 
-## The engine's evaluator
+The step it proves and the evaluator below were in the engine until 2026-12-30 and are kept as a record. What the engine
+draws rests on the notes from [The unit draw](#the-unit-draw) on.
 
-`s1-evaluator.tex` is a standalone note: what the engine's certified evaluator (src/bartcore/pgdensity.hpp) adds
+## The step's evaluator
+
+`s1-evaluator.tex` is a standalone note: what the certified evaluator of the step's densities added
 to the proof's specification, each departure proven, and the cheaper certificate's settings.
 
 ```sh
@@ -88,23 +91,7 @@ cd scripts && ../VENV/bin/python exact_toys.py
 
 Each script's docstring gives its usage; the scripts import one another from `scripts/`, so run them from there.
 
-`scripts/gen_pgdensity_refs.py` writes the engine tests' reference tables, tests/cpp/pgdensity_refs.inc (about
-twenty minutes on two processes):
-
-```sh
-cd scripts && ../VENV/bin/python -B gen_pgdensity_refs.py ../../../../tests/cpp/pgdensity_refs.inc 2
-```
-
-`scripts/gen_pgsecond_refs.py` writes the second-order forms' tables into src/bartcore/pgdensity.hpp, between its
-two "generated tables" lines, and the engine tests' references for those forms, tests/cpp/pgsecond_refs.inc (about
-ten seconds each):
-
-```sh
-cd scripts && ../VENV/bin/python -B gen_pgsecond_refs.py tables ../../../../src/bartcore/pgdensity.hpp
-cd scripts && ../VENV/bin/python -B gen_pgsecond_refs.py refs ../../../../tests/cpp/pgsecond_refs.inc
-```
-
-`scripts/gen_pgdraw_refs.py` writes those of the stateless draws and their bounds, tests/cpp/pgdraw_refs.inc (about
+`scripts/gen_pgdraw_refs.py` writes the reference tables of the stateless draws and their bounds, tests/cpp/pgdraw_refs.inc (about
 eight minutes on two processes):
 
 ```sh

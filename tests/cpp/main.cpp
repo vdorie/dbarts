@@ -98,7 +98,6 @@ int main(int argc, char** argv) {
   // its own rngs, and it restores rngState
   if (suiteSelected(filter, "frequency")) runFrequencyTests();
   // its own rng; draws nothing from rngState
-  if (suiteSelected(filter, "pgdensity")) runPgdensityTests();
   // its own rngs; draws nothing from rngState
   if (suiteSelected(filter, "pgdraw")) runPgdrawTests();
   // its own rngs; draws nothing from rngState

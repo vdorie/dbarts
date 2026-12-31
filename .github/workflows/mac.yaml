@@ -162,15 +162,12 @@ jobs:
 
       # The trailing argument is the mutation-fuzzer seed count; 3 keeps CI
       # quick, more run locally. The tests compile when test_bartcore starts,
-      # with the jobs MAKEFLAGS gives. pgdensity runs on its own too: in the
-      # program of every suite the linker may take its inline functions from
-      # objects without the contraction flag its own is compiled with.
+      # with the jobs MAKEFLAGS gives.
       - name: Build and run the C++ component tests
         run: |
           cd tests/cpp
           make
           MAKEFLAGS="-j$(sysctl -n hw.ncpu)" ./test_bartcore 3
-          ./test_bartcore pgdensity
           make launcher-check
 
       # Second half: the reference build and the gates that are only valid on

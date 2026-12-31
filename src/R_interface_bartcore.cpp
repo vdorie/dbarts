@@ -7208,12 +7208,10 @@ SEXP bartcore_setLatentMethod(SEXP ptrExpr, SEXP methodExpr) {
   return R_NilValue;
 }
 
-// The Polya-Gamma draws' test-only setting: the widening of every enclosure they
-// decide on.
-SEXP bartcore_setLatentTestSettings(SEXP ptrExpr, SEXP widenExpr) {
+// The tests' widening of every enclosure the Polya-Gamma draws decide on.
+SEXP bartcore_setLatentTestWidening(SEXP ptrExpr, SEXP widenExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
-  holder.sampler->setLatentTestSettings(
-    bartcore::LatentTestSettings{.widen = Rf_asReal(widenExpr)});
+  holder.sampler->setLatentTestWidening(Rf_asReal(widenExpr));
   return R_NilValue;
 }
 
@@ -9065,7 +9063,7 @@ std::uint64_t drawAugmentation(AugmentationDistribution distribution,
     {
       // out of scope before the raise below, which jumps
       bartcore::PolyaGammaRows rows;
-      rows.setTestSettings(bartcore::LatentTestSettings{.widen = widen});
+      rows.setTestWidening(widen);
       finished = drawAugmentationDistributions(rng.get(), rows, distribution,
                                                in, result);
       closeCalls = rows.closeCalls();

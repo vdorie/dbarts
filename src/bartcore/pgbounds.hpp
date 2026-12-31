@@ -25,11 +25,17 @@
 
 #include <external/random.h>
 
-#include "pgdensity.hpp"
-
 namespace bartcore {
 namespace pgdensity {
 
+inline constexpr double kInf = std::numeric_limits<double>::infinity();
+/// Unit roundoff of binary64.
+inline constexpr double kU = 0x1p-53;
+/// What the library's log, log1p and exp are taken to be within of the true
+/// value, relative: two units in the last place.
+inline constexpr double kLibRelErr = 0x1p-51;
+/// log 2, the nearest double.
+inline constexpr double kLog2 = 0x1.62e42fefa39efp-1;
 /// log(2 pi), the nearest double.
 inline constexpr double kLog2Pi = 0x1.d67f1c864beb5p+0;
 /// log(2 pi) / 2, the nearest double.
@@ -191,14 +197,6 @@ inline Interval widened(Interval a, double widen) {
   if (!(widen > 0.0))
     return a;
   return Interval{nextDown(a.lo - widen), nextUp(a.hi + widen)};
-}
-
-/// The evaluator's enclosure (m, r) as [m - r, m + r] rounded outward; the
-/// whole line when m or r is not finite.
-inline Interval enclosure(const Enclosure& e) {
-  if (!e.finite())
-    return kWhole;
-  return Interval{nextDown(e.mid - e.rad), nextUp(e.mid + e.rad)};
 }
 
 } // namespace interval

@@ -99,8 +99,7 @@
     \code{$getLatents()} returns the values the last sweep's trees were drawn from, so after a run
     it and \code{$getFitsWithoutOffset()} are a joint draw, the latent being the value the fit was
     drawn from. Between a setter and the next run it returns the values from before the setter
-    (\code{$setData} keeps a \code{logistic} or \code{nbinom} row's where the number of rows is
-    unchanged and otherwise starts them as creation does, an ordinal or negative-binomial sampler
+    (\code{$setData} starts them as creation does, an ordinal or negative-binomial sampler
     from the kept cutpoints or shape, and an \code{aft} \code{$setResponse}
     leaves a censored row at its new bound), not values drawn against the change; the next sweep
     draws them afresh. A \code{logistic}, \code{binomial} or \code{nbinom} row of shape 100 or more

@@ -21,7 +21,6 @@
 #include "facade.hpp"
 #include "sampler.hpp"
 #include "factory.hpp"
-#include "pgdensity.hpp"
 // IWYU pragma: end_exports
 
 #endif  // BARTCORE_BARTCORE_HPP

@@ -3,9 +3,10 @@
 // (pgdraw_refs.inc):
 //
 // - the interval arithmetic: each operation's ends strictly beyond the
-//   rounded result with the exact result inside, each library function's
-//   ends at least its stated error beyond the library's value, and the
-//   evaluator's enclosure converted outward;
+//   rounded result with the exact result inside, and each library function's
+//   ends at least its stated error beyond the library's value;
+// - the uniform: its 53 bits from two words, the words themselves, and its
+//   thresholds under the worst library;
 // - the bounds: the constants, log Gamma's enclosure, and log g's closed-form
 //   and left-series enclosures each holding the reference, the fraction's
 //   closed upper end pinned at phi 0.3, 0.6 and 0.99 on both sides of 9;
@@ -13,9 +14,9 @@
 // - the proposals: the inverse-Gaussian and Levy draws against the exact
 //   draw from the same normal and uniform;
 // - the decision: pins of the paths a try takes (the closed ends at y >= 9
-//   and a close call where they leave it, the closed lower end's accept, the
-//   evaluator after the series, the series' 64-term budget, the Levy form's
-//   tilt at its value);
+//   and a close call where they leave it, the closed lower end's accept, a
+//   close call past the series' 64-term budget, the Levy form's tilt at its
+//   value);
 // - the quick test ahead of the decision: the decision's own verdict wherever
 //   it settles a try, at its edges and at every edge of either; draws, tries,
 //   close calls and stream those of the decision alone; most tries settled;
@@ -33,6 +34,7 @@
 
 #include "assert.hpp"
 #include "common.hpp"
+#include "ddouble.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -53,6 +55,7 @@ namespace {
 
 namespace pg = bartcore::pgdensity;
 namespace iv = bartcore::pgdensity::interval;
+namespace dd = bartcore::ddouble;
 
 constexpr double kInf = std::numeric_limits<double>::infinity();
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
@@ -116,7 +119,7 @@ void twoSum(double a, double b, double& s, double& e) {
 /// Each operation's ends lie strictly beyond its rounded result, and the
 /// exact result (TwoSum, or an fma residual) lies inside; each library
 /// function's ends lie at least 2^-51 |l| + 2^-1074 beyond the library's
-/// value l; the evaluator's enclosure converts outward.
+/// value l.
 void testIntervalRounding() {
   std::mt19937_64 g(20261215u);
   std::uniform_real_distribution<double> unit(1.0, 2.0);
@@ -197,30 +200,133 @@ void testIntervalRounding() {
     "pgdraw: log, log1p and exp widen each end at least 2^-51 |l| + 2^-1074 "
     "past the library's value"
   );
+}
 
-  // the evaluator's (m, r): each end strictly past m -+ r rounded, the exact
-  // m -+ r inside
-  int encBad = 0;
-  for (int i = 0; i < 20000; ++i) {
-    const double mid = operand(), rad = std::fabs(operand()) * 1e-12;
-    pg::Enclosure e;
-    e.mid = mid;
-    e.rad = rad;
-    const pg::Interval r = iv::enclosure(e);
-    double lo, loErr, hi, hiErr;
-    twoSum(mid, -rad, lo, loErr);
-    twoSum(mid, rad, hi, hiErr);
-    encBad +=
-      !(r.lo < lo && (lo - r.lo) + loErr >= 0.0 && hi < r.hi &&
-        (r.hi - hi) - hiErr >= 0.0);
+/// The uniform interval's 53 bits from two words.
+void testUniformInterval() {
+  // the interval's 53 bits are the first word's 32 and the second's top 21
+  std::uint32_t seq[2] = {0xFFFFFFFFu, 0xFFFFF800u};
+  int at = 0;
+  auto src = [&]() { return seq[at++]; };
+  pg::UniformInterval u = pg::drawUniformInterval(src);
+  check(u.k == (std::uint64_t{1} << 53) - 1 && u.upper() == 1.0,
+        "pgdraw: the uniform interval takes 53 bits from two words");
+  // distinct words, so taking the first twice shows
+  std::uint32_t seq2[2] = {0x80000000u, 0x00000800u};
+  at = 0;
+  auto src2 = [&]() { return seq2[at++]; };
+  u = pg::drawUniformInterval(src2);
+  check(u.k == ((std::uint64_t{1} << 52) | 1u) && at == 2,
+        "pgdraw: the uniform interval takes both words, the first word high");
+}
+
+/// The uniform's thresholds under the worst library: for l anywhere
+/// within u_L |log v| of log v the widened bounds are on their side of
+/// log v, and their slack is at most (2 u_L + 2 u) |log v| + 2^-999.
+void testThresholds() {
+  std::mt19937_64 g(5);
+  const double uL = pg::kLibRelErr;
+  int outside = 0, wide = 0, n = 0, ownOutside = 0, moved = 0;
+  double worstSlack = 0.0;
+  for (int i = 0; i < 200000; ++i) {
+    std::uint64_t k = (g() >> 11) >> (g() % 53);
+    if (k == 0) continue;
+    pg::UniformInterval U{k};
+    for (int side = 0; side < 2; ++side) {
+      const double v = side == 0 ? U.upper() : U.lower();
+      if (v == 1.0) continue;
+      const dd::DD L = dd::log(dd::DD{v, 0.0});
+      const double tolRef = 2.0 * dd::kLogRelErr * std::fabs(L.hi);
+      const double lim = uL * std::fabs(L.hi) * (1.0 - 0x1p-50);
+      auto dist = [&](double d) { return (d - L.hi) - L.lo; };
+      // the doubles farthest below and above log v within u_L |log v|
+      double lo = L.hi - lim, hi = L.hi + lim;
+      while (std::fabs(dist(lo)) > lim) lo = std::nextafter(lo, L.hi);
+      while (std::fabs(dist(hi)) > lim) hi = std::nextafter(hi, L.hi);
+      while (std::fabs(dist(std::nextafter(lo, -kInf))) <= lim) lo = std::nextafter(lo, -kInf);
+      while (std::fabs(dist(std::nextafter(hi, kInf))) <= lim) hi = std::nextafter(hi, kInf);
+      ++n;
+      if (side == 0) {
+        outside += dist(pg::interval::libraryUp(lo)) < -tolRef;
+        double s = dist(pg::interval::libraryUp(hi));
+        worstSlack = std::max(worstSlack, s / std::fabs(L.hi));
+        wide += s > (2.0 * uL + 2.0 * pg::kU) * (1.0 + 0x1p-40) * std::fabs(L.hi) + 0x1p-999;
+        ownOutside += dist(U.logUpperUp()) < -tolRef;
+        // a decision reads the thresholds: the widened logs above, the
+        // accept's capped at 0
+        moved += U.thresholds().accept !=
+                 std::min(0.0, pg::interval::libraryUp(std::log(v)));
+      } else {
+        outside += dist(pg::interval::libraryDown(hi)) > tolRef;
+        double s = -dist(pg::interval::libraryDown(lo));
+        worstSlack = std::max(worstSlack, s / std::fabs(L.hi));
+        wide += s > (2.0 * uL + 2.0 * pg::kU) * (1.0 + 0x1p-40) * std::fabs(L.hi) + 0x1p-999;
+        ownOutside += dist(U.logLowerDown()) > tolRef;
+        moved += U.thresholds().reject != pg::interval::libraryDown(std::log(v));
+      }
+    }
   }
-  pg::Enclosure none;
-  const pg::Interval w = iv::enclosure(none);
-  check(
-    encBad == 0 && w.lo == -kInf && w.hi == kInf,
-    "pgdraw: the evaluator's enclosure converts to an interval rounded "
-    "outward, the whole line when not finite"
-  );
+  printf("pgdraw thresholds: %d bounds under the worst library, %d on the wrong side, %d too wide, "
+         "worst slack %.4f (2 u_L + 2 u) |log v|; with this library %d on the wrong side\n",
+         n, outside, wide, worstSlack / (2.0 * uL + 2.0 * pg::kU), ownOutside);
+  check(outside == 0 && ownOutside == 0,
+        "pgdraw: the uniform's log bounds hold under any library within u_L");
+  check(wide == 0, "pgdraw: the uniform's log bounds are within their stated slack");
+  check(moved == 0,
+        "pgdraw: the decision's thresholds are the uniform's widened log bounds");
+
+  // the widening's sufficient condition, exact in doubles and with no
+  // reference: d = widenUp(l) - l and l - widenDown(l) are exact (Sterbenz),
+  // and d (1 - u_L) >= u_L |l| is decided by a twoSum, at l on both sides of
+  // powers of two and at random l
+  auto enough = [&](double d, double l) {
+    double b = d * uL, c = uL * std::fabs(l);
+    double s = b + c, bb = s - b, e = (b - (s - bb)) + (c - bb);
+    return d > s || (d == s && e <= 0.0);
+  };
+  int nExact = 0, short_ = 0;
+  auto exact = [&](double l) {
+    nExact += 2;
+    short_ += !enough(pg::interval::libraryUp(l) - l, l);
+    short_ += !enough(l - pg::interval::libraryDown(l), l);
+  };
+  for (int k = -60; k < 7; ++k) {
+    double a = -std::ldexp(1.0, k), c = a;
+    for (int j = 0; j < 300; ++j) {
+      exact(a);
+      a = std::nextafter(a, -kInf);
+      c = std::nextafter(c, 0.0);
+      exact(c);
+    }
+  }
+  std::mt19937_64 g2(3);
+  std::uniform_real_distribution<double> U12(1.0, 2.0);
+  for (int i = 0; i < 100000; ++i) exact(-std::ldexp(U12(g2), static_cast<int>(g2() % 66) - 60));
+  printf("pgdraw thresholds: the widening checked exactly at %d bounds, %d short of u_L |l| / (1 - u_L)\n",
+         nExact, short_);
+  check(short_ == 0, "pgdraw: the widening covers u_L |l| / (1 - u_L), exactly in doubles");
+  check(pg::UniformInterval{0}.logLowerDown() == -kInf &&
+            pg::UniformInterval{(std::uint64_t{1} << 53) - 1}.logUpperUp() > 0.0,
+        "pgdraw: log U- is -inf at k = 0 and log U+ above 0 at U+ = 1");
+}
+
+/// The word source against the Mersenne Twister's uniforms: each word w is
+/// the uniform's 32 bits, u = w 2^-32 exactly.
+void testWordSource() {
+  ext_rng* r1 = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
+  ext_rng* r2 = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
+  ext_rng_setSeed(r1, 99u);
+  ext_rng_setSeed(r2, 99u);
+  pg::ExtRngWordSource words{r1};
+  int differ = 0;
+  for (int i = 0; i < 100000; ++i) {
+    std::uint32_t w = words();
+    double u = ext_rng_simulateContinuousUniform(r2);
+    differ += !(w == 0 ? u < 0x1p-32 : std::ldexp(static_cast<double>(w), -32) == u);
+  }
+  ext_rng_destroy(r1);
+  ext_rng_destroy(r2);
+  check(differ == 0, "pgdraw: the word source's words are the Mersenne Twister's uniforms' bits");
 }
 
 void testConstants() {
@@ -489,10 +595,7 @@ void testDecisionPins() {
     d.verdict == pg::Verdict::undecided,
     "pgdraw: phi 0.5 at y 20 with U inside the closed ends is a close call"
   );
-  check(
-    d.terms == 0 && d.evaluatorCalls == 0,
-    "pgdraw: phi 0.5 at y 20 forms no term and calls no evaluator"
-  );
+  check(d.terms == 0, "pgdraw: phi 0.5 at y 20 forms no term");
 
   // phi 0.5 at 1 + 2/phi <= y < 9: the closed lower end decides the accept
   const double lowerAt6 = pg::logGClosed(0.5, 6.0).lo;
@@ -514,27 +617,14 @@ void testDecisionPins() {
     "term"
   );
 
-  // b 2 at y 50: the series cannot reach log g near -250; one evaluator call
-  d = pg::decideTry(2.0, 0.0, false, 50.0, tiny, 0.0);
-  check(
-    d.verdict == pg::Verdict::accept && d.evaluatorCalls == 1,
-    "pgdraw: b 2 at y 50 and U 1e-300 is accepted after one evaluator call"
-  );
-  check(
-    d.terms > 0 && d.terms <= pg::LeftSeries::kMaxTerms,
-    "pgdraw: b 2 at y 50 forms at most 64 terms"
-  );
-  std::printf("pgdraw: b 2 at y 50 took %d terms\n", d.terms);
-
-  // b 2 at y 100: the terms still move the sum at 64, so the budget ends it
+  // b 2 at y 100, where log g is near -500: the terms still move the sum at
+  // 64, so the budget ends the try
   d = pg::decideTry(2.0, 0.0, false, 100.0, tiny, 0.0);
   check(
-    d.terms == pg::LeftSeries::kMaxTerms && d.evaluatorCalls == 1,
-    "pgdraw: b 2 at y 100 spends the 64-term budget, then calls the evaluator"
-  );
-  check(
-    d.verdict == pg::Verdict::accept,
-    "pgdraw: b 2 at y 100 and U 1e-300 is accepted"
+    d.terms == pg::LeftSeries::kMaxTerms &&
+      d.verdict == pg::Verdict::undecided,
+    "pgdraw: b 2 at y 100 and U 1e-300 spends the 64-term budget and is a "
+    "close call"
   );
 
   // the Levy form's tilt: g(1e-3) is near 1 at b 1e-10, the tilt e^-500
@@ -651,9 +741,7 @@ bool quickAgreesAtEdges(
 
 /// Wherever decideQuickly settles a try, decideTry settles it alike: over
 /// shapes from the smallest double to the last below 2^52, and proposals to
-/// +inf with those next to each edge of either test. It stops at the first
-/// that differs, since above shape 1 one try decideTry cannot settle takes up
-/// to a second.
+/// +inf with those next to each edge of either test.
 void testQuickVerdicts() {
   const double shapes[] = {
     0x1p-1074, 1e-300, 1e-19, 1e-10, 0x1p-17, 0x1p-16, 1e-3, 0.1, 0.3, 0.5, 0.7,
@@ -722,7 +810,7 @@ void testQuickDraws() {
     {8.0, 7.0, 20000, false},
     {30.0, 5.0, 20000, false},
     {100.0, 6.0, 5000, false},
-    {1e4, 10.0, 1000, false}
+    {5e3, 10.0, 1000, false}
   };
   for (const Cell& cell : cells) {
     ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
@@ -959,9 +1047,7 @@ double pgVariance(double b, double c) {
 }
 
 /// The mean and variance at shapes whose quantiles are out of reach: the sum of
-/// the pieces the rule cuts them in, 1 to 68 of them, and one rejection draw of
-/// a shape far past a piece, whose e and e^3 mean tries meet the evaluator
-/// where a piece's seldom do.
+/// the pieces the rule cuts them in, 1 to 68 of them.
 void testLargeShapeMoments() {
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
   ext_rng_setSeed(rng, 6u);
@@ -970,18 +1056,15 @@ void testLargeShapeMoments() {
   constexpr long numDraws = 20000;
   struct Cell {
     double b, psi;
-    bool inPieces;
   };
   const Cell cells[] = {
-    {5e3, 7.42, true},
-    {5e4, 8.0, true},
-    {1e6, 12.73, true},
-    {1e6, 16.0, true},
-    {1e9, 20.74, true},
-    {1e9, 23.0, true},
-    {1e16, 36.0, true},
-    {5e3, 8.53, false},
-    {1e6, 12.73, false}
+    {5e3, 7.42},
+    {5e4, 8.0},
+    {1e6, 12.73},
+    {1e6, 16.0},
+    {1e9, 20.74},
+    {1e9, 23.0},
+    {1e16, 36.0}
   };
   for (const Cell& cell : cells) {
     const double b = cell.b, c = cell.psi;
@@ -990,10 +1073,7 @@ void testLargeShapeMoments() {
     const double mean = pgMean(b, c), variance = pgVariance(b, c);
     for (long i = 0; i < numDraws; ++i) {
       pg::FreshDraw r;
-      if (cell.inPieces)
-        pg::drawPieces(b, c, rng, words, poll, 0.0, r);
-      else
-        r = pg::drawRejection(b, c, rng, words, 0.0);
+      pg::drawPieces(b, c, rng, words, poll, 0.0, r);
       closeCalls += r.closeCall;
       tries += r.tries;
       const double centered = r.omega - mean;
@@ -1007,7 +1087,7 @@ void testLargeShapeMoments() {
       "%.3g sd off, variance ratio %.4f, %ld close calls\n",
       b,
       c,
-      cell.inPieces ? pieceShapes(b, c).size() : std::size_t{1},
+      pieceShapes(b, c).size(),
       static_cast<double>(tries) / numDraws,
       meanError,
       varianceRatio,
@@ -1453,6 +1533,9 @@ void testPoll() {
 void runPgdrawTests() {
   std::printf("pgdraw tests\n");
   testIntervalRounding();
+  testUniformInterval();
+  testWordSource();
+  testThresholds();
   testConstants();
   testLogGamma();
   testLogG();

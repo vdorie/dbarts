@@ -206,10 +206,9 @@ before, whose r was one of 13 whole sizes; medians of 5 on an idle x86-64 machin
 | 1,000 | 100 | 1.02 |
 | 200 | 10,000 | 2.7 (44 against 16 seconds) |
 
-At ordinary counts the rise is the step on r and the draw of the fraction, one a row. At large counts it is the
-units: every row is drawn fresh on every sweep, and a fresh draw took one unit for each count, where a held r lets
-the accept-or-keep step do without them. A row whose mean is more than about 9.5 times r, or less than r by as much, is
-past log-odds of 2.25 and has since been drawn in larger pieces, which the table does not show.
+At ordinary counts the rise is the step on r and the draw of the fraction, one a row. At large counts it was the
+units, one for each count on every sweep. Rows of a total of 100 or more have since taken another latent, whose time does
+not grow with the count, so the last two rows of the table no longer hold.
 
 ### 2E: considered
 
@@ -238,8 +237,8 @@ implication: the ecosystem's practical real-shape
 paths are ALL approximations - the truncated gamma-sum, the saddlepoint, the
 large-shape normal - and BayesLogit's own routing concedes it, so there was no
 exact sampler for general real b to import; the one used here is dbarts's own
-(section 2B). Cost side: summing units is O(y_i + r) per observation, and at a held
-r the accept-or-keep step takes over at large shapes.
+(section 2B). Cost side: summing units is O(y_i + r) per observation, which is why
+rows of large totals take another latent.
 
 **Zhou-Carin lineage (the direct CRT precedent).** Zhou-Li-Dunson-Carin (2012,
 ICML, arXiv 1206.6456) and Zhou-Carin (2015, IEEE TPAMI 37:307, arXiv 1209.3442)

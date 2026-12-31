@@ -78,9 +78,9 @@ real `w >= 0` (dec-B568: frequency weights may be real where the draw is
 exact). The augmentation is the one above at real shape,
 `omega_i ~ PG(w_i, psi_i)`, and every draw of it is exact (dec-B954):
 `floor(w)` unit draws plus a rejection draw of the fraction, rejection
-draws of the shape's pieces where the log-odds are past 2.25, or the
-accept-or-keep step where it costs less, all through the one rule of
-[`PolyaGammaRows`](../../src/bartcore/pgrows.hpp). Binomial rows take shape
+draws of the shape's pieces where the log-odds are past 2.25, through the
+one rule of [`PolyaGammaRows`](../../src/bartcore/pgrows.hpp); a row of 100
+or more takes the latent of a large total instead. Binomial rows take shape
 `w` times the trials under the same rule, and `dbartsDrawLatents` draws each
 row as a fit draws one afresh. What the fractional count means is unchanged
 from the discussion below: it is a power of the likelihood, not a survey or

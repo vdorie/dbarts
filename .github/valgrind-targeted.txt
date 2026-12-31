@@ -19,7 +19,7 @@
 # reaches.
 
 test-capi.R                       # flat C API: consumer predict/canary, callbacks, conditional-sampling workout (leaks 2026-09-06 refuseTestMissingness, 2026-10-09 canary)
-test-latent-draws.R               # Polya-Gamma per-row draws: the step cache through a copy, setOffset, setData; the forced-method refusal
+test-latent-draws.R               # Polya-Gamma per-row draws: through a copy, a state, a setter; the forced methods
 test-monotone.R                   # interrupt poll hook on both run routes (stands in for the signal test); monotone trees
 test-capi-frame.R                 # values set through the C API copied into R's data; errors part way through the copy
 test-sweep-check.R                # the sweep check's classed error: the run carrier, the flat route, front doors

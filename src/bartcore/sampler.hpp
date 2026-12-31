@@ -393,9 +393,9 @@ public:
     for (auto& chain : chains_) chain->setLatentMethod(method);
   }
 
-  /// Chain::setLatentTestSettings on every chain.
-  void setLatentTestSettings(const LatentTestSettings& settings) override {
-    for (auto& chain : chains_) chain->setLatentTestSettings(settings);
+  /// Chain::setLatentTestWidening on every chain.
+  void setLatentTestWidening(double widen) override {
+    for (auto& chain : chains_) chain->setLatentTestWidening(widen);
   }
 
   /// Chain::setGammaRowTestSettings on every chain.

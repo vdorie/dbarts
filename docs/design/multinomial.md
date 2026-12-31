@@ -135,16 +135,12 @@ Each omega_ik takes the per-row rule every Polya-Gamma family shares
 row's weight times its trials: the sum of its units, or of rejection draws of
 the shape's pieces where those cost less.
 
-It always takes it as a marked row does, a fresh draw and never the
-accept-or-keep step from the last sweep's omega_ik. The step keeps PG(b, psi)
-only when the value it starts from has that distribution given the fits. A
-logistic row's omega has it: the trees that moved its psi were drawn given
-omega, so omega's conditional given the new fits is PG(b, psi) at the new psi.
-Forest k's trees were drawn given omega_ik, but the K - 1 forests updated after
-it were drawn with omega_ik integrated out, given their own latents, so once
-they have moved eta_ik the old omega_ik is no draw of PG(b, eta_ik) given the
-fits. A step from it would be a partially collapsed sampler run in a wrong
-order.
+Every one is a fresh draw. No step that starts from the last sweep's omega_ik
+would do: forest k's trees were drawn given omega_ik, but the K - 1 forests
+updated after it were drawn with omega_ik integrated out, given their own
+latents, so once they have moved eta_ik the old omega_ik is no draw of
+PG(b, eta_ik) given the fits, and the step would be a partially collapsed
+sampler run in a wrong order.
 
 A draw that rounding leaves undecided is made again rather than left at the old
 value, for the same reason, and is counted and warned of as in every family. So

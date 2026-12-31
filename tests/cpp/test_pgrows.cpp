@@ -10,8 +10,8 @@
 //   fractional ones the split; no row left at an earlier sweep's value after a
 //   close call; a cancel inside a row; and the draws' moments at shapes 0.5 and
 //   2.5 against PG(b, psi)'s;
-// - setData keeping each row's latent at an unchanged row count, through
-//   each response class and, as a start no draw reads, through a sampler;
+// - setData starting every row cold through each response class, and a
+//   state's latents a start that no draw reads;
 // - a multinomial fit's rows: the draw each takes at the rule's edges, whatever
 //   changed since the last sweep, a close call drawn again.
 //
@@ -315,7 +315,7 @@ void testCloseCallsAndStops() {
   for (const auto& [b, psi] :
        {std::pair{8.0, 4.0}, std::pair{2.5, 1.0}, std::pair{0.5, 1.0}}) {
     PolyaGammaRows rows;
-    rows.setTestSettings(LatentTestSettings{.widen = widen});
+    rows.setTestWidening(widen);
     const bool rejection =
       pg::selectLatentDraw(b, psi) == pg::LatentDraw::rejection;
     bool same = true;
@@ -593,7 +593,7 @@ void testEveryRowIsDrawn() {
       );
     response->gammaRows()->setTestSettings(everyRowPolyaGamma);
     PolyaGammaRows& rows = *response->polyaGammaRows();
-    rows.setTestSettings(LatentTestSettings{.widen = 0.01});
+    rows.setTestWidening(0.01);
     ext_rng* rng = seeded(71u);
     bool everyRow = true;
     for (int sweep = 0; sweep < 200; ++sweep) {
@@ -760,93 +760,53 @@ struct BalancedData {
   }
 };
 
-/// setData through each response class, at new weights: at an unchanged row
-/// count each row keeps its latent, the working response rebuilt from it
-/// under the new weights and the served precisions recomposed (a row of
-/// count 0 out at 0); at another count every row starts at its PG(b, 0)
-/// mean, b/4, a row of count 0 at its shape as if the count were 1. Logistic
-/// at fractional weights, nbinom at a fixed shape with rows of count 0.
-void testSetDataKeepsLatents() {
+/// setData through each response class, at new weights and the row count it had
+/// or another: every row starts at its PG(b, 0) mean, b/4, whatever it had
+/// drawn, a row of count 0 at its shape as if the count were 1, the working
+/// response formed from that and the served precisions recomposed (a row of
+/// count 0 out at 0). Logistic at fractional weights, nbinom at a fixed shape
+/// with rows of count 0.
+void testSetDataStartsCold() {
   const std::vector<double> y = binaryRows(),
                             weights = cycled({0.375, 2.5, 1.25, 0.75}),
-                            moved = cycled({0.625, 1.5, 3.25, 0.25});
-  const std::vector<double> fits = logOdds(0.5, true);
-  ext_rng* rng = seeded(171u);
-  LogisticResponse logistic(y.data(), nullptr, weights.data(), loopN);
-  logistic.refreshLatents(rng, fits.data(), 1.0);
-  logistic.refreshLatents(rng, fits.data(), 1.0);
-  const std::vector<double> drawn(
-    logistic.latents(),
-    logistic.latents() + loopN
-  );
-  logistic.setData(y.data(), nullptr, moved.data(), nullptr, nullptr, loopN,
-                   nullptr);
-  bool rebuilt = true;
-  for (std::size_t i = 0; i < loopN; ++i)
-    rebuilt = rebuilt && sameBits(
-                           logistic.workingResponse()[i],
-                           moved[i] * (y[i] - 0.5) / drawn[i] - 0.0
-                         );
-  const bool kept =
-    sameBits(logistic.latents(), drawn.data(), loopN) && rebuilt;
-  const std::size_t fewer = loopN - 2;
-  logistic.refreshLatents(rng, fits.data(), 1.0);
-  logistic.setData(y.data(), nullptr, moved.data(), nullptr, nullptr, fewer,
-                   nullptr);
-  bool cold = true;
-  for (std::size_t i = 0; i < fewer; ++i)
-    cold = cold && sameBits(logistic.latents()[i], 0.25 * moved[i]);
-  check(
-    kept && cold,
-    "pgrows: logistic setData keeps each row's latent at an unchanged row "
-    "count, the working response rebuilt, and cold-starts at another"
-  );
-
-  const std::vector<double> counts = cycled({0, 1, 4, 2, 7}),
+                            moved = cycled({0.625, 1.5, 3.25, 0.25}),
+                            counts = cycled({0, 1, 4, 2, 7}),
                             nbWeights = cycled({1, 0, 2}),
                             nbMoved = cycled({2, 1, 0});
+  const std::vector<double> fits = logOdds(0.5, true);
   const double r = 4.0;
+  ext_rng* rng = seeded(171u);
+  LogisticResponse logistic(y.data(), nullptr, weights.data(), loopN);
   NBResponse nb(counts.data(), nullptr, loopN, r, nbWeights.data());
-  // the working response and the served precisions at nbMoved from omega
-  auto stated = [&](const double* omega, std::size_t n) {
-    bool equal = true;
+  bool cold = true, nbCold = true;
+  for (std::size_t n : {loopN, loopN - 2}) {
+    logistic.refreshLatents(rng, fits.data(), 1.0);
+    logistic.setData(y.data(), nullptr, moved.data(), nullptr, nullptr, n,
+                     nullptr);
+    for (std::size_t i = 0; i < n; ++i)
+      cold = cold && sameBits(logistic.latents()[i], 0.25 * moved[i]) &&
+             sameBits(logistic.workingResponse()[i], 4.0 * (y[i] - 0.5));
+
+    nb.refreshLatents(rng, fits.data(), 1.0);
+    nb.setData(counts.data(), nullptr, nbMoved.data(), nullptr, nullptr, n,
+               nullptr);
     for (std::size_t i = 0; i < n; ++i) {
-      const double half = 0.5 * (counts[i] - r),
-                   kappa = nbMoved[i] != 0.0 ? nbMoved[i] * half : half;
-      equal = equal &&
-              sameBits(
-                nb.workingResponse()[i],
-                kappa / omega[i] - TestPeer::anchor(nb, i)
-              ) &&
-              sameBits(
-                nb.workingWeights()[i],
-                nbMoved[i] == 0.0 ? 0.0 : omega[i]
-              );
+      const double weight = nbMoved[i] != 0.0 ? nbMoved[i] : 1.0,
+                   omega = 0.25 * ((counts[i] + r) * weight),
+                   kappa = weight * (0.5 * (counts[i] - r));
+      nbCold = nbCold && sameBits(nb.latents()[i], omega) &&
+               sameBits(
+                 nb.workingResponse()[i],
+                 kappa / omega - TestPeer::anchor(nb, i)
+               ) &&
+               sameBits(
+                 nb.workingWeights()[i],
+                 nbMoved[i] == 0.0 ? 0.0 : omega
+               );
     }
-    return equal;
-  };
-  std::vector<double> nbFits(loopN);
-  for (std::size_t i = 0; i < loopN; ++i)
-    nbFits[i] = fits[i] - TestPeer::anchor(nb, i);
-  nb.refreshLatents(rng, nbFits.data(), 1.0);
-  const std::vector<double> nbDrawn(nb.latents(), nb.latents() + loopN);
-  nb.setData(counts.data(), nullptr, nbMoved.data(), nullptr, nullptr, loopN,
-             nullptr);
-  const bool nbKept = sameBits(nb.latents(), nbDrawn.data(), loopN) &&
-                      stated(nbDrawn.data(), loopN);
-  nb.setData(counts.data(), nullptr, nbMoved.data(), nullptr, nullptr, fewer,
-             nullptr);
-  std::vector<double> nbCold(fewer);
-  for (std::size_t i = 0; i < fewer; ++i)
-    nbCold[i] =
-      0.25 * (nbMoved[i] > 0.0 ? (counts[i] + r) * nbMoved[i] : counts[i] + r);
-  check(
-    nbKept && sameBits(nb.latents(), nbCold.data(), fewer) &&
-      stated(nbCold.data(), fewer),
-    "pgrows: nbinom setData keeps each row's latent at an unchanged row "
-    "count and cold-starts at another, the working response rebuilt and "
-    "the served precisions recomposed from either"
-  );
+  }
+  check(cold, "pgrows: logistic setData starts every row cold");
+  check(nbCold, "pgrows: nbinom setData starts every row cold");
   ext_rng_destroy(rng);
   printf("ok: pgrows, setData's latents\n");
 }
@@ -877,10 +837,10 @@ balancedLogistic(const BalancedData& data, const std::vector<double>& weights,
   return sampler;
 }
 
-/// The latents setData keeps are a starting value only: a sampler whose latents
-/// were set to cold values before setData draws bitwise as its twin that kept
-/// them, at whole and at fractional weights.
-void testSetDataStartIsNotRead() {
+/// The latents a state holds are a starting value only: a sampler handed cold
+/// ones draws bitwise as its twin handed those it had, at whole and at
+/// fractional weights.
+void testStateLatentsAreNotRead() {
   const BalancedData data;
   struct Case {
     const char* name;
@@ -905,13 +865,6 @@ void testSetDataStartIsNotRead() {
       stateB.chains[0].latents[i] = 0.25 * std::max(c.weights[i], 1.0);
     check(a->setState(stateA, nullptr) && b->setState(stateB, nullptr),
           "pgrows: the twins' states in");
-    check(
-      a->setData(data.x.data(), data.y.data(), samplerN, c.weights.data(),
-                 nullptr, nullptr, 0) &&
-        b->setData(data.x.data(), data.y.data(), samplerN, c.weights.data(),
-                   nullptr, nullptr, 0),
-      "pgrows: the twins' data in"
-    );
     const bool startsDiffer =
       !sameBits(a->latents(0), b->latents(0), samplerN);
     a->run(4, 0, results);
@@ -920,8 +873,8 @@ void testSetDataStartIsNotRead() {
     std::snprintf(
       label,
       sizeof label,
-      "pgrows: after setData a sampler started from cold latents draws "
-      "bitwise as its twin that kept them, at %s",
+      "pgrows: a sampler handed a state's latents cold draws bitwise as its "
+      "twin handed them drawn, at %s",
       c.name
     );
     check(
@@ -933,7 +886,7 @@ void testSetDataStartIsNotRead() {
     ext_rng_destroy(rngA);
     ext_rng_destroy(rngB);
   }
-  printf("ok: pgrows, setData's start is not read\n");
+  printf("ok: pgrows, a state's latents are not read\n");
 }
 
 /// A multinomial coupling of \p K categories on fits held fixed, one row an
@@ -1120,7 +1073,7 @@ void testMultinomialReadsNoSweep() {
   );
 
   PolyaGammaRows* rows = swept.combiner->polyaGammaRows();
-  rows->setTestSettings(LatentTestSettings{.widen = 0.05});
+  rows->setTestWidening(0.05);
   bool redrawn = true;
   std::vector<double> before(2 * K * n, 0.0);
   for (int s = 0; s < 200; ++s) {
@@ -1247,8 +1200,8 @@ void runPgrowsTests() {
   testEveryRowIsDrawn();
   testCancelInsideARow();
   testLoopMoments();
-  testSetDataKeepsLatents();
-  testSetDataStartIsNotRead();
+  testSetDataStartsCold();
+  testStateLatentsAreNotRead();
   testMultinomialEdges();
   testMultinomialReadsNoSweep();
   testMultinomialSampler();

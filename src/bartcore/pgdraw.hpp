@@ -31,7 +31,6 @@
 #include <external/random.h>
 
 #include "pgbounds.hpp"
-#include "pgdensity.hpp"
 
 namespace bartcore {
 namespace pgdensity {
@@ -136,8 +135,7 @@ inline double levyDraw(double b, double z) {
 /// One try's verdict, undecided at a close call, and the work it took.
 struct TryDecision {
   Verdict verdict = Verdict::undecided;
-  int terms = 0;          ///< left-series terms formed
-  int evaluatorCalls = 0; ///< calls of the contour evaluator of log f_0
+  int terms = 0; ///< left-series terms formed
 };
 
 /// Decides U <= g(y), or U <= exp(-psi^2 y / 2) g(y) under the Levy form, from
@@ -147,14 +145,14 @@ struct TryDecision {
 ///    end, and at b <= 1 the lower end; at b <= 1 and y >= 9 a try they leave
 ///    undecided stays undecided (a close call, which needs U below g, under
 ///    2^-53 there at b >= 1.1e-18);
-/// 2. the left series from its least valid term, at most 64 terms;
-/// 3. at b > 1, the contour evaluator of log f_0 less log a_0, level by level:
-///    the backstop that ends a try the series leaves open. No try at the shapes
-///    selectLatentDraw's rule draws by rejection is known to reach it.
+/// 2. the left series from its least valid term, at most 64 terms.
 ///
-/// So every try's work is bounded. g <= 1 caps the upper end; a draw of +inf
-/// is rejected before any term is formed. testWiden widens every enclosure
-/// by that much on each side, to provoke close calls in tests; 0 in every fit.
+/// So every try's work is bounded, and a try they leave undecided is a close
+/// call. Its chance is at most 6e-14 a draw at every shape the rule draws by
+/// rejection, found by quadrature over the proposal; past a piece's size it
+/// grows, to 1 at a few times that. g <= 1 caps the upper end; a draw of +inf is
+/// rejected before any term is formed. testWiden widens every enclosure by that
+/// much on each side, to provoke close calls in tests; 0 in every fit.
 inline TryDecision decideTry(
   double b,
   double absPsi,
@@ -203,19 +201,6 @@ inline TryDecision decideTry(
     }
   }
 
-  if (b > 1.0) {
-    TargetDensity f0(b, 0.0);
-    f0.prepare(y);
-    const Interval logA0 = logLeadTerm(b, y);
-    ++d.evaluatorCalls;
-    for (int level = 0; level < kNumLevels; ++level) {
-      const Interval logRatio = sub(enclosure(logDensity(f0, level)), logA0);
-      d.verdict = judge(logRatio.lo, logRatio.hi);
-      if (d.verdict != Verdict::undecided)
-        return d;
-    }
-  }
-  d.verdict = Verdict::undecided;
   return d;
 }
 
@@ -299,12 +284,12 @@ struct FreshDraw {
   long tries = 0;
 };
 
-/// The exact rejection draw of PG(b, psi) for b < 2^52 and
-/// fl(b |psi|) < 2^222. Each try takes a normal, under the inverse Gaussian a
-/// uniform for the root, then a 53-bit interval uniform from two words. A try
-/// ends the draw with probability (1 + e^-|psi|)^-b, times e^(-b |psi| / 2),
-/// above 1 - 2^-21, under the Levy form, its smallest values included, which
-/// end it at kSmallestDraw.
+/// The exact rejection draw of PG(b, psi) for b < 2^52, b no more than
+/// rejectionPiece(|psi|), and fl(b |psi|) < 2^222. Each try takes a normal, under
+/// the inverse Gaussian a uniform for the root, then a 53-bit interval uniform
+/// from two words. A try ends the draw with probability (1 + e^-|psi|)^-b, times
+/// e^(-b |psi| / 2), above 1 - 2^-21, under the Levy form, its smallest values
+/// included, which end it at kSmallestDraw.
 template <class WordSource>
 FreshDraw drawRejection(
   double b,

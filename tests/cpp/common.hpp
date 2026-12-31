@@ -743,8 +743,6 @@ void runTreeRowsTests();
 // own rngs, draws nothing from the runif01 stream.
 void runResponseFactsTests();
 void runFuzzTests(int numSeeds);
-// The certified Polya-Gamma evaluator against its reference tables; own rng.
-void runPgdensityTests();
 // The stateless Polya-Gamma draws and their bounds against reference tables;
 // own rngs.
 void runPgdrawTests();

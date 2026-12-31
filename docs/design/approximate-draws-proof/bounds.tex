@@ -42,7 +42,7 @@ explicitly at every $b>0$ and $x>0$ (Section~\ref{sec:left}), and that its first
 draws or of whole units and one of them (Section~\ref{sec:ig}).
 \end{itemize}
 The accept-or-keep step that also uses the bounds is the subject of the proof that \texttt{build.py} makes, cited as
-\emph{the step's proof}; the contour evaluator of $\log f$ and $\log q$ is that of \texttt{s1-evaluator.tex}, cited as
+\emph{the step's proof}; the contour evaluator of $\log f$ and $\log q$, which the engine no longer has, is that of \texttt{s1-evaluator.tex}, cited as
 \emph{the evaluator's note}. A cheaper test ahead of the rejection draw's decision is in \texttt{quick-test.tex}.
 
 \paragraph{What is published and what is the project's own.} Published: the definition of $\PG(b,\psi)$, its sum of
@@ -744,11 +744,11 @@ Every part has $0<b_i<2^{52}$ and $\fl(b_i|\psi|)\le\fl(b|\psi|)<2^{222}$, so Pr
 sum of two parts or more, $p\ge2$ and $b>2$, so the last part is at least $2^{-51}$: above the $1.1\times10^{-18}$ from which the closed
 form's close calls at $y\ge9$ need $U$ below about $2^{-53}$, and far above the shapes at which a proposal rounds to 0.
 
-Measured with the program's own enclosures, $c'$ is at most $1.0\times10^{-14}$ at parts of shape up to 1,000, $1.6\times10^{-14}$
-to $10^6$ and $4\times10^{-14}$ at any shape. These are means over proposals, not proven bounds. So $\sum_iM_ic_i'$ is about
-$1.3\times10^{-14}m$ at parts of shape up to 1,000: $5\times10^{-12}$ at $m=400$. At
-$b=10^6$ a row that could step takes at most $m=50{,}000$ parts, of shape 20, whose $c'$ is smaller: about $4\times10^{-10}$. The bound says nothing once $m$ is about
-$10^{14}$, which $b<2^{52}$ allows ($m$ reaches $2^{51}$) and no fit could draw.
+By quadrature of the program's own enclosures over the proposal, $M_ic_i'$ is at most $1.4\times10^{-14}$ at parts of shape above 1
+and up to 1,000, $2.3\times10^{-14}$ to $10^6$, $5.6\times10^{-14}$ at any shape and $1.9\times10^{-14}$ at a fraction: computed over a
+grid of shapes and $\psi$, not proven bounds. It is at most $2.1\times10^{-15}$ a unit of a part's shape, so $\sum_iM_ic_i'$ is at most
+about $2.1\times10^{-15}b$ in a row: $2\times10^{-9}$ at $b=10^6$. A part far past the rule's size has no such bound: at
+$b=10^6$ and $|\psi|=12.73$, twelve times the size, no try is decided.
 
 \paragraph{The uniform's grid.} The uniform that picks a part's root is a multiple of $2^{-32}$. Coupled with a uniform on $(0,1)$ it
 picks the other root with probability at most $2^{-32}$ a try, besides the rounding of Proposition~\ref{prop:igdraw} and a chance of
@@ -766,8 +766,7 @@ tilt is formed. The enclosures of $\log g(y)$ are taken in order and intersected
 \begin{enumerate}
 \item where $y\ge9$ or $y\ge1+2/b$, the closed-form ends of Theorem~\ref{thm:f} at $\psi=0$ less $\log a_0$: the upper
 end, and at $b\le1$ the lower end (iii);
-\item but for $b\le1$ and $y\ge9$, the left series from the least index of Corollary~\ref{cor:anyterm}, at most 64 terms;
-\item at $b>1$, the evaluator of $\log f_0$ less $\log a_0$, level by level.
+\item but for $b\le1$ and $y\ge9$, the left series from the least index of Corollary~\ref{cor:anyterm}, at most 64 terms.
 \end{enumerate}
 A try these leave undecided is a close call, so every try's work is bounded. At $b\le1$ and $y\ge9$ a close call needs $U$
 below about $2^{-53}$ when $b\ge1.1\times10^{-18}$: at $y\ge1+2/b$, $\log g\le3.65+1.5\log9-4.5\pi^2<-37.4<\log2^{-53}$ by

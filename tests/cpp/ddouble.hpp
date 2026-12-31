@@ -1,27 +1,18 @@
-#ifndef BARTCORE_DDOUBLE_HPP
-#define BARTCORE_DDOUBLE_HPP
+#ifndef BARTCORE_TESTS_DDOUBLE_HPP
+#define BARTCORE_TESTS_DDOUBLE_HPP
 
-// Double-double arithmetic: a value is the unevaluated sum hi + lo of two
-// binary64 doubles with |lo| <= ulp(hi) / 2. Each arithmetic operation below
-// is one of the algorithms of Joldes, Muller and Popescu (2017), whose
-// relative error bounds (stated per function, all at most 16 u^2 = 2^-102
-// with u = 2^-53) hold in round-to-nearest binary64 with a correctly rounded
-// fused multiply-add and no overflow or underflow. The five functions (exp,
-// log, log1p, sin, sqrt) each state a relative error bound, kExpRelErr and
-// the others, derived in the comment at each, all at most 2^-100; a test
-// measures each against 200-digit references over the ranges the density
-// evaluator reaches.
+// Double-double arithmetic for the tests' references: a value is the
+// unevaluated sum hi + lo of two binary64 doubles with |lo| <= ulp(hi) / 2. Each
+// arithmetic operation is one of the algorithms of Joldes, Muller and Popescu
+// (2017), whose relative error bounds (stated per function, all at most 16 u^2 =
+// 2^-102 with u = 2^-53) hold in round-to-nearest binary64 with a correctly
+// rounded fused multiply-add and no overflow or underflow. log, log1p and sqrt
+// are within 2^-100, by the derivation in the comment at each.
 
 #include <cmath>
-#include <cstdint>
 
 namespace bartcore {
 namespace ddouble {
-
-/// Unit roundoff of binary64.
-inline constexpr double kU = 0x1p-53;
-/// Relative error bound shared by every arithmetic operation (16 u^2).
-inline constexpr double kU2 = 0x1p-102;
 
 namespace detail {
 
@@ -151,43 +142,10 @@ inline DD div(DD x, DD y) {
 /// x * 2^e, exact while neither part leaves the normal range.
 inline DD ldexp(DD x, int e) { return DD{std::ldexp(x.hi, e), std::ldexp(x.lo, e)}; }
 
-/// |x - y| / |y| as a double, for tests.
-inline double relativeDifference(DD x, DD y) {
-  double d = (x.hi - y.hi) + (x.lo - y.lo);
-  return std::fabs(d) / std::fabs(y.hi);
-}
-
-// ln 2 = kLn2 (hi + lo, a double-double rounded to 106 bits) and as three
-// parts for the exponential's reduction: kLn2Hi30 holds 30 bits, so k times
-// it is exact for |k| < 2^23.
-inline constexpr DD kLn2{0x1.62e42fefa39efp-1, 0x1.abc9e3b39803fp-56};
-inline constexpr double kLn2Hi30 = 0x1.62e42fe800000p-1;
-inline constexpr double kLn2Mid = 0x1.e8e7bcd5e4f1ep-31;
-inline constexpr double kLn2Lo = -0x1.8cff81a12a17ep-85;
-/// pi / 2 rounded to a double-double (relative error at most 2^-107).
-inline constexpr DD kPiOver2{0x1.921fb54442d18p+0, 0x1.1a62633145c07p-54};
-
 namespace detail {
 
-// 1 / (i + 1)! for i = 0..15, rounded to double-double.
-inline constexpr DD kInvFactorial[16] = {
-  {0x1.0000000000000p+0, 0x0.0p+0},
-  {0x1.0000000000000p-1, 0x0.0p+0},
-  {0x1.5555555555555p-3, 0x1.5555555555555p-57},
-  {0x1.5555555555555p-5, 0x1.5555555555555p-59},
-  {0x1.1111111111111p-7, 0x1.1111111111111p-63},
-  {0x1.6c16c16c16c17p-10, -0x1.f49f49f49f49fp-65},
-  {0x1.a01a01a01a01ap-13, 0x1.a01a01a01a01ap-73},
-  {0x1.a01a01a01a01ap-16, 0x1.a01a01a01a01ap-76},
-  {0x1.71de3a556c734p-19, -0x1.c154f8ddc6c00p-73},
-  {0x1.27e4fb7789f5cp-22, 0x1.cbbc05b4fa99ap-76},
-  {0x1.ae64567f544e4p-26, -0x1.c062e06d1f209p-80},
-  {0x1.1eed8eff8d898p-29, -0x1.2aec959e14c06p-83},
-  {0x1.6124613a86d09p-33, 0x1.f28e0cc748ebep-87},
-  {0x1.93974a8c07c9dp-37, 0x1.05d6f8a2efd1fp-92},
-  {0x1.ae7f3e733b81fp-41, 0x1.1d8656b0ee8cbp-97},
-  {0x1.ae7f3e733b81fp-45, 0x1.1d8656b0ee8cbp-101},
-};
+// ln 2 rounded to 106 bits.
+inline constexpr DD kLn2{0x1.62e42fefa39efp-1, 0x1.abc9e3b39803fp-56};
 
 // 1 / (2 i + 1) for i = 0..20, rounded to double-double.
 inline constexpr DD kInvOdd[21] = {
@@ -213,47 +171,6 @@ inline constexpr DD kInvOdd[21] = {
   {0x1.a41a41a41a41ap-6, 0x1.0690690690690p-60},
   {0x1.8f9c18f9c18fap-6, -0x1.f3831f3831f38p-61},
 };
-
-// (-1)^i / (2 i + 1)! for i = 0..17, rounded to double-double.
-inline constexpr DD kSinCoef[18] = {
-  {0x1.0000000000000p+0, 0x0.0p+0},
-  {-0x1.5555555555555p-3, -0x1.5555555555555p-57},
-  {0x1.1111111111111p-7, 0x1.1111111111111p-63},
-  {-0x1.a01a01a01a01ap-13, -0x1.a01a01a01a01ap-73},
-  {0x1.71de3a556c734p-19, -0x1.c154f8ddc6c00p-73},
-  {-0x1.ae64567f544e4p-26, 0x1.c062e06d1f209p-80},
-  {0x1.6124613a86d09p-33, 0x1.f28e0cc748ebep-87},
-  {-0x1.ae7f3e733b81fp-41, -0x1.1d8656b0ee8cbp-97},
-  {0x1.952c77030ad4ap-49, 0x1.ac981465ddc6cp-103},
-  {-0x1.2f49b46814157p-57, -0x1.2650f61dbdcb4p-112},
-  {0x1.71b8ef6dcf572p-66, -0x1.d043ae40c4647p-120},
-  {-0x1.761b41316381ap-75, 0x1.3423c7d91404fp-130},
-  {0x1.3f3ccdd165fa9p-84, -0x1.58ddadf344487p-139},
-  {-0x1.d1ab1c2dccea3p-94, -0x1.054d0c78aea14p-149},
-  {0x1.259f98b4358adp-103, 0x1.eaf8c39dd9bc5p-157},
-  {-0x1.434d2e783f5bcp-113, -0x1.0b87b91be9affp-167},
-  {0x1.3981254dd0d52p-123, -0x1.2b1f4c8015a2fp-177},
-  {-0x1.0dc59c716d91fp-133, -0x1.419e3fad3f031p-188},
-};
-
-/// expm1(r) for |r| <= 0.35: Taylor of degree 15 at s = r / 8, then three
-/// steps q <- q (2 + q). Relative error: the reduced Taylor sum s P(s),
-/// |s| <= 0.0438, has truncation below 2^-111 and Horner error at most
-/// 4.5 u^2 (each step's error damped by |s| / (i + 1)), 9 u^2 after the
-/// product by s; a step multiplies the relative error by 1 + |q| / |2 + q|
-/// and adds 6 u^2 (one DWPlusFP, 2 u^2 of 2 + q, and one DWTimesDW3, 4 u^2).
-/// Entering step i (i = 1, 2, 3), |q| <= e^{0.35 / 2^(4 - i)} - 1, at most
-/// 0.0448, 0.0915 and 0.1912, so the factors are at most 1.0230, 1.0479 and
-/// 1.1057 and three steps give at most ((9 1.0230 + 6) 1.0479 + 6) 1.1057
-/// + 6 <= 30.3 u^2.
-inline DD expm1Reduced(DD r) {
-  DD s = ldexp(r, -3);
-  DD p = kInvFactorial[15];
-  for (int i = 14; i >= 0; --i) p = add(kInvFactorial[i], mul(s, p));
-  DD q = mul(s, p);
-  for (int i = 0; i < 3; ++i) q = mul(q, add(q, 2.0));
-  return q;
-}
 
 /// 2 atanh(s) for |s| <= 0.1716 (s^2 <= 0.02944), the series of 21 terms in
 /// z = s^2 by Horner: truncation below 2^-112 relative; Horner error at most
@@ -296,33 +213,13 @@ inline DD logCore(DD y, const DD* ym1) {
 
 }  // namespace detail
 
-/// exp(x) for x in [-650, 700]. Reduction: k = nearest(x / ln 2),
-/// r = x - k ln 2 with ln 2 in three parts (k * kLn2Hi30 exact, x.hi minus it
-/// exact by Sterbenz), absolute error at most 5 u^2 |r| + 2^-125; then
-/// 2^k (1 + expm1(r)). The sum 1 + q, |q| / (1 + q) <= 0.42, carries 0.42 of
-/// expm1's 30.3 u^2 (12.8 u^2), r's error (at most 1.8 u^2 relative at
-/// |r| <= 0.3466) and its own 2 u^2: at most 16.6 u^2, stated as 24 u^2.
-inline constexpr double kExpRelErr = 0x1.8p-102;  // 24 u^2
-inline DD exp(DD x) {
-  double k = std::nearbyint(x.hi * 0x1.71547652b82fep+0);
-  double a = x.hi - k * kLn2Hi30;
-  DD r = twoSum(a, x.lo);
-  r = sub(r, twoProd(k, kLn2Mid));
-  r = sub(r, k * kLn2Lo);
-  DD q = detail::expm1Reduced(r);
-  DD e = add(q, 1.0);
-  return ldexp(e, static_cast<int>(k));
-}
-
 /// log1p(t) for t = 0 or t > -1 finite with |t| >= 2^-960 (below that the
 /// low words of t / (2 + t) and its square go subnormal and the bound
-/// fails; the callers pass e^{-2w} >= e^-650 > 2^-938). With y = 1 + t (one
-/// DWPlusFP, 2 u^2) written 2^k m: for k == 0 (t in [-0.293, 0.414))
-/// s = t / (2 + t) from t directly, relative error at most 17 u^2, and
+/// fails). With y = 1 + t (one DWPlusFP, 2 u^2) written 2^k m: for k == 0
+/// (t in [-0.293, 0.414)) s = t / (2 + t) from t directly, relative error at most 17 u^2, and
 /// 2 atanh(s) carries 1.0202 (17 u^2) + 8.6 u^2 <= 26 u^2 in all; for
 /// k != 0, |k ln 2| >= 0.693 >= 2 |2 atanh s|, so the sum's relative error
 /// is at most 2 (3 u^2) + 26 u^2 + 2 u^2 / 0.3466 + 3 u^2, about 41 u^2.
-inline constexpr double kLog1pRelErr = 0x1.8p-101;  // 48 u^2
 inline DD log1p(DD t) {
   DD y = add(t, 1.0);
   int k;
@@ -347,28 +244,12 @@ inline DD log(DD x) {
   return detail::logCore(x, nullptr);
 }
 
-/// sin(x) for x in [2^-400, pi/2]: x P(z), z = x^2, P the Taylor series of
-/// 18 terms (truncation below 2^-111 relative at x = pi/2). z = x * x
-/// carries 4 u^2 relative, which reaches P with factor
-/// |z P'(z) / P(z)| = (1 - x cot x) / 2 <= 1/2: 2 u^2. The alternating Horner
-/// sum adds at most 7.4 u^2 (the first step's |z P_1 / 6| is at most 0.57 of
-/// P_0), the coefficients' rounding (2^-107 relative each) at most 1.1 u^2,
-/// and the product by x 4 u^2: at most 14.5 u^2.
-inline constexpr double kSinRelErr = 0x1p-102;  // 16 u^2
-inline DD sin(DD x) {
-  DD z = mul(x, x);
-  DD p = detail::kSinCoef[17];
-  for (int i = 16; i >= 0; --i) p = add(detail::kSinCoef[i], mul(z, p));
-  return mul(x, p);
-}
-
 /// sqrt(x) for x in [2^-960, 2^1000] (below that s^2's low word goes
 /// subnormal): one Newton step from the double square root s, x - s^2 formed
 /// exactly to the rounding of two additions. s is within 1.5 u of sqrt(x)
 /// (its own rounding and x.lo's u / 2), so the step's quadratic term is at
 /// most (1.5 u)^2 / 2 <= 1.13 u^2 relative, and the correction's rounding adds
 /// 3.2 u^2.
-inline constexpr double kSqrtRelErr = 0x1p-103;  // 8 u^2
 inline DD sqrt(DD x) {
   double s = std::sqrt(x.hi);
   DD p = twoProd(s, s);
@@ -377,11 +258,7 @@ inline DD sqrt(DD x) {
   return fastTwoSum(s, c);
 }
 
-/// The largest relative error any of the five functions may carry (the
-/// density evaluator's assumption): every stated bound must be at most this.
-inline constexpr double kFunctionRelErrMax = 0x1p-100;
-
 }  // namespace ddouble
 }  // namespace bartcore
 
-#endif  // BARTCORE_DDOUBLE_HPP
+#endif  // BARTCORE_TESTS_DDOUBLE_HPP

@@ -80,7 +80,7 @@ SOURCES := main.cpp assert.cpp common.cpp engine.cpp test_data.cpp test_tree.cpp
            test_state.cpp test_capi.cpp test_capabilities.cpp \
            test_ensemble.cpp test_monotone.cpp test_level_shift.cpp \
            test_alloc.cpp test_fuzz.cpp \
-           test_nmath.cpp test_frequency.cpp test_pgdensity.cpp test_pgdraw.cpp \
+           test_nmath.cpp test_frequency.cpp test_pgdraw.cpp \
            test_pgrows.cpp test_pgunit.cpp test_exponential.cpp \
            test_normal.cpp test_gammarows.cpp test_gammablock.cpp \
            test_sweep_check.cpp test_rowpass.cpp test_treefits.cpp \
@@ -235,12 +235,6 @@ absent.cpp: common.hpp
 	  's/^void (run[A-Za-z]*Tests)(\(.*\));$$/__attribute__((weak)) void \1\2 { check(false, "\1 is not in this program"); }/p' \
 	  $<; } > $@
 absent.o: CXXFLAGS += -Wno-unused-parameter
-
-# The evaluator's suite is built with products contracted across statements
-# (GCC's default in GNU modes where the target has a fused multiply-add), so
-# its double-double gate fails if the error-free transformations lose their
-# barrier.
-test_pgdensity.o: CXXFLAGS += -ffp-contract=fast
 
 # An object is dated the second before its compile starts, so an edit made any
 # time after that is newer than it, even after a parallel build that failed and
@@ -562,7 +556,7 @@ clean:
 	rm -f suite-all suite-data suite-tree suite-scan suite-grow suite-moves
 	rm -f suite-interaction suite-model suite-sampler suite-shape suite-capabilities
 	rm -f suite-state suite-capi suite-ensemble suite-monotone suite-level_shift
-	rm -f suite-alloc suite-fuzz suite-nmath suite-frequency suite-pgdensity
+	rm -f suite-alloc suite-fuzz suite-nmath suite-frequency
 	rm -f suite-pgdraw suite-pgrows suite-sweep_check
 	rm -f suite-rowpass suite-treefits suite-rowtest suite-bridge_core
 	rm -f suite-leafmap suite-cells
@@ -575,7 +569,7 @@ clean:
 	rm -f test_dart.o test_moves.o test_interaction.o test_model.o test_sampler.o test_shape.o
 	rm -f test_state.o test_capi.o test_ensemble.o test_monotone.o
 	rm -f test_level_shift.o test_capabilities.o
-	rm -f test_alloc.o test_fuzz.o test_nmath.o test_frequency.o test_pgdensity.o
+	rm -f test_alloc.o test_fuzz.o test_nmath.o test_frequency.o
 	rm -f test_pgdraw.o test_pgrows.o test_pgunit.o
 	rm -f test_exponential.o test_normal.o test_gammarows.o
 	rm -f test_gammablock.o
@@ -588,7 +582,7 @@ clean:
 	rm -f test_dart.d test_moves.d test_interaction.d test_model.d test_sampler.d test_shape.d
 	rm -f test_state.d test_capi.d test_ensemble.d test_monotone.d
 	rm -f test_level_shift.d test_capabilities.d
-	rm -f test_alloc.d test_fuzz.d test_nmath.d test_frequency.d test_pgdensity.d
+	rm -f test_alloc.d test_fuzz.d test_nmath.d test_frequency.d
 	rm -f test_pgdraw.d test_pgrows.d test_pgunit.d
 	rm -f test_exponential.d test_normal.d test_gammarows.d
 	rm -f test_gammablock.d

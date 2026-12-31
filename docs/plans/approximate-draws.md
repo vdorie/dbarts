@@ -1554,19 +1554,19 @@ bitwise, below).
 
 What each piece does:
 
-- [ddouble.hpp](../../src/bartcore/ddouble.hpp): the double-double type, the arithmetic of Joldes, Muller and
+- `ddouble.hpp`: the double-double type, the arithmetic of Joldes, Muller and
   Popescu (2017), and exp, log, log1p, sin and sqrt, each with a stated relative error bound of at most 2^-100
-  ([`kFunctionRelErrMax`](../../src/bartcore/ddouble.hpp)). The error-free transformations pass their inputs and
-  rounded product through [`opaque`](../../src/bartcore/ddouble.hpp), so a compiler that contracts products across
+  (`kFunctionRelErrMax`). The error-free transformations pass their inputs and
+  rounded product through `opaque`, so a compiler that contracts products across
   statements cannot break them.
-- [pgdensity.hpp](../../src/bartcore/pgdensity.hpp), header-only and reached through bartcore.hpp: the enclosure
-  ([`Enclosure`](../../src/bartcore/pgdensity.hpp)) and binary64 ball arithmetic; f
-  ([`TargetDensity`](../../src/bartcore/pgdensity.hpp)) and q, any sum of gammas
-  (retired: [`GammaSumDensity`](../../src/bartcore/pgdensity.hpp)), each prepared at x by its saddle solve and evaluated by
-  [`logDensity`](../../src/bartcore/pgdensity.hpp) at one of three levels
-  (retired: [`kLevelsF`](../../src/bartcore/pgdensity.hpp), retired: [`kLevelsQ`](../../src/bartcore/pgdensity.hpp)); the proposal
-  (retired: [`Proposal`](../../src/bartcore/pgdensity.hpp): rates with r_1 rounded down, tail sums, (alpha, beta), K from
-  retired: [`ruleK`](../../src/bartcore/pgdensity.hpp) on retired: [`ruleD`](../../src/bartcore/pgdensity.hpp), the K + 1 gammas);
+- `pgdensity.hpp`, header-only and reached through bartcore.hpp: the enclosure
+  (`Enclosure`) and binary64 ball arithmetic; f
+  (`TargetDensity`) and q, any sum of gammas
+  (retired: `GammaSumDensity`), each prepared at x by its saddle solve and evaluated by
+  `logDensity` at one of three levels
+  (retired: `kLevelsF`, retired: `kLevelsQ`); the proposal
+  (retired: `Proposal`: rates with r_1 rounded down, tail sums, (alpha, beta), K from
+  retired: `ruleK` on retired: `ruleD`, the K + 1 gammas);
   the uniform as a 53-bit interval ([`drawUniformInterval`](../../src/bartcore/pgbounds.hpp)); the one-row step
   (retired: `stepRow`), proposal to decision through the levels, a close call keeping x;
   and the floor (retired: `stepFloor`).
@@ -1576,7 +1576,7 @@ What each piece does:
   checked on a second contour and, for b <= 16, by the alternating series (largest disagreement 6.1e-32); the q
   reference is Moschopoulos's series where it converges, else the vertical line through the saddle, checked on two
   parabolic contours (1.4e-17). Arb's 53-bit enclosure is stored beside each.
-- The tests, [test_pgdensity.cpp](../../tests/cpp/test_pgdensity.cpp) ([`runPgdensityTests`](../../tests/cpp/test_pgdensity.cpp)):
+- The tests, `test_pgdensity.cpp` (`runPgdensityTests`):
   the double-double gate; the K table and r_1 < d_1; the f and q pins at every level, each enclosure against the
   reference and overlapping Arb's; the floor per (b, psi); the reach (200 evaluations at x down to 1e-6 of the mean
   and up to 40 sd above it, all decided); the one-row step (5 cases of 4,000 steps, no close call, the mean within
@@ -1715,7 +1715,7 @@ The review of S1 at f25386e77 returned FIX FIRST; the fixes, on the branch rebas
   retired: `decideStep` (the draw's check, the thresholds, the levels, the close call),
   tested on made-up bounds; logDensity's non-finite rule tested with a family whose truncation has no finite bound.
 - `LogSumExpUpper::add` tests NaN before -inf, so a NaN term makes the bound infinite.
-- retired: [`ruleK`](../../src/bartcore/pgdensity.hpp) returns -1 at once for a b or psi that is not finite or a b that is not
+- retired: `ruleK` returns -1 at once for a b or psi that is not finite or a b that is not
   positive; a proposal without a K (no K up to 2^20, as at psi 1e5 for b 1e5 and at psi 1e6) is invalid
   (its `valid()` false) and its step a close call before any draw.
 - The uniform's log bounds widen by (u_L + u + 2^-98) |l|, which rounds outward under (A2s)
@@ -2062,7 +2062,7 @@ returned READY AFTER LISTED FIXES. Each finding and what changed:
 Built 2026-12-14 to 2026-12-17 on branch approximate-draws-s2, from S2a's tip, to the S2 row and the ruling of
 2026-12-15 (dec-B954) in three parts: the exact draws, uncalled ([pgdraw.hpp](../../src/bartcore/pgdraw.hpp),
 [pgbounds.hpp](../../src/bartcore/pgbounds.hpp)); the step completed and timed
-(retired: `pgstep.hpp`, [pgdensity.hpp](../../src/bartcore/pgdensity.hpp)); and the rule
+(retired: `pgstep.hpp`, `pgdensity.hpp`); and the rule
 wired into LogisticResponse and NBResponse through one per-row draw,
 [`PolyaGammaRows`](../../src/bartcore/pgrows.hpp), with the counts, the warning, the switch and the gates. Marked
 rows are drawn fresh by the rule's other cases (dec-A581 call 1, ratified 2026-12-16).
@@ -2077,11 +2077,11 @@ their killer.
 
 dec-A581 call 7, the maintainer's ruling (b) of 2026-12-16: the second-order node forms the floor fix added (for W0 <
 1 and for the lean target) are prepared only at shapes of at least 1e5
-([`kSecondOrderMinShape`](../../src/bartcore/pgdensity.hpp)); below it every node takes the older forms, as before the
+(`kSecondOrderMinShape`); below it every node takes the older forms, as before the
 fix. No new proof is claimed: each form carries its own enclosure, so the line is set by cost alone
 ([nonlean.tex](../design/approximate-draws-proof/nonlean.tex), Ranges). Below the line the older forms' step floor is
 at most 9.48e-12 (just below 1e5, |psi| 0), under the gate's 2.3e-11. The cutoff is pinned from both sides in
-tests/cpp ([`testSecondOrderShapeGate`](../../tests/cpp/test_pgdensity.cpp)): the literal 1e5; one ulp below it, at
+tests/cpp (`testSecondOrderShapeGate`): the literal 1e5; one ulp below it, at
 |psi| 0 and 2.01, neither form prepared and the saddle's node in the older form; at it, the second-order form or the
 lean one; and the older forms' floor just below it. The node-form test maps its table's forms to the older ones below
 the line, and the coefficient tests prepare the forms at any shape through
@@ -2344,7 +2344,7 @@ tan, sinh, cosh and tanh are Microsoft's, and passed. The largest arguments, by 
 A row's x is its last latent, and nothing bounds it: `setState` takes any positive one, and a latent drawn at |psi| p is
 about b / (2p), so one drawn at |psi| above about 1e7 at shapes near 1, and 1.4e8 from shape 64 up, is small enough. So
 the arguments are not bounded where the library is accurate, and the evaluator no longer calls sin or cos past 2^16
-([`kTrigLimit`](../../src/bartcore/pgdensity.hpp)): the exponential's ball is then the disk about 0 that holds every
+(`kTrigLimit`): the exponential's ball is then the disk about 0 that holds every
 value of that modulus, and a cell's bound leaves cos^2 out. The proof note's (A2s) is stated up to that limit. Where the
 limit is passed at a small x the exponential enters times 1 / (1 + e^(2 w_0)), 0 in a double there. No draw should move
 on any platform: over 1,634 enclosures at b from 1.001 to 1e9 and 4x/b from 1e-12 to 1e9, the old and new evaluators

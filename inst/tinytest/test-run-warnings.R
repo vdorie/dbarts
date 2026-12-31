@@ -91,7 +91,7 @@ binary <- as.numeric(runif(n) < plogis(tails))
 trials <- rep(c(8, 20, 50), length.out = n)
 widen <- function(sampler) {
   invisible(.Call(
-    dbarts:::C_dbarts_bartcore_setLatentTestSettings,
+    dbarts:::C_dbarts_bartcore_setLatentTestWidening,
     sampler$ptr,
     0.05
   ))

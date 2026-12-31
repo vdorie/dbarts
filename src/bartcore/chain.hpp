@@ -2836,11 +2836,11 @@ public:
       rows->setMethod(method);
   }
 
-  /// PolyaGammaRows::setTestSettings on this chain's rows; nothing for a
+  /// PolyaGammaRows::setTestWidening on this chain's rows; nothing for a
   /// family without such latents.
-  void setLatentTestSettings(const LatentTestSettings& settings) {
+  void setLatentTestWidening(double widen) {
     if (PolyaGammaRows* rows = polyaGammaRows())
-      rows->setTestSettings(settings);
+      rows->setTestWidening(widen);
   }
 
   /// This chain's rows of large totals: the response's, or those of a coupling

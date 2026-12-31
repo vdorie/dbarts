@@ -1,4 +1,5 @@
 #include "common.hpp"
+#include "ddouble.hpp"
 
 // R's own distribution functions from libR, the oracles for the engine's
 #include <Rmath.h>

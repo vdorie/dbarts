@@ -866,18 +866,18 @@ setLatentMethod <- function(sampler, method = c("rule", "rejection", "split")) {
   invisible(NULL)
 }
 
-# The Polya-Gamma draws' test-only setting, so tests can reach what fits make
-# too rare to see: 'widen' widens every enclosure the draws decide on by that
-# much on each side, provoking draws that are left undecided and made again. The
-# default restores the draws every fit uses. Not carried by a copy.
-setLatentTestSettings <- function(sampler, widen = 0) {
+# For tests, which so reach what fits make too rare to see: widens every
+# enclosure the Polya-Gamma draws decide on by 'widen' on each side, provoking
+# draws that are left undecided and made again. The default restores the draws
+# every fit uses. Not carried by a copy.
+setLatentTestWidening <- function(sampler, widen = 0) {
   if (
     !is.numeric(widen) || length(widen) != 1L || is.na(widen) || !(widen >= 0)
   ) {
     stop("'widen' must be a single non-negative number")
   }
   .Call(
-    C_dbarts_bartcore_setLatentTestSettings,
+    C_dbarts_bartcore_setLatentTestWidening,
     sampler$getPointer(),
     as.double(widen)
   )
