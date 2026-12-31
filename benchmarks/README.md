@@ -681,8 +681,8 @@ see k left unscaled after a correct draw; the engine's mapping tests catch
 that. Under each link three more arms put a half-Cauchy on k (separated leaves
 and mixed) and a half-t of 3 degrees of freedom on the sd (mixed), with that
 prior in the quadrature and no bound on the batch-means error.
-Quick mode is about 7 minutes for both links (4.5 of them logistic),
-full about 27.
+Quick mode is about 10 minutes for both links (6 of them logistic),
+full about 25.
 
     Rscript benchmarks/R/probit-k-scale-exact.R quick
 
