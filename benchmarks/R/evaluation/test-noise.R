@@ -148,18 +148,19 @@ distance <- function(m, s) {
   z <- m / s
   s * (2 * dnorm(z) + z * (2 * pnorm(z) - 1))
 }
-byPairs <- vapply(
-  1:2,
-  function(j) {
-    apart <- distance(
-      outer(f[, j], f[, j], "-"),
-      sqrt(outer(s[, j]^2, s[, j]^2, "+"))
-    )
-    mean(distance(y[j] - f[, j], s[, j])) - mean(apart) / 2
-  },
-  0
-)
-near(mixtureCrps(y, f, s), byPairs, 2e-4)
+byPairs <- function(y, f, s) {
+  apart <- distance(outer(f, f, "-"), sqrt(outer(s^2, s^2, "+")))
+  mean(distance(y - f, s)) - mean(apart) / 2
+}
+exact <- c(byPairs(y[1L], f[, 1L], s[, 1L]), byPairs(y[2L], f[, 2L], s[, 2L]))
+near(mixtureCrps(y, f, s), exact, 2e-4)
+# one draw of 2,000 with an sd of 30 among those of 1 leaves the score that of the
+# others; so do draws of f far apart beside their sds
+f <- withSeed(4L, rnorm(2000L, 0, 0.3))
+s <- c(30, rep(1, 1999L))
+near(mixtureCrps(0.7, cbind(f), cbind(s)) / byPairs(0.7, f, s), 1, 1e-4)
+f <- f + c(-9, -1, 2, 20)
+near(mixtureCrps(0.7, cbind(f), cbind(s)) / byPairs(0.7, f, s), 1, 1e-3)
 
 # what a reader is told a difference in log score means
 costs <- function(d, f, s) {
@@ -448,11 +449,15 @@ one <- function(...) noiseProtocol(..., hours = 1, page = "x")
 holds(identical(p$list, noiseList) && !isCountProtocol(p))
 near(length(p$arms$worse), 27)
 holds(setequal(p$arms$truth, simulatedNoise()))
+# the additive model is left out on the one real set where it takes hours
+holds(identical(setdiff(p$arms$worse, p$arms$additiveNoise), "real-46961"))
 refused(one("truth", would = would), "no candidates for the noise list: truth")
 refused(one("rate", would = would), "no candidates for the noise list")
 refused(one("worse", would = would, cut = "both-5000"), "cuts the real")
 p <- one("worse", would = would, cut = c("real", "both-5000"))
 holds(all(c("both-2500", "real2.5k-46942") %in% p$arms$worse))
+short <- one("worse", would = would, cut = "real", yardsticks = TRUE)$arms
+holds(identical(setdiff(short$worse, short$additiveNoise), "real2.5k-46961"))
 protocols$made <- p
 jobs <- protocolJobs(NULL, "made", 2L)
 near(sum(jobs$problem == "both-2500"), 200)

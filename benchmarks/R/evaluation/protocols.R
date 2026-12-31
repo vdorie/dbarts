@@ -7,7 +7,10 @@
 #   problems, simulated, real  its problems, and the names of a study's settings,
 #                 the last two of what the study cuts
 #   cuts          what a study may cut for its cost, in the order it must
-#   yardsticks    shown and never compared; `knowing` cannot run on real sets
+#   yardsticks    shown and never compared
+#   without       by yardstick, the problems it is not run on: the truth is not
+#                 known of a real set, and the additive model of noise takes 35
+#                 minutes a split on the superconductors' 81 predictors
 #   standIn       the arm whose scores a failed fit gets
 #   report, timing  what is printed of a study, and of one fit of each setting
 accuracyLists <- list(
@@ -35,7 +38,10 @@ accuracyLists <- list(
     real = function(cut = character()) realNoise(cut),
     cuts = c("real", "both-5000"),
     yardsticks = c("oneNormal", "constantNoise", "additiveNoise", "truth"),
-    knowing = "truth",
+    without = list(
+      truth = realNoiseNames(),
+      additiveNoise = grep("-46961$", realNoiseNames(), value = TRUE)
+    ),
     standIn = "oneNormal",
     report = function(...) noiseReport(...),
     timing = function(results) timingOfNoise(results)
@@ -108,7 +114,7 @@ countProtocol <- function(
   }
   names <- c("default", candidates, if (yardsticks) familiar)
   planned <- lapply(names, function(a) {
-    c(of$simulated(cut), if (!a %in% of$knowing) of$real(cut))
+    setdiff(c(of$simulated(cut), of$real(cut)), of$without[[a]])
   })
   names(planned) <- names
   list(

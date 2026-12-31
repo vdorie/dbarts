@@ -440,8 +440,9 @@ for every row. The outcome is called `outcome.`. A version of another build has
 
 `cut` is `"real"`, the real sets' training rows to 2,500, or `c("real", "both-5000")`,
 that one's to 2,500 as well, and nothing else. `yardsticks = TRUE` adds, once a release,
-one normal, BART with one sd, an additive model of f and of log s (mgcv) and, on the
-simulated settings, the truth. They are shown and never compared.
+one normal, BART with one sd, an additive model of f and of log s (mgcv; not on the
+superconductors, below) and, on the simulated settings, the truth. They are shown and
+never compared.
 
 **What it costs.** Processor hours of one version at the full size on `dbarts-x86`, from
 one default fit of each setting and real set (one thread, 4 chains):
@@ -457,8 +458,9 @@ study 0.2 a version. A default fit takes 1.1 seconds at 500 rows, 1.8 at 1,000 a
 a simulated setting and about 30 for 2,500 test rows, most of it reading the chains at
 every new row and the CRPS. So the two cuts save little while a fit is this fast.
 Of the yardsticks only the additive model takes longer than a default fit: up to 14
-seconds in a simulated setting and 70 on a real set, but 35 minutes on the 81
-predictors of the superconductors, 6 hours for its ten splits.
+seconds in a simulated setting and 70 on a real set, 1.4 hours in all. It is not run
+on the superconductors, whose 81 predictors take it 35 minutes a split, 5.8 hours for
+the ten.
 The files of the 13 real sets are 91 MB: `Rscript run.R fetch real=yes` gets them with
 those of the other parts.
 
@@ -475,6 +477,12 @@ and it and `hazelnut-spread-contaminant-detection` ask that what is made from th
 carry the same license. The real sets of the count list and of the noise list that no
 other part uses are at the end of the table.
 Most name no license for the data themselves: a package's is the package's.
+
+Three of the older sets from TabArena are not, or not surely, measured outcomes: the
+charges of `healthcare_insurance_expenses` are made up, the outcome of
+`physiochemical_protein` is calculated by a program, and the places that the times of
+`Food_Delivery_Time` are predicted from are made up. A result on them says less of
+real data than one on the others.
 
 | Set | Source | License as stated there | Kept or fetched |
 |---|---|---|---|

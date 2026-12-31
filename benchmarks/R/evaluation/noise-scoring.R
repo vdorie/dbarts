@@ -67,18 +67,25 @@ logNormalChance <- function(a, b) {
 
 # The continuous ranked probability score of G at y: the mean distance to y less
 # half the mean distance between two draws of G. The first has a closed form for a
-# normal (Gneiting and Raftery 2007); the second is the area under G (1 - G), whose
-# sum over even steps is within 1e-3 of the score, and nearer the more alike the sds
-# of the draws are (test-noise.R).
+# normal (Gneiting and Raftery 2007); the second is the area under G (1 - G), as a
+# sum over steps that are even in asinh((z - median) / distance between quartiles):
+# short in the middle of G and longer away from it, for the long tails that a few
+# draws of large sd give it. In nine fits, of default and wilder noise forests, the
+# worst of 75 rows each was within 3e-5 of the exact sum over pairs of draws. Draws
+# of f in four heaps, 300 sds and more from each other, gave 8 percent too much.
 mixtureCrps <- function(y, f, s, steps = 40L) {
   z <- inSds(y, f, s)
   toY <- colMeans(s * (2 * dnorm(z) + z * (2 * pnorm(z) - 1)))
-  from <- mixtureQuantile(1e-6, f, s, 0.01)
-  width <- (mixtureQuantile(1 - 1e-6, f, s, 0.01) - from) / steps
+  point <- function(p) mixtureQuantile(p, f, s, 0.01)
+  middle <- point(0.5)
+  size <- point(0.75) - point(0.25)
+  from <- asinh((point(1e-6) - middle) / size)
+  width <- (asinh((point(1 - 1e-6) - middle) / size) - from) / steps
   area <- numeric(length(y))
   for (i in 0:steps) {
-    G <- mixtureBelow(from + i * width, f, s)
-    area <- area + G * (1 - G)
+    at <- from + i * width
+    G <- mixtureBelow(middle + size * sinh(at), f, s)
+    area <- area + G * (1 - G) * size * cosh(at)
   }
   toY - area * width
 }
