@@ -4843,23 +4843,23 @@ struct KHyperprior {
 
   /// The log density of v = log r where a move takes \p k to k e^-v and M
   /// leaves to e^v times theirs, without the likelihood's part and up to a
-  /// constant: -nu v - (k e^-v / s)^2 / 2 under a chi prior and -nu v less
-  /// halfTTermOfRescale under a half-t one, the leaf prior's and the k prior's
-  /// densities times the Jacobian r^(M - 1). k / s is divided by e^v before it
-  /// is squared, so that a small k, whose own square is 0, still ends the
-  /// density where k e^-v comes to s; without that the conditional is improper.
+  /// constant: with u = k e^-v / s,
+  ///
+  ///   -nu v - u^2 / 2                        under a chi prior,
+  ///   -nu v - (nu + 1) log(1 + nu u^2) / 2   under a half-t one,
+  ///
+  /// the leaf prior's and the k prior's densities times the Jacobian
+  /// r^(M - 1); at a chi prior's infinite s, -nu v. k / s is divided by e^v
+  /// before it is squared, so that a small k, whose own square is 0, still ends
+  /// the density where k e^-v comes to s; without that the conditional is
+  /// improper.
   double logDensityOfRescale(double k, double v) const {
-    if (halfT) return -degreesOfFreedom * v - halfTTermOfRescale(k, v);
-    const double standardizedK = k / scale / std::exp(v);
-    return -degreesOfFreedom * v - 0.5 * standardizedK * standardizedK;
-  }
-
-  /// What a half-t prior subtracts from logDensityOfRescale where a chi prior
-  /// subtracts (k e^-v / s)^2 / 2: (nu + 1) log(1 + nu (k e^-v / s)^2) / 2.
-  double halfTTermOfRescale(double k, double v) const {
-    const double standardizedK =
-      std::sqrt(degreesOfFreedom) * (k / scale / std::exp(v));
-    return (degreesOfFreedom + 1.0) * std::log(std::hypot(1.0, standardizedK));
+    const double u = k / scale / std::exp(v);
+    const double kTerm =
+      halfT ? (degreesOfFreedom + 1.0) *
+                std::log(std::hypot(1.0, std::sqrt(degreesOfFreedom) * u))
+            : 0.5 * u * u;
+    return -degreesOfFreedom * v - kTerm;
   }
 
 private:

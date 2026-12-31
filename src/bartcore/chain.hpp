@@ -8755,18 +8755,15 @@ private:
   /// (z, mu, k) -> (alpha z, alpha mu, k / alpha) on the active latents, the
   /// occupied leaves and k, from its exact conditional (Liu and Sabatti
   /// 2000). With n active rows, R = sum (z_i - f_i)^2 and
-  /// Q = sum o_i (z_i - f_i) over them, nu and s the k prior's degrees of
-  /// freedom and scale, and C = k^2 / (2 s^2) (zero under an infinite scale),
-  /// the log density of v = log alpha is, under a chi prior,
+  /// Q = sum o_i (z_i - f_i) over them, the log density of v = log alpha is
   ///
-  ///   (n - nu) v - (R / 2) e^(2v) + Q e^v - C e^(-2v),
+  ///   n v - (R / 2) e^(2v) + Q e^v + p(v),
   ///
-  /// and under a half-t one with KHyperprior::halfTTermOfRescale in place of
-  /// the last term: the Jacobian alpha^(n + M - 1) against the leaf prior's
-  /// alpha^-M and the k prior's alpha^-(nu - 1). v is moved by one slice step
-  /// from 0. The truncation of z is invariant for alpha > 0; an empty leaf
-  /// sits at zero and stays there; an inactive row is not in the model, so its
-  /// latent is neither counted nor scaled.
+  /// n v the latents' Jacobian and p(v) KHyperprior::logDensityOfRescale, the
+  /// part of the M leaves and k. v is moved by one slice step from 0. The
+  /// truncation of z is invariant for alpha > 0; an empty leaf sits at zero
+  /// and stays there; an inactive row is not in the model, so its latent is
+  /// neither counted nor scaled.
   ///
   /// On a combining chain the step scales the sharers alone (orbitForests):
   /// f is their summed fit, M their pooled leaf count, k the group's, and o
@@ -8776,11 +8773,11 @@ private:
   /// invariant whatever each sharer's scale, so it is the one above.
   ///
   /// Declines, consuming no generator draw, where forestRescaleApplies does
-  /// not hold, where R is not positive, and, under a chi prior, where C is
-  /// zero and n <= nu, the conditional then being improper. Every decline reads
-  /// only quantities the group leaves invariant, so mixing the step with the
-  /// identity keeps the posterior. The leaves, k and totalFits move by
-  /// scaleOrbitForests.
+  /// not hold, where R is not positive, and, under a chi prior of infinite
+  /// scale, where n is at most its degrees of freedom, the conditional then
+  /// being improper. Every decline reads only quantities the group leaves
+  /// invariant, so mixing the step with the identity keeps the posterior. The
+  /// leaves, k and totalFits move by scaleOrbitForests.
   /// alphaOut, when non-null, receives the factor applied, 1 on a decline.
   bool drawForestRescale(double* alphaOut = nullptr) {
     if (alphaOut != nullptr) *alphaOut = 1.0;
@@ -8821,18 +8818,15 @@ private:
       const Forest<L, ResidT>& kForest = forests_[orbitForests().front()];
       const double k = kForest.k;
       const KHyperprior& prior = kForest.kHyperprior;
-      const double power = numActive - prior.degreesOfFreedom;
-      const double kTerm = !prior.halfT && std::fabs(prior.scale) <= DBL_MAX
-                             ? k * k / (2.0 * prior.scale * prior.scale)
-                             : 0.0;
-      if (!prior.halfT && kTerm == 0.0 && !(power > 0.0)) return false;
+      if (!(std::fabs(prior.scale) <= DBL_MAX) &&
+          !(numActive > prior.degreesOfFreedom))
+        return false;
 
       auto logDensity = [=, &prior](double v) {
         double e = std::exp(v);
-        double value = power * v - 0.5 * residualSquares * e * e;
+        double value = prior.logDensityOfRescale(k, v) + numActive * v -
+                       0.5 * residualSquares * e * e;
         if (offsetCross != 0.0) value += offsetCross * e;
-        if (kTerm != 0.0) value -= kTerm / (e * e);
-        if (prior.halfT) value -= prior.halfTTermOfRescale(k, v);
         return value;
       };
       double alpha = std::exp(sliceFromZero(rng_, logDensity, rescaleSliceWidth,
