@@ -1015,8 +1015,8 @@ expect_identical(stateOf(bothParts), before)
 
 # the starting variance is read on the response transform in force: after
 # setResponse re-anchors it, and after setData, the variance forest starts
-# where a new fit's on the response in force does, to rounding: setData holds
-# the transform, so the same variance is there on another working scale
+# where a new fit's on the response in force does. setData holds the transform,
+# so there the same variance is on another working scale, equal to rounding
 yMoved <- 3 * y + 2
 movedFresh <- heteroscedastic(4L, 4L, sigest = 0.4, response = yMoved)
 for (move in c("setResponse", "setData")) {
@@ -1027,11 +1027,15 @@ for (move in c("setResponse", "setData")) {
     moved$setData(dbarts::dbartsData(x, yMoved))
   }
   expect_true(moved$installTrees(plainDonor))
-  expect_equal(
-    moved$getVariance(),
-    movedFresh$getVariance(),
-    tolerance = 1e-14
-  )
+  if (move == "setResponse") {
+    expect_identical(moved$getVariance(), movedFresh$getVariance())
+  } else {
+    expect_equal(
+      moved$getVariance(),
+      movedFresh$getVariance(),
+      tolerance = 1e-14
+    )
+  }
 }
 
 # and where the trees are chosen, from a donor of more trees forced

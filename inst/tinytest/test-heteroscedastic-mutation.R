@@ -173,14 +173,6 @@ sScratchData <- sqrt(apply(scratchData$run(150L, 100L)$variance, 1L, mean))
 expect_true(cor(sSwapped, sScratchData) > 0.9)
 expect_true(abs(mean(sSwapped) / mean(sScratchData) - 1) < 0.15)
 
-# ---- the transactional predictor surface, one entry at a time: the two-phase
-# revalidation and the per-observation session's cell guard now reach the
-# variance forest, so a transactional change either re-routes every variance
-# tree with the mean ones or is refused - the whole transaction rolling back,
-# or the row declining - and never installs a partition s^2(x) would misroute.
-# The forced entries and setCutPoints reach it as before (the sections above
-# measure that they do). Its own sampler, at the end of the file, so no
-# assertion above sees a different rng stream.
 # A copy and a reload form s^2(x) from the leaf values they are given, so they
 # draw what their original does only if its s^2(x) is that same product: before
 # a sweep has formed it, and after a response moved the scale
@@ -215,6 +207,14 @@ unswept$setResponse(3 * y, updateScale = TRUE)
 expect_copies_draw_the_same(unswept)
 rm(expect_copies_draw_the_same, buildUnswept, unswept)
 
+# ---- the transactional predictor surface, one entry at a time: the two-phase
+# revalidation and the per-observation session's cell guard now reach the
+# variance forest, so a transactional change either re-routes every variance
+# tree with the mean ones or is refused - the whole transaction rolling back,
+# or the row declining - and never installs a partition s^2(x) would misroute.
+# The forced entries and setCutPoints reach it as before (the sections above
+# measure that they do). Its own sampler, at the end of the file, so no
+# assertion above sees a different rng stream.
 set.seed(47, sample.kind = "Rejection")
 nPin <- 200L
 xPin <- cbind(x1 = runif(nPin), x2 = runif(nPin), x3 = runif(nPin))
