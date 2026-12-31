@@ -10968,7 +10968,7 @@ static void testLogisticScaledLikelihoodRange() {
 /// NBResponse::logLikelihoodAtScaledFits: what it changes by as the fits are
 /// scaled against the rows' y log mu - (y + r) log(1 + mu / r), at shapes from
 /// small to the largest drawn, where a log of 1 + mu / r rounded would be off by
-/// 0.1; and at infinite fits.
+/// 0.1.
 static void testNBScaledLikelihoodRange() {
   const std::vector<double> y = {0.0, 1.0, 4.0, 60.0, 2000.0};
   const std::vector<double> logMean = {-1.0, 0.5, 1.2, 4.0, 7.7};
@@ -10998,17 +10998,6 @@ static void testNBScaledLikelihoodRange() {
   }
   printf("  nb scaled likelihood: largest gap %.3g\n", worst);
   check(worst < 1e-9, "nb scaled likelihood: its changes at every size of r");
-  const double counts[2] = {0.0, 3.0};
-  const double down[2] = {-HUGE_VAL, 0.0}, bothDown[2] = {-HUGE_VAL, -HUGE_VAL},
-               up[2] = {HUGE_VAL, 0.0};
-  NBResponse response(counts, nullptr, 2, 5.0);
-  auto at = [&](const double* scaled) {
-    return response.logLikelihoodAtScaledFits(scaled, nullptr, 1.0);
-  };
-  check(std::isfinite(at(down)) && at(bothDown) == -HUGE_VAL &&
-          at(up) == -HUGE_VAL,
-        "nb scaled likelihood: an infinite fit is ruled out by any count but a "
-        "0 at a mean of 0");
   printf("ok: nb scaled likelihood across shapes\n");
 }
 

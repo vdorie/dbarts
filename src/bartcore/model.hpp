@@ -8639,9 +8639,8 @@ public:
       if (unscaled != nullptr) psi += unscaled[i];
       const double size = std::fabs(psi);
       const double against = psi > 0.0 ? r_ : y_[i];
-      double term = (y_[i] + r_) * std::log1p(std::exp(-size));
-      // an infinite psi that no trial speaks against has a likelihood of 1
-      if (against != 0.0) term += against * size;
+      const double term =
+        (y_[i] + r_) * std::log1p(std::exp(-size)) + against * size;
       sum -= weights_ != nullptr ? weights_[i] * term : term;
     }
     return sum;

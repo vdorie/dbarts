@@ -21,7 +21,7 @@
 #               The rescaling gate's logistic arms, 18 minutes on an arm64
 #               core, run as an arm of their own. Each gate and arm has its own
 #               limit, 30 minutes (45 for logistic-reference and the rescaling
-#               gate's logistic and nbinom arms, 60 for outer-step-exact), so one that hangs
+#               gate's logistic arms, 60 for outer-step-exact), so one that hangs
 #               costs that and the rest still run; the job's 240 minutes covers
 #               the list at the 11-09 pace and the two longest limits spent
 #               hanging. bcf-latent-exact.R stays in
@@ -155,9 +155,7 @@ jobs:
           while read -r g a; do
             if [ -z "$g" ]; then continue; fi
             limit=30m
-            case "$g $a" in
-              "probit-k-scale-exact.R logistic" | "probit-k-scale-exact.R nbinom") limit=45m ;;
-            esac
+            if [ "$g $a" = "probit-k-scale-exact.R logistic" ]; then limit=45m; fi
             echo "::group::$g $a"
             # $a unquoted: an arm's arguments are separate words
             if timeout "$limit" Rscript "benchmarks/R/$g" $a; then

@@ -36,8 +36,8 @@
 # gate.
 #
 # Two more jobs take the long gates, spread so that the three end at about the
-# same time. logistic-and-monotone runs three gates of 7 to 12 minutes each in
-# quick mode, side by side:
+# same time. logistic-and-monotone runs two gates of 7 to 12 minutes each and one
+# of about 3 in quick mode, side by side:
 #   - the rescaling gate's logistic arms (probit-k-scale-exact.R logistic: the
 #     collapsed move on one frozen tree and on the forests that share one prior
 #     total), and beside them its arms of rows of large totals;

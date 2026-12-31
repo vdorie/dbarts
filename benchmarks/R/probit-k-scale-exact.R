@@ -127,10 +127,15 @@
 #           others: that leaf is scaled with the rest and brings no likelihood;
 #   counts  r held at 5; weights 1 to 3;
 #   few     r held at 5; four rows a leaf in, all zeros, offsets 1 and 1.5.
-# few is there for one fault: latents not drawn afresh after the move. Under a
-# drawn r such latents are wrong with no move at all, the draw of r integrating
-# them out as well; with many rows in a leaf, or few rows of positive counts, the
-# move is short and the fault hides in the errors. large runs mask and few.
+# mixed, offset, counts and mixed-half-cauchy keep 8 rows a leaf, since all 150
+# leave the move little room. At 8 offset fails at a |z| of 12 where the offset is
+# multiplied with the leaves, and mixed at 7 and mixed-half-cauchy at 5 where the
+# power of the factor is wrong by one; at 150 all of them pass. offset and counts
+# pass with that power at 8 too, which pure, mask and few see. few is there for
+# one more fault: latents not drawn afresh after the move. Under a drawn r such
+# latents are wrong with no move at all, the draw of r integrating them out as
+# well; with many rows in a leaf, or few rows of positive counts, the move is short
+# and the fault hides in the errors. large runs mask and few.
 #
 # Usage: Rscript probit-k-scale-exact.R [quick] [large] [probit] [logistic]
 #   [nbinom] [pure] [mixed] [offset] [mask] [counts] [shared] [shared-factor]
@@ -564,8 +569,9 @@ for (link in links) {
     }
     active <- if (arm == "mask") {
       as.double(seq_len(n) %% 5L != 0L)
-    } else if (arm == "few") {
-      as.double(ave(seq_len(n), leaf, FUN = seq_along) <= 4L)
+    } else if (isCount && arm != "pure") {
+      mostRows <- if (arm == "few") 4L else 8L
+      as.double(ave(seq_len(n), leaf, FUN = seq_along) <= mostRows)
     } else {
       rep(1, n)
     }

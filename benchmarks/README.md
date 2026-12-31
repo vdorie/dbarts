@@ -610,11 +610,13 @@ and mixed) and a half-t of 3 degrees of freedom on the sd (mixed), with that
 prior in the quadrature and no bound on the batch-means error.
 Negative binomial counts take the same tree on seven arms, the shape drawn or held
 at 5, P(r < q) checked where it is drawn, against a quadrature over the leaves, k
-and r. The mask leaves out every row of one leaf. The arm `few`, four rows a leaf
+and r. The mask leaves out every row of one leaf. Four arms keep 8 rows a leaf, so
+that the move has room and its faults show. The arm `few`, four rows a leaf
 of zero counts, fails by |z| over 100 where the latents are not drawn afresh after
-the move, and holds the bound on the batch-means error (0.0042 quick, 0.0021 full); `large` runs it and the mask arm with every row on gamma latents.
+the move, and holds the bound on the batch-means error (0.0042 quick, 0.0021
+full); `large` runs it and the mask arm with every row on gamma latents.
 Quick mode is about 10 minutes for probit and logistic (6 of them logistic),
-full about 25; negative binomial adds about 8 and 28.
+full about 25; negative binomial adds about 3 and 9.
 
     Rscript benchmarks/R/probit-k-scale-exact.R quick
     Rscript benchmarks/R/probit-k-scale-exact.R quick nbinom
