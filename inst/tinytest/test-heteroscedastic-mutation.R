@@ -7,6 +7,10 @@ source(
   system.file("common", "runUntil.R", package = "dbarts"),
   local = TRUE
 )
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
 
 set.seed(29, sample.kind = "Rejection")
 
@@ -177,6 +181,40 @@ expect_true(abs(mean(sSwapped) / mean(sScratchData) - 1) < 0.15)
 # The forced entries and setCutPoints reach it as before (the sections above
 # measure that they do). Its own sampler, at the end of the file, so no
 # assertion above sees a different rng stream.
+# A copy and a reload form s^2(x) from the leaf values they are given, so they
+# draw what their original does only if its s^2(x) is that same product: before
+# a sweep has formed it, and after a response moved the scale
+expect_copies_draw_the_same <- function(sampler) {
+  sampler$storeState()
+  copied <- sampler$copy()
+  reloaded <- reloadOf(sampler)
+  drawn <- sampler$run(0L, 5L)
+  expect_identical(copied$run(0L, 5L), drawn)
+  expect_identical(reloaded$run(0L, 5L), drawn)
+}
+buildUnswept <- function() {
+  dbarts::dbarts(
+    x,
+    y,
+    control = dbarts::dbartsControl(
+      n.chains = 2L,
+      n.threads = 1L,
+      verbose = FALSE
+    ),
+    variance = varianceForest(n.trees = 30L),
+    n.trees = 25L,
+    seed = 11L
+  )
+}
+expect_copies_draw_the_same(buildUnswept())
+unswept <- buildUnswept()
+expect_true(all(unswept$setPredictor(x^2)))
+expect_copies_draw_the_same(unswept)
+unswept <- buildUnswept()
+unswept$setResponse(3 * y, updateScale = TRUE)
+expect_copies_draw_the_same(unswept)
+rm(expect_copies_draw_the_same, buildUnswept, unswept)
+
 set.seed(47, sample.kind = "Rejection")
 nPin <- 200L
 xPin <- cbind(x1 = runif(nPin), x2 = runif(nPin), x3 = runif(nPin))

@@ -1473,7 +1473,8 @@ Built 2026-12-31, not landed. Its own forest type (dec-B987), on S7b's map, with
     weights where they are frequencies, a 0/1 vector where a precision weight or the mask is 0.
   - [`ConstantVarianceLeaf`](../../src/bartcore/model.hpp) is a `ScalarLeafModel`, and the mean forest's step that sums a
     tree's leaves as its rows roll serves both ([`sumLeavesInPass`](../../src/bartcore/chain.hpp)).
-  - s^2 is not formed again where a setter touched no variance tree.
+  - s^2 is the product of the leaf values to the bit between sweeps, from creation on, so a copy or a reload has its
+    original's. It is not formed again where a setter touched no variance tree.
   - The four scenarios move by about 1e-14, with the same trees on short fits. A variance tree takes 1 byte a row, 12
     before, and a sweep 24 bytes a row of scratch, 40 before.
 
