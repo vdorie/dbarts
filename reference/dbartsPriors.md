@@ -50,7 +50,8 @@ A list of functions:
   The tree's depth is the fitting function's `power` and `base`, as
   without DART. `alpha` is the concentration, optionally sampled
   (`update.alpha`) on a grid with a Beta(`a`, `b`) prior on
-  `alpha / (alpha + rho)`; `rho` defaults to the number of predictors.
+  `alpha / (alpha + rho)`; `rho` defaults to the number of predictors. A
+  small `rho` can keep a chain on one set of columns for a long time.
   The grid holds no `alpha` below 1e-300 times the number of predictors
   or above 1e24 times it. That matters only for an `a` below about 0.01
   or a `b` below about 0.1, where the prior puts weight on such values.
