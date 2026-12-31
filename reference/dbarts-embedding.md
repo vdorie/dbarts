@@ -92,14 +92,9 @@ values until the next run. This holds for every family that draws
 latents, `probit` included. An update that reads the latents while
 targeting the conditional without them is not exact in any order.
 
-A `logistic`, `binomial` or `nbinom` sampler draws its latents at large
-shapes by a faster step from their last values. Once it has been changed
-between sweeps, every sweep from then on draws the latent of every row
-afresh, at any weight, whole or fractional. So the trees never fit a
-latent drawn before a change. The fresh draws take longer, and
-[`dbartsControl`](https://vdorie.github.io/dbarts/reference/dbartsControl.md)`(freshLatentsAfterChange = FALSE)`
-turns them off. For their cost, when it is safe to turn them off, and
-what happens to a row that leaves the likelihood and comes back, see
+A sampler changed between sweeps needs nothing else from you: each sweep
+draws every latent first, so the trees never fit one drawn before a
+change. For a row that leaves the likelihood and comes back, see
 ‘Changing data between sweeps’ in
 [`dbartsSampler`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md).
 
@@ -133,11 +128,14 @@ gives the offset-free working response for any of them.
 from, so after a run it and `$getFitsWithoutOffset()` are a joint draw,
 the latent being the value the fit was drawn from. Between a setter and
 the next run it returns the values from before the setter (`$setData`
-keeps a `logistic` or `nbinom` row's where the number of rows is
-unchanged and otherwise starts them as creation does, an ordinal or
-negative-binomial sampler from the kept cutpoints or shape, and an `aft`
-`$setResponse` leaves a censored row at its new bound), not values drawn
-against the change; the next sweep draws them afresh.
+starts them as creation does, an ordinal or negative-binomial sampler
+from the kept cutpoints or shape, and an `aft` `$setResponse` leaves a
+censored row at its new bound), not values drawn against the change; the
+next sweep draws them afresh. A `logistic`, `binomial` or `nbinom` row
+of shape 100 or more is fitted without a latent, and the first
+`$getLatents()` after the run draws its value given the fit, so the two
+are a joint draw all the same; at a shape of a million that takes up to
+about 50 milliseconds a row, and the time grows with the shape.
 
 ### Whose prior is in force
 

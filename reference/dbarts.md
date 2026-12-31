@@ -171,14 +171,13 @@ dbarts(
   requires whole numbers except under `"logistic"`, where a fractional
   count raises the row's likelihood to that power (its Polya-Gamma
   latent for a count \\w\\ takes at most about \\w\\ unit draws, so a
-  sweep's time can grow with the total count, and a count times the
-  row's trials, \\y + r\\ or row total above \\10^6\\ is refused); an
-  `"nbinom"` exposure belongs in the offset, not in a weight. A weight
-  of 0 takes an observation out of the likelihood and out of the
-  residual degrees of freedom but not out of the design: the row still
-  occupies a leaf, which the trees may split around, and still receives
-  a fitted value, so the fit is close to the fit on the remaining rows
-  without being that fit (see the `weights` item of
+  sweep's time can grow with the total count); an `"nbinom"` exposure
+  belongs in the offset, not in a weight. A weight of 0 takes an
+  observation out of the likelihood and out of the residual degrees of
+  freedom but not out of the design: the row still occupies a leaf,
+  which the trees may split around, and still receives a fitted value,
+  so the fit is close to the fit on the remaining rows without being
+  that fit (see the `weights` item of
   [`dbartsSampler`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md);
   `subset` drops rows). The response of a binary model must be 0 or 1 in
   a row of weight 0 too, since the sampler's weights can change. With no
@@ -842,11 +841,11 @@ dbarts(
   `"multinomial"` fits an unordered K-category response by a softmax of
   \\K\\ forests, one per category, with the interleaved one-vs-rest
   Polya-Gamma augmentation. The response is an \\n \times K\\ matrix of
-  non-negative integer counts - column \\k\\ holding category \\k\\'s
-  successes, with trials \\n_i = \sum_k y\_{ik} \ge 0\\, no larger than
-  \\10^6\\ since a row's draws can take longer the more trials it has -
-  or, the single-trial special case, a factor or character vector (a
-  numeric or logical one is refused, as
+  non-negative integer counts, each at most 2147483647 - column \\k\\
+  holding category \\k\\'s successes, with trials \\n_i = \sum_k y\_{ik}
+  \ge 0\\ (a row's draws can take longer the more trials it has) - or,
+  the single-trial special case, a factor or character vector (a numeric
+  or logical one is refused, as
   [`bart`](https://vdorie.github.io/dbarts/reference/bart.md) refuses
   it: a number names no category), which is one-hot expanded to exactly
   that matrix with every trial 1. Column names on the matrix, or the
@@ -915,14 +914,14 @@ dbarts(
   the offset enters the mean multiplicatively as a log-exposure; \\c\\,
   the log of the total count over the total exposure, is a data
   transform that centers the leaf prior, and fits carry it. The response
-  must be a non-negative integer no larger than \\10^6\\ (the time a fit
-  takes can grow with its counts), and `"nbinom"` is never inferred - a
-  count carries no unambiguous class, so it must be requested
-  explicitly. The shape `r` is estimated by default (see `shape`); like
-  probit, there is no residual scale, fits are on the log-mean scale,
-  and `weights` are observation counts, non-negative whole numbers, a
-  weight of 0 or 1 marking a row out of or in the likelihood (exposure
-  belongs in the offset). `bart` reports mean counts; see
+  must be a non-negative integer (the time a fit takes can grow with its
+  counts), and `"nbinom"` is never inferred - a count carries no
+  unambiguous class, so it must be requested explicitly. The shape `r`
+  is estimated by default (see `shape`); like probit, there is no
+  residual scale, fits are on the log-mean scale, and `weights` are
+  observation counts, non-negative whole numbers, a weight of 0 or 1
+  marking a row out of or in the likelihood (exposure belongs in the
+  offset). `bart` reports mean counts; see
   [`bart`](https://vdorie.github.io/dbarts/reference/bart.md).
 
   `"hazard"` and `"hazard.logistic"` fit a discrete-time survival hazard

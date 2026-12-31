@@ -250,13 +250,13 @@ family(object, ...)
   name the rows in the data set, a 0 row leaving the likelihood but
   keeping its leaf occupancy, its latent and its fitted value (the same
   holds for `family = "ordinal"`); a `family = "logistic"` fit treats
-  them as observation counts and requires non-negative whole numbers no
-  larger than \\10^6\\, as a sweep's time can grow with the total count,
-  a count of 0 leaving the row out of the likelihood. A training row's
-  `"ppd"` draw is one observation like the row, one 0/1 draw on a binary
-  fit whatever its weight; `predict`'s `weights` on a binary fit are
-  trial counts, drawing \\\mathrm{Binomial}(w, p)\\ successes with \\p\\
-  the fitted probability, a 0 drawing none (see
+  them as observation counts and requires non-negative whole numbers (a
+  sweep's time can grow with the total count), a count of 0 leaving the
+  row out of the likelihood. A training row's `"ppd"` draw is one
+  observation like the row, one 0/1 draw on a binary fit whatever its
+  weight; `predict`'s `weights` on a binary fit are trial counts,
+  drawing \\\mathrm{Binomial}(w, p)\\ successes with \\p\\ the fitted
+  probability, a 0 drawing none (see
   [`bart`](https://vdorie.github.io/dbarts/reference/bart.md)'s
   `weights` item). A row at weight 0 has `NA` `"ppd"` draws on every
   family and in every route: a training row (`extract`,
@@ -1626,7 +1626,7 @@ bartFit <- bartBT(x, y)
 #> iteration: 800 (of 1000)
 #> iteration: 900 (of 1000)
 #> iteration: 1000 (of 1000)
-#> total seconds in loop: 0.116154
+#> total seconds in loop: 0.125210
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 2 2 3 2 2 2 2 2 2 1 2 2 2 3 2 3 3 

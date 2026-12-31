@@ -59,11 +59,11 @@ dbartsWorkingResponse(family, latent, y, weights = NULL, offset = NULL,
 - weights:
 
   `"logistic"` only, refused by name elsewhere: observation counts, not
-  negative and no larger than \\10^6\\. They may be fractional, as a
-  logistic sampler's may: a row of weight \\w\\ draws its latent from
-  \\PG(w, \psi)\\. A weight of 0 takes the row out. `dbartsDrawLatents`
-  gives it a latent of 0 and uses no random number for it.
-  `dbartsWorkingResponse` gives it minus its offset, or 0 without one.
+  negative. They may be fractional, as a logistic sampler's may: a row
+  of weight \\w\\ draws its latent from \\PG(w, \psi)\\. A weight of 0
+  takes the row out. `dbartsDrawLatents` gives it a latent of 0 and uses
+  no random number for it. `dbartsWorkingResponse` gives it minus its
+  offset, or 0 without one.
 
 - offset:
 
@@ -79,7 +79,7 @@ dbartsWorkingResponse(family, latent, y, weights = NULL, offset = NULL,
 - shape:
 
   `"nbinom"` only, and required there: the current shape \\r\\, a
-  positive number no larger than \\10^6\\, as
+  positive number, as
   [`getShape`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
   reports it. An `"nbinom"` location is a log mean, so the Polya-Gamma
   draw reads the log-odds \\\psi_i = f_i + o_i - \log r\\.

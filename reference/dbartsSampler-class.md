@@ -110,8 +110,6 @@ getShape()
 # S4 method for class 'dbartsSampler'
 getLatents(result)
 # S4 method for class 'dbartsSampler'
-getLatentStepCounts()
-# S4 method for class 'dbartsSampler'
 getSumsOfSquaredResiduals(result)
 # S4 method for class 'dbartsSampler'
 getFitsWithoutOffset()
@@ -485,11 +483,10 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   them. Saved draws are rewritten by the formula in every case, with 1
   for the scale. The ordinal cutpoints, the Student-t degrees of freedom
   and the negative-binomial shape the sampler has drawn are kept, as are
-  its trees. A logistic, binomial or negative-binomial sampler keeps
-  each row's latent where the number of rows is unchanged. Otherwise the
-  latents start as creation starts them, an ordinal or negative-binomial
-  sampler from the kept cutpoints or shape. This draws nothing; the next
-  sweep draws the augmentation variables against the change.
+  its trees. The latents start as creation starts them, an ordinal or
+  negative-binomial sampler from the kept cutpoints or shape. This draws
+  nothing; the next sweep draws the augmentation variables against the
+  change.
 
 - y:
 
@@ -497,17 +494,17 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   length equal to that with which the sampler was created, and lying in
   the response family's support: 0/1 for `probit` and `logistic`, an
   integer category index in \\\[1, K\]\\ for `ordinal`, and a finite
-  non-negative integer count no larger than \\10^6\\ for `nbinom` (the
-  time a fit takes can grow with its counts). Values off the support are
-  refused, as they are at creation; `gaussian` and `aft` (log survival
-  times) constrain nothing. An `aft` sampler also reads, as creation
-  does, a `Surv` or a two-column (time, status) matrix or data frame:
-  the times are logged, the status installed, creation's checks for
-  right censoring, positive times and a 0/1 status applied, and a
-  `status` given beside it refused; a matrix or frame of more columns is
-  refused, naming what the sampler takes. A hazard sampler's response is
-  its per-period event rows, one for each subject and period at risk, so
-  it refuses a `Surv` or a matrix or frame of several columns, naming
+  non-negative integer count for `nbinom` (the time a fit takes can grow
+  with its counts). Values off the support are refused, as they are at
+  creation; `gaussian` and `aft` (log survival times) constrain nothing.
+  An `aft` sampler also reads, as creation does, a `Surv` or a
+  two-column (time, status) matrix or data frame: the times are logged,
+  the status installed, creation's checks for right censoring, positive
+  times and a 0/1 status applied, and a `status` given beside it
+  refused; a matrix or frame of more columns is refused, naming what the
+  sampler takes. A hazard sampler's response is its per-period event
+  rows, one for each subject and period at risk, so it refuses a `Surv`
+  or a matrix or frame of several columns, naming
   `setData(dbartsData(Surv(time, status) ~ x, newData))` as the door for
   new survival times. A missing value is refused in every family: to
   leave a row out of the likelihood mid-chain, mark it inactive with
@@ -516,23 +513,24 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   (`updateScale = TRUE`), which reads the rows in the likelihood. On a
   multinomial (softmax) sampler `y` is its response as its formula
   writes it: an \\n \times K\\ matrix of non-negative integer counts,
-  column \\k\\ holding category \\k\\'s successes, with trials \\n_i =
-  \sum_k\\ `y[i, ]` at least 0 and no larger than \\10^6\\: a row with
-  no trial enters no likelihood and still receives fitted probabilities,
-  and the first such row in a session warns. Both \\n\\ and \\K\\ are
-  fixed here - \\K\\ is the forest count, and only `setData` moves
-  \\n\\ - so only the values may change; a matrix of the wrong shape is
-  refused naming the count in force. The trees carry over, fitted to the
-  previous counts exactly as `setResponse` leaves any sampler's, and the
-  next `run` forms every category's working response against the new
-  matrix. The matrix is written to both the engine and the sampler's
-  data (its row sums are the trials the sampler holds), so
-  `getPointer`'s transparent re-creation after save and load carries the
-  current response rather than the one the sampler was created with.
-  Cost, not a defect: the sweep draws \\n_i\\ Polya-Gamma variates per
-  observation per category, so replacing single-trial labels with
-  grouped counts multiplies sweep cost by `mean(n_i)`. A missing count
-  is refused, as a missing response is; to leave a row out of the
+  each at most 2147483647, column \\k\\ holding category \\k\\'s
+  successes, with trials \\n_i = \sum_k\\ `y[i, ]` at least 0: a row
+  with no trial enters no likelihood and still receives fitted
+  probabilities, and the first such row in a session warns. Both \\n\\
+  and \\K\\ are fixed here - \\K\\ is the forest count, and only
+  `setData` moves \\n\\ - so only the values may change; a matrix of the
+  wrong shape is refused naming the count in force. The trees carry
+  over, fitted to the previous counts exactly as `setResponse` leaves
+  any sampler's, and the next `run` forms every category's working
+  response against the new matrix. The matrix is written to both the
+  engine and the sampler's data (its row sums are the trials the sampler
+  holds), so `getPointer`'s transparent re-creation after save and load
+  carries the current response rather than the one the sampler was
+  created with. Cost, not a defect: at a row whose trials, times its
+  weight, are under 100, the sweep draws \\n_i\\ Polya-Gamma variates
+  per category, so grouped counts take longer than single-trial labels;
+  from 100 on the time does not grow with them. A missing count is
+  refused, as a missing response is; to leave a row out of the
   likelihood mid-chain, mark it inactive with `setActiveRows`, as in
   every family, or write zeros into it, which is the same as far as the
   likelihood goes. A vector of numbers is refused there, since with each
@@ -976,31 +974,30 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   in a leaf and its fitted values (see below); for a `logistic`-,
   `nbinom`- or `multinomial`-family sampler it is an observation COUNT,
   non-negative and whole except on a logistic sampler, where a
-  fractional count raises the row's likelihood to that power, and no
-  larger than \\10^6\\ times the row's trials, \\y + r\\ or row total, a
-  count of 0 taking the row out of the likelihood: it consumes no random
-  number, and the row draws as one masked by `active` does. A
-  zero-weight row is IN THE DESIGN BUT NOT IN THE LIKELIHOOD, and takes
-  no part in the response scale, the count center or a forest's default
-  sd, which are taken over the rows of positive weight when the sampler
-  is created (a row is in when its weight is positive and no mask
-  switches it off) and held when the weights or the mask change, unless
-  the call carries `updateScale = TRUE`, so the three ways to leave a
-  row out - at creation, by `setWeights` or `setActiveRows`, and by
-  `subset` - differ by when the row left. It counts as a member of its
-  leaf, so the rule that rejects a tree move leaving a leaf empty counts
-  it too: the trees a sampler may hold do not depend on the weights, and
-  a leaf may hold zero-weight rows only, in which case no likelihood
-  term reaches it and its value is a draw from the leaf prior. A fit
-  with zero weights is therefore close to the fit on the remaining rows
-  alone but is not that fit, since the trees can spend splits on regions
-  of zero-weight rows. In one measured case, 300 rows with 50 trees and
-  the cut points held equal and the scale that of the remaining rows:
-  with a random half of the rows at weight zero the posterior mean fit
-  at the remaining rows moved by at most 0.02 of a posterior standard
-  deviation, and with a whole region at weight zero by at most 0.05; the
-  residual standard deviation did not move, and the fit at the
-  zero-weight rows was 1 to 2 percent more variable.
+  fractional count raises the row's likelihood to that power, a count of
+  0 taking the row out of the likelihood: it consumes no random number,
+  and the row draws as one masked by `active` does. A zero-weight row is
+  IN THE DESIGN BUT NOT IN THE LIKELIHOOD, and takes no part in the
+  response scale, the count center or a forest's default sd, which are
+  taken over the rows of positive weight when the sampler is created (a
+  row is in when its weight is positive and no mask switches it off) and
+  held when the weights or the mask change, unless the call carries
+  `updateScale = TRUE`, so the three ways to leave a row out - at
+  creation, by `setWeights` or `setActiveRows`, and by `subset` - differ
+  by when the row left. It counts as a member of its leaf, so the rule
+  that rejects a tree move leaving a leaf empty counts it too: the trees
+  a sampler may hold do not depend on the weights, and a leaf may hold
+  zero-weight rows only, in which case no likelihood term reaches it and
+  its value is a draw from the leaf prior. A fit with zero weights is
+  therefore close to the fit on the remaining rows alone but is not that
+  fit, since the trees can spend splits on regions of zero-weight rows.
+  In one measured case, 300 rows with 50 trees and the cut points held
+  equal and the scale that of the remaining rows: with a random half of
+  the rows at weight zero the posterior mean fit at the remaining rows
+  moved by at most 0.02 of a posterior standard deviation, and with a
+  whole region at weight zero by at most 0.05; the residual standard
+  deviation did not move, and the fit at the zero-weight rows was 1 to 2
+  percent more variable.
   [`dbartsData`](https://vdorie.github.io/dbarts/reference/dbartsData.md)'s
   `subset` drops rows outright, and with them their part in the cut
   points and the response scale. In exchange, an outer sampler that
@@ -1067,10 +1064,15 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   held as a column of the sampler's data, `(forest.weights.<label>)` in
   `model.frame(sampler$data)` under the forest's label, that
   `getPointer`, `setState`, and `copy` all reinstall on every
-  re-creation; a caller never reinstalls it by hand. `setData` needs no
-  clearing rule here the way it does for `active`: it is refused on a
-  sampler of several forests (“every forest is calibrated against the
-  data at creation”), so the two channels never interact.
+  re-creation; a caller never reinstalls it by hand. While any forest
+  weight is not 1, a `"logistic"` or `"binomial"` sampler takes a time
+  for each row that grows with its weight times its trials (see ‘Large
+  counts’ in
+  [`dbartsFamilies`](https://vdorie.github.io/dbarts/reference/dbartsFamilies.md)).
+  `setData` needs no clearing rule here the way it does for `active`: it
+  is refused on a sampler of several forests (“every forest is
+  calibrated against the data at creation”), so the two channels never
+  interact.
 
 - active:
 
@@ -1939,31 +1941,8 @@ surface, which is the division rather than an omission.
 ### Changing data between sweeps
 
 A setter only stores what you give it. It draws no latents, and neither
-does `setState`. The next sweep draws the latents using the new values.
-
-A sampler given a state goes on from that state, latents included, even
-a new sampler. So if the offset or the weights change too, call
-`setState` first and then `setOffset` or `setWeights`. The latents are
-then drawn fresh.
-
-The rest of this section is about `logistic`, `binomial` and `nbinom`
-samplers.
-
-**How the latents are drawn.** There are two ways to draw a row's
-latent. A fresh draw ignores the row's last latent. A step starts from
-it, and is faster when the row's shape is large. While nothing changes a
-sampler between sweeps, it uses the step on those rows.
-
-The step can give wrong results when your own code uses the latents to
-decide what to change. So once a change between sweeps reaches any row,
-every later sweep draws all the latents fresh. The change can come from
-a setter, `setState` or a sweep hook. A copy remembers that the sampler
-was changed, and so does a sampler you save and reload.
-
-One kind of change does not count. `setActiveRows(NULL)` lets every row
-in. If the rows that come in have been out since before the first run,
-they start with a fresh draw, and the others keep the step. A mask that
-leaves any row out does count.
+does `setState`. The next sweep draws every latent first, using the new
+values, so a sampler changed between sweeps needs nothing more from you.
 
 **The order of your updates.** Your code can update its own unknowns in
 two ways:
@@ -1981,65 +1960,10 @@ values until the next run.
 An update that reads the latents but targets the distribution without
 them is not exact in any order.
 
-**Turning the fresh draws off.** The `freshLatentsAfterChange` setting
-of
-[`dbartsControl`](https://vdorie.github.io/dbarts/reference/dbartsControl.md)
-is on by default. With it off, only the rows a change reached are drawn
-fresh. The other rows keep the step. Forest weights are an exception:
-while a weight given to `setForestWeights` is not 1, every row is drawn
-fresh, with this on or off.
-
-Your code can see the latents through `getLatents()` or a callback. If
-every update is one of the two kinds above and none depends on the
-latents, you can safely turn this off. If one does depend on them, leave
-it on unless all three of these hold:
-
-- Your updates come in the order given above.
-
-- The latents play no part in whether you call a setter.
-
-- Values drawn using the latents go only to `setOffset`, `setResponse`
-  or `setData`. These change every row. `setPredictor`, `setWeights`,
-  `setActiveRows` and `setState` may change only some rows, or none.
-
-If you call `setOffset`, `setResponse` or `setData` before every sweep,
-every latent is drawn fresh anyway. Turning this off then saves nothing.
-
-**What the fresh draws cost.** They cost extra time only at large
-shapes. A row's shape is its weight. For a `binomial` row, multiply the
-weight by the trials. For an `nbinom` row, multiply it by \\y_i + r\\.
-
-Below a shape of 1,000 or above 1,000,000, every row is drawn fresh
-anyway. Between them, so is a row whose log-odds are 2.25 or more in
-size, unless it expects more than about 75 of its rarer outcome plus 1
-for every 80 units of shape. For the others, on one desktop computer, a
-fresh draw takes about 40 to 60 nanoseconds per unit of shape while the
-log-odds are under 2.25 in size, and less beyond. Under 2.25, that is
-about 2 to 2.5 times as long as the step at a shape of 2,000, and about
-8 to 10 times at 10,000. On other computers these can differ.
-
-Over a whole run the difference can be much smaller, because some sweeps
-draw every row fresh even with this off. An `nbinom` sampler that
-estimates its \\r\\ does so on every sweep. A `logistic` or `binomial`
-sampler usually does so on about one sweep in four, when it rescales its
-trees and `k` together. Over a long run, its sweeps then take at most
-about 4 times as long with this on.
-
-A `logistic` or `binomial` sampler rescales only if it has the default
-leaves, draws `k` under a prior with a finite scale, and has
-`rescaleTrees` on in
-[`dbartsControl`](https://vdorie.github.io/dbarts/reference/dbartsControl.md).
-All three hold unless you change them. Without the rescaling, the
-difference over a whole run is about the same as for a single draw,
-given above.
-
 **Rows that move in and out.** A row is out of the likelihood when the
 mask or a weight of 0 takes it out. It keeps its last latent while it is
-out, and is drawn fresh when it comes back in. A row that has never been
-in holds a starting value. Switching a weight between 0 and a fixed
-value works the same way as the mask, with one difference: giving its
-weight back to a row that has been out since before the first run counts
-as a change.
+out, and the first sweep after it comes back in draws it a new one. A
+row that has never been in holds a starting value.
 
 If your code draws which rows are in, use each row's likelihood given
 the fit, with the latents integrated out. Make that draw after any
@@ -3069,62 +2993,55 @@ response family rather than to the forest count. A `logistic` sampler's
 working response is \\w_i(y_i - 1/2)/\omega_i - o_i\\ with \\\omega_i\\
 a Polya-Gamma variate redrawn every sweep, so what it reports is a
 function of that sweep's auxiliary variables and is not a residual sum
-of squares in any scale. A multinomial fit reports `NaN`: its coupling
-reports a category-by-observation probability slab rather than a
-location, so no residual sum of squares is defined - the `NaN` is
-deliberate, in place of the sum of squared category probabilities a bare
-substitution would have given.
+of squares in any scale; on that sampler and a `"nbinom"` one it reads
+the values of `getLatents` and takes as long. A multinomial fit reports
+`NaN`: its coupling reports a category-by-observation probability slab
+rather than a location, so no residual sum of squares is defined - the
+`NaN` is deliberate, in place of the sum of squared category
+probabilities a bare substitution would have given.
 
 For `getLatents`, `NULL` when the model augments nothing - a plain
 gaussian response - and, deliberately, on a multinomial one, which
 augments but reports nothing: its \\K \times n\\ Polya-Gamma \\\omega\\
-matrix is drawn every sweep, but each \\\omega\_{ik}\\ is an interleaved
-ONE-VS-REST augmentation variable refreshed against a margin that the
-other \\K-1\\ forests move within the same sweep, so the code driving
-the sampler, reading it between sweeps, reads a quantity whose
-conditioning it cannot reproduce, and the composition recipes reach the
-same posterior through the fits and the category offset without touching
-it. That decline is scoped to the augmentation families whose latent is
-a PRECISION refreshed against a moving margin; the location-valued
-latents below - probit's and ordinal's \\z_i\\, and aft's imputed log
-survival time - are reported as documented. Otherwise the values the
-last sweep's trees were drawn from. Each sweep draws them first, after
-any change made between sweeps and before its trees, so between a setter
-and the next run they are the values from before the setter (`setData`
-starts them as creation does, an ordinal or negative-binomial sampler
-from the kept cutpoints or shape; an `aft` `setResponse` leaves a
-censored row at its new bound) and the next sweep draws them afresh.
-They are a plain vector of length equal to the number of observations
-when there is a single chain, or an observations-by-chains matrix
-otherwise, written into `result` when one was supplied. **What that
-variable IS depends on the family and is not uniform.** It is a
-LOCATION, on the sampler's own latent scale, for `"probit"` (the
-truncated normal \\z_i\\), `"ordinal"` (the same \\z_i\\ under the
-ordinal thresholds) and `"aft"` (the imputed log survival time), all of
-which the code driving the sampler regresses on directly. It is a
-PRECISION, one per observation, for `"logistic"` and `"nbinom"` (the
-Polya-Gamma \\\omega_i\\) and for a Student-t residual distribution (the
-scale-mixing \\\lambda_i\\); these WEIGHT a working response and are not
-on the response scale at all, so differencing them against a fit is
-meaningless. Note the last case: a sampler whose `family` is
-`"gaussian"` but built with `family = student()` (see
+matrix is drawn every sweep (at rows whose trials, times their weight,
+are under 100), but each \\\omega\_{ik}\\ is an interleaved ONE-VS-REST
+augmentation variable refreshed against a margin that the other \\K-1\\
+forests move within the same sweep, so the code driving the sampler,
+reading it between sweeps, reads a quantity whose conditioning it cannot
+reproduce, and the composition recipes reach the same posterior through
+the fits and the category offset without touching it. That decline is
+scoped to the augmentation families whose latent is a PRECISION
+refreshed against a moving margin; the location-valued latents below -
+probit's and ordinal's \\z_i\\, and aft's imputed log survival time -
+are reported as documented. Otherwise the values the last sweep's trees
+were drawn from. Each sweep draws them first, after any change made
+between sweeps and before its trees, so between a setter and the next
+run they are the values from before the setter (`setData` starts them as
+creation does, an ordinal or negative-binomial sampler from the kept
+cutpoints or shape; an `aft` `setResponse` leaves a censored row at its
+new bound) and the next sweep draws them afresh. They are a plain vector
+of length equal to the number of observations when there is a single
+chain, or an observations-by-chains matrix otherwise, written into
+`result` when one was supplied. **What that variable IS depends on the
+family and is not uniform.** It is a LOCATION, on the sampler's own
+latent scale, for `"probit"` (the truncated normal \\z_i\\), `"ordinal"`
+(the same \\z_i\\ under the ordinal thresholds) and `"aft"` (the imputed
+log survival time), all of which the code driving the sampler regresses
+on directly. It is a PRECISION, one per observation, for `"logistic"`
+and `"nbinom"` (the Polya-Gamma \\\omega_i\\) and for a Student-t
+residual distribution (the scale-mixing \\\lambda_i\\); these WEIGHT a
+working response and are not on the response scale at all, so
+differencing them against a fit is meaningless. A `"logistic"` or
+`"nbinom"` row whose Polya-Gamma shape (its weight times its trials, or
+times \\y_i + r\\) is 100 or more is the exception to the timing above:
+its value is drawn when it is first read after a sweep, from its
+distribution given the fit, offset and parameters then in force, which
+takes up to about 50 nanoseconds times the shape, so 50 milliseconds for
+a row of a million and a minute for one of a billion, and which changes
+no later draw of the sampler. Note the last case: a sampler whose
+`family` is `"gaussian"` but built with `family = student()` (see
 [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)) does
 report latents, and they are precisions.
-
-For `getLatentStepCounts`, a matrix with one row per chain counting how
-the chain has drawn its Polya-Gamma latents since the sampler was
-created, for `"logistic"`, `"nbinom"` and `"multinomial"` samplers, a
-multinomial one drawing one latent for each row and category; `NULL` for
-every other family. Its columns are `steps`, rows updated from their
-previous value, always 0 on a multinomial sampler; `rejections`, rows of
-shape over 1 drawn afresh by the method that is faster when the log-odds
-are far from 0; `rejection.splits`, other rows drawn afresh whose shape
-is not whole; and `close.calls`, draws that rounding left undecided, so
-that the row kept its previous value or, on a multinomial sampler, was
-drawn again. Other rows are not counted: most were drawn as a sum of
-exact draws, a row whose linear predictor is extreme takes the mean of
-its distribution, and a row whose linear predictor is not finite takes
-`NaN`. A run with close calls warns once.
 
 For `getFitsWithoutOffset`, the sampler's combined per-observation
 location on the response scale and *without* the installed offset, an

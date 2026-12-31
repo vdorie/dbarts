@@ -85,12 +85,12 @@ dbartsData(
 
 - counts:
 
-  Optional `n` x `K` matrix of non-negative integer counts selecting the
-  multinomial (softmax) model, column `k` holding category `k`'s
-  successes. A row may carry no trial: it enters no likelihood and still
-  receives fitted probabilities. A row's trials, its count total, may
-  not exceed \\10^6\\, as a row's draws can take longer the more trials
-  it has. A row with any `NA` cell is a missing response, routed through
+  Optional `n` x `K` matrix of non-negative integer counts, each at most
+  2147483647, selecting the multinomial (softmax) model, column `k`
+  holding category `k`'s successes. A row may carry no trial: it enters
+  no likelihood and still receives fitted probabilities. A row's trials
+  are its count total, and its draws can take longer the more it has. A
+  row with any `NA` cell is a missing response, routed through
   `na.action` exactly as for every other family (see
   [`na.keepPredictors`](https://vdorie.github.io/dbarts/reference/na.keepPredictors.md)).
   It is restricted by `subset` exactly as `weights` is, and it IS the

@@ -31,7 +31,7 @@ dbartsControl(
         birth_death = 0.6, swap = 0, change = 0.4, perturb = 0,
         rule_gibbs = 0, birth = 0.5),
     n.perturb.cuts = 1L,
-    seed = NULL, updateState = TRUE, freshLatentsAfterChange = TRUE, ...)
+    seed = NULL, updateState = TRUE, ...)
 ```
 
 ## Arguments
@@ -504,22 +504,6 @@ dbartsControl(
   the sampler needs, and it is also the state a `setState` restores to
   undo a `setWeights` or other mutation (see
   [dbarts-embedding](https://vdorie.github.io/dbarts/reference/dbarts-embedding.md)).
-
-- freshLatentsAfterChange:
-
-  Logical, for a `logistic`, `binomial` or `nbinom`
-  [sampler](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
-  that your own code changes between sweeps. With `TRUE`, once such a
-  change reaches any row, every later sweep draws all the latents fresh.
-  With `FALSE`, only the rows a change reached are drawn fresh. The
-  other rows are drawn by a step from their last latents, which is
-  faster at large shapes. ‘Changing data between sweeps’ in
-  [`dbartsSampler`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
-  says when you can safely turn this off, what the fresh draws cost and
-  the order your updates must come in. A fit that nothing changes
-  between sweeps, such as one from
-  [`bart`](https://vdorie.github.io/dbarts/reference/bart.md), draws the
-  same either way.
 
 ## Engine limits
 

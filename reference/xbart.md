@@ -114,15 +114,15 @@ xbart(
   `"logistic"` model treats them as observation counts, whole or not, a
   0 out of the likelihood (its Polya-Gamma latent for a count \\w\\
   takes at most about \\w\\ unit draws, so a sweep's time can grow with
-  the total count, and a count above \\10^6\\ is refused). A gaussian
-  row of weight 0 takes no part in a fold's response scale or starting
-  sigma: each fold reads the rows of positive weight among its training
-  rows, and where those hold fewer than two distinct values of the
-  response it reads every training row, one warning of class
-  `dbartsScaleFallbackWarning` being raised for the whole call when that
-  is so of all rows, and no warning for a fold alone, since the folds
-  come from a random split: under `verbose` one line gives the number of
-  (replication, fold) units that read every training row.
+  the total count). A gaussian row of weight 0 takes no part in a fold's
+  response scale or starting sigma: each fold reads the rows of positive
+  weight among its training rows, and where those hold fewer than two
+  distinct values of the response it reads every training row, one
+  warning of class `dbartsScaleFallbackWarning` being raised for the
+  whole call when that is so of all rows, and no warning for a fold
+  alone, since the folds come from a random split: under `verbose` one
+  line gives the number of (replication, fold) units that read every
+  training row.
 
 - offset:
 

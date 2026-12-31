@@ -350,24 +350,24 @@ nobs(object, ...)
   \\w\\ copies of itself, a count of 0 leaving the row out of the
   likelihood; a logistic count may be fractional, which raises the row's
   likelihood to that power, while nbinom and multinomial counts must be
-  whole numbers; as a sweep's time can grow with the total count, a
-  weight times the row's trials (logistic), times \\y + r\\ (nbinom) or
-  times the row total (multinomial) is refused above \\10^6\\. An nbinom
-  fit's 0/1 weights are membership as a probit fit's are, and its leaf
-  prior's center, the log of the total count over the total exposure,
-  counts each row its weight's number of times; an exposure belongs in
-  the offset, not in a weight. A training row's `"ppd"` draw is one
-  observation like the row, whatever its weight: under precision at sd
-  \\\sigma / \sqrt{w}\\, under frequency at sd \\\sigma\\, one 0/1 draw
-  on a binary fit, one count on an nbinom fit, one category on an
-  ordinal fit or a multinomial fit to categories, and a count vector at
-  the row's trials on a multinomial fit to count rows; `predict`'s
-  weights draw more (below). A row at weight 0 has `NA` `"ppd"` draws on
-  every family and in every route: a training row (`extract`,
-  `fitted(type = "ppd")`), a row of the test sample whose test weight is
-  0, and, on a gaussian, Student-t or aft fit, a row given `weights` of
-  0 to `predict`; an `aft` fit takes no case weights at fit time, so
-  only `predict(weights = )` reaches a weight of 0 on it, with the same
+  whole numbers; a sweep's time can grow with the total count, a weight
+  times the row's trials (logistic), times \\y + r\\ (nbinom) or times
+  the row total (multinomial). An nbinom fit's 0/1 weights are
+  membership as a probit fit's are, and its leaf prior's center, the log
+  of the total count over the total exposure, counts each row its
+  weight's number of times; an exposure belongs in the offset, not in a
+  weight. A training row's `"ppd"` draw is one observation like the row,
+  whatever its weight: under precision at sd \\\sigma / \sqrt{w}\\,
+  under frequency at sd \\\sigma\\, one 0/1 draw on a binary fit, one
+  count on an nbinom fit, one category on an ordinal fit or a
+  multinomial fit to categories, and a count vector at the row's trials
+  on a multinomial fit to count rows; `predict`'s weights draw more
+  (below). A row at weight 0 has `NA` `"ppd"` draws on every family and
+  in every route: a training row (`extract`, `fitted(type = "ppd")`), a
+  row of the test sample whose test weight is 0, and, on a gaussian,
+  Student-t or aft fit, a row given `weights` of 0 to `predict`; an
+  `aft` fit takes no case weights at fit time, so only
+  `predict(weights = )` reaches a weight of 0 on it, with the same
   result. A credible band (`ci.level`) over such a row is `NA` in all
   three columns. A weight of 0 holds a row out of the fit, and under
   precision gives it no noise scale, \\\sigma / \sqrt{w}\\, as
@@ -695,23 +695,22 @@ nobs(object, ...)
   [`dbartsData`](https://vdorie.github.io/dbarts/reference/dbartsData.md)`(counts = )`).
   A row of \\k\\ successes in \\n\\ trials is one logistic row of \\n\\
   trials, drawn as its \\n\\ 0/1 rows would be. Successes and failures
-  must be non-negative whole numbers, a factor or character column among
-  those the left-hand side reads being refused, at the fit as at new
-  rows, a row with a missing value going to `na.action`; \\n\\ times the
-  row's weight is capped at \\10^6\\. The fit reports on two scales, as
-  `glm` does: `fitted(type = "ev")` is the probability \\p\\ and its
-  residual \\k / n - p\\; the predictive draws are counts,
-  \\\mathrm{Binomial}(n, p)\\ at a training row, so
-  `fitted(type = "ppd")` estimates \\n p\\ and its residual is \\k - n
-  p\\. `fit$y` keeps the two columns as written. At new rows
-  `predict(type = "ppd")` draws \\\mathrm{Binomial}(w, p)\\ with \\w\\
-  from its `weights`, as on a 0/1 fit; where no weights are given, a row
-  of `newdata` draws at the trials the formula's left-hand side gives
-  there, \\\mathrm{Binomial}(k + f, p)\\, and otherwise one trial. The
-  trials are read wherever they do not depend on a count the row lacks:
-  the left-hand side is evaluated with a column absent from `newdata`,
-  or missing at a row, set to each of several values, and a row whose
-  total is the same at every one takes it, so a fit written
+  must be non-negative whole numbers, each at most 2147483647, a factor
+  or character column among those the left-hand side reads being
+  refused, at the fit as at new rows, a row with a missing value going
+  to `na.action`. The fit reports on two scales, as `glm` does:
+  `fitted(type = "ev")` is the probability \\p\\ and its residual \\k /
+  n - p\\; the predictive draws are counts, \\\mathrm{Binomial}(n, p)\\
+  at a training row, so `fitted(type = "ppd")` estimates \\n p\\ and its
+  residual is \\k - n p\\. `fit$y` keeps the two columns as written. At
+  new rows `predict(type = "ppd")` draws \\\mathrm{Binomial}(w, p)\\
+  with \\w\\ from its `weights`, as on a 0/1 fit; where no weights are
+  given, a row of `newdata` draws at the trials the formula's left-hand
+  side gives there, \\\mathrm{Binomial}(k + f, p)\\, and otherwise one
+  trial. The trials are read wherever they do not depend on a count the
+  row lacks: the left-hand side is evaluated with a column absent from
+  `newdata`, or missing at a row, set to each of several values, and a
+  row whose total is the same at every one takes it, so a fit written
   `cbind(k, n - k)` draws at \\n\\ at rows without \\k\\, while
   `cbind(k, f)` needs both. A fit made through the matrix interface
   carries no response columns to read, so its new rows draw one trial
@@ -920,11 +919,9 @@ nobs(object, ...)
   for ordinal, and `predict` replays the saved trees at new predictors,
   reporting mean counts \\e^{\eta}\\, with `type = "ppd"` drawing at the
   stored per-draw shape (a log-exposure offset enters \\\eta\\
-  additively). `xbart` does not fit count responses. `y.train` is
-  additionally capped at \\10^6\\: the time a fit takes can grow with
-  its counts, and a count above it is refused at creation and at every
-  response swap alike. The fit's class is `"bartNegbin"`, not `"bart"`:
-  see ‘Value’ below.
+  additively). `xbart` does not fit count responses. The time a fit
+  takes can grow with its counts. The fit's class is `"bartNegbin"`, not
+  `"bart"`: see ‘Value’ below.
 
   `family = "hazard"` and `family = "hazard.logistic"` fit a
   discrete-time survival hazard model as *ingestion sugar* over the
@@ -2852,7 +2849,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000842
+#> total seconds in loop: 0.000924
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 2 2 1 3 3 3 2 1 2 2 3 2 3 
@@ -2889,7 +2886,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000516
+#> total seconds in loop: 0.000539
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 1 1 2 3 1 3 1 1 1 1 1 1 2 1 1 
@@ -2924,7 +2921,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001340
+#> total seconds in loop: 0.001516
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 3 3 2 3 3 1 3 2 2 3 2 2 2 2 3 2 2 
@@ -2978,7 +2975,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001129
+#> total seconds in loop: 0.001287
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 2 3 3 2 4 3 

@@ -114,21 +114,17 @@ A list of functions:
   \\r\\. A larger shape is closer to Poisson; \\r\\ is `size` in
   `rnbinom` and `theta` in MASS and mgcv. `NULL` estimates it, under the
   default prior of brms, an inverse gamma with shape 0.4 and scale 0.3,
-  cut at \\10^6\\: half of it lies below 2.1, and 90 percent between
-  0.18 and 640. A positive number holds it there. The trees can take up
-  some of the extra spread in the counts, so an estimated shape tends to
-  be somewhat too large; predictions of new counts are not affected.
-  Counts that are close to Poisson say only that the shape is large: its
-  draws are then spread over several powers of ten, and predictions of
-  new counts hardly change with them. By \\r\\ in the hundreds the model
-  is already close to a Poisson one. A fit takes longest where the
-  counts and \\r\\ are both large. With \\r\\ fixed at \\10^4\\, a
-  thousand sweeps over a thousand observations take about 2 seconds at
-  counts near 5 and about 40 at counts in the hundreds. With \\r\\
-  estimated they take 1 or 2 seconds for most counts, but for counts
-  close to Poisson about 10 seconds at a mean of 30 and about 2 minutes
-  at a mean of 300, and such a fit needs more draws. A fixed shape above
-  \\10^6\\ is refused, as a count above it is.
+  cut at \\10^{15}\\: half of it lies below 2.1, and 90 percent between
+  0.18 and 720. A positive number holds it there; from about \\10^6\\ on
+  the fit is the Poisson one for all but the largest counts. The trees
+  can take up some of the extra spread in the counts, so an estimated
+  shape tends to be somewhat too large; predictions of new counts are
+  not affected. Counts that are close to Poisson say only that the shape
+  is large: its draws are then spread over several powers of ten, and
+  predictions of new counts hardly change with them. By \\r\\ in the
+  hundreds the model is already close to a Poisson one. A thousand
+  sweeps over a thousand observations take about half a second at counts
+  of any size, with \\r\\ fixed or estimated; see ‘Large counts’.
 
 - `aft(sigma = NULL)`:
 
@@ -208,6 +204,33 @@ Which entry points accept which family:
 A family the entry point does not fit is refused by name. See
 [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)'s
 `family` argument for what each family models and what it supports.
+
+### Large counts
+
+Counts, numbers of trials and weights may be of any size, and a fit
+takes no longer for large ones. A `"logistic"`, `"binomial"`, `"nbinom"`
+or `"multinomial"` fit draws a latent variable for each row. Where a
+row's trials, or its count plus \\r\\, times its weight, come to 100 or
+more, the draw is one whose time does not depend on their number, and a
+test after each sweep over the trees keeps the fit exact. Two things
+still take a time that grows with the number, up to about 50 nanoseconds
+for each trial of a row:
+
+- a fit whose forests have weights of their own other than 1
+  (`$setForestWeights`), at every sweep;
+
+- `$getLatents()`, at each read after a sweep.
+
+Both use the draw that rows of small counts have, which is exact too.
+
+### Very rare events
+
+The prior of a `"logistic"` or `"binomial"` fit is centered at a
+probability of one half. Where events are very rare, say one in a
+million trials, and rows are few, the trees may not come that far in the
+usual number of sweeps. Give the overall log-odds as the offset, for
+instance `offset = qlogis(sum(events) / sum(trials))`, and the trees fit
+only what differs from it.
 
 ## See also
 
