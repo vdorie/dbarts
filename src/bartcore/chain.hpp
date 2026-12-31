@@ -122,19 +122,20 @@ struct SamplerOptions {
   // leaf table for the shift to write, and the variance forest's fiber is
   // multiplicative rather than additive, so both ignore it.
   LevelGibbsMode levelGibbs = LevelGibbsMode::automatic;
-  // whether a binary fit takes its step along the scale orbit, multiplying
-  // the occupied leaves by one factor and dividing k by it. Two steps, one
-  // per link, never both on one chain. Probit's, taken once per sweep after
-  // the level step, scales the active latents too and draws the factor by a
-  // slice step from its exact conditional (Chain::forestRescaleApplies).
-  // Logistic's collapsed move, taken with probability
+  // whether a binary or negative-binomial fit takes its step along the scale
+  // orbit, multiplying the occupied leaves by one factor and dividing k by it.
+  // Two steps, one per kind of latent, never both on one chain. Probit's, taken
+  // once per sweep after the level step, scales the active latents too and draws
+  // the factor by a slice step from its exact conditional
+  // (Chain::forestRescaleApplies). The collapsed move of logistic and
+  // negative-binomial fits, taken with probability
   // collapsedRescaleProbability on a sweep ahead of the sweep's augmentation
   // draw, draws the factor from its conditional with the latents integrated
-  // out, and the augmentation draw then draws the latents at the scaled fit
-  // (Chain::collapsedRescaleApplies). Each is taken only on one plain
+  // out, and the augmentation draw then draws the shape and the latents at the
+  // scaled fit (Chain::collapsedRescaleApplies). Each is taken only on one plain
   // constant-leaf forest, or the forests of a combining chain that share one
-  // total, with a drawn k (logistic's also under a finite prior scale), and
-  // is guarded before any generator call, so every other fit, and every fit
+  // total, with a drawn k (the collapsed move also under a finite prior scale),
+  // and is guarded before any generator call, so every other fit, and every fit
   // with this off, draws byte-for-byte as with the step absent. Either value
   // keeps the posterior; Sampler::setRescaleTrees changes it between runs.
   bool rescaleTrees = true;
@@ -8842,9 +8843,9 @@ private:
   }
 
   /// Whether the collapsed rescaling move can apply this sweep: the rescaling
-  /// toggle on, a response that takes the move (logistic),
-  /// forestScaleOrbitApplies, and a finite scale on the k prior. Under an
-  /// infinite scale the move's conditional is improper, k running to infinity
+  /// toggle on, a response that takes the move (logistic and negative
+  /// binomial), forestScaleOrbitApplies, and a finite scale on the k prior.
+  /// Under an infinite scale the conditional is improper, k running to infinity
   /// with the fit to zero. The scale is tested itself and never through a term
   /// that carries k, which the move changes. Reads no generator.
   bool collapsedRescaleApplies() const {
@@ -8879,22 +8880,20 @@ private:
   /// generalized Gibbs step of Liu and Sabatti 2000 on Haar measure dr / r).
   /// With f_i the fit the orbit scales, u_i every other forest's current
   /// contribution (none on a single forest; gatherSharedOrbitFits), o_i the
-  /// offset, l_i the row's log-likelihood, the sum over the rows in the
-  /// likelihood, and nu and s the k prior's degrees of freedom and scale, the
-  /// log density of v = log r is
+  /// offset, l_i the row's log-likelihood at its other parameters in force (a
+  /// negative binomial's shape and center, which the group leaves), and the sum
+  /// over the rows in the likelihood, the log density of v = log r is
   ///
-  ///   -nu v - (k e^-v / s)^2 / 2 + sum_i l_i(e^v f_i + u_i + o_i)
+  ///   p(v) + sum_i l_i(e^v f_i + u_i + o_i),
   ///
-  /// under a chi prior, and under a half-t one with
-  /// KHyperprior::halfTTermOfRescale in place of the second term: the
-  /// Jacobian r^(M - 1) of the M scaled leaves and k against the leaf
-  /// prior's r^-M and the k prior's r^-(nu - 1). The density reads no leaf
-  /// scale, the group leaving every standardized leaf invariant whatever its
-  /// tree's or its sharer's scale. Its first two terms are
-  /// KHyperprior::logDensityOfRescale. v is moved by one slice step from 0,
-  /// a reversible kernel on the marginal of the trees, leaves and k that never
-  /// reads a latent; the sweep's augmentation draw, which follows, draws the
-  /// latents from their conditional at the scaled fit before anything reads
+  /// p(v) KHyperprior::logDensityOfRescale: the Jacobian r^(M - 1) of the M
+  /// scaled leaves and k against the leaf prior's r^-M and the k prior. The
+  /// density reads no leaf scale, the group leaving every standardized leaf
+  /// invariant whatever its tree's or its sharer's scale. v is moved by one
+  /// slice step from 0, a reversible kernel on the marginal of the trees, leaves
+  /// and k that never reads a latent; the sweep's augmentation draw, which
+  /// follows, draws a drawn shape with the latents still integrated out and then
+  /// every latent from its conditional at the scaled fit, before anything reads
   /// them, which restores the joint. An empty leaf sits at zero and stays
   /// there; a row out of the likelihood contributes no term and leaves its
   /// leaf to be scaled with the rest; the offset and the other forests'

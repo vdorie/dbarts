@@ -10965,6 +10965,53 @@ static void testLogisticScaledLikelihoodRange() {
   printf("ok: logistic scaled likelihood over its range\n");
 }
 
+/// NBResponse::logLikelihoodAtScaledFits: what it changes by as the fits are
+/// scaled against the rows' y log mu - (y + r) log(1 + mu / r), at shapes from
+/// small to the largest drawn, where a log of 1 + mu / r rounded would be off by
+/// 0.1; and at infinite fits.
+static void testNBScaledLikelihoodRange() {
+  const std::vector<double> y = {0.0, 1.0, 4.0, 60.0, 2000.0};
+  const std::vector<double> logMean = {-1.0, 0.5, 1.2, 4.0, 7.7};
+  const std::vector<double> weights = {1.0, 3.0, 2.0, 0.0, 1.0};
+  const std::size_t n = y.size();
+  std::vector<double> fits(n);
+  double worst = 0.0;
+  for (double r : {0.3, 7.0, 1e4, 1e9, 1e12, 1e15}) {
+    NBResponse response(y.data(), nullptr, n, r, weights.data());
+    const double shift = response.fitShift();
+    for (std::size_t i = 0; i < n; ++i) fits[i] = logMean[i] - shift;
+    auto expected = [&](double factor) {
+      double sum = 0.0;
+      for (std::size_t i = 0; i < n; ++i) {
+        const double eta = factor * fits[i] + shift;
+        sum += weights[i] *
+               (y[i] * eta - (y[i] + r) * std::log1p(std::exp(eta) / r));
+      }
+      return sum;
+    };
+    auto got = [&](double factor) {
+      return response.logLikelihoodAtScaledFits(fits.data(), nullptr, factor);
+    };
+    for (double factor : {0.1, 0.9, 1.1, 2.0})
+      worst = std::max(worst, std::fabs(got(factor) - got(1.0) -
+                                        (expected(factor) - expected(1.0))));
+  }
+  printf("  nb scaled likelihood: largest gap %.3g\n", worst);
+  check(worst < 1e-9, "nb scaled likelihood: its changes at every size of r");
+  const double counts[2] = {0.0, 3.0};
+  const double down[2] = {-HUGE_VAL, 0.0}, bothDown[2] = {-HUGE_VAL, -HUGE_VAL},
+               up[2] = {HUGE_VAL, 0.0};
+  NBResponse response(counts, nullptr, 2, 5.0);
+  auto at = [&](const double* scaled) {
+    return response.logLikelihoodAtScaledFits(scaled, nullptr, 1.0);
+  };
+  check(std::isfinite(at(down)) && at(bothDown) == -HUGE_VAL &&
+          at(up) == -HUGE_VAL,
+        "nb scaled likelihood: an infinite fit is ruled out by any count but a "
+        "0 at a mean of 0");
+  printf("ok: nb scaled likelihood across shapes\n");
+}
+
 /// Student-t's draw of nu reads the sum of the rows' log lambda, times their
 /// counts under frequency weights, over the rows in: the index a replay on the
 /// rows' own logs draws from the same generator.
@@ -13379,6 +13426,7 @@ void runModelTests(ext_rng* rng) {
   testLogRisingRatio();
   testNBLogLikelihoodAcrossShapes();
   testLogisticScaledLikelihoodRange();
+  testNBScaledLikelihoodRange();
   testTResidualDfReadsLogLambda();
   testNBShapePrior();
   testNBShapeDraw();

@@ -331,9 +331,14 @@ RescaleConstants rescaleConstantsOf(ConstantLeafSampler& sampler,
 
 /// One rescaling fixture's data as the references read it, every vector full
 /// length whatever the sampler was handed: zeros for no offset, ones for no
-/// counts, no trials and no mask.
+/// counts, no trials and no mask. A negative-binomial row of count y is y
+/// successes in y + r trials, so its trials and its offset are
+/// inLogOdds's.
 struct RescaleData {
   std::vector<double> x, y, offset, mask, counts, trials;
+  /// Whether the trials are y + r, whose terms the evaluator gives only up to a
+  /// constant.
+  bool isNegativeBinomial = false;
 
   /// The data of rescaleN rows with no offset, counts, trials or mask yet.
   RescaleData()
@@ -344,6 +349,24 @@ struct RescaleData {
   /// count and of at least one trial.
   bool in(size_t i) const {
     return mask[i] != 0.0 && counts[i] != 0.0 && trials[i] != 0.0;
+  }
+
+  /// This data, its response counts, as a negative binomial at shape \p r has
+  /// it in log-odds: y + r trials, and as offset the log exposure and the
+  /// center c = log(sum w y / sum w e^o) of all the rows, less log r.
+  RescaleData inLogOdds(double r) const {
+    RescaleData data(*this);
+    double total = 0.0, exposure = 0.0;
+    for (size_t i = 0; i < y.size(); ++i) {
+      total += counts[i] * y[i];
+      exposure += counts[i] * std::exp(offset[i]);
+    }
+    for (size_t i = 0; i < y.size(); ++i) {
+      data.trials[i] = y[i] + r;
+      data.offset[i] += std::log(total / exposure) - std::log(r);
+    }
+    data.isNegativeBinomial = true;
+    return data;
   }
 };
 
@@ -382,13 +405,15 @@ bool collapsedDeclinesWithoutDraw(C& chain) {
 
 /// A drawn-or-fixed-k sampler on the rescaling fixtures' data. counts, trials
 /// and offset may be null. rescale is the rescaling toggle, which reaches
-/// the probit step or the collapsed move by the family.
+/// the probit step or the collapsed move by the family. shape is a negative
+/// binomial's, drawn where it is NaN.
 std::unique_ptr<ConstantLeafSampler>
 makeRescaleSampler(const std::vector<double>& x, const std::vector<double>& y,
                    const double* counts, const double* trials,
                    const double* offset, ResponseFamily family, bool updateK,
                    bool rescale, ext_rng** rngs,
-                   size_t numChains = 1, size_t numVarianceTrees = 0) {
+                   size_t numChains = 1, size_t numVarianceTrees = 0,
+                   double shape = std::numeric_limits<double>::quiet_NaN()) {
   SamplerOptions options;
   options.numTrees = rescaleNumTrees;
   options.numChains = numChains;
@@ -399,6 +424,7 @@ makeRescaleSampler(const std::vector<double>& x, const std::vector<double>& y,
   options.kHyperprior.scale = 2.0;
   options.rescaleTrees = rescale;
   options.trials = trials;
+  options.shape = shape;
   return std::make_unique<ConstantLeafSampler>(
     x.data(), y.data(), rescaleN, rescaleP, counts, offset, family, 1.0, 3.0,
     0.37804942330213542, options, rngs);
@@ -589,14 +615,15 @@ void checkOrbitStep(const char* label, const OrbitStep& mapped) {
 
 /// The fixtures every move along the orbit declines on with no generator
 /// draw, the move's toggles on throughout: its own family at a fixed k, every
-/// other family it might be built beside, a variance forest, a linear leaf and
-/// two forests that share no total.
+/// other family it might be built beside but those of alsoTakes, a variance
+/// forest, a linear leaf and two forests that share no total.
 /// declines is a callable on a chain of either leaf, true where the move
 /// declines without a draw.
 template <typename Declines>
 void checkOrbitDeclines(const char* move, const RescaleData& data,
-                        ResponseFamily eligible, ext_rng* rng,
-                        const Declines& declines) {
+                        ResponseFamily eligible,
+                        std::initializer_list<ResponseFamily> alsoTakes,
+                        ext_rng* rng, const Declines& declines) {
   Results results;
   char what[200];
   auto report = [&](bool declined, const char* where) {
@@ -618,7 +645,9 @@ void checkOrbitDeclines(const char* move, const RescaleData& data,
     {ResponseFamily::gaussian, "under the gaussian family"},
     {ResponseFamily::nbinom, "under the nbinom family"}};
   for (const auto& [family, where] : families)
-    if (family != eligible)
+    if (family != eligible &&
+        std::find(alsoTakes.begin(), alsoTakes.end(), family) ==
+          alsoTakes.end())
       report(declines(build(family, true, 0)->chain(0)), where);
   {
     std::unique_ptr<ConstantLeafSampler> variance =
@@ -844,7 +873,7 @@ void runForestRescaleTests() {
 
   ext_rng* otherRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
   ext_rng_setSeed(otherRng, 20261009u);
-  checkOrbitDeclines(label, data, ResponseFamily::probit, otherRng,
+  checkOrbitDeclines(label, data, ResponseFamily::probit, {}, otherRng,
                      [](auto& c) { return rescaleDeclinesWithoutDraw(c); });
   ext_rng_destroy(otherRng);
   checkActsOnEveryChain(label, 11u, 30, [&](bool on, ext_rng** rngs) {
@@ -1021,6 +1050,7 @@ double collapsedInvarianceKs(FrozenForest& frozen, const RescaleData& data,
 /// reported per-row log-likelihood over the rows in, and against the
 /// reference's own sum, at several factors, with nothing held beside the
 /// scaled fits and with a part held unscaled, as the sharers' split hands it.
+/// Where the evaluator leaves a constant out, the first factor gives it.
 void checkCollapsedEvaluator(const char* label,
                              Chain<ConstantGaussianLeaf>& chain,
                              const std::vector<double>& fits,
@@ -1031,7 +1061,8 @@ void checkCollapsedEvaluator(const char* label,
   for (size_t i = 0; i < n; ++i)
     held[i] = 0.25 * std::sin(static_cast<double>(i));
   double worstReported = 0.0, worstOwn = 0.0;
-  bool rowsOutReported = true;
+  double leftOfReported = 0.0, leftOfOwn = 0.0;
+  bool rowsOutReported = true, isFirst = true;
   for (double factor : {0.25, 1.0, 1.7, 6.0}) {
     for (size_t i = 0; i < n; ++i) scaled[i] = factor * fits[i];
     response.computeLogLikelihood(scaled.data(), 1.0, n, reported.data());
@@ -1057,9 +1088,15 @@ void checkCollapsedEvaluator(const char* label,
       response.logLikelihoodAtScaledFits(fits.data(), nullptr, factor);
     double gotHeld =
       response.logLikelihoodAtScaledFits(fits.data(), held.data(), factor);
-    worstReported = std::max(worstReported, std::fabs(got / sum - 1.0));
-    worstOwn = std::max({worstOwn, std::fabs(got / own - 1.0),
-                         std::fabs(gotHeld / ownHeld - 1.0)});
+    if (isFirst && data.isNegativeBinomial) {
+      leftOfReported = sum - got;
+      leftOfOwn = own - got;
+    }
+    isFirst = false;
+    worstReported =
+      std::max(worstReported, std::fabs((got + leftOfReported) / sum - 1.0));
+    worstOwn = std::max({worstOwn, std::fabs((got + leftOfOwn) / own - 1.0),
+                         std::fabs((gotHeld + leftOfOwn) / ownHeld - 1.0)});
   }
   char what[200];
   std::snprintf(what, sizeof what,
@@ -1259,10 +1296,11 @@ void checkStepLimit(const RescaleData& data, ext_rng* rng) {
 }
 
 /// What a sweep's start holds that a canceled sweep must give back: every
-/// forest's leaves, totalFits and k, and the response's latents, precisions,
-/// row marks and working response. A row out of the likelihood (a precision of
-/// 0) records its working response as 0: no draw reads it, and a restore
-/// rebuilds it from the latents where it may have held a cold start's value.
+/// forest's leaves, totalFits and k, and the response's shape, latents,
+/// precisions, row marks and working response. A row out of the likelihood (a
+/// precision of 0) records its working response as 0: no draw reads it, and a
+/// restore rebuilds it from the latents where it may have held a cold start's
+/// value.
 struct Standing {
   std::vector<double> forests, response;
 
@@ -1283,6 +1321,7 @@ struct Standing {
     response.insert(response.end(), weights, weights + rescaleN);
     for (size_t i = 0; i < rescaleN; ++i)
       response.push_back(weights[i] != 0.0 ? working[i] : 0.0);
+    response.push_back(chain.shape());
   }
 };
 
@@ -1366,6 +1405,51 @@ void checkCancelPutsBack(const char* label, std::uint32_t firstSeed,
   checkLabeled(served, label,
                stillSweep ? "some seed's sweep keeps still after a move"
                           : "some seed's sweep takes the move");
+}
+
+/// Test 8, the sweep's opening: a sweep takes the move on its schedule ahead of
+/// the augmentation draw, which draws a drawn shape and the latents at the
+/// scaled fit, and no later step of the sweep moves them. So a twin that takes
+/// only those two holds what a sweep leaves of them bit for bit, on a sweep that
+/// moves and on one whose coin says no; twins on further seeds, from firstSeed,
+/// until both are seen.
+template <typename Make>
+void checkSweepOpening(const char* label, std::uint32_t firstSeed, Make make) {
+  size_t numMoved = 0, numStill = 0;
+  bool agree = true;
+  for (std::uint32_t seed = firstSeed; seed < firstSeed + 40u; ++seed) {
+    if (numMoved > 0 && numStill > 0) break;
+    ext_rng* sweepRng =
+      ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+    ext_rng* twinRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+    ext_rng_setSeed(sweepRng, seed);
+    ext_rng_setSeed(twinRng, seed);
+    std::unique_ptr<ConstantLeafSampler> swept = make(&sweepRng);
+    std::unique_ptr<ConstantLeafSampler> twin = make(&twinRng);
+    Results none;
+    swept->run(20, 0, none);
+    twin->run(20, 0, none);
+    swept->run(1, 0, none);
+    Chain<ConstantGaussianLeaf>& sweptChain = swept->chain(0);
+    Chain<ConstantGaussianLeaf>& twinChain = twin->chain(0);
+    bool moved = TestPeer::maybeDrawCollapsedRescale(twinChain);
+    TestPeer::drawAugmentation(twinChain);
+    const double* sweptLatents = TestPeer::latents(sweptChain);
+    agree = agree && sweptChain.shape() == twinChain.shape() &&
+            std::equal(sweptLatents, sweptLatents + rescaleN,
+                       TestPeer::latents(twinChain));
+    ++(moved ? numMoved : numStill);
+    swept.reset();
+    twin.reset();
+    ext_rng_destroy(sweepRng);
+    ext_rng_destroy(twinRng);
+  }
+  char what[240];
+  std::snprintf(what, sizeof what,
+                "%s: a sweep opens with the move on its schedule and then the "
+                "augmentation draw (%zu openings that moved, %zu that did not)",
+                label, numMoved, numStill);
+  check(agree && numMoved > 0 && numStill > 0, what);
 }
 
 void runCollapsedRescaleTests() {
@@ -1528,7 +1612,8 @@ void runCollapsedRescaleTests() {
         what);
   frozen.moveTo(1.0);
 
-  checkOrbitDeclines("the collapsed move", data, family, otherRng,
+  checkOrbitDeclines("the collapsed move", data, family,
+                     {ResponseFamily::nbinom}, otherRng,
                      [](auto& c) { return collapsedDeclinesWithoutDraw(c); });
 
   // 6. The coin: an eligible state moves on a quarter of its calls, and a
@@ -1627,46 +1712,11 @@ void runCollapsedRescaleTests() {
   binomialSampler.reset();
   ext_rng_destroy(otherRng);
 
-  // 8. The sweep's opening: a sweep takes the move on its schedule ahead of
-  // the augmentation draw, which draws the latents at the scaled fit, and no
-  // later step of the sweep moves them. So a twin that takes only those two
-  // holds the latents a sweep leaves bit for bit, on a sweep that moves and
-  // on one whose coin says no; twins on further seeds until both are seen.
-  size_t numOpeningsMoved = 0, numOpeningsStill = 0;
-  bool openingsAgree = true;
-  for (std::uint32_t seed = 31u; seed < 71u; ++seed) {
-    if (numOpeningsMoved > 0 && numOpeningsStill > 0) break;
-    ext_rng* sweepRng =
-      ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-    ext_rng* twinRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-    ext_rng_setSeed(sweepRng, seed);
-    ext_rng_setSeed(twinRng, seed);
-    std::unique_ptr<ConstantLeafSampler> swept = makeRescaleSampler(
-      data.x, data.y, data.counts.data(), nullptr, data.offset.data(),
-      family, true, true, &sweepRng);
-    std::unique_ptr<ConstantLeafSampler> twin = makeRescaleSampler(
-      data.x, data.y, data.counts.data(), nullptr, data.offset.data(),
-      family, true, true, &twinRng);
-    swept->run(20, 0, results);
-    twin->run(20, 0, results);
-    swept->run(1, 0, results);
-    bool moved = TestPeer::maybeDrawCollapsedRescale(twin->chain(0));
-    TestPeer::drawAugmentation(twin->chain(0));
-    const double* sweptLatents = TestPeer::latents(swept->chain(0));
-    openingsAgree = openingsAgree &&
-      std::equal(sweptLatents, sweptLatents + rescaleN,
-                 TestPeer::latents(twin->chain(0)));
-    ++(moved ? numOpeningsMoved : numOpeningsStill);
-    swept.reset();
-    twin.reset();
-    ext_rng_destroy(sweepRng);
-    ext_rng_destroy(twinRng);
-  }
-  std::snprintf(what, sizeof what,
-                "%s: a sweep opens with the move on its schedule and then the "
-                "augmentation draw (%zu openings that moved, %zu that did not)",
-                link, numOpeningsMoved, numOpeningsStill);
-  check(openingsAgree && numOpeningsMoved > 0 && numOpeningsStill > 0, what);
+  // 8. The sweep's opening
+  checkSweepOpening(link, 31u, [&](ext_rng** rngs) {
+    return makeRescaleSampler(data.x, data.y, data.counts.data(), nullptr,
+                              data.offset.data(), family, true, true, rngs);
+  });
 
   // 10. A cancel inside the augmentation draw of a sweep the move opened puts
   // the move and the draw back (checkCancelPutsBack), on three fixtures:
@@ -1747,6 +1797,96 @@ void runCollapsedRescaleTests() {
          "%.3g; coin share %.4f)\n",
          link, collapsedDraws, rescaleNumTrees, ks, separatedKs, binomialKs,
          priorKs, std::max(worstDisagreement, priorDisagreement), share);
+}
+
+/// The collapsed move under negative-binomial counts: tests 1 to 4, 7, 8 and 10
+/// again, the references reading a row as its log-odds have it (inLogOdds).
+void runNegativeBinomialRescaleTests() {
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 20261231u);
+  const ResponseFamily family = ResponseFamily::nbinom;
+  const char* label = "collapsed negative binomial";
+  const double drawnShape = std::numeric_limits<double>::quiet_NaN();
+  const double heldShape = 2.6;
+
+  // counts of size 1 about a mean that varies, exposures, weights of 1 to 3;
+  // and, for a cancel, counts whose latents are sums of hundreds of units
+  RescaleData data;
+  std::vector<double> many(rescaleN);
+  for (double& v : data.x) v = runif01();
+  for (size_t i = 0; i < rescaleN; ++i) {
+    double eta = 1.5 * std::sin(3.0 * data.x[i]) + data.x[i + rescaleN] - 0.5;
+    data.offset[i] =
+      i % 7 == 0 ? 0.0 : 0.8 * (data.x[i + 2 * rescaleN] - 0.5);
+    data.y[i] = std::floor(-std::log(runif01()) *
+                           std::exp(eta + data.offset[i]));
+    data.counts[i] = static_cast<double>(1 + i % 3);
+    many[i] = std::round(600.0 * std::exp(eta));
+  }
+  auto make = [&](const std::vector<double>& y, double shape, bool rescale,
+                  size_t numChains, ext_rng** rngs) {
+    std::unique_ptr<ConstantLeafSampler> made = makeRescaleSampler(
+      data.x, y, data.counts.data(), nullptr, data.offset.data(), family, true,
+      rescale, rngs, numChains, 0, shape);
+    made->setGammaRowTestSettings(everyRowPolyaGamma);
+    return made;
+  };
+
+  // 1 to 4 at a held shape. The mask takes out every fifth row and every row of
+  // one leaf, which is occupied all the same and so is scaled with the others.
+  Results none;
+  std::unique_ptr<ConstantLeafSampler> sampler =
+    make(data.y, heldShape, true, 1, &rng);
+  sampler->run(rescaleBurnIn, 0, none);
+  Chain<ConstantGaussianLeaf>& chain = sampler->chain(0);
+  size_t splitTree = 0;
+  while (splitTree < rescaleNumTrees &&
+         chain.treeInForest(0, splitTree).hasSingleNode())
+    ++splitTree;
+  check(splitTree < rescaleNumTrees, "the count fixture's trees carry splits");
+  const auto leafOf = TestPeer::leafOf(chain, splitTree);
+  for (size_t i = 0; i < rescaleN; ++i)
+    if (i % 5 == 0 || leafOf[i] == leafOf[0]) data.mask[i] = 0.0;
+  check(sampler->setActiveRows(data.mask.data()),
+        "the count fixture takes a mask");
+  double worstDisagreement = 0.0;
+  double ks = runCollapsedStateTests(label, *sampler, data.inLogOdds(heldShape),
+                                     worstDisagreement);
+  sampler.reset();
+
+  // 1 at a drawn shape: the evaluator reads the one in force
+  sampler = make(data.y, drawnShape, true, 1, &rng);
+  sampler->run(20, 0, none);
+  RescaleData everyRow(data);
+  everyRow.mask.assign(rescaleN, 1.0);
+  checkCollapsedEvaluator("collapsed negative binomial, shape drawn",
+                          sampler->chain(0), forestTotals(*sampler, 0),
+                          everyRow.inLogOdds(sampler->chain(0).shape()));
+  sampler.reset();
+
+  // 8, and 10 with the shape drawn, whose cancel puts it back too, and held
+  checkSweepOpening(label, 31u, [&](ext_rng** rngs) {
+    return make(data.y, drawnShape, true, 1, rngs);
+  });
+  for (double shape : {drawnShape, heldShape})
+    checkCancelPutsBack(std::isnan(shape)
+                          ? "collapsed negative binomial, shape drawn"
+                          : "collapsed negative binomial, shape held",
+                        71u, false, [&](ext_rng** rngs) {
+                          auto made = make(many, shape, true, 1, rngs);
+                          // charged a unit at a time, so that the draw polls
+                          made->setLatentMethod(LatentMethod::split);
+                          return made;
+                        });
+
+  // 7. Every chain.
+  checkActsOnEveryChain("the collapsed move on counts", 21u, 50,
+                        [&](bool on, ext_rng** rngs) {
+                          return make(data.y, drawnShape, on, 2, rngs);
+                        });
+  ext_rng_destroy(rng);
+  printf("ok: %s, %zu moves (sqrt(N) D %.3g; worst factor disagreement %.3g)\n",
+         label, collapsedDraws, ks, worstDisagreement);
 }
 
 }  // namespace
@@ -1972,6 +2112,7 @@ void runEnsembleTests() {
 
   runForestRescaleTests();
   runCollapsedRescaleTests();
+  runNegativeBinomialRescaleTests();
 
   ext_rng_destroy(rng);
   rngState = savedRngState;

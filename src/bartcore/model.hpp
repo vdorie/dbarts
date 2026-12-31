@@ -5434,7 +5434,8 @@ public:
   /// computeLogLikelihood's term at location
   /// factor * scaled[i] + unscaled[i] + offset_i, \p unscaled null where
   /// nothing is held beside the scaled fits. Neither the offset nor
-  /// \p unscaled is scaled. A row is in unless a mask, a count of 0 or, on a
+  /// \p unscaled is scaled. A family may leave out of its terms what the
+  /// location does not enter. A row is in unless a mask, a count of 0 or, on a
   /// binomial response, no trials leave it out. The sum is part of the draw
   /// of whatever reads it, so in the reference build and the component
   /// tests, where draws are compared bit for bit, it stays one scalar
@@ -8391,6 +8392,7 @@ public:
   static constexpr ResponseFacts facts{
     .kind = ResponseKind::nbinom,
     .carriesShape = true,
+    .scoresScaledFits = true,
     .units = ResponseUnits::countShift,
     .latentScale = LatentScale::notStated,
     .latent = Augmentation::polyaGamma,
@@ -8616,6 +8618,33 @@ public:
       }
       if (weights_ != nullptr) out[i] *= weights_[i];
     }
+  }
+
+  /// computeLogLikelihood's terms summed over the rows in at the scaled
+  /// location and the r in force, less what is free of the location. At
+  /// log-odds psi a row is y successes in y + r trials, of which m speak
+  /// against psi, r where psi > 0 and y elsewhere:
+  ///   -(y + r) log(1 + e^-|psi|) - m |psi|.
+  /// The two terms have one sign, and log1p is right to its own size, so a
+  /// row's error is some 2^-53 of its value. The logarithm of a rounded
+  /// 1 + e^-|psi| would bring one of 2^-53 (y + r): 0.1 a row at an r of 1e15,
+  /// whatever the count.
+  double logLikelihoodAtScaledFits(const double* scaled,
+                                   const double* unscaled,
+                                   double factor) const override {
+    double sum = 0.0;
+    for (std::size_t i = 0; i < numObservations_; ++i) {
+      if (!isActive(i)) continue;
+      double psi = factor * scaled[i] + anchor(i);
+      if (unscaled != nullptr) psi += unscaled[i];
+      const double size = std::fabs(psi);
+      const double against = psi > 0.0 ? r_ : y_[i];
+      double term = (y_[i] + r_) * std::log1p(std::exp(-size));
+      // an infinite psi that no trial speaks against has a likelihood of 1
+      if (against != 0.0) term += against * size;
+      sum -= weights_ != nullptr ? weights_[i] * term : term;
+    }
+    return sum;
   }
 
   /// A re-derivation reads the COUNT, whichever vector comes in: an offset
