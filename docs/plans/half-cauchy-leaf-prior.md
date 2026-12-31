@@ -1,6 +1,6 @@
 # half-cauchy-leaf-prior: half-Cauchy and half-t priors on how much the trees vary
 
-Status: BUILT 2026-12-30, in review (dec-B1143).
+Status: LANDED 2026-12-30 (dec-B1143), pull request 264: 3212854f7 to 7c7246f37.
 
 agent: one opus implementer; a blind critique before; one opus reviewer who runs the mutants.
 rng: NEUTRAL, bit for bit, for every call that could be written before; the new priors are new posteriors.
