@@ -2237,135 +2237,249 @@ void runSparseColumnArm(const MissingData& data, Failing failing,
          name.c_str(), failed);
 }
 
-/// The setters every chain takes in turn, over two chains: an allocation
-/// that fails in one leaves none of them written, in every family that keeps
-/// rows out by a mask or by weights of 0, and for new counts or trials that
-/// take out the last row alone, a response scaled by the rows in, a forest's
-/// basis, the category offsets and a count response.
+/// A setter of what the rows carry that promises, where an allocation fails in
+/// it, every chain as it was: which samplers take it, and the call, which
+/// answers whether it was taken.
+struct WholeSetter {
+  const char* name;
+  std::function<bool(const SamplerShape&, const SamplerCapabilities&)> takenBy;
+  std::function<bool(SamplerBase&)> call;
+};
+
+/// What the setters below install, over MissingData's rows; \p response is
+/// another the family takes.
+struct SetterValues {
+  static constexpr std::size_t n = MissingData::n, K = 3;
+  const MissingData& data;
+  std::vector<double> response, offset, status, successes, trials, basis,
+    categoryOffset, present;
+  std::vector<int> counts;
+  SetterValues(const MissingData& data_, const std::vector<double>& held)
+    : data(data_), response(held.rbegin(), held.rend()), offset(n), status(n),
+      successes(n), trials(n, 3.0), basis(3 * n), categoryOffset(n * K),
+      present(n, 1.0), counts(n * K, 0) {
+    for (std::size_t i = 0; i < n; ++i) {
+      offset[i] = 0.7 * std::sin(static_cast<double>(i));
+      status[i] = i % 3 != 0;
+      // the last row alone is out, by no trials
+      if (i + 1 < n) successes[i] = static_cast<double>(i % 4);
+      if (i + 1 < n) counts[(i * 7 % K) * n + i] = 1;
+    }
+    trials[n - 1] = present[n - 1] = 0.0;
+    for (std::size_t i = 0; i < basis.size(); ++i)
+      basis[i] = 0.5 + 0.2 * static_cast<double>(i % 5);
+    for (std::size_t m = 0; m < categoryOffset.size(); ++m)
+      categoryOffset[m] = 0.1 * static_cast<double>(m % 7);
+  }
+};
+
+/// Every setter of the training rows' response, offset, weights and
+/// membership: the one list of those that promise what WholeSetter says. The
+/// updates of the predictors that promise it are runWholeUpdateArms'.
+std::vector<WholeSetter> wholeSetters(const SetterValues& v) {
+  using S = SamplerBase;
+  using Shape = SamplerShape;
+  using Has = SamplerCapabilities;
+  auto always = [](const Shape&, const Has&) { return true; };
+  auto additive = [](const Shape&, const Has& has) {
+    return has.additiveLocation != nullptr;
+  };
+  auto derives = [](const Shape& shape, const Has&) {
+    return shape.numForests == 1 &&
+           shape.facts().units != ResponseUnits::none;
+  };
+  auto takesResponse = [](const Shape&, const Has& has) {
+    return has.additiveLocation != nullptr && has.binomialCounts == nullptr;
+  };
+  auto amplitudes = [](const Shape&, const Has& has) {
+    return has.amplitudeCoupling != nullptr;
+  };
+  auto categories = [](const Shape&, const Has& has) {
+    return has.countsCoupling != nullptr;
+  };
+  constexpr auto accepted = ResponseUpdateResult::accepted;
+  return {
+    {"setOffset", additive, [&](S& s) {
+       return s.setOffset(v.offset.data(), false) == accepted;
+     }},
+    {"setOffset with its scale", derives, [&](S& s) {
+       return s.setOffset(v.offset.data(), true) == accepted;
+     }},
+    {"setResponse", takesResponse, [&](S& s) {
+       return s.setResponse(v.response.data(), false) == accepted;
+     }},
+    {"setResponse with its scale", derives, [&](S& s) {
+       return s.setResponse(v.response.data(), true) == accepted;
+     }},
+    {"setSurvivalStatus",
+     [](const Shape&, const Has& has) { return has.censoring != nullptr; },
+     [&](S& s) {
+       s.capabilities().censoring->setSurvivalStatus(v.status.data());
+       return true;
+     }},
+    {"setBinomialCounts",
+     [](const Shape&, const Has& has) { return has.binomialCounts != nullptr; },
+     [&](S& s) {
+       return s.capabilities().binomialCounts->setBinomialCounts(
+         v.successes.data(), v.trials.data());
+     }},
+    {"setWeights",
+     [](const Shape& shape, const Has&) {
+       return shape.facts().weights != WeightsMeaning::none;
+     },
+     [&](S& s) {
+       s.setWeights(v.data.active.data());
+       return true;
+     }},
+    {"setActiveRows", always,
+     [&](S& s) { return s.setActiveRows(v.data.active.data()); }},
+    {"setActiveRows, then rederiveScale", derives, [&](S& s) {
+       return s.setActiveRows(v.data.active.data()) &&
+              s.rederiveScale() == accepted;
+     }},
+    {"a wider setForestBasis", amplitudes,
+     [&](S& s) {
+       return s.capabilities().amplitudeCoupling->setForestBasis(
+         1, v.basis.data(), 3);
+     }},
+    {"setForestBasisRescaled", amplitudes, [&](S& s) {
+       return s.capabilities().amplitudeCoupling->setForestBasisRescaled(
+                0, v.basis.data(), 1) == BasisRescaleResult::rescaled;
+     }},
+    {"setForestWeights", amplitudes,
+     [&](S& s) {
+       return s.capabilities().amplitudeCoupling->setForestWeights(
+         1, v.data.half.data());
+     }},
+    {"setCounts", categories,
+     [&](S& s) {
+       return s.capabilities().countsCoupling->setCounts(v.counts.data(),
+                                                         v.present.data());
+     }},
+    {"setCategoryOffset", categories,
+     [&](S& s) {
+       return s.capabilities().countsCoupling->setCategoryOffset(
+         v.categoryOffset.data());
+     }}};
+}
+
+/// Each of wholeSetters over two chains of every family that takes it, and of
+/// a variance forest and the other leaves, after sweeps. A setter that
+/// allocates nothing has nothing to fail; its family's line names it.
 void runSetterArms(const MissingData& data) {
   constexpr std::size_t n = MissingData::n, p = MissingData::p;
-  using S = Sampler<ConstantGaussianLeaf>;
   HarnessRngs rngs;
-  Results none;
-  auto arms = [&](const std::string& name, auto&& make, auto&&... steps) {
+  auto walk = [&](const std::string& name, const std::vector<double>& response,
+                  auto&& make) {
+    const SetterValues values(data, response);
     SamplerStateData start;
-    {
+    auto swept = make();
+    Results none;
+    swept->run(5, 1, none);
+    swept->getState(start);
+    std::string silent;
+    for (const WholeSetter& setter : wholeSetters(values)) {
+      if (!setter.takenBy(swept->shape(), swept->capabilities())) continue;
       auto sampler = make();
-      sampler->run(5, 1, none);
-      sampler->getState(start);
+      sampler->setState(start, nullptr);
+      bool taken = false;
+      long allocations =
+        countAllocations([&]() { taken = setter.call(*sampler); });
+      check(taken, (std::string(setter.name) + ", " + name +
+                    ": the sampler takes the call").c_str());
+      if (allocations == 0)
+        silent += std::string(silent.empty() ? "" : "; ") + setter.name;
+      else
+        checkFailuresLeaveTheTwin(
+          make, start, [&](SamplerBase& s) { (void) setter.call(s); },
+          std::string(setter.name) + ", " + name);
     }
-    (checkFailuresLeaveTheTwin(make, start, steps.second,
-                               std::string(steps.first) + ", " + name),
-     ...);
+    printf("ok: %s, setters that allocate nothing: %s\n", name.c_str(),
+           silent.empty() ? "none" : silent.c_str());
   };
-  auto setActiveRows = std::make_pair("setActiveRows", [&](S& s) {
-    (void) s.setActiveRows(data.active.data());
-  });
-  auto setWeights = std::make_pair("setWeights", [&](S& s) {
-    s.setWeights(data.active.data());
-  });
 
-  std::vector<double> binary(n), grades(n), trials(n, 3.0), successes(n);
-  std::vector<double> events(n);
-  std::vector<double> lastOut(trials), without(n);
-  lastOut[n - 1] = 0.0;
+  std::vector<double> binary(n), grades(n), trials(n, 3.0), successes(n),
+    events(n);
   for (std::size_t i = 0; i < n; ++i) {
     binary[i] = data.y[i] > 3.0;
     grades[i] = 1.0 + static_cast<double>(i % 3);
     successes[i] = static_cast<double>(i % 4);
     events[i] = i % 4 != 0;
-    without[i] = i + 1 < n ? successes[i] : 0.0;
   }
-  auto family = [&](ResponseFamily responseFamily,
-                    const std::vector<double>& y, auto&& set) {
+  using C = ConstantGaussianLeaf;
+  auto family = [&]<typename L = C>(
+                  const std::string& name, ResponseFamily responseFamily,
+                  const std::vector<double>& y, auto&& set,
+                  std::type_identity<L> = {}) {
     SamplerOptions options = data.options();
     options.numTrees = 4;
     set(options);
-    return [&, options, responseFamily]() {
-      return std::make_unique<S>(data.x.data(), y.data(), n, p, nullptr,
-                                 nullptr, responseFamily, 1.0, 3.0, 0.378,
-                                 options, rngs.next(20261230u, 2));
-    };
+    walk(name, y, [&]() {
+      return std::make_unique<Sampler<L>>(
+        data.x.data(), y.data(), n, p, nullptr, nullptr, responseFamily, 1.0,
+        3.0, 0.378, options, rngs.next(20261230u, 2));
+    });
   };
   auto plain = [](SamplerOptions&) {};
-  arms("gaussian", family(ResponseFamily::gaussian, data.y, plain),
-       std::make_pair("setActiveRows, then setResponse", [&](S& s) {
-         (void) s.setActiveRows(data.active.data());
-         (void) s.setResponse(data.y2.data(), true);
-       }),
-       setWeights);
-  arms("student-t",
-       family(ResponseFamily::gaussian, data.y,
-              [](SamplerOptions& o) { o.residualDf = 5.0; }),
-       setActiveRows, setWeights);
-  arms("probit", family(ResponseFamily::probit, binary, plain), setActiveRows,
-       setWeights);
-  arms("logistic", family(ResponseFamily::logistic, binary, plain),
-       setActiveRows, setWeights);
-  arms("binomial",
-       family(ResponseFamily::logistic, successes,
-              [&](SamplerOptions& o) { o.trials = trials.data(); }),
-       setActiveRows, setWeights,
-       std::make_pair("setBinomialCounts", [&](S& s) {
-         (void) s.setBinomialCounts(without.data(), lastOut.data());
-       }));
-  arms("aft",
-       family(ResponseFamily::aft, data.y,
-              [&](SamplerOptions& o) { o.survivalStatus = events.data(); }),
-       setActiveRows);
-  arms("ordinal",
-       family(ResponseFamily::ordinal, grades,
-              [](SamplerOptions& o) { o.numCategories = 3; }),
-       setActiveRows, setWeights);
-  arms("nbinom", family(ResponseFamily::nbinom, data.counts, plain),
-       setActiveRows, setWeights);
+  family("gaussian", ResponseFamily::gaussian, data.y, plain);
+  family("student-t", ResponseFamily::gaussian, data.y,
+         [](SamplerOptions& o) { o.residualDf = 5.0; });
+  family("probit", ResponseFamily::probit, binary, plain);
+  family("logistic", ResponseFamily::logistic, binary, plain);
+  family("binomial", ResponseFamily::logistic, successes,
+         [&](SamplerOptions& o) { o.trials = trials.data(); });
+  family("aft", ResponseFamily::aft, data.y,
+         [&](SamplerOptions& o) { o.survivalStatus = events.data(); });
+  family("ordinal", ResponseFamily::ordinal, grades,
+         [](SamplerOptions& o) { o.numCategories = 3; });
+  family("nbinom", ResponseFamily::nbinom, data.counts, plain);
+  family("a variance forest", ResponseFamily::gaussian, data.y,
+         [](SamplerOptions& o) { o.numVarianceTrees = 3; });
+  const std::size_t covariate[] = {0};
+  family("a linear leaf", ResponseFamily::gaussian, data.y,
+         [&](SamplerOptions& o) {
+           o.leafCovariateColumns = covariate;
+           o.numLeafCovariates = 1;
+         }, std::type_identity<LinearGaussianLeaf>());
+  const std::int8_t directions[p] = {1, 0, 0, 0};
+  family("a monotone leaf", ResponseFamily::gaussian, data.y,
+         [&](SamplerOptions& o) {
+           o = birthsAndDeaths(o);
+           o.monotoneDirections = directions;
+         }, std::type_identity<MonotoneConstantGaussianLeaf>());
 
+  std::vector<double> levels(2 * n);
+  for (std::size_t i = 0; i < n; ++i)
+    levels[2 * i + (data.z[i] > 0.0 ? 1 : 0)] = 1.0;
   AmplitudeSpec spec;
-  spec.mu.numTrees = 4;
-  spec.tau.numTrees = 3;
-  spec.z = data.z.data();
-  SamplerOptions options = data.options();
-  std::vector<double> basis(3 * n);
-  for (std::size_t i = 0; i < basis.size(); ++i)
-    basis[i] = 0.5 + 0.2 * static_cast<double>(i % 5);
-  arms(
-    "two forests",
-    [&]() {
-      return std::make_unique<S>(data.x.data(), data.y.data(), n, p, nullptr,
-                                 nullptr, 1.0, 3.0, 0.378, options, spec,
-                                 rngs.next(20261231u, 2));
-    },
-    std::make_pair("a wider setForestBasis", [&](S& s) {
-      (void) s.setForestBasis(1, basis.data(), 3);
-    }));
+  spec.forests.resize(2);
+  spec.forests[0].forest.numTrees = 4;
+  spec.forests[0].kind = ForestKind::numeric;
+  spec.forests[0].basis = data.half.data();
+  spec.forests[1].forest.numTrees = 3;
+  spec.forests[1].kind = ForestKind::levels;
+  spec.forests[1].basis = levels.data();
+  spec.forests[1].numBasisColumns = 2;
+  const SamplerOptions options = data.options();
+  walk("two forests", data.y, [&]() {
+    return std::make_unique<Sampler<C>>(
+      data.x.data(), data.y.data(), n, p, nullptr, nullptr, 1.0, 3.0, 0.378,
+      options, spec, rngs.next(20261231u, 2));
+  });
 
-  constexpr std::size_t K = 3;
+  constexpr std::size_t K = SetterValues::K;
   std::vector<int> counts(n * K, 0);
-  std::vector<double> offset(n * K), ones(n, 1.0);
+  std::vector<double> ones(n, 1.0);
   for (std::size_t i = 0; i < n; ++i) counts[(i * 7 % K) * n + i] = 1;
-  for (std::size_t m = 0; m < offset.size(); ++m)
-    offset[m] = 0.1 * static_cast<double>(m % 7);
   MultinomialSpec categories;
   categories.numCategories = K;
   categories.counts = counts.data();
   categories.trials = ones.data();
   categories.forest.numTrees = 3;
-  std::vector<int> fewer(counts);
-  std::vector<double> present(ones);
-  present[n - 1] = 0.0;
-  for (std::size_t k = 0; k < K; ++k) fewer[k * n + n - 1] = 0;
-  arms(
-    "multinomial",
-    [&]() {
-      return std::make_unique<S>(data.x.data(), n, p, options, categories,
-                                 rngs.next(20270101u, 2));
-    },
-    setActiveRows, std::make_pair("setCounts", [&](S& s) {
-      (void) s.setCounts(fewer.data(), present.data());
-    }),
-    std::make_pair("setCategoryOffset", [&](S& s) {
-      (void) s.setCategoryOffset(offset.data());
-    }));
+  walk("multinomial", ones, [&]() {
+    return std::make_unique<Sampler<C>>(data.x.data(), n, p, options,
+                                        categories, rngs.next(20270101u, 2));
+  });
 }
 
 /// A full ring of kept draws: a sweep that fails part way drops the slot it
@@ -2764,52 +2878,6 @@ void failEachAllocation(const std::string& name, Prepare&& prepare,
   printf("  %s: %ld failing allocations reported\n", name.c_str(), failures);
 }
 
-/// The fits and sigmas of a short run, kept trees restated by a set included.
-std::vector<double> drawsOf(dbarts_sampler* sampler,
-                            const dbarts_sampler_spec& spec) {
-  const std::size_t n = spec.x->numRows, draws = 2 * spec.numChains;
-  std::vector<double> values(draws * (2 * n + 1), 0.0);
-  dbarts_results results = DBARTS_RESULTS_INIT;
-  results.train = values.data();
-  results.sigma = values.data() + 2 * draws * n;
-  check(dbarts_sampler_predict(sampler, spec.x, nullptr, 1,
-                               values.data() + draws * n) == DBARTS_OK &&
-          dbarts_sampler_run(sampler, 0, 2, &results) == DBARTS_OK,
-        "flat entries: a sampler draws on");
-  return values;
-}
-
-/// Makes \p set with each allocation of its own failing, and then again: the
-/// sampler is the one a single call gives, whichever chains the failed one had
-/// reached.
-template <typename Set>
-void setAgainAfterFailure(const std::string& name,
-                          const dbarts_sampler_spec& spec, Set&& set) {
-  bool otherException = false, reached = true, same = true;
-  long failures = 0;
-  for (long n = 1; reached && n < 4000; ++n) {
-    dbarts_sampler *failed = nullptr, *twin = nullptr;
-    check(dbarts_sampler_create(&spec, &failed) == DBARTS_OK &&
-            dbarts_sampler_create(&spec, &twin) == DBARTS_OK &&
-            dbarts_sampler_run(failed, 1, 2, nullptr) == DBARTS_OK &&
-            dbarts_sampler_run(twin, 1, 2, nullptr) == DBARTS_OK,
-          "flat entries: two samplers of one description");
-    dbarts_status status = DBARTS_OK;
-    failsAt(n, [&] { status = set(failed); }, otherException, reached);
-    if (status == DBARTS_OUT_OF_MEMORY) {
-      ++failures;
-      same = set(failed) == DBARTS_OK && same;
-    }
-    same = set(twin) == DBARTS_OK &&
-           drawsOf(failed, spec) == drawsOf(twin, spec) && same;
-    dbarts_sampler_destroy(failed);
-    dbarts_sampler_destroy(twin);
-  }
-  check(failures > 0 && !reached && same,
-        ("flat entries: " + name + " that ran out of memory, made again")
-          .c_str());
-}
-
 int doNothing(void*, dbarts_chain_view*, std::size_t, int) { return 0; }
 
 // Every entry that allocates, with each of its allocations failing: a status
@@ -2962,9 +3030,12 @@ void runFlatEntriesArm() {
   spec.family = DBARTS_FAMILY_AFT;
   spec.y = y.data();
   spec.survivalStatus = events.data();
-  setAgainAfterFailure("an aft offset", spec, [&](dbarts_sampler* s) {
-    return dbarts_sampler_setOffset(s, x.data(), 1);
-  });
+  renew();
+  dbarts_status offsetSet = DBARTS_UNSUPPORTED;
+  check(countAllocations([&] {
+          offsetSet = dbarts_sampler_setOffset(sampler, x.data(), 1);
+        }) == 0 && offsetSet == DBARTS_OK,
+        "flat entries: an aft offset set with its scale allocates nothing");
 
   // the warning after a run whose k has no finite value
   spec.y = y.data();

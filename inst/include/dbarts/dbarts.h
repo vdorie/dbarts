@@ -125,11 +125,9 @@
 /// - COPY-ON-SET. dbarts_sampler_setResponse, dbarts_sampler_setOffset and
 ///   dbarts_sampler_setTestOffset COPY into buffers the sampler owns and
 ///   allocated at creation: the caller's array is free the moment the call
-///   returns, and storing the copy allocates nothing. (Changing the
-///   observation count or the test row count is an R-side conduit, and it is
-///   the one thing that resizes those buffers.)
-///   What a family derives from the values may allocate, and so run out of
-///   memory; dbarts_sampler_setResponse says what that leaves. The
+///   returns, and neither storing the copy nor what a family derives from the
+///   values allocates. (Changing the observation count or the test row count is
+///   an R-side conduit, and it is the one thing that resizes those buffers.) The
 ///   copy is what the caller conditions on, so a value changed by writing
 ///   through the array afterwards is not seen at all - call the setter again.
 ///   While the engine lives, the R object shows the values set here from its
@@ -1554,10 +1552,7 @@ dbarts_status dbarts_sampler_setSweepHook(dbarts_sampler* sampler,
 /// updateScale reads the rows in the likelihood, those of positive weight
 /// that no mask switches off, each counted once.
 ///
-/// DBARTS_UNSUPPORTED where the sampler admits no response swap at all. After
-/// DBARTS_OUT_OF_MEMORY some chains may hold the new values and others the old:
-/// make the call again before the sampler runs, since one that succeeds puts
-/// every chain on its values, or destroy the sampler.
+/// DBARTS_UNSUPPORTED where the sampler admits no response swap at all.
 /// DBARTS_SCALE_KEPT is a swap that asked for updateScale on a sampler with a
 /// row out of the likelihood whose rows in hold fewer than two distinct values
 /// of the response less the offset (of the count, for nbinom): there is too
@@ -1579,8 +1574,7 @@ dbarts_status dbarts_sampler_setResponse(dbarts_sampler* sampler,
 /// training row's offset, a sweep hook's for its chain included.
 ///
 /// DBARTS_UNSUPPORTED where the sampler carries no offset at all.
-/// DBARTS_SCALE_KEPT and DBARTS_OUT_OF_MEMORY are as at
-/// dbarts_sampler_setResponse.
+/// DBARTS_SCALE_KEPT is as at dbarts_sampler_setResponse.
 dbarts_status dbarts_sampler_setOffset(dbarts_sampler* sampler,
                                        const double* offset, int updateScale);
 /// The offset of the sampler's test rows: testOffset has numTestObservations

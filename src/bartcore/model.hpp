@@ -5391,6 +5391,9 @@ public:
   /// changes at once. Default: ignore it, for a family that carries no
   /// censoring.
   virtual void setSurvivalStatus(const double* /*status*/) {}
+  /// Makes the room setSurvivalStatus(status) needs, so that the set after it
+  /// allocates nothing.
+  virtual void reserveSurvivalStatus(const double* /*status*/) {}
 
   virtual const double* latents() const { return nullptr; }
   /// latents() and workingResponse() as a caller outside the sweep reads them.
@@ -5699,22 +5702,12 @@ public:
 
   void setOffset(const double* offset, bool updateScale,
                  double* sigmaInOut) override {
-    setOffset(offset, updateScale, sigmaInOut, nullptr);
-  }
-
-  /// setOffset with the vector a re-derived range is read from named by the
-  /// caller: rangeResponse has numObservations values and stands in for the
-  /// response in the range alone, the working response still being built from
-  /// the response itself. Null reads the response, and is the virtual above.
-  /// Ignored when updateScale is false.
-  void setOffset(const double* offset, bool updateScale, double* sigmaInOut,
-                 const double* rangeResponse) {
     if (updateScale) {
       double sigmaUnscaled = *sigmaInOut * range_;
       double priorUnscaled = sigmaSqPrior_.scale * range_ * range_;
 
       offset_ = offset;
-      rescale(rangeResponse);
+      rescale();
 
       sigmaSqPrior_.scale = priorUnscaled / (range_ * range_);
       *sigmaInOut = sigmaUnscaled / range_;
@@ -5811,9 +5804,11 @@ public:
                                              : rowsInLackRange(y_, values);
   }
 
-  /// lacksDistinctRowsIn with both vectors named: \p source less \p offset
-  /// (null for none). The answer rescale itself acts on.
-  bool rowsInLackRange(const double* source, const double* offset) const {
+  /// lacksDistinctRowsIn with both vectors named: \p source, a pointer or
+  /// what is indexed by ascending row as one, less \p offset (null for none).
+  /// The answer rescale itself acts on.
+  template <typename Source>
+  bool rowsInLackRange(Source source, const double* offset) const {
     RowsInRange in = readRowsIn(source, offset);
     return in.anyOut && !(in.max > in.min);
   }
@@ -5947,7 +5942,8 @@ private:
   /// The one read of the rows in: the unweighted range of \p source less
   /// \p offset (null for none) over them, and whether a row is out. With no
   /// weights, mask or membership no row can be out and none is read.
-  RowsInRange readRowsIn(const double* source, const double* offset) const {
+  template <typename Source>
+  RowsInRange readRowsIn(Source source, const double* offset) const {
     RowsInRange in;
     if (membership_ == nullptr && userWeights_ == nullptr &&
         activeRows_.empty())
@@ -6007,17 +6003,13 @@ private:
     *sigmaInOut = sigmaUnscaled / range_;
   }
 
-  /// Re-derives the range and rebuilds the working response under it. The
-  /// range is read from rangeResponse less the offset, or from the response
-  /// less the offset when rangeResponse is null; the working response is
-  /// built from the response in either case. rangeResponse has
-  /// numObservations values and is not kept. Where it equals the response
-  /// element for element the result is bit for bit the null call's.
+  /// Re-derives the range of the response less the offset and rebuilds the
+  /// working response under it.
   ///
   /// Where a row is out of the likelihood the range is that of the rows in,
   /// unless they hold fewer than two distinct values: every row is then read,
   /// by the path a model with no row out takes.
-  void rescale(const double* rangeResponse = nullptr) {
+  void rescale() {
     scaleRows_.clear();
     // an empty response has no min/max to seed from (yRescaled_[0] is OOB); hold
     // the identity scale
@@ -6027,16 +6019,11 @@ private:
       setWindow();
       return;
     }
-    RowsInRange in =
-      readRowsIn(rangeResponse != nullptr ? rangeResponse : y_, offset_);
-    bool rowsIn = in.anyOut && in.max > in.min;
-    if (rangeResponse != nullptr && !rowsIn) {
-      formOffsetAdjusted(rangeResponse);
-      readRange();
-    }
+    RowsInRange in = readRowsIn(y_, offset_);
     formOffsetAdjusted(y_);
-    if (rangeResponse == nullptr && !rowsIn) readRange();
-    if (rowsIn) {
+    if (!(in.anyOut && in.max > in.min)) {
+      readRange();
+    } else {
       min_ = in.min;
       max_ = in.max;
       setWindow();
@@ -7448,8 +7435,9 @@ public:
   /// currently censored and logT_[i] where it is not, since the bound shadows
   /// the observed time the latent overwrites. A row leaving the censored set
   /// takes that time back - data, not a draw - and a row entering it takes it
-  /// as its bound. Both index vectors are built into temporaries and swapped
-  /// in, so a caller sees the old structure or the new one and never a mix.
+  /// as its bound. The new set is written behind the old one it is read from,
+  /// which is then dropped, so that after reserveSurvivalStatus(status)
+  /// nothing here allocates.
   ///
   /// No working-response rebuild: the setResponse that follows does it once
   /// for the pair, and its memcpy supersedes these bounds when the log-times
@@ -7458,26 +7446,33 @@ public:
   /// null pointer is the CONSTRUCTOR's, where there is no structure to keep.
   void setSurvivalStatus(const double* status) override {
     if (status == nullptr) return;
-    std::vector<std::size_t> indices;
-    std::vector<double> bounds;
-    indices.reserve(censoredIndices_.size());
-    bounds.reserve(censorBound_.size());
-    // censoredIndices_ is ascending, so one cursor pairs it with the row scan
+    const std::size_t numHeld = censoredIndices_.size();
+    // the held indices are ascending, so one cursor pairs them with the scan
     std::size_t k = 0;
     for (std::size_t i = 0; i < numObservations_; ++i) {
-      bool wasCensored =
-        k < censoredIndices_.size() && censoredIndices_[k] == i;
+      bool wasCensored = k < numHeld && censoredIndices_[k] == i;
       double observed = wasCensored ? censorBound_[k] : logT_[i];
       if (wasCensored) ++k;
       if (status[i] == 0.0) {
-        indices.push_back(i);
-        bounds.push_back(observed);
+        censoredIndices_.push_back(i);
+        censorBound_.push_back(observed);
       } else if (wasCensored) {
         logT_[i] = observed;
       }
     }
-    censoredIndices_.swap(indices);
-    censorBound_.swap(bounds);
+    const auto held = static_cast<std::ptrdiff_t>(numHeld);
+    censoredIndices_.erase(censoredIndices_.begin(),
+                           censoredIndices_.begin() + held);
+    censorBound_.erase(censorBound_.begin(), censorBound_.begin() + held);
+  }
+  void reserveSurvivalStatus(const double* status) override {
+    if (status == nullptr) return;
+    const std::size_t both =
+      censoredIndices_.size() +
+      static_cast<std::size_t>(
+        std::count(status, status + numObservations_, 0.0));
+    censoredIndices_.reserve(both);
+    censorBound_.reserve(both);
   }
 
   /// Replaces the observed log-times; the censoring structure is whatever
@@ -7496,19 +7491,19 @@ public:
   /// included: nothing is drawn and no drawn time moves. A re-derived range
   /// (updateScale) is that of the OBSERVED log-times less the new offset, each
   /// censored row at its censoring time, so every chain lands in the transform
-  /// a model created on those times and that offset holds. With no censored
-  /// row the times in force are the observed ones and the call is the
-  /// Gaussian's own.
+  /// a model created on those times and that offset holds. The observed times
+  /// stand in for the drawn ones while the range is read, so nothing here
+  /// allocates.
   void setOffset(const double* offset, bool updateScale,
                  double* sigmaInOut) override {
     if (!updateScale || censoredIndices_.empty()) {
       gaussian_->setOffset(offset, updateScale, sigmaInOut);
       return;
     }
-    std::vector<double> observed(logT_);
-    for (std::size_t k = 0; k < censoredIndices_.size(); ++k)
-      observed[censoredIndices_[k]] = censorBound_[k];
-    gaussian_->setOffset(offset, true, sigmaInOut, observed.data());
+    exchangeBounds();
+    gaussian_->setOffset(offset, true, sigmaInOut);
+    exchangeBounds();
+    rebuildWorking();
   }
 
   /// Whole-data replacement keeps the censoring structure by index (no new
@@ -7580,10 +7575,7 @@ public:
                            const double* values) const override {
     if (which == IncomingVector::response || censoredIndices_.empty())
       return gaussian_->lacksDistinctRowsIn(which, values);
-    std::vector<double> observed(logT_);
-    for (std::size_t k = 0; k < censoredIndices_.size(); ++k)
-      observed[censoredIndices_[k]] = censorBound_[k];
-    return gaussian_->rowsInLackRange(observed.data(), values);
+    return gaussian_->rowsInLackRange(ObservedTimes{*this}, values);
   }
 
   double initialSigma() const override { return gaussian_->initialSigma(); }
@@ -7634,6 +7626,25 @@ private:
   /// mask is installed.
   bool isActive(std::size_t i) const {
     return activeRows_.empty() || activeRows_[i] != 0.0;
+  }
+
+  /// The observed log-times, each censored row at its censoring time, indexed
+  /// by ascending row: one cursor pairs the rows with the censored ones.
+  struct ObservedTimes {
+    const AFTResponse& model;
+    std::size_t k = 0;
+    double operator[](std::size_t i) {
+      const std::vector<std::size_t>& censored = model.censoredIndices_;
+      while (k < censored.size() && censored[k] < i) ++k;
+      return k < censored.size() && censored[k] == i ? model.censorBound_[k]
+                                                     : model.logT_[i];
+    }
+  };
+
+  /// Trades each censored row's drawn time for its censoring time, and back.
+  void exchangeBounds() {
+    for (std::size_t k = 0; k < censoredIndices_.size(); ++k)
+      std::swap(logT_[censoredIndices_[k]], censorBound_[k]);
   }
 
   /// Rebuild the Gaussian working response from the current log-times under the

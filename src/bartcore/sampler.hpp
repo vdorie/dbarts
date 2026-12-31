@@ -2170,8 +2170,10 @@ public:
   }
   /// A new per-observation censoring status, fanned to every chain: each
   /// rebuilds its own censoring structure against its own observed times.
-  /// Nothing is drawn here or at the setResponse that follows.
+  /// Nothing is drawn here or at the setResponse that follows. An allocation
+  /// that fails does so with no chain written.
   void setSurvivalStatus(const double* status) override {
+    for (auto& chain : chains_) chain->reserveSurvivalStatus(status);
     for (auto& chain : chains_) chain->setSurvivalStatus(status);
   }
   void setSigma(double sigmaOriginalScale) override {
