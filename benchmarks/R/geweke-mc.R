@@ -93,9 +93,9 @@
 # (theta, omega, y), omega the latents: the marginal arm adds omega ~ PG(b, psi)
 # at theta and y, drawn as the sum of b draws of PG(1, psi) by
 # dbartsDrawLatents, whose unit draw the sampler's own draws share; tests/cpp's
-# pgunit suite holds it to PG(1, psi)'s distribution. Where b is not whole, its
-# fraction is drawn from the gamma series of the Polya-Gamma, which the sampler
-# does not use at all. The chain runs three sweeps between refreshes of y. The
+# pgunit suite holds it to PG(1, psi)'s distribution. A fraction of b, and all of
+# a b of 1,000 or more, which a drawn r often gives, is drawn from the gamma
+# series of the Polya-Gamma, which the sampler does not use at all. The chain runs three sweeps between refreshes of y. The
 # recorded triple is (theta_t, omega_t, y_t-1), omega_t being the values the last sweep's trees were drawn
 # from, so its conditional at theta_t is PG(b, psi) exactly; omega.z, the rows'
 # omega standardized by PG(b, psi)'s mean and sd and summed over sqrt(n), is the
@@ -693,6 +693,9 @@ gewekeCheckNull <- function(makeSampler, drawPool) {
 fixedShape <- 5
 # terms of the gamma series summed, the rest put at their mean
 numSeriesTerms <- 200L
+# the shape from which the series draws a row whole: a sum of units needs memory
+# in proportion to the shape
+seriesFrom <- 1000
 
 ## PG(b, psi)'s mean and variance, by their series where |psi| is small.
 pgMoments <- function(b, psi) {
@@ -708,11 +711,11 @@ pgMoments <- function(b, psi) {
   )
 }
 
-## One draw of PG(b, psi) per row: the whole part of b as the sum of as many
-## draws of PG(1, psi), each a logistic row of weight 1, and what is left of b,
-## where it is not 0, by the gamma series.
+## One draw of PG(b, psi) per row: under 'seriesFrom' the whole part of b as the
+## sum of as many draws of PG(1, psi), each a logistic row of weight 1, and what
+## is left of b, where it is not 0, by the gamma series.
 drawReferenceLatents <- function(b, psi) {
-  whole <- floor(b)
+  whole <- ifelse(b < seriesFrom, floor(b), 0)
   omega <- numeric(length(b))
   row <- rep(seq_along(b), whole)
   if (length(row) > 0L) {
