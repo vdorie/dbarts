@@ -1304,9 +1304,10 @@ refuseLegacyRbart <- function(object) {
 }
 
 ## The weights of a fit's predictive draws at the rows of 'newdata', a missing
-## one its row's na.action's to answer: those stated, else the fit's weights column found there (or, lacking it, weight 1,
-## said once). A binary fit's weights only mark rows in or out, so a stated one
-## is warned of and its 0 gives NA, as the fit's own and a column's do.
+## one its row's na.action's to answer: those stated, else the fit's weights
+## column found there (or, lacking it, weight 1, said once). A binary fit's
+## weights only mark rows in or out, so a stated one is warned of and its 0 gives
+## NA, as the fit's own and a column's do.
 rbartNewdataWeights <- function(object, newdata, weights, nObs, own) {
   weights <- readPredictWeights(weights, nObs)
   if (!is.null(weights)) {

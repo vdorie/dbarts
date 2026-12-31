@@ -2150,7 +2150,15 @@ bart <- function(
   # response, which the fit records for its summary
   sigestFallback <- FALSE
   sampler <- withCallingHandlers(
-    withTestMissingAdvice(eval(samplerCall, envir = callingEnv)),
+    withTestMissingAdvice(
+      eval(samplerCall, envir = callingEnv),
+      # at the subjects, as 'test' has them
+      given = if (family %in% hazardFamilyTokens) {
+        "fit, newdata, type = \"survival\""
+      } else {
+        "fit, newdata"
+      }
+    ),
     dbartsSigmaFallback = function(condition) {
       sigestFallback <<- sigmaFallbackRecord(condition)
     }
@@ -2455,7 +2463,8 @@ countTestTrials <- function(response, test, width, what) {
     refuseMissingInTest(
       "'test': ",
       countTrialsMissingSubject(trials),
-      " missing values; fill them, or drop those rows from 'test'"
+      " missing values; fill them, or drop those rows from 'test'",
+      isDrawn = TRUE
     )
   }
   as.double(trials)

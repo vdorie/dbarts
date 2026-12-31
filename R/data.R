@@ -365,6 +365,12 @@ knownRows <- function(rows) {
   rows
 }
 
+## The rows that callNaAction() found to be returned, `taken`; stops where nothing
+## tells them.
+rowsReturned <- function(taken) {
+  knownRows(if (is.null(taken$at)) NA else taken$at)
+}
+
 ## A response, status or offset less the rows the 'na.action' of 'data' dropped,
 ## or as it is where it has been cut to the rows of 'data' already.
 lessOmittedRows <- function(value, data) {
@@ -1137,9 +1143,11 @@ refuseTestMissingness <- function(
 }
 
 ## Stops for a missing value in the rows to predict, with the message '...'.
-refuseMissingInTest <- function(...) {
+## 'isDrawn' is for a weight or the trials, which only a predictive draw reads.
+refuseMissingInTest <- function(..., isDrawn = FALSE) {
   stop(errorCondition(
     paste0(...),
+    isDrawn = isDrawn,
     class = "dbartsTestMissingError",
     call = NULL
   ))
@@ -1163,7 +1171,12 @@ withTestMissingAdvice <- function(
         keepTrees,
         " and call predict(",
         given,
-        ", na.action = na.pass) to give NA for them",
+        ", na.action = na.pass)",
+        if (e$isDrawn) {
+          ", which gives NA for them only with type = \"ppd\""
+        } else {
+          " to give NA for them"
+        },
         call. = FALSE
       )
     }
@@ -1332,12 +1345,11 @@ refuseNaFail <- function(x.test, x.train, extra, labels = NULL) {
 ## incomplete-row set is the union of an unroutable predictor and a missing
 ## 'extra' channel (offset, weights; dec-A89), named by 'channels' in
 ## preparePredictRows. na.pass drops only those rows and pads them back;
-## na.fail refuses any of them, by name; every other function is applied to a
-## one-column frame that is NA on the incomplete rows, as applyNaActionToXY
-## does for the matrix interface, and whatever it keeps then meets the
-## default's refusal; 'labels' gives a channel its own words there
-## (extraMissingSubject). Returns the logical 'keep' and whether the dropped
-## rows 'pad' back as NA, or NULL when every row is answered as it stands.
+## na.fail refuses any of them, by name; na.omit and na.exclude drop them; and
+## the default refuses, 'labels' giving a channel its own words there
+## (extraMissingSubject). A caller's own function has been applied by then
+## (predictReturnedRows). Returns the logical 'keep' and whether the dropped rows
+## 'pad' back as NA, or NULL when every row is answered as it stands.
 resolvePredictRows <- function(
   na.action,
   x.test,
@@ -1363,34 +1375,15 @@ resolvePredictRows <- function(
     return(if (numTest == 0L) list(keep = logical(0L), pad = FALSE))
   }
   if (!hasNA) {
-    # a function passes a complete frame through unchanged
     return(if (numTest == 0L) list(keep = logical(0L), pad = FALSE))
   }
-  incomplete <- testRowsMissingIn(x.test, seq_len(NCOL(x.test))) | extraDropped
-  frame <- data.frame(predictors = ifelse(incomplete, NA_real_, 0.0))
-  kept <- stats::model.frame(~predictors, frame, na.action = na.action)
-  omit <- attr(kept, "na.action")
-  # read off the kept rows' names, so a function that drops rows without
-  # recording them is still followed
-  keep <- rownames(frame) %in% rownames(kept)
-  # the default's refusal, on the rows kept
-  if (all(keep)) {
+  if (identical(na.action, na.keepPredictors)) {
     refuseTestMissingness(x.test, x.train, missing.seen, inPredict = TRUE)
     refuseExtraMissingness(extra, naActionHint = TRUE, labels)
     return(NULL)
   }
-  refuseTestMissingness(
-    x.test[keep, , drop = FALSE],
-    x.train,
-    missing.seen,
-    inPredict = TRUE
-  )
-  refuseExtraMissingness(
-    lapply(extra, `[`, keep),
-    naActionHint = TRUE,
-    labels
-  )
-  list(keep = keep, pad = inherits(omit, "exclude"))
+  incomplete <- testRowsMissingIn(x.test, seq_len(NCOL(x.test))) | extraDropped
+  list(keep = !incomplete, pad = identical(na.action, stats::na.exclude))
 }
 
 ## The record padPredictedRows reads, from resolvePredictRows's answer over
@@ -4997,7 +4990,8 @@ besideRowIndex <- function(na.action, told, sparse = list(), variables = NULL) {
 ## as the row names say or, where they are numbered anew, the function's record of
 ## the rows it left out, if it accounts for as many as are gone. With none gone it
 ## needs no record. Each is NULL where neither tells, and `at` also where no name
-## does and a value changed, since the rows may be in another order. Further
+## does and a value changed that was not missing, since the rows may be in another
+## order. Further
 ## whether the frame holds what the rows `at` did, `intact`; and the names of the
 ## columns of another class, levels or width, `recast`. The frame's record of the
 ## rows left out is `left`.
@@ -5073,17 +5067,24 @@ callNaAction <- function(
   kind <- function(column) list(oldClass(column), levels(column), ncol(column))
   recast <- !mapply(identical, lapply(given, kind), lapply(kept, kind))
   # by column, since a copy of them all can be very large
-  intact <- !is.null(at) &&
-    !any(recast) &&
-    all(vapply(
-      names(given),
-      function(name) {
-        was <- cutBasisRows(given[[name]], at)
-        identical(as.vector(was), as.vector(kept[[name]]))
-      },
-      NA
-    ))
-  isTold <- intact || !byRecord
+  holds <- function(same) {
+    !is.null(at) &&
+      all(vapply(
+        names(given),
+        function(name) {
+          was <- as.vector(cutBasisRows(given[[name]], at))
+          same(was, as.vector(kept[[name]]))
+        },
+        NA
+      ))
+  }
+  intact <- !any(recast) && holds(identical)
+  isTold <- intact ||
+    !byRecord ||
+    holds(function(was, is) {
+      known <- which(!is.na(was))
+      length(was) == length(is) && isTRUE(all(was[known] == is[known]))
+    })
   list(
     frame = kept,
     n = count,

@@ -162,7 +162,7 @@ predictReturnedRows <- function(method, frame) {
     attr(rows, "unnamed") <- TRUE
   }
   if (fitIsCoupled(object) && type != "forest") {
-    cut <- list(n = n, keep = knownRows(if (is.null(at)) NA else at))
+    cut <- list(n = n, keep = rowsReturned(taken))
     cut$placeholder <- FALSE
     arguments$bases <- subsetPredictBases(arguments$bases, cut)
   }
@@ -232,7 +232,7 @@ trainingRowsReturned <- function(nObs, na.action, offset, weights, parts) {
     ),
     ifNone = function() NULL
   )
-  at <- knownRows(if (is.null(taken$at)) NA else taken$at)
+  at <- rowsReturned(taken)
   # the rest of the rows stand at values that are not used
   for (name in names(shown)) {
     returned <- taken$frame[[name]]

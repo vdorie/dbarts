@@ -948,7 +948,8 @@ expect_null(absentFit$trials.test)
 gapRefusal <- paste0(
   "'test': the response columns 'k' and 'f' have missing values; fill them, ",
   "or drop those rows from 'test', or fit with keepTrees = TRUE and call ",
-  "predict(fit, newdata, na.action = na.pass) to give NA for them"
+  "predict(fit, newdata, na.action = na.pass), which gives NA for them only ",
+  "with type = \"ppd\""
 )
 set.seed(16L)
 expect_true(all(

@@ -64,7 +64,7 @@ na.keepPredictors(object, \dots)
   the data's rows. If the rows were numbered again with whole numbers, as
   \code{rownames(d) <- NULL} does, they are taken to be the ones that the
   function's record leaves, or all of them if none is gone, in the order of the
-  data, if every value in them is unchanged. Otherwise, or if a row is repeated, the call stops.
+  data, if every value in them that was not missing is unchanged. Otherwise, or if a row is repeated, the call stops.
 
   A forest's \code{basis} that names a predictor the function changed uses the
   values it returned.

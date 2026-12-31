@@ -657,7 +657,7 @@ expect_error(
   paste0(
     "the weight of the test row 5 is missing; fill it, or drop that row from ",
     "'test', or fit with keepTrees = TRUE and call predict(fit, newdata, ",
-    "na.action = na.pass) to give NA for them"
+    "na.action = na.pass), which gives NA for them only with type = \"ppd\""
   ),
   fixed = TRUE
 )

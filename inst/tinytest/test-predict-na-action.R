@@ -96,6 +96,26 @@ expect_error(legacy(testNA), advised("keeptrees"), fixed = TRUE)
 expect_true(all(is.na(
   predict(legacy(keeptrees = TRUE), testNA, na.action = na.pass)
 )))
+# a hazard fit's test rows are subjects, which its curves alone are for
+hazardFit <- function(...) {
+  quick(
+    survival::Surv(rep_len(1:3, n), rep_len(c(1, 1, 0), n)) ~ a + b,
+    data.frame(x),
+    ...,
+    family = "hazard.probit"
+  )
+}
+expect_error(
+  hazardFit(test = data.frame(testNA)),
+  advised("keepTrees", "fit, newdata, type = \"survival\""),
+  fixed = TRUE
+)
+expect_true(all(is.na(predict(
+  hazardFit(),
+  data.frame(testNA),
+  type = "survival",
+  na.action = na.pass
+))))
 bare <- "so these rows cannot be predicted. Leave them out$"
 expect_error(dbarts(x, y, newX), bare)
 expect_error(dbartsData(x, y, newX), bare)

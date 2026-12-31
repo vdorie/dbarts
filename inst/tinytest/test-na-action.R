@@ -851,13 +851,16 @@ for (i in seq_along(doors)) {
   told(placed[["recorded, unnamed"]][[1L]], completeRows)
   # with no row gone and no value changed the rows are in their places
   told(renamed, seq_len(n))
+  # nor where only missing values are filled in
+  told(rebuiltFill, seq_len(n))
   # with na.omit's record of more rows than are left
   told(
     function(object) head(stats::na.omit(object), 30L),
     head(which(complete.cases(holed)), 30L)
   )
   for (change in list(
-    rebuiltFill,
+    function(object) rebuiltFill(object[order(object$x2), ]),
+    function(object) standard(rebuiltFill(object)),
     function(object) renamed(na.omit(object)[-1L, ]),
     sortedAnew,
     returns[["sorted, unnamed"]],

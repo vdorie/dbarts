@@ -813,7 +813,8 @@ refuseMissingTestWeights <- function(weights) {
       if (several) "them" else "it",
       ", or drop ",
       if (several) "those rows" else "that row",
-      " from 'test'"
+      " from 'test'",
+      isDrawn = TRUE
     )
   }
   invisible(NULL)
