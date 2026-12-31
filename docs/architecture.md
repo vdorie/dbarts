@@ -436,14 +436,15 @@ calls `run` on the `SamplerBase` it holds, which is `Sampler::run`
    (`sampleParametersAndSetFits`). A multi-forest chain asks the combiner for
    this forest's own response and precisions first. Where rows of large totals
    took gamma latents at step 3
-   ([`GammaRowSet`](../src/bartcore/gammarows.hpp)), the whole loop is one
+   ([`GammaRowSet`](../src/bartcore/gammarows.hpp),
+   [large-totals.md](design/large-totals.md)), the whole loop is one
    proposal: a `TreeBlock` copies the trees, their leaf tables and the total
    fits before it, one uniform after it keeps or refuses it, and a refused
    sweep, one stopped or one that ran out of memory goes back to the copy. A
    refusal also turns the order in which the forest's trees are visited
    (`Forest::direction`). Each forest's loop is a proposal of its own, and so
-   is the draw of each forest's amplitudes. A multinomial sampler's
-   per-forest omega and a coupled forest's per-forest glue draw sit inside
+   is step 9's draw of each forest's amplitudes. A multinomial sampler's
+   per-forest latents and a coupled forest's per-forest glue draw sit inside
    this loop, not at step 3. Rebuild the forest's
    `totalFits` once the tree loop ends (`finalizeTotalFits`; every 100th
    sweep, by summing its trees, `rebuildForestTotalFits`).

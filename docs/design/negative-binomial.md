@@ -133,12 +133,12 @@ One slice update of x = log r a sweep, given the log means eta_i, the Polya-Gamm
 
 ### 2B: the Polya-Gamma draw where r is not whole
 
-omega_i ~ PG(w_i (y_i + r), psi_i) at every r, held or drawn. The whole part of the shape is a sum of PG(1, psi_i) units and
+A row whose w_i (y_i + r) is 100 or more takes gamma latents, whose cost does not grow with it
+([large-totals.md](large-totals.md)). For the others omega_i ~ PG(w_i (y_i + r), psi_i) at every r, held or drawn. The whole part of the shape is a sum of PG(1, psi_i) units and
 the fraction one exact rejection draw, or past log-odds of 2.25 the shape is drawn in larger pieces, each by an exact
 rejection draw ([The per-row rule](approximate-draws.md#the-per-row-rule), [`selectLatentDraw`](../../src/bartcore/pgdraw.hpp)). Nothing in the family is approximate.
 
-Where r is drawn it moves on every sweep, so an omega in force was drawn at another r and is no draw from the new
-conditional: every row is drawn fresh on every sweep, again after a comparison that rounding cannot settle
+Every row's latent is drawn afresh on every sweep, r held or drawn, and again after a comparison that rounding cannot settle
 ([`PolyaGammaRows::draw`](../../src/bartcore/pgrows.hpp)).
 
 ### 2C: the prior

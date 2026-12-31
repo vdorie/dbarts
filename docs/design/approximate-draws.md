@@ -10,7 +10,7 @@ Each row of a logistic, binomial, logistic-hazard, negative binomial or multinom
 carries a Polya-Gamma precision omega ~ PG(b, psi), redrawn every sweep, b the trials times the weight, or the count
 plus the dispersion. So does every row of a fit that weighs a forest by anything but 1, and a row of a large total
 when its latent is asked for. How is omega drawn exactly at any real b, and at what cost? Rows of a total of 100 or more
-take another latent, whose cost does not grow.
+take another latent, whose cost does not grow ([large-totals.md](large-totals.md)).
 
 ## The per-row rule
 

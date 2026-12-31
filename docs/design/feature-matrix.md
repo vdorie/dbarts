@@ -242,7 +242,8 @@ not on all; a refusal below is `M`, a thing not built, but the last rule's, whic
 - **Rows of large totals.** A row whose latent would be Polya-Gamma of shape 100 or more takes gamma
   latents in its place ([`GammaRowSet`](../../src/bartcore/gammarows.hpp)) on logistic and nbinom
   samplers, on bcf's logistic sub-case and on multinomial ones: the draws of each forest's trees, and
-  of each forest's coefficients, are then kept or refused as a whole. While any weight of
+  of each forest's coefficients, are then kept or refused as a whole
+  ([large-totals.md](large-totals.md)). While any weight of
   `$setForestWeights` is not 1 every row's latent is Polya-Gamma and drawn afresh each sweep.
 
 ## Evidence

@@ -961,7 +961,8 @@
             \code{family()} returns the family of any fit. See
             \code{\link{bart}}. Counts, numbers of trials and count
             weights may be of any size, one cell of a matrix of counts up
-            to 2147483647.
+            to 2147483647. A fit takes no longer for large ones, and its
+            draws are exact.
       \item Frequency weights. \code{bart}, \code{dbarts},
             \code{dbartsSpec} and \code{xbart} take \code{weights.type}:
             \code{"frequency"} reads a gaussian or Student-t fit's weight

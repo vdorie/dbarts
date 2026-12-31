@@ -110,13 +110,9 @@
       draws are then spread over several powers of ten, and predictions of new
       counts hardly change with them. By \eqn{r}{r} in the hundreds the model
       is already close to a Poisson one.
-      A fit takes longest where the counts and \eqn{r} are both large. With
-      \eqn{r} fixed at \eqn{10^4}{1e4}, a thousand sweeps over a thousand
-      observations take about 2 seconds at counts near 5 and about 40 at
-      counts in the hundreds. With \eqn{r} estimated they take 1 or 2 seconds
-      for most counts, but for counts close to Poisson about 10 seconds at a
-      mean of 30 and about 2 minutes at a mean of 300, and such a fit needs
-      more draws.
+      A thousand sweeps over a thousand observations take about half a
+      second at counts of any size, with \eqn{r} fixed or estimated; see
+      \sQuote{Large counts}.
     }
     \item{\code{aft(sigma = NULL)}}{
       Accelerated failure time (log-normal) survival. The log-time
@@ -196,6 +192,32 @@
   A family the entry point does not fit is refused by name. See
   \code{\link{dbarts}}'s \code{family} argument for what each family
   models and what it supports.
+
+  \subsection{Large counts}{
+    Counts, numbers of trials and weights may be of any size, and a fit takes
+    no longer for large ones. A \code{"logistic"}, \code{"binomial"},
+    \code{"nbinom"} or \code{"multinomial"} fit draws a latent variable for
+    each row. Where a row's trials, or its count plus \eqn{r}, times its
+    weight, come to 100 or more, the draw is one whose time does not depend on
+    their number, and a test after each sweep over the trees keeps the fit
+    exact. Two things still take a time that grows with the number, up to
+    about 50 nanoseconds for each trial of a row:
+    \itemize{
+      \item a fit whose forests have weights of their own other than 1
+        (\code{$setForestWeights}), at every sweep;
+      \item \code{$getLatents()}, at each read after a sweep.
+    }
+    Both use the draw that rows of small counts have, which is exact too.
+  }
+
+  \subsection{Very rare events}{
+    The prior of a \code{"logistic"} or \code{"binomial"} fit is centered at
+    a probability of one half. Where events are very rare, say one in a
+    million trials, and rows are few, the trees may not come that far in the
+    usual number of sweeps. Give the overall log-odds as the offset, for
+    instance \code{offset = qlogis(sum(events) / sum(trials))}, and the trees
+    fit only what differs from it.
+  }
 }
 \seealso{
   \code{\link{bart}}, \code{\link{dbarts}}, \code{\link{dbartsPriors}}
