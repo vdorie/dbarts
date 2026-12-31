@@ -22,18 +22,19 @@
 # k it leaves, k0:
 #   k^2 | G ~ Gamma((M + nu) / 2, rate R + G / (k0^2 + s^2 / nu)),
 # R the leaves' sum of squares, each over twice its leaf scale's square. So u is
-# pgamma's mean over G, an integral of one dimension. Two arms set k0 to 2, the
-# prior's scale, where every term counts, and read the leaves the sweep drew:
-# halfcauchy() on k and halft(3, ) on the sd. At 1e150 s is lost beside k0, and
-# a draw that forgets it passes. Two set k0 to Inf, where the draw takes k0^2
+# pgamma's mean over G, an integral of one dimension. Two arms set k0 to 3, near
+# the prior's scale of 2, where every term counts, and off it, where a draw that
+# reads s in place of k0 shows, and read the leaves the sweep drew: halfcauchy()
+# on k and halft(3, ) on the sd. At 1e150 s is lost beside k0, and a draw that
+# forgets it passes. Two set k0 to Inf, where the draw takes k0^2
 # as 0: one forest and two sharing k, both under halfcauchy().
 #
 # What it checks: the count of leaves and the shape the draw takes, the
 # prior's scale term, the shared total's pooling and the huge-scale form. A
 # draw that miscounts the leaves by two where the sum of squares is 0 fails
 # it; one skipping the draw leaves k at k0, which no u can come from. Under a
-# half-t prior, one that drops s^2, does not divide it by nu, or draws G at
-# shape nu / 2 fails.
+# half-t prior, one that drops s^2, does not divide it by nu, reads s in place of
+# k0, or draws G at shape nu / 2 fails.
 #
 # Verdict: each arm's u against the uniform by Kolmogorov-Smirnov, failing at
 # p < 1e-4, about 1e-3 per run over its arms. Quick mode runs 4000 reps an
@@ -211,7 +212,7 @@ failures <- c(
     Inf,
     underChi(1e200)
   ),
-  arm("half-Cauchy, one forest", oneForest(halfCauchy), 2, underHalfT(1)),
+  arm("half-Cauchy, one forest", oneForest(halfCauchy), 3, underHalfT(1)),
   arm("half-Cauchy, one forest", oneForest(halfCauchy), Inf, underHalfT(1)),
   arm(
     "half-Cauchy, two forests sharing k",
@@ -219,7 +220,7 @@ failures <- c(
     Inf,
     underHalfT(1)
   ),
-  arm("half-t, df 3, on the sd", oneForest(halfT), 2, underHalfT(3))
+  arm("half-t, df 3, on the sd", oneForest(halfT), 3, underHalfT(3))
 )
 
 if (any(failures)) {
