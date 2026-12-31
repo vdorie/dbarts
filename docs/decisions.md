@@ -7424,7 +7424,7 @@ Of [dec-B1141]; landed as dbarts 00cff3e4b (pull request 263). Adds to [dec-A783
 8. [Builder] The newcomer's trial used a copy of the list cut to 2 data sets a setting and three small real sets, so that the report could be reached in minutes. The alternative was 300 quick and some 10,000 full fits.
 9. [Orchestrator] Airfoil stays among the real data sets, and the first clause now says that the arithmetic that makes an outcome may use the row's predictors: its level is the measured one moved by an amount known from the predictors, so its noise is the measurement's. A third reader, apart from the other two, left airfoil out and agreed on the other 46 of 47. The alternative was to drop it, leaving 12 real sets. No fit or score was looked at.
 10. [Orchestrator] The study reads its convergence diagnostics of f and log s at no more than 250 new rows of a data set, the same for every prior; every score, interval and coverage stays at all rows. By the list's own times the study was 124 core-hours and becomes about 71, against the 50 told to the maintainer when he ruled [dec-B1141]; he was told on 2026-12-30. The alternative was to read the diagnostics at every new row.
-Record: scratch/noise-bed/finish/ledger.md; scratch/noise-bed/second-reader/outcome.md; scratch/noise-prior/run/progress.md. See also: [dec-A783], [dec-B1141]. Marked: blank. [dec-A784]
+Record: scratch/noise-bed/finish/ledger.md; scratch/noise-bed/second-reader/outcome.md; scratch/noise-prior/run/progress.md. See also: [dec-A783], [dec-B1141]. Marked: no calls (dec-B893), 2026-12-30. [dec-A784]
 
 **"icate" and rows that lack a treatment at predict(): the calls made building them**
 Of [dec-B1144] and [dec-B1024]; landed as bartCause 8f6bb45 (pull request 76).
@@ -7433,14 +7433,14 @@ Of [dec-B1144] and [dec-B1024]; landed as bartCause 8f6bb45 (pull request 76).
 3. [Coordinator] predict() of a bcf() fit follows the same rule for a row with no treatment as predict() of a bartc() fit. The alternative was to leave bcf() as it was, stopping under every na.action.
 4. [Builder] A row with no treatment has its offset worked out at treatment 0 before it is left out, since dbarts stops for an offset that is one missing value. The alternative was to cut the rows before asking dbarts, a second mechanism.
 The fixes owed by calls 11 and 12 of [dec-A773] are in.
-Record: scratch/bc-icate/ledger.md, calls 1, 2, 6 and 7. See also: [dec-B1144], [dec-B1024], [dec-A773]. Marked: blank. [dec-A785]
+Record: scratch/bc-icate/ledger.md, calls 1, 2, 6 and 7. See also: [dec-B1144], [dec-B1024], [dec-A773]. Marked: calls 1 to 3 kept, not flagged by either lens (dec-B871), 2026-12-30; the rest not calls (dec-B893), 2026-12-30. [dec-A785]
 
 **terms() of a stan4bart fit gives the fixed effects: the calls made building it**
 Of [dec-B132] and call 4 of [dec-A778]; landed as stan4bart 130175c (pull request 82). terms() of a fit gives the fixed effects, as lme4 does, and terms(fit, "all") the whole model; model.matrix() has lm's "assign". The help had given the fixed effects' part of predict() as a plain product of the design and the coefficients, wrong by a constant since 0.0-13; it now says that each column is taken less its mean.
 1. [Builder] 'assign' is stored on the fit's design when it is built. The alternative was to work it out in model.matrix(), leaving the fit object as it was.
 2. [Builder] A term's message() is held back where its warnings already are, so a term that names the treatment still shows it twice, once for the rows fit and once for the flipped ones. The alternative was once, dropping what a function says about the flipped rows.
 3. [Builder] The help says that the fixed effects of predict() are centered at the column means of model.matrix(fit), and to keep the design's columns by name, since without an intercept the user's design has one more level. The alternative was to leave the help as it was; no behavior changed.
-Record: scratch/s4b-terms/ledger.md, calls 1 to 3. See also: [dec-A778], [dec-B132]. Marked: blank. [dec-A786]
+Record: scratch/s4b-terms/ledger.md, calls 1 to 3. See also: [dec-A778], [dec-B132]. Marked: calls 2 and 3 kept, not flagged by either lens (dec-B871), 2026-12-30; the rest not calls (dec-B893), 2026-12-30. [dec-A786]
 
 **The data of a fit, as lm gives it: the calls made building it**
 Landed as dbarts c732975f4 (pull request 265). model.frame(), terms() and model.matrix() answer for a fit of a 0/1 response that holds a filler at weight 0, kept without trees, and model.frame(fit, data = ) of a response such as scale(y) uses the fit's own center and scale. Replaces call 12 of [dec-A779].
@@ -7448,7 +7448,7 @@ Landed as dbarts c732975f4 (pull request 265). model.frame(), terms() and model.
 2. [Builder] The fit's terms keep what the response was worked out with, so terms(fit) reads scale(y) by itself, as lm's does. The alternative was to read it only in model.frame(data = ), leaving terms(fit) wrong.
 3. [Builder] I(x - mean(x)), cut(x, 3) and offset(scale(o)) still stop on other rows, where lm works them out from the new rows: predict()'s rule ([dec-B1060]). The alternative was to work them out as lm does.
 4. [Builder] No NEWS line, since no released version had model.frame() of a fit. The alternative was a line.
-Record: scratch/fit-data-as-lm/ledger.md. See also: [dec-A779], [dec-A774], [dec-B1060], [dec-B982]. Marked: blank. [dec-A787]
+Record: scratch/fit-data-as-lm/ledger.md. See also: [dec-A779], [dec-A774], [dec-B1060], [dec-B982]. Marked: calls 2 and 3 kept, not flagged by either lens (dec-B871), 2026-12-30; the rest not calls (dec-B893), 2026-12-30. [dec-A787]
 
 **A row of weight 0 is not read by "p.weight" or "tmle", and refit() repeats a fit: the calls made building it**
 Of [dec-B570] and [dec-B718]; landed as bartCause becf040 (pull request 77). An outcome recorded beside a weight of 0 moved the estimate and the standard error of "p.weight" and "tmle"; refit() of a "tmle" fit gave other numbers than the fit; and bartc() and refit() changed a session's kind of random number generator where it had no seed yet.
@@ -7464,7 +7464,7 @@ Of [dec-B570] and [dec-B718]; landed as bartCause becf040 (pull request 77). An 
 10. [Builder] $predict(bases = ) replaces the sum only where a confounder is worked out from the treatment, the one case with the trees kept. The alternative was to keep the trees for every such fit.
 11. [Builder] One wording serves blocks() and interactions(), keyed on dbarts' message, which shows itself if it changes. The alternative was a wording for each.
 12. [Builder] NEWS says nothing of refit(), bcf() and blocks here, since in 1.0-10 refit() of a "tmle" fit always stopped and the others are new. The alternative was a line.
-Record: scratch/bc-weight-bounds/ledger.md; scratch/bc-weight-bounds/review/report.md. See also: [dec-B570], [dec-B718], [dec-B720]. Marked: blank. [dec-A788]
+Record: scratch/bc-weight-bounds/ledger.md; scratch/bc-weight-bounds/review/report.md. See also: [dec-B570], [dec-B718], [dec-B720]. Marked: call 2 changed by the maintainer, 2026-12-30 ("(b) then", dec-B1147); call 6 decided by dec-B895, a fix owed (follow-ups, dec-B892), 2026-12-30: a seed for each draw; the other calls kept, not flagged by either lens (dec-B871), 2026-12-30; the rest not calls (dec-B893), 2026-12-30. [dec-A788]
 
 **predict() uses what a caller's own `na.action` returns, for every fit of the three packages: the calls made building it**
 Of [dec-B1024], [dec-B1031] and [dec-B34]; landed as dbarts b6faffcbc (pull request 266); stan4bart 0c5a426 (pull request 84) and bartCause's part follow. A function that fills a missing predictor or drops the row now works in predict() of bart(), rbart_vi(), bcf(), stan4bart, mvbart and bartc() fits, as it does for lm.
@@ -7481,7 +7481,7 @@ Of [dec-B1024], [dec-B1031] and [dec-B34]; landed as dbarts b6faffcbc (pull requ
 11. [Builder, fix round] Rows that come back numbered anew are taken as the rows given where there are as many and no value but a missing one changed; otherwise they are refused where they must be matched. It holds at the fit too, so a plain fill beside a forest's basis given as a vector is now fit, where [dec-B1031] was told to stop. The maintainer was told on 2026-12-30. The alternative was the rule in predict() alone.
 12. [Builder, fix round] The advice for missing test weights and trials says that na.pass gives NA for them only with type = "ppd". The alternative was "gives NA", untrue at the default type.
 13. [Builder] bartCause's DESCRIPTION asks for the stan4bart version that both branches carry. The alternative was a new number.
-Record: scratch/na-action-predict/ledger.md; scratch/na-action-predict/review/. See also: [dec-B1024], [dec-B1031], [dec-B34], [dec-A85], [dec-A89]. Marked: blank. [dec-A789]
+Record: scratch/na-action-predict/ledger.md; scratch/na-action-predict/review/. See also: [dec-B1024], [dec-B1031], [dec-B34], [dec-A85], [dec-A89]. Marked: call 7 decided by dec-B1024, a fix owed (follow-ups, dec-B892), 2026-12-30: one call of the function for both models; call 11 settled by dec-B1031, 2026-12-30; the other calls kept, not flagged by either lens (dec-B871), 2026-12-30; the rest not calls (dec-B893), 2026-12-30. [dec-A789]
 
 **The accept-or-keep step for large counts is taken out: the calls made**
 Of [dec-B1139], [dec-B1128] and [dec-B1146]; step 5 of the plan, on branch large-totals-s5 (dd2488f48), in review and not landed. No draw that a fit can make moved.
@@ -7493,7 +7493,7 @@ Of [dec-B1139], [dec-B1128] and [dec-B1146]; step 5 of the plan, on branch large
 6. [Builder] The counts of undecided draws are one count for a sampler, which the warning reads. The alternative was the counts by chain and kind.
 7. [Builder] The simulation-based checks of the logistic and binomial families stay, drawing as a fit does. The alternative was to drop them with the setting they forced.
 8. [Builder] The other 14 choices are on tests, benchmarks, inner form and documents; scratch/large-counts-mixing/s5/ledger.md lists them, each with its alternative.
-Record: scratch/large-counts-mixing/s5/report.md and ledger.md. See also: [dec-A781], [dec-B1128], [dec-B1139], [dec-B592]. Marked: blank. [dec-A790]
+Record: scratch/large-counts-mixing/s5/report.md and ledger.md. See also: [dec-A781], [dec-B1128], [dec-B1139], [dec-B592]. Marked: calls 1 to 6 kept, not flagged by either lens (dec-B871), 2026-12-30; the rest not calls (dec-B893), 2026-12-30. [dec-A790]
 
 ## B. Decisions with maintainer evidence
 
@@ -13350,3 +13350,9 @@ Record: bartCause's R/rows.R (`whyLeftOut`, `armValues`); scratch/close-out-2026
 Shown: (a) drop both, recommended; (b) build both for 1.0-0, about 44 hours, two referees and two more settings; (c) leave both until after 1.0-0. The maintainer, 2026-12-30: "(a)".
 The rule: (a). The alternatives were (b) and (c). The cost, told to him: a forest weight other than 1, and getLatents(), keep today's exact draw, about 4.5 seconds a sweep or a read at 1,000 rows of 100,000 trials at even odds. Ends what [dec-B592] says of the approximate draw and of the study, and the method and tolerance of [dec-B593]; that the exact pieces ship in 1.0-0 stands. Nothing to build.
 Record: docs/plans/approximate-draws.md, Status; scratch/large-counts-mixing/s7/report.md. See also: [dec-B592], [dec-B593], [dec-B590], [dec-B1128], [dec-B1139]. Marked: ruled by the maintainer, 2026-12-30. [dec-B1146]
+
+**`method.rsp = "tmle"` in bartCause estimates the effect for everyone, people with no recorded response included, by the `Delta` of the package tmle**
+"bart" and "p.weight" average over everyone, with the missing responses predicted; "tmle" left out the rows with a missing response, and those with a `weights.rsp` of 0, as the help says and no message did. bartCause 1.0-10 leaves the missing ones out too. Forty simulated data sets of 400 people, about a third with no response, more often where the effect is large; the true average is 1.19 over everyone and .50 over those with a response: "bart" .92 (root mean squared error .40), "tmle" as built .48 (.76), tmle with `Delta` and a model of who responds 1.08 (.33). With responses missing at random all agree. Without `Delta`, tmle::tmle() reads a missing response as 0, or stops where 0 is outside the response's range.
+Shown: (a) keep it as built; (b) cover everyone, by one more fit, of who responds, of the kind `method.trt` names, passed to tmle, recommended; (c) keep the average and warn. The maintainer, 2026-12-30: "Is (b) just using the package correctly? I don't want to invent some sort of Frankenstein here, but am happy to better connect bits that were less functional when they were first written". Told that it is: `Delta` and `pDelta1` are tmle's documented arguments for a missing outcome, beside the `Q` and `g1W` that bartCause passes already, and no estimator is added. Then: "(b) then".
+The rule: (b), by tmle's own arguments and nothing of ours but the choice of the model behind `pDelta1`. The alternatives were (a) and (c). The costs, told to him: every "tmle" fit with missing responses changes; one more fit, made once; about 80 to 120 lines, a guess; the package tmle must be installed for such data, since the built-in stand-in has no `Delta`. Changes call 2 of [dec-A788] for "tmle". Not built.
+Record: board item 363666339; scratch/close-out-2026-12-30b/check/C9.md. See also: [dec-A788], [dec-B570], [dec-B718], [dec-A415]. Marked: ruled by the maintainer, 2026-12-30. [dec-B1147]
