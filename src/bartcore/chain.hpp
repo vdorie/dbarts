@@ -876,7 +876,9 @@ struct VarianceForest {
   // observation i is muByTree[j][leafOf.at(j, i)]
   LeafMap leafOf;
   std::vector<std::vector<double>> muByTree;
-  std::vector<double> combinedVariance;      // s^2(x_i) = prod_j h_j(x_i)
+  // s^2(x_i) = prod_j h_j(x_i), to the bit but while a sweep is under way
+  // (Chain::formVarianceProduct)
+  std::vector<double> combinedVariance;
   std::vector<double> combinedVarianceTest;  // s^2(x_test_i), length nTest
   TestLeafMap testLeaves;  // which leaf each test row reaches in each tree
   // scratch of a sweep: each row's squared residual over the other trees'
@@ -905,27 +907,16 @@ struct VarianceForest {
 
   std::size_t numObservations() const { return combinedVariance.size(); }
 
-  /// Build numTrees root trees over n observations, their product being
-  /// initialVariance.
-  void initialize(std::size_t numTrees_, std::size_t n,
-                  double initialVariance) {
+  /// Build numTrees root trees over n observations, their factors and the
+  /// product to be written by Chain::setRootFactors.
+  void initialize(std::size_t numTrees_, std::size_t n) {
     numTrees = numTrees_;
     leafOf.reset(n, numTrees);
     muByTree.resize(numTrees);
     trees.resize(numTrees);
     for (Tree& tree : trees) tree.initialize(n);
     combinedVariance.resize(n);
-    setRootFactors(initialVariance);
     scaledSquares.assign(n, 0.0);
-  }
-
-  /// Gives every tree, all of them roots, the factor variance^(1/m'), so that
-  /// their product is \p variance at every row.
-  void setRootFactors(double variance) {
-    const double factor =
-      std::pow(variance, 1.0 / static_cast<double>(numTrees));
-    for (std::vector<double>& mu : muByTree) mu.assign(1, factor);
-    std::fill(combinedVariance.begin(), combinedVariance.end(), variance);
   }
 };
 
@@ -4632,8 +4623,7 @@ public:
   }
 
   /// The variance forest's rebuild phase: places the rows of \p trees, those
-  /// that survived, each leaf keeping its value, and forms s^2(x) again where
-  /// there is one.
+  /// that survived, each leaf keeping its value, and forms s^2(x) again.
   void placeVarianceRows(const std::vector<std::size_t>& trees) noexcept {
     if (trees.empty()) return;
     VarianceForest& vf = *varianceForest_;
@@ -6815,17 +6805,16 @@ public:
 
   /// Starts the variance forest as a new fit does, for a warm start whose
   /// donor has none: every tree a root at the m-th root of the starting
-  /// variance and every row's variance the starting variance, as
-  /// VarianceForest::initialize leaves them, the starting variance being the
-  /// retained residual prior's estimate on the transform in force. The trees
-  /// keep the forest's column restriction. Requires a variance forest.
+  /// variance (setRootFactors), that being the retained residual prior's
+  /// estimate on the transform in force. The trees keep the forest's column
+  /// restriction. Requires a variance forest.
   void startVarianceForestFresh() {
     VarianceForest& vf = *varianceForest_;
     double sigma = varianceSigmaEstimate_ / response_->sigmaScale();
     for (size_t j = 0; j < vf.numTrees; ++j)
       makeSingleLeaf(vf, j);
     vf.testLeaves.markEveryTreeStale();
-    vf.setRootFactors(sigma * sigma);
+    setRootFactors(sigma * sigma);
   }
 
   /// Installs a state stateIsValid accepted; false only on the invariant
@@ -7722,7 +7711,8 @@ private:
     vf.birthProbability = options.birthProbability;
     vf.treePrior.base = options.varianceBase;
     vf.treePrior.power = options.variancePower;
-    vf.initialize(options.numVarianceTrees, n, initialVariance);
+    vf.initialize(options.numVarianceTrees, n);
+    setRootFactors(initialVariance);
     calibrateVarianceLeaf();
     // restrict the variance trees to the `variance = ~ subset` columns; empty
     // leaves every column available, byte-for-byte the unrestricted path
@@ -7769,6 +7759,16 @@ private:
     assert(std::isfinite(varianceForest_->leaf.degreesOfFreedom));
   }
 
+  /// Gives every variance tree, all of them roots, the factor
+  /// variance^(1/m'), so that s^2(x) is \p variance to rounding.
+  void setRootFactors(double variance) {
+    VarianceForest& vf = *varianceForest_;
+    const double factor =
+      std::pow(variance, 1.0 / static_cast<double>(vf.numTrees));
+    for (std::vector<double>& mu : vf.muByTree) mu.assign(1, factor);
+    formVarianceProduct();
+  }
+
   /// Re-anchor the variance forest after the response model moved the working
   /// scale (setResponse and setOffset at updateScale = true, and setData,
   /// which re-anchors unconditionally): the residual prior and the drawn
@@ -7777,11 +7777,12 @@ private:
   /// prior in the same call.
   ///
   /// The prior is re-derived rather than scaled (calibrateVarianceLeaf). The
-  /// surface can only be scaled: s^2(x) holds its original-scale value when the
-  /// working product takes f = (previousScale / scale)^2 and each tree's factor
-  /// h_j takes f^(1/m'), which is the same split the calibration makes of the
-  /// prior scale. sigma is re-pinned at the working-scale 1 the forest fixed it
-  /// at, since the response wrote a rescaled sigma through the same call.
+  /// surface can only be scaled: s^2(x) holds its original-scale value when
+  /// each tree's factor h_j takes f^(1/m'), f = (previousScale / scale)^2,
+  /// which is the same split the calibration makes of the prior scale, and
+  /// their product is formed again. sigma is re-pinned at the working-scale 1
+  /// the forest fixed it at, since the response wrote a rescaled sigma through
+  /// the same call.
   ///
   /// carryTestSurface must be false for a caller that has already REPLACED the
   /// test surface - applyNewData, through resizeTestStorage - and true for one
@@ -7801,7 +7802,7 @@ private:
     double g = std::pow(f, 1.0 / static_cast<double>(vf.numTrees));
     for (std::vector<double>& mu : vf.muByTree)
       for (double& h : mu) h *= g;
-    for (double& s : vf.combinedVariance) s *= f;
+    formVarianceProduct();
     // the maintained test surface is the same quantity over the test rows; a
     // recorded sweep rebuilds it from the factors, a reader before one sees it
     if (carryTestSurface)
@@ -8128,10 +8129,9 @@ private:
   /// predictors, the cut grid, or the observation count: the scale analog of
   /// the forests_ body of forceRefreshTrees and applyNewData, which loop
   /// forests_ and so never reach it. trees are those the mutation can reach;
-  /// any other keeps its rows and its factors, and s^2(x) stands where there
-  /// are none. oldCutPoints remaps split indices onto a rebuilt grid (null when
-  /// the grid is installed rather than rebuilt, as setCutPoints and a forced
-  /// predictor swap leave it).
+  /// any other keeps its rows and its factors. oldCutPoints remaps split
+  /// indices onto a rebuilt grid (null when the grid is installed rather than
+  /// rebuilt, as setCutPoints and a forced predictor swap leave it).
   ///
   /// A merge at the splits' move, by \p placement
   /// (Tree::mapOldCutPointsOntoNew), weighs a leaf by its rows, or, where a
