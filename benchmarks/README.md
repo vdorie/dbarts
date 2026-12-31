@@ -259,7 +259,9 @@ baseline; the script enforces this.
 
 `compare` prints a coverage line (scenarios compared / skipped) and warns -
 or, with `--strict-coverage`, fails - when the installed engine offers
-scenarios the baseline predates. baselines/MANIFEST records each baseline's
+scenarios the baseline predates. A summary that only one side has is named and
+left out: one that the run lacks fails in every mode, and one that the baseline predates,
+or holds under a name since replaced, with `--strict-coverage` or `--bitwise`. baselines/MANIFEST records each baseline's
 role (current, historical, or historical-classic), recording commit,
 machine, and scenario list. .github/workflows/equivalence.yaml runs `compare`
 in the statistical mode against the current baseline, nightly on main.

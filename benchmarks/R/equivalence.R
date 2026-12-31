@@ -26,6 +26,10 @@
 # shifting change passes against its predecessor.
 # --strict-coverage fails compare (instead of warning) when the installed
 # engine has scenarios the baseline predates.
+# A summary that only one side has is named and left out of its comparison.
+# compare fails in every mode where the run lacks one the baseline has, and with
+# --bitwise or --strict-coverage where the baseline predates one, or holds one
+# that the harness has since replaced (replacedSummaries).
 # EQUIVALENCE_SCENARIOS (comma-separated names) restricts a run to a subset
 # of scenarios, for targeted record/compare passes; unset runs everything.
 # Compare treats scenarios missing on either side gracefully: baseline-only
@@ -1854,7 +1858,7 @@ fitViaNbinom <- function(scenario) {
   list(
     yhat.test = fit$latent.test,
     varcount = fit$varcount,
-    dispersion = fit$shape, # the recorded baselines' key for the shape
+    shape = fit$shape,
     means.test = fit$yhat.test
   )
 }
@@ -2311,11 +2315,16 @@ fitSummaries <- function(scenario, seed) {
   }
   # nbinom-only channels (fitViaNbinom); NULL - and so absent - for every other
   # fitter, leaving the existing scenarios' summary vectors untouched. The
-  # per-draw shape r and the posterior-mean test mean counts.
-  if (!is.null(fit[["dispersion"]])) {
-    d <- as.vector(fit[["dispersion"]])
-    # dispersion.* are the recorded baselines' key names for the shape
-    result <- c(result, dispersion.mean = mean(d), dispersion.sd = sd(d))
+  # per-draw shape r and the posterior-mean test mean counts. r is read on the
+  # log scale: its posterior falls so slowly to the right that one draw can make
+  # the mean of r itself, whose z then stays small whatever has moved.
+  if (!is.null(fit[["shape"]])) {
+    logShape <- log(as.vector(fit[["shape"]]))
+    result <- c(
+      result,
+      shape.log.mean = mean(logShape),
+      shape.log.sd = sd(logShape)
+    )
   }
   if (!is.null(fit[["means.test"]])) {
     result <- c(
@@ -2533,6 +2542,11 @@ if (mode == "record") {
   results <- runAll(scenarios)
   anyFailure <- FALSE
   compared <- character(0L)
+  # summaries of older baselines, and what the harness records in their place
+  replacedSummaries <- c(
+    dispersion.mean = "shape.log.mean",
+    dispersion.sd = "shape.log.sd"
+  )
   for (name in names(baseline$results)) {
     a <- baseline$results[[name]]
     b <- results[[name]]
@@ -2549,6 +2563,25 @@ if (mode == "record") {
       next
     }
     compared <- c(compared, name)
+    shared <- intersect(colnames(a), colnames(b))
+    added <- setdiff(colnames(b), shared)
+    gone <- setdiff(colnames(a), shared)
+    lost <- gone[!(replacedSummaries[gone] %in% added)]
+    if (length(gone) + length(added) > 0L) {
+      a <- a[, shared, drop = FALSE]
+      b <- b[, shared, drop = FALSE]
+      fails <- bitwise || strictCoverage || length(lost) > 0L
+      anyFailure <- anyFailure || fails
+      cat(sprintf(
+        "%-10s not on both sides, so not compared: %s%s\n",
+        name,
+        paste(c(gone, added), collapse = ", "),
+        if (fails) " <- FAIL" else ""
+      ))
+      if (length(lost) > 0L) {
+        cat("  lost by this run:", paste(lost, collapse = ", "), "\n")
+      }
+    }
     # values only: row names on the outputs are not draws
     if (identical(unname(a), unname(b))) {
       cat(sprintf("%-10s identical draws (same RNG stream)\n", name))

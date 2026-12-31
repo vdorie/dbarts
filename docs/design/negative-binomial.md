@@ -484,8 +484,9 @@ not the draw's: on 8 data sets of these cells a sampler that draws r from 13 who
 1% of what these draws give under its prior, and with the log means held at the truth r's exact posterior is right on both sides. Predictions of
 fresh counts do not suffer: 90% intervals cover .90.
 
-**Equivalence.** The `nbinom` scenario of [equivalence.R](../../benchmarks/R/equivalence.R) records the mean counts, r's draws and
-the omega latents.
+**Equivalence.** The `nbinom` and `nbinomlarge` scenarios of [equivalence.R](../../benchmarks/R/equivalence.R) record the
+log means, the mean counts and the mean and spread of log r. On r itself one draw of the prior's tail can make a chain's mean, and a comparison passes with
+every shape doubled.
 
 ## 7. Out of scope, and the doors
 
