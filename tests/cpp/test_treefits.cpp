@@ -667,31 +667,31 @@ void testPoolWaitsForItsHelper() {
         "worker pool: a job ends with the helper that is still at it");
 }
 
-/// The thread that runs one of two pieces while the caller's runs the other; none
-/// where the caller's runs both.
-std::thread::id helperOf(WorkerPool& pool) {
+/// Runs a job of two pieces, one of them on a helper, and returns how many such
+/// jobs that thread has now helped with, 0 where the caller ran both. The count
+/// is the thread's own: a thread's id, or a pool's address, may be used again.
+int jobsHelped(WorkerPool& pool) {
   const auto caller = std::this_thread::get_id();
   std::atomic<int> numBegun(0);
-  std::thread::id helper;
+  int helped = 0;
   pool.run(2, [&](std::size_t) {
+    static thread_local int numJobs = 0;
     awaitBoth(numBegun);
-    if (std::this_thread::get_id() != caller)
-      helper = std::this_thread::get_id();
+    if (std::this_thread::get_id() != caller) helped = ++numJobs;
   });
-  return helper;
+  return helped;
 }
 
 /// A kept pool has the same threads from one job to the next, others only where
 /// their number changes, and none after it asks for more than can be had.
 void testPoolIsKept() {
   KeptWorkerPool kept;
-  WorkerPool* const pool = &kept.withHelpers(1);
-  const std::thread::id helper = helperOf(*pool);
-  check(helper != std::thread::id() && &kept.withHelpers(1) == pool &&
-          helperOf(kept.withHelpers(1)) == helper,
+  const int first = jobsHelped(kept.withHelpers(1));
+  const int second = jobsHelped(kept.withHelpers(1));
+  check(first == 1 && second == 2,
         "kept pool: a second job has the first one's thread");
   check(kept.withHelpers(2).numHelpers() == 2 &&
-          kept.withHelpers(1).numHelpers() == 1,
+          jobsHelped(kept.withHelpers(1)) == 1,
         "kept pool: another number of helpers makes another pool");
   bool refused = false;
   try {
@@ -699,7 +699,7 @@ void testPoolIsKept() {
   } catch (const std::exception&) {
     refused = true;
   }
-  check(refused && helperOf(kept.withHelpers(1)) != std::thread::id(),
+  check(refused && jobsHelped(kept.withHelpers(1)) == 1,
         "kept pool: refused its helpers it says so, and serves again");
 }
 
