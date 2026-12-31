@@ -7571,6 +7571,19 @@ Follows [dec-A669] and [dec-A727]. On dbarts's main (pull request 271, at 42e74a
 Reviews: LAND AFTER four fixes (the help, `$setWeights`, the error, dbarts.h); the fix round was LAND.
 Record: src/bartcore, src/R_interface_bartcore.cpp; tests/cpp/test_alloc.cpp; docs/plans/review-2026-11-06/engine-robustness.md; board 326890060; scratch/alloc-residuals/ledger.md (all 14 calls), report.md, review/report.md and review/report-20261231T143427.md. Marked: blank. [dec-A797]
 
+**bartCause's population effect counts who was sampled: the calls made**
+Builds [dec-B1149]. On bartCause's main (pull request 82, at 2f8d533). No sampler draw moves. Each call with its alternative:
+1. [Builder] "var.exp" has one meaning for every method, that the people are a sample. "p.weight" and "tmle" give their one number for both `pate.style`s, so "var.exp" named now equals their default; the second formula behind it divided wrongly in 1.0-10. The alternative was to keep that formula.
+2. [Builder] `extract(fit, "pate", pate.style = "ppd")` takes the argument under the name summary() has. The alternative was a type "pate.ppd".
+3. [Builder] `fitted(fit, "pate")` for "bart" and "bcf" is summary()'s estimate, the mean of "cate", as for "p.weight"; it moves by the noise of the draws it had. The alternative was the mean of `extract(fit, "pate")`, which is NA for a group of one.
+4. [Builder] A row of count c under `weights.type = "frequency"` is c people, so the sd is that of the rows written out. The alternative was one person a row, which in an example of 40 rows with counts 1 to 4 gave 2.5 times the variance between people over n.
+5. [Builder, after the review] "p.weight" too reads a row of count c as c people, in its sd and its draws; before, its sd was 1.2 times that of the rows written out for counts 1 to 4, and up to 2.7 times for 1 to 20. Without counts its numbers do not move, and 1.0-10 had no counts. The alternative was to keep its numbers, one person a row.
+6. [Builder] A group of one person has NA for its sd and interval, by every `ci.style`; the total stays. The alternative was the draws alone.
+7. [Builder] The "quant" and "hpd" intervals of a grouped total are of a new sample of everyone, so they agree with its sd. The alternative was groups of fixed size, the groups' draws added by their sizes.
+8. [Builder] "tmle" still reads a row with a count as one person, so its sd is then too large; the help says so and to write the rows out, and the fix is on the board (bartcause-tmle-counts). The alternative was to mend it in this change.
+Reviews: a second agent checked the sd against its own formula on rows written out, seeded fits against main and coverage in simulation, and was LAND AFTER the fix in call 5. The fix round was LAND.
+Record: bartCause's R and tests; board item 363856538; scratch/bc-pate-build/ledger.md, report.md and review/report.md. See also: [dec-A793], [dec-B718]. Marked: blank. [dec-A798]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
@@ -13443,7 +13456,7 @@ Record: board k-mixing-nbinom; scratch/k-nbinom-run/report.md; scratch/rulings-2
 **In bartCause the sd and the interval of a population effect count who was sampled, not the noise of the sampled people's new outcomes**
 `summary()` of a `bartc()` fit adds to the spread of the posterior draws, for "bart" and "bcf", the noise of new outcomes for the same n people, 2 sigma^2 / n (`pate.style = "ppd"`, 1.0-10's default too); `"var.exp"` adds the variance of the effect between people over n, as "p.weight" does since [dec-A793] and as grf and tmle do. In 600 simulated data sets a cell, at 250 and 1,000 rows, the 95 percent interval held the population's effect 86 and 83 percent of the time by "ppd", 95 and 94 by "var.exp", where effects vary much; 98 and 97, 93 and 94 where the effect is one for all.
 Shown: (a) keep the noise of new outcomes; (b) count how the effect differs between people, recommended; (c) both. The maintainer, 2026-12-31: "(b) doesn't sound right. By its definition, isn't the ppd right for PATE, assuming that the sample is a probability one?" Told that the posterior predictive of everyone in a population of N, averaged, has variance Var(mean effect) + (1 - n/N) E[s^2]/n + 2 E[sigma^2]/N: with N large that is (b), with N = n it is today's "ppd", which draws outcomes for the n sampled people alone; and that in a simulation from 100,000 people, 250 sampled, predicting everyone and (b) gave the same sd to three decimals. He asked how (b) is calculated, how N is guessed (it is not: N is taken as large), and for the variance expansion. Then: "OK, go ahead and do (b)".
-The rule: (b), by default for "bart" and "bcf"; the draws of `extract(fit, "pate")`, and with them the "quant" and "hpd" intervals, follow; `pate.style = "ppd"` keeps today's numbers. The alternatives were (a) and (c). The cost is that every default sd and interval of those methods moves, up to 18 percent narrower (29 for the treated), or wider where effects vary much; estimates, "sate" and "cate" stay. Not built.
+The rule: (b), by default for "bart" and "bcf"; the draws of `extract(fit, "pate")`, and with them the "quant" and "hpd" intervals, follow; `pate.style = "ppd"` keeps today's numbers. The alternatives were (a) and (c). The cost is that every default sd and interval of those methods moves, up to 18 percent narrower (29 for the treated), or wider where effects vary much; estimates, "sate" and "cate" stay. Built: [dec-A798].
 See also: [dec-B696], [dec-B718], [dec-A793].
 Record: board item 363856538; scratch/bc-pate-sd/page.md, population-ppd.R; scratch/rulings-2026-12-31.md. Marked: ruled by the maintainer, 2026-12-31. [dec-B1149]
 
