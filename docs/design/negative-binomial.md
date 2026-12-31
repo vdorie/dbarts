@@ -148,11 +148,37 @@ to a penalized complexity prior, which starts from the Poisson
 ([his case study](https://users.aalto.fi/~ave/casestudies/Priors/negbinomial_shape_prior.html)). Half of it is below
 2.1, 90 percent between 0.18 and 720, and 1 percent above 40,000. It replaced an exponential with mean 10.
 
-**It stays after a study of twelve priors** (dec-B1140, the maintainer, 2026-12-30): four exponentials, four inverse gammas and four
-penalized complexity priors on the evaluation suite's count list. None was detectably better on the average error of the log
-expected count or on the prediction of new counts over 54 real sources. The exponentials predict worse on Poisson counts of large
-average, and priors that favor a large shape on 200 rows of rare, very scattered counts. That the default is the best was not
-shown, and few rows of rare, nearly Poisson counts were not run.
+**Why this one** (dec-B1140, the maintainer, 2026-12-30: it stays). In a study of twelve priors none was detectably
+better overall, which does not show this one to be the best. The shape says how much one count tells of its mean and
+how wide a forecast must be, so its prior matters most with few rows, rare counts or counts near Poisson. Packages
+differ: brms has this prior, rstanarm an exponential with mean 1, INLA a penalized complexity prior of rate 7.
+
+- *What was run.* Exponentials with means 1, 3, 10 and 30; inverse gammas of shape 0.4 with scales 0.1, 0.3, 1 and 3;
+  penalized complexity priors of rates 1, 2, 3.5 and 7, all cut at a million. Each fitted the evaluation suite's sets
+  ([The count problems](../../benchmarks/R/evaluation/README.md#the-count-problems)) as `bart()` runs by default:
+  2,231 simulated data sets in 22 settings and 95 real outcomes from 73 sources, 50,172 fits, none failed. What would
+  count as better or worse was written down first. Intervals hold for all comparisons of their kind together.
+- *Overall.* On the error of the log expected count, averaged over nine settings, the largest gain seen was 0.25
+  percent and the intervals allow none above 0.6; the scale of 3 and the rate of 7 lose about 0.5. On new counts of
+  the 54 real sources with 500 rows or more to fit, each of the others is better in 25 to 33 and worse in the rest,
+  typically by 0.02 to 0.06 percent of a count's probability. In no setting did one predict new counts detectably
+  better.
+- *Exponentials hold the shape down.* A new Poisson count of mean 100 gets 8 percent less probability from the one with
+  mean 1 and 2 percent less from the one with mean 10. On small Poisson counts with unequal exposure their error was 2 to 4 percent lower, but
+  that was the chains' own error: it is gone when the disagreement of the four chains is taken out.
+- *Priors for a large shape need data to undo them.* With 200 rows of mean 0.2 and shape 0.3 INLA's has 16 percent
+  more error (4 to 30), and the scale of 3 and the rate of 3.5 have 12 and 8.
+- *Not told apart.* The scale of 0.1 and the rate of 1 differ detectably from this prior nowhere. Of the three only
+  this one is in use elsewhere.
+- *One set leans the other way.* On road deaths in US states (268 rows, whole states held out) the 95 percent
+  intervals for new counts held 74 percent under this prior and 95 under the exponential with mean 1. The log score
+  leans that way too, by 0.69 a count, but its joint interval holds zero.
+
+What it cannot say: how the priors do on few rows of rare, nearly Poisson counts, which should favor a large shape, or
+on means in the thousands, neither of which was run; and what longer chains would show, since 87 percent of the
+simulated rows' expected counts missed the usual advice (R-hat under 1.01, 400 effective draws). 38 of the 95 real
+outcomes had been in the smaller study after which this prior was chosen. The study's build had no gamma latents yet
+(section 2B), so for time and mixing near Poisson see the table below.
 
 **It is cut at 1e15,** which leaves out 7 parts in ten million of it: the step's search for r needs an end. A state of a
 sampler that draws r holds none past it, and a shape held past it by the user, which has no end of its own, starts there
@@ -160,37 +186,36 @@ when it is handed to be drawn. Until
 dec-B1120 (the maintainer, 2026-12-28) the end was a million, the largest count that a fit took. A
 bound that follows the counts, 30 times the largest and at least 1,000, was compared with it, and so was none, on counts Poisson or nearly so
 of means 3 to 100,000: intervals for the means and for new counts cover alike and are as wide, within the noise. The bound
-that follows the counts gives 1.5 to 1.8 times the effective draws of the fits up to a mean of 100 and no more at 3,000,
-for a prior that reads the data.
+that follows the counts gave 1.5 to 1.8 times the effective draws of the fits up to a mean of 100 and no more at 3,000,
+for a prior that reads the data; that was with Polya-Gamma latents in every row.
 
 **On counts near Poisson** the likelihood is level in r from some tens of times the mean on, and the prior's tail, as r^-0.4,
-says how far it goes: on 200 Poisson counts of mean 3 the posterior's median is 350 and its 5 and 95 percent points 37
-and 53,000. What the shape is there says only that it is large. The latents hold the trees the tighter the larger r is, by about
-r / (2 log(r / mu)) a row where the counts say mu, so where the mean is large such fits move slowly from sweep to
-sweep. Against the exponential, at `bart()`'s defaults (4 chains of 500 draws after 500) on the same data, both sides
-with the faster draw of the latents at large log-odds (section 2B):
+says how far it goes: on 200 Poisson counts of mean 3 the posterior's median is about 210 and its 5 and 95 percent points 24
+and 95,000. What the shape is there says only that it is large. A row says mu r / (mu + r) about its log mean, so the larger r is
+the tighter the counts hold the trees, and the slower such fits move where the mean is large. Against the exponential
+with mean 10 on the same data and the same engine, at `bart()`'s defaults (4 chains of 500 draws after 500), 20 data sets a
+column, medians (effective draws: in the bulk, for the median row):
 
 | | Poisson, mean 3, 200 rows | Poisson, mean 100, 200 rows | nearly Poisson (r = 1,500), mean 100, 200 rows | Poisson, mean 3,000, 100 rows |
 |---|---|---|---|---|
-| data sets | 6 | 20 | 5 | 4 |
-| effective draws of the log means | 192 against 595 | 20 against 175 | 34 against 176 | 7 against 28 |
-| largest R-hat of a log mean, median data set | 1.05 against 1.01 | 1.62 against 1.13 | 1.37 against 1.10 | 2.6 against 1.3 |
-| time | the same | 4 times | 4 times | 10 times |
-| error of the log mean, ratio (standard error) | 1.00 (.01) | 1.12 (.02) | 1.09 (.03) | 0.92 (.04) |
-| the same in a run ten times as long (five at 3,000) | 1.02 (.01) | 1.07 (.02) | 1.04 (.06) | 0.85 (.07) |
-| width of 95 percent intervals for new counts, ratio | 0.95 | 0.81 | 0.80 | 0.49 |
-| their coverage | .98 against .99 | .97 against .99 | .97 against .99 | .98 against 1.00 |
+| effective draws of the log means | 306 against 589 | 30 against 49 | 36 against 47 | 7 against 56 |
+| largest R-hat of a log mean | 1.03 against 1.02 | 1.35 against 1.33 | 1.32 against 1.33 | 2.5 against 1.3 |
+| time, ratio | 0.7 | 1.1 | 1.1 | 1.0 |
+| error of the log mean, ratio (standard error) | 1.01 (.004) | 1.01 (.02) | 1.02 (.03) | 1.00 (.03) |
+| the same in a run ten times as long (five at 3,000) | 1.01 (.005) | 1.05 (.01) | 1.04 (.01) | 0.92 (.03) |
+| width of 95 percent intervals for new counts, ratio | 0.96 | 0.82 | 0.81 | 0.53 |
+| their coverage, mean | .98 against .99 | .97 against .99 | .97 against .99 | .98 against 1.00 |
 
-- **The error** at a mean of 100 is larger by 12 percent, and by 7 in the long run: part is the slow chain's and part the
-  posterior's. At 3,000 it is not larger. More kept draws help, a longer burn-in hardly.
+- **It costs mixing, not time.** At a mean of 3,000 the log means have 7 effective draws of 2,000 kept, against 56, and a
+  largest R-hat of 2.5 against 1.3. At 100 both priors are short of draws. The time does not grow with r, by the gamma latents (section 2B).
+- **The error** at a mean of 100 is the same in a default fit and 4 to 5 percent larger in the long run. At 3,000 it is smaller in the long run.
 - **New counts** are predicted better in all four, by the log score too.
-- **Which counts meet the cost.** Of 41 real outcomes, at most 5,000 rows of each, two are near Poisson with means above 5, and
-  they slowed: Insurance (mean 49, 64 rows) to a fifth of the effective draws in 3.2 times as long, and solder (mean 5.5, 900
-  rows) to half in 1.4 times. Of the rest one small set, ships (34 rows), took 1.3 times as long with .64 of the draws. The 35 not
-  near Poisson keep .98 of their effective draws on average.
+- **Which counts meet the cost.** Of 41 real outcomes, at most 5,000 rows of each and two holdouts, two are near Poisson with means
+  above 5: Insurance (mean 49, 64 rows) kept .45 of the effective draws and solder (mean 5.5, 900 rows) .67.
+  The 35 whose mean is above a fifth of the shape kept .97 on average, in the same time.
 
 **Very small shapes are pulled up,** since the prior falls as exp(-0.3 / r): for the mental health counts of the RAND
-experiment (mean .30, 97 percent zeros, 4,421 rows) the median went from .017 to .023, with half the effective draws,
+experiment (mean .30, 97 percent zeros, 4,421 rows) the median went from .018 to .023, with .4 of the effective draws,
 intervals for new counts half as wide again and the log score about the same.
 
 ### 2D: what it costs
@@ -444,7 +469,7 @@ catches are in the script's header and
 [check-shape-fixes.md](../plans/check-shape-fixes.md). It fails under logit-p
 and passes under log-mean.
 
-**Recovery below 1.** Run once, on 2026-12-26, and not kept as a gate: 300 rows of five uniform predictors, the log mean
+**Recovery below 1.** Run once, on 2026-12-26, under the exponential prior of the time, and not kept as a gate: 300 rows of five uniform predictors, the log mean
 log 4 + 1.5 (x1 - .5) + sin(2 pi x2) / 2, 40 data sets a size, 75 trees, 1,000 sweeps of burn-in and 2,000 kept.
 
 | true r | median of the posterior medians (range) | 95% interval holds r | RMSE of the log mean, 500 fresh rows | its 95% intervals' cover |
@@ -453,9 +478,9 @@ log 4 + 1.5 (x1 - .5) + sin(2 pi x2) / 2, 40 data sets a size, 75 trees, 1,000 s
 | .3 | .308 (.249 to .375) | 39 of 40 | .341 | .99 |
 | .75 | .785 (.610 to 1.022) | 36 of 40 | .273 | .99 |
 
-At a size of 8 or 10 with 400 or 500 rows the forest takes up part of the dispersion, and r reads high: of 90 data sets of the
-mixing gate's two larger cells, the 95% interval lay above the truth in 15 and below it in none. That is the model's and
-not the draw's: on 8 of those data sets a sampler that draws r from 13 whole sizes puts r's mean within
+At a size of 8 or 10 with 400 or 500 rows the forest takes up part of the dispersion, and r reads high: of 200 data sets of the
+mixing gate's two larger cells, the 95% interval lay above the truth in 37 and below it in none. That is the model's and
+not the draw's: on 8 data sets of these cells a sampler that draws r from 13 whole sizes puts r's mean within
 1% of what these draws give under its prior, and with the log means held at the truth r's exact posterior is right on both sides. Predictions of
 fresh counts do not suffer: 90% intervals cover .90.
 
