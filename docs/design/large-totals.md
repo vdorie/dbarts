@@ -172,8 +172,8 @@ order, and then makes its move.
 running sums. A sweep that is stopped, or runs out of memory, inside a block is put back too, its direction as it was, since
 the trees drawn so far are part of a proposal not yet judged. The random number generator is not put back.
 
-Everything else that a sweep does stands outside the blocks, in this order: the shape r or the
-rescaling of leaves against k ([collapsed-scale-move.md](collapsed-scale-move.md)), both of which read (1) and no latent; the latents; the
+Everything else that a sweep does stands outside the blocks, in this order: the
+rescaling of leaves against k ([collapsed-scale-move.md](collapsed-scale-move.md)) and the shape r, both of which read (1) and no latent; the latents; the
 shift of level between a forest's trees ([level-fiber.md](level-fiber.md)); the blocks; the leaf prior's k; the split weights of `dart()`. Each is
 a kernel that leaves the distribution of S given what it holds invariant, and none reads d.
 

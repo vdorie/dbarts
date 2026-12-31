@@ -399,8 +399,9 @@ and a state round trip tests it. The precisions move on every sweep with omega, 
 ([`Chain::run`](../../src/bartcore/chain.hpp)), the logistic behavior.
 
 **refreshLatents order - r FIRST, then omega (the invariance requirement).**
-The pair is drawn at the start of each sweep, ahead of the trees ([The order](latents-first.md#the-order)); the cycle of blocks is the
-same, begun at block 2. Per sweep: (1) move r by a step that leaves its conditional given the log means
+The pair is drawn at the start of each sweep, ahead of the trees ([The order](latents-first.md#the-order)), after the
+step that rescales the leaves and k together where a sweep takes it ([Negative binomial counts](collapsed-scale-move.md#negative-binomial-counts)); the
+cycle of blocks is the same, begun at block 2. Per sweep: (1) move r by a step that leaves its conditional given the log means
 invariant (section 2A), COLLAPSED over omega: it conditions on (y, f) only and never reads
 the omega draws; (2) draw omega_i ~ PG(y_i + r_new, psi_i) at the NEW r, every row afresh, with
 psi_i = f_i + a_i at the new log r; (3) rebuild the working response with r_new.
@@ -442,6 +443,9 @@ holds the latents' draw, the r step and their order in the sweep. Its arms: r dr
 two-level exposure, with rows of count 1 to 3, and on Poisson counts, where r runs up the prior's tail; r held at 5 and at .6; and rows left out by weight. Each is held on the
 cells' mean counts and, where r is drawn, on r's distribution function. The script checks the engine's c against its
 formula first. Tolerances bound Monte Carlo and quadrature error and are never widened to pass.
+
+**k's exact gate** ([probit-k-scale-exact.R](../../benchmarks/R/probit-k-scale-exact.R), `nbinom`). One frozen tree with k drawn, r held or drawn:
+k, r and the leaves' log means against quadrature, with the step that rescales the leaves and k.
 
 **Joint-distribution check** ([geweke-mc.R](../../benchmarks/R/geweke-mc.R), `family=nbinom-r`). r from its prior, f, omega and y drawn from the model
 one way, and by sweeps with y redrawn between them the other. The reference's omega takes unit draws for the whole part of

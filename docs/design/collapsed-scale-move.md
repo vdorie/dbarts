@@ -1,8 +1,10 @@
-# The collapsed rescaling move under logistic
+# The collapsed rescaling move under logistic and negative binomial
 
 Status: LANDED 2026-11-11 (70f94bbbf; plan [collapsed-scale-move.md](../plans/collapsed-scale-move.md), step 0
 of k-move-pricing). This note holds the move's exactness derivation, checked by the engine review and by one
 independent referee; the rest of the note (schedule, measurements, cost) waits on pricing's reading.
+Negative binomial fits take the move since 2026-12-31 (dec-B1148): [Negative binomial counts](#negative-binomial-counts)
+says what differs, checked by a referee of its own.
 
 ## Exactness
 
@@ -125,3 +127,37 @@ only from a start placed there.
 formed by subtraction, the combined location less the sharers' summed fit (`gatherSharedOrbitFits`), so it
 carries the rounding of both. The cached fits the density reads differ from a fit re-derived from the leaves
 by accumulated rounding, and that gap carries through the move's scaling of them (`scaleOrbitForests`).
+
+## Negative binomial counts
+
+**The target.** Row i has a count y_i, a whole weight w_i and the mean exp(f_i + c + o_i), c a constant taken from the data, under a
+shape r > 0 (r is the shape here, e^v the factor). In log-odds, psi_i = f_i + a_i with a_i = o_i + c - log r, a row in the likelihood brings, up to a factor free of f,
+
+    l_i(psi) = w_i [y_i psi - (y_i + r) log(1 + e^psi)] <= 0.
+
+The state is x = (T, mu, k) and r. The map leaves T and r where they are and multiplies neither the offset, c nor log r, so the derivation
+above holds at each (T, r) with a_i for u_i + o_i, and
+
+    log p_x(v) = -nu v - K(k e^-v) + sum_i l_i(e^v f_i + a_i) + const,
+
+K(k) = k^2 / (2 s^2) under a chi prior and (nu + 1) log(1 + nu k^2 / s^2) / 2 under a half-t one
+([`KHyperprior::logDensityOfRescale`](../../src/bartcore/model.hpp)). The factor of the counts that has no f in it, the prior of r and the
+number of leaves all drop out. The evaluator ([`NBResponse::logLikelihoodAtScaledFits`](../../src/bartcore/model.hpp)) forms each row by
+log1p, whose error is relative to the row's own value: a large r brings no rounding of its own.
+
+**The sweep.** The move goes first and reads no latent. The draw of r follows, on the same likelihood with the latents integrated out
+([2A: how r moves](negative-binomial.md#2a-how-r-moves)). Then every latent is drawn afresh at the moved leaves and the new r, whichever kind a row
+takes ([large-totals.md](large-totals.md)). So (x', r') has the marginal posterior and the latents their conditional given it. Latents left from
+before the move, or moved by a kernel aimed at their new conditional, would not restore the joint. Where the trees of a sweep are kept or
+undone together, undone goes back to the moved state. A cancel inside the draw of the latents puts the leaves, k, r and the latents back.
+
+**A leaf that only rows out reach** counts among the M and is scaled. Left alone, it would leave a term and a power of the factor out of the density. That
+hardly shows over whole sweeps, the leaf being drawn again before k reads it, so tests/cpp looks right after the move.
+
+**The gates.** tests/cpp holds the evaluator, the map, the slice step and the undone sweep; the `nbinom` arms of
+[probit-k-scale-exact.R](../../benchmarks/R/probit-k-scale-exact.R) hold k, r and the leaves of one frozen tree to quadrature. Latents left from before the
+move show only where r is held, since under a drawn r they are wrong without any move, its draw integrating them out as well; and only where the
+move goes far, which the arm of four zero counts a leaf is there for (|z| over 300 with that fault).
+
+**What it buys** (dec-B1148; 5,323 fits with and without the move at equal time): on rows expecting under .01 events the 95 percent intervals went
+from 86.5 to 88.9 percent coverage in three designs and from 65.2 to 85.9 in one of extreme spread, for 3 to 4 percent more time.

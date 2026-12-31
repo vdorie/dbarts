@@ -1,7 +1,8 @@
 # k under logistic and negative binomial: how it mixes
 
-Status: FINDING, 2026-10-09. The choice of a fix for logistic is the
-maintainer's (TODO k-mixing-pg-families); this note is the evidence.
+Status: FINDING, 2026-10-09, the evidence on which a fix was chosen. Both
+families now take the collapsed move it names, negative binomial since
+2026-12-31 (dec-B1148; collapsed-scale-move.md).
 
 ## The question
 

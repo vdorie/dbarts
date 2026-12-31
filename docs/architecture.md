@@ -393,8 +393,8 @@ calls `run` on the `SamplerBase` it holds, which is `Sampler::run`
 
 1. The per-sweep hook, if one is set: where a caller changes conditioning
    state between sweeps ([Callbacks and errors](#callbacks-and-errors)).
-2. On a logistic fit of constant leaves with a drawn `k` whose prior scale is
-   finite, with probability one quarter, the collapsed rescaling move
+2. On a logistic or negative binomial fit of constant leaves with a drawn `k`
+   whose prior scale is finite, with probability one quarter, the collapsed rescaling move
    (`drawCollapsedRescale`): the occupied leaves multiplied, and `k` divided,
    by one factor from its conditional with the latents integrated out. It
    reads the offset the hook leaves and no latent, and step 3, at the scaled
