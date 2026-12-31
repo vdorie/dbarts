@@ -7450,6 +7450,51 @@ Landed as dbarts c732975f4 (pull request 265). model.frame(), terms() and model.
 4. [Builder] No NEWS line, since no released version had model.frame() of a fit. The alternative was a line.
 Record: scratch/fit-data-as-lm/ledger.md. See also: [dec-A779], [dec-A774], [dec-B1060], [dec-B982]. Marked: blank. [dec-A787]
 
+**A row of weight 0 is not read by "p.weight" or "tmle", and refit() repeats a fit: the calls made building it**
+Of [dec-B570] and [dec-B718]; landed as bartCause becf040 (pull request 77). An outcome recorded beside a weight of 0 moved the estimate and the standard error of "p.weight" and "tmle"; refit() of a "tmle" fit gave other numbers than the fit; and bartc() and refit() changed a session's kind of random number generator where it had no seed yet.
+1. [Builder] A row of population weight 0 leaves both methods whole: the outcome's bounds, the standard error, and tmle's trimming, bounds on the scores and count of rows. The alternative was the bounds alone, which leaves the row's effect in the standard error and its score in the trimming; the package tmle reads every row for both.
+2. [Builder] A row with a weight of 0 in `weights.rsp` and a population weight above 0 has its response read as missing, for a count or 0/1 outcome. "tmle" then leaves the row out, as it does a missing response. The alternative was tmle's own model of who is missing, which no fit of bartCause has.
+3. [Builder] "tmle" with "ate" stops, before any fit, where the weights leave a treatment no row, in the sample or in a group, as "att" and "atc" did. It had given an estimate that was not targeted for that treatment. The alternative was to go on.
+4. [Builder] The spread that summary(pate.style = "var.exp") adds counts the rows of positive weight for every method. The alternative was the two methods alone. Only that sd moves, by n / (n - 1).
+5. [Builder] With weights of 0 and 1 the rows left are equal, so tmle runs without weights and with its own default learners, slower than a weighted run and the same as a fit of those rows. The alternative was to keep the weighted run's.
+6. [Builder] refit() of a "tmle" fit starts from the random numbers and the number of threads that the fit's estimates had, so it starts a cluster where the fit did. The alternative was a seed for each draw, free of the threads, which would change the numbers of every fit.
+7. [Builder] refit() of a "tmle" fit saved before this gives the same numbers each time, though not the fit's own. The alternative was to refuse it.
+8. [Builder] The errors for a missing response name `na.action = dbarts::na.keepPredictors`, which leaves out only those rows, and `subset`. The alternative was to name no way out.
+9. [Builder] The "sd" rule of common support still reads a row of weight 0 in `weights.rsp`, where it leaves out one with a missing response; no response is read there. The alternative was to treat the two alike.
+10. [Builder] $predict(bases = ) replaces the sum only where a confounder is worked out from the treatment, the one case with the trees kept. The alternative was to keep the trees for every such fit.
+11. [Builder] One wording serves blocks() and interactions(), keyed on dbarts' message, which shows itself if it changes. The alternative was a wording for each.
+12. [Builder] NEWS says nothing of refit(), bcf() and blocks here, since in 1.0-10 refit() of a "tmle" fit always stopped and the others are new. The alternative was a line.
+Record: scratch/bc-weight-bounds/ledger.md; scratch/bc-weight-bounds/review/report.md. See also: [dec-B570], [dec-B718], [dec-B720]. Marked: blank. [dec-A788]
+
+**predict() uses what a caller's own `na.action` returns, for every fit of the three packages: the calls made building it**
+Of [dec-B1024], [dec-B1031] and [dec-B34]; landed as dbarts b6faffcbc (pull request 266); stan4bart 0c5a426 (pull request 84) and bartCause's part follow. A function that fills a missing predictor or drops the row now works in predict() of bart(), rbart_vi(), bcf(), stan4bart, mvbart and bartc() fits, as it does for lm.
+1. [Builder] The function sees the variables as model.frame() gives them, log(x) being one column, with the offset, weights, trials and group beside them. The alternative was the raw columns of the new data, which would miss log(x) at x = -1.
+2. [Builder] At new rows it is called even where nothing is missing, as lm does; at the training rows only where an offset or weight given to predict() is missing. The alternative was always.
+3. [Builder] In predict() of an rbart_vi fit `na.action` is the last argument before `...`, so that no call by position changes; a missing group follows it, and type = "bart" reads no group. The alternative was a place beside `newdata`.
+4. [Builder] The advice for missing test rows is written as that fit spells it; dbarts() and setData(), which make no fit, name none. The alternative was one text for all, or none at the sampler.
+5. [Builder] In at() a function that drops or reorders rows is refused, naming na.pass, since every row counts in the averages. The alternative was to average over the rows kept.
+6. [Builder] In stan4bart na.omit, na.exclude and na.fail act on what the type asked for reads: the weights for "ppd" alone, the offset for "ev" and "ppd". Under na.pass a missing fixed effect, offset or weight gives NA, and a missing group is still a new group. The alternative was NA for the group too.
+7. [Builder] bartCause calls the function once for each model, and once at each treatment with the same random numbers, so a random fill can differ between the scores' model and the outcome's; the help says so. The alternative was one call on the raw columns, which misses log(x) at x = -1.
+8. [Builder] A treatment that the function fills in is taken, with the warning that the fit gives. The alternative was no warning.
+9. [Builder] A treatment that the function leaves missing stops, as before. The alternative was to leave the row out.
+10. [Builder] In bartCause a group the function leaves missing is a new group, as without a function; with scores from glm, predict() stops with the message it had. The alternative was NA.
+11. [Builder, fix round] Rows that come back numbered anew are taken as the rows given where there are as many and no value but a missing one changed; otherwise they are refused where they must be matched. It holds at the fit too, so a plain fill beside a forest's basis given as a vector is now fit, where [dec-B1031] was told to stop. The maintainer was told on 2026-12-30. The alternative was the rule in predict() alone.
+12. [Builder, fix round] The advice for missing test weights and trials says that na.pass gives NA for them only with type = "ppd". The alternative was "gives NA", untrue at the default type.
+13. [Builder] bartCause's DESCRIPTION asks for the stan4bart version that both branches carry. The alternative was a new number.
+Record: scratch/na-action-predict/ledger.md; scratch/na-action-predict/review/. See also: [dec-B1024], [dec-B1031], [dec-B34], [dec-A85], [dec-A89]. Marked: blank. [dec-A789]
+
+**The accept-or-keep step for large counts is taken out: the calls made**
+Of [dec-B1139], [dec-B1128] and [dec-B1146]; step 5 of the plan, on branch large-totals-s5 (dd2488f48), in review and not landed. No draw that a fit can make moved.
+1. [Builder] A latent that rounding leaves undecided is drawn again at every row. Before, a row whose shape was held kept its last value. The alternative was to keep that; the chance is about 5e-12 a row at 400 pieces.
+2. [Builder] A sampler's `freshLatentsAfterChange` and `getLatentStepCounts()` are gone, with the help's advice to call setState() first and setOffset() or setWeights() after it, which served them alone. The alternative was to keep that advice.
+3. [Builder] The help names logistic and binomial samplers alone where it says what a forest weight other than 1 costs in time, since the others take no forest weights. The alternative was to name every family with latents.
+4. [Builder] A negative binomial shape can be held at any finite size; only an infinite one is refused. The alternative was the limit of 1e15.
+5. [Builder] A shape held above 1e15 and then drawn starts at 1e15, the prior's end. The alternative was 2, as a new chain does.
+6. [Builder] The counts of undecided draws are one count for a sampler, which the warning reads. The alternative was the counts by chain and kind.
+7. [Builder] The simulation-based checks of the logistic and binomial families stay, drawing as a fit does. The alternative was to drop them with the setting they forced.
+8. [Builder] The other 14 choices are on tests, benchmarks, inner form and documents; scratch/large-counts-mixing/s5/ledger.md lists them, each with its alternative.
+Record: scratch/large-counts-mixing/s5/report.md and ledger.md. See also: [dec-A781], [dec-B1128], [dec-B1139], [dec-B592]. Marked: blank. [dec-A790]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
