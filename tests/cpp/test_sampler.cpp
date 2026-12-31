@@ -1836,11 +1836,13 @@ static void testWeightedLogistic(ext_rng* rng) {
 }
 
 // A cancel polled inside a Polya-Gamma latent refresh stops the sweep there.
-// The rows are drawn by the sum of their units, forced, and every row's count
-// is about half InterruptPoll::pollDraws, so the cancel's second call - the
-// first is the sweep's own - falls in the refresh's third row. Logistic and
-// a fixed nbinom shape keep rows 0 and 1 at this sweep's draw and the rest
-// at the previous one; a drawn nbinom shape puts the whole refresh back. The
+// The rows are drawn by the sum of their units, forced, and the first three
+// rows' counts are each about half InterruptPoll::pollDraws, so the cancel's
+// second call - the first is the sweep's own - falls in the refresh's third row.
+// Logistic and a fixed nbinom shape keep rows 0 and 1 at this sweep's draw and
+// the rest at the previous one; a drawn nbinom shape puts the whole refresh
+// back. That one's other counts are small, so that the shape is too and the
+// cancel falls past its first row, which a twin never canceled shows. The
 // chain runs on and its state restores, and a drawn shape past its end
 // is refused at install.
 static void testRefreshInterrupt() {
@@ -1848,7 +1850,8 @@ static void testRefreshInterrupt() {
   const double count = 30000.0;
   std::vector<double> x = {0.1, 0.5, 0.9, 0.3, 0.7, 0.2};
   std::vector<double> binary = {0, 1, 0, 1, 1, 0}, small = {0, 2, 1, 4, 3, 5};
-  std::vector<double> large(n, count), weights(n, count);
+  std::vector<double> spread = {count, count, count, 0, 2, 1},
+                      weights(n, count);
   struct Case {
     const char* name;
     ResponseFamily family;
@@ -1859,20 +1862,26 @@ static void testRefreshInterrupt() {
   const Case cases[] = {
     {"logistic", ResponseFamily::logistic, binary.data(), weights.data(), -1.0},
     {"fixed nbinom", ResponseFamily::nbinom, small.data(), nullptr, count},
-    {"drawn nbinom", ResponseFamily::nbinom, large.data(), nullptr, -1.0}};
+    {"drawn nbinom", ResponseFamily::nbinom, spread.data(), nullptr, -1.0}};
   for (const Case& c : cases) {
     std::string name(c.name);
     SamplerOptions options;
     options.numTrees = 5;
     options.shape = c.shape;
-    ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-    ext_rng_setSeed(rng, 20261004u);
-    ConstantLeafSampler sampler(x.data(), c.y, n, 1, c.w, nullptr, c.family,
-                                1.0, 3.0, 1.0, options, &rng);
-    sampler.setLatentMethod(LatentMethod::split);
-    sampler.setGammaRowTestSettings(everyRowPolyaGamma);
+    ext_rng* rngs[2];
+    std::unique_ptr<ConstantLeafSampler> twins[2];
     Results none;
-    sampler.run(1, 0, none);
+    for (int k = 0; k < 2; ++k) {
+      rngs[k] = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+      ext_rng_setSeed(rngs[k], 20261004u);
+      twins[k] = std::make_unique<ConstantLeafSampler>(
+        x.data(), c.y, n, 1, c.w, nullptr, c.family, 1.0, 3.0, 1.0, options,
+        &rngs[k]);
+      twins[k]->setLatentMethod(LatentMethod::split);
+      twins[k]->setGammaRowTestSettings(everyRowPolyaGamma);
+      twins[k]->run(1, 0, none);
+    }
+    ConstantLeafSampler& sampler = *twins[0];
     std::vector<double> before(sampler.latents(0), sampler.latents(0) + n);
     const double* working = TestPeer::workingResponse(sampler.chain(0));
     std::vector<double> workingBefore(working, working + n);
@@ -1896,12 +1905,19 @@ static void testRefreshInterrupt() {
       check(prefix && moved == 2,
             (name + ": the drawn rows lead and the rest are as they were")
               .c_str());
-    else
+    else {
+      // a shape drawn this small leaves rows 0 and 1 drawn at the cancel
+      twins[1]->run(1, 0, none);
+      double drawn = twins[1]->chain(0).shape();
+      check(drawn != shapeBefore && drawn < 0.05 * count,
+            (name + ": the canceled refresh drew rows before it stopped")
+              .c_str());
       check(moved == 0 && sampler.chain(0).shape() == shapeBefore &&
               std::equal(workingBefore.begin(), workingBefore.end(),
                          TestPeer::workingResponse(sampler.chain(0))),
             (name + ": the shape, every latent and the working response are "
                     "put back").c_str());
+    }
     sampler.run(1, 0, none);
     valid = true;
     for (size_t i = 0; i < n; ++i)
@@ -1919,7 +1935,7 @@ static void testRefreshInterrupt() {
       check(!sampler.setState(state, nullptr),
             "a drawn shape past its prior's end is refused");
     }
-    ext_rng_destroy(rng);
+    for (ext_rng* rng : rngs) ext_rng_destroy(rng);
   }
   printf("ok: latent refresh interrupt\n");
 }

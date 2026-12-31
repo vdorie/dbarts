@@ -1453,6 +1453,14 @@ mutations <- c(
         kTests("test-state-empty-leaf-merge.R", "test-large-totals.R")
       ),
       "rows of large totals: a merge of leaves weighs a row that holds no latent by 1 and not by a quarter of its total; the values it merges are a start and not a draw, so no posterior turns on it, and a sampler and its copy merge alike"
+    ),
+    r3(
+      "m131",
+      "src/bartcore/model.hpp",
+      "      omega_.swap(previousOmega_);\n",
+      "",
+      kCppSuite("sampler"),
+      "a canceled refresh that drew the shape leaves its latents beside the shape put back"
     )
   )
 )
