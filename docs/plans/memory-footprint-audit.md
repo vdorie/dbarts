@@ -123,7 +123,7 @@ Case 2: n = 1e6, p = 50, 200 trees, 1 chain, everything else as above.
 - Per chain, per family: [`GaussianResponse::yRescaled_`](../../src/bartcore/model.hpp)
   (8*n, always) and [`ProbitResponse::latents_`](../../src/bartcore/model.hpp)
   (two 8*n); a row mask adds two more 8*n, heteroscedasticity a whole
-  [`VarianceForest::indexBuffer`](../../src/bartcore/chain.hpp) family. Test
+  retired: [`VarianceForest::indexBuffer`](../../src/bartcore/chain.hpp) family. Test
   slabs are nTest-length, not nTest*T -
   [`Forest::totalTestFits`](../../src/bartcore/combiner.hpp) and its current
   twin, 16*nTest per forest per chain, from

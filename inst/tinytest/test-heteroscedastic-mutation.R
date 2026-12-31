@@ -109,11 +109,10 @@ expect_true(cor(sMutated, sScratch) > 0.9)
 expect_true(abs(mean(sMutated) / mean(sScratch) - 1) < 0.15)
 
 # ---- setData: a replacement data set, observation count included ----
-# Seven n-sized allocations are pinned at creation n - meanWeights_ and the
-# variance forest's indexBuffer, factorByTree, combinedVariance, meanResidual,
-# divisor and treeResidual - so a changed count used to overrun them. setData
-# itself returned cleanly; the fault landed on the FOLLOWING run, which
-# segfaulted in 4 tries out of 5 and reported a non-finite variance in the
+# The variance forest's arrays by observation, and the mean weights formed from
+# it, are sized when the sampler is made, so a changed count used to overrun
+# them. setData itself returned cleanly; the fault landed on the FOLLOWING run,
+# which segfaulted in 4 tries out of 5 and reported a non-finite variance in the
 # fifth. Assert the run completes and every reported value is finite.
 set.seed(41, sample.kind = "Rejection")
 nSmall <- 200L

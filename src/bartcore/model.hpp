@@ -961,12 +961,12 @@ inline void reserveMonotoneFeasibility(const Tree& tree,
 }
 
 /// collapseMonotoneTree at and below \p node; whether it merged anything.
-template <TreeRows Rows>
-bool collapseMonotoneBelow(Tree& tree, Rows& rows, std::int32_t node,
-                           const ColumnStore& data,
-                           const std::int8_t* directions, const double* weights,
-                           std::vector<double>& mu, MonotoneNeighborScratch& s,
-                           double tol) {
+inline bool collapseMonotoneBelow(Tree& tree, MappedRows& rows,
+                                  std::int32_t node, const ColumnStore& data,
+                                  const std::int8_t* directions,
+                                  const double* weights,
+                                  std::vector<double>& mu,
+                                  MonotoneNeighborScratch& s, double tol) {
   if (tree.at(node).isBottom()) return false;
   std::int32_t left = tree.at(node).leftChild, right = left + 1;
   bool merged = collapseMonotoneBelow(tree, rows, left, data, directions,
@@ -1008,7 +1008,7 @@ bool collapseMonotoneBelow(Tree& tree, Rows& rows, std::int32_t node,
     return true;
   };
   if (holds(false, false)) return merged;
-  const WeightOfRows<Rows> weightOf{tree, rows, weights};
+  const WeightOfRows weightOf{tree, rows, weights};
   tree.subtreeMergedParameter(left, weightOf, mu, 1, &leftMerged);
   tree.subtreeMergedParameter(right, weightOf, mu, 1, &rightMerged);
 
@@ -1050,10 +1050,11 @@ bool collapseMonotoneBelow(Tree& tree, Rows& rows, std::int32_t node,
 /// is kept; \p rows has them where the tree does, before and after. A tree in
 /// order is left as it is.
 /// \p mu is indexed by arena id. Returns whether anything was merged.
-template <TreeRows Rows>
-bool collapseMonotoneTree(Tree& tree, Rows& rows, const ColumnStore& data,
-                          const std::int8_t* directions, const double* weights,
-                          std::vector<double>& mu, double tol = 1e-9) {
+inline bool collapseMonotoneTree(Tree& tree, MappedRows& rows,
+                                 const ColumnStore& data,
+                                 const std::int8_t* directions,
+                                 const double* weights, std::vector<double>& mu,
+                                 double tol = 1e-9) {
   MonotoneNeighborScratch s;
   return collapseMonotoneBelow(tree, rows, 0, data, directions, weights, mu, s,
                                tol);

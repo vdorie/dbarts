@@ -98,7 +98,7 @@ lower-risk TRACK 1 that lands first and independently of the fp32 work.
 
 - **Index narrowing size_t -> uint32** (Forest::indexBuffer retired: [`Forest::indexBuffer`](../../src/bartcore/combiner.hpp),
   its Tree::indices alias [`Tree::indices`](../../src/bartcore/tree.hpp), and VarianceForest::indexBuffer
-  [`VarianceForest::indexBuffer`](../../src/bartcore/chain.hpp)). THE TOP LEVER: footprint n*trees*8B (the single biggest hot
+  retired: [`VarianceForest::indexBuffer`](../../src/bartcore/chain.hpp)). THE TOP LEVER: footprint n*trees*8B (the single biggest hot
   array; ~1.6 GB at n=1e6/200 trees) -> halves to 4B, and it halves the
   streamed-index bytes inside the DOMINANT gather (microbench: index
   narrowing alone gives ~1.21x on the gather at n=1e6, g64->g32, and lifts the
@@ -257,7 +257,7 @@ one re-record; OPT-IN only). The primary target.
   non-constant-leaf treeFits slab (n*trees, dense-leaf models only), the
   variance-forest arrays for HBART (factorByTree n*treesVar,
   combinedVariance/meanResidual/divisor/treeResidual n each,
-  [`combinedVariance`](../../src/bartcore/chain.hpp), [`meanResidual`](../../src/bartcore/chain.hpp), [`divisor`](../../src/bartcore/chain.hpp), [`treeResidual`](../../src/bartcore/chain.hpp)), and the gaussian working response yRescaled_ (model.hpp, n).
+  [`combinedVariance`](../../src/bartcore/chain.hpp), retired: [`meanResidual`](../../src/bartcore/chain.hpp), retired: [`divisor`](../../src/bartcore/chain.hpp), retired: [`treeResidual`](../../src/bartcore/chain.hpp)), and the gaussian working response yRescaled_ (model.hpp, n).
   LATENT-family working buffers (probit/logistic/ordinal/multinomial) stay
   fp64 by design (little value, more instantiations). This would extend the
   fp32 win to the streaming passes and the HBART weight channel; each piece

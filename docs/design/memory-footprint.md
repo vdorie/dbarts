@@ -48,7 +48,6 @@ differently.
 | predict draw blocks | [`PredictScratch::draws`](../../src/bartcore/chain.hpp) | predict call | 8 | B*m*L per thread that predicts, between them an eighth of the S*C draws or one a thread, and at most 16 each | a fit's predict, not `$predict` |
 | owned conditioning vectors | [`BartcoreHolder::ownedResponse`](../../src/bridge_core.hpp), [`BartcoreHolder::ownedWeights`](../../src/bridge_core.hpp), [`BartcoreHolder::ownedOffset`](../../src/bridge_core.hpp) | sampler | 8 | 3*n | always, sized in [`createHolder`](../../src/R_interface_bartcore.cpp) whether filled or not |
 | owned test offset | [`BartcoreHolder::ownedTestOffset`](../../src/bridge_core.hpp) | test row | 8 | nTest | always, same site |
-| predictor-update cache | [`UpdateSessionImpl`](../../src/bartcore/sampler.hpp) | sampler | 4 | n per variance tree splitting on the column | an open update session under a variance forest, over every chain; a mean tree's leaves are read from its map |
 | leaf map | [`Forest::leafOf`](../../src/bartcore/combiner.hpp), a [`LeafMap`](../../src/bartcore/leaf_map.hpp), from [`Chain::initForestFitStorage`](../../src/bartcore/chain.hpp) | chain | 1, or 4 from the first tree of the forest past 256 nodes on | n*T per forest | always |
 | dense tree fits | [`Forest::treeFits`](../../src/bartcore/combiner.hpp) | chain | 8 | n*T per forest | non-constant leaf, beside the leaf map |
 | total fits | [`Forest::totalFits`](../../src/bartcore/combiner.hpp) | chain | 8 | n per forest | always |
@@ -61,8 +60,8 @@ differently.
 | rows of large totals | [`PolyaGammaResponse::precisions_`](../../src/bartcore/model.hpp), [`PolyaGammaResponse::read_`](../../src/bartcore/model.hpp) | chain | 8 | n, and n more from a read of the latents to the next sweep | logistic, nbinom with such a row |
 | their latents | [`GammaRowSet::rows_`](../../src/bartcore/gammarows.hpp) | chain | 24 | the rows of large totals, up to twice as many as it grows | logistic, nbinom, multinomial with such a row |
 | row mask | [`GaussianResponse::activeRows_`](../../src/bartcore/model.hpp), [`GaussianResponse::composite_`](../../src/bartcore/model.hpp) | chain | 8 | 2*n | an active-row mask installed |
-| variance forest | [`VarianceForest::indexBuffer`](../../src/bartcore/chain.hpp) 4*n*Tv, [`VarianceForest::factorByTree`](../../src/bartcore/chain.hpp) 8*n*Tv, and a bit a row ([`VarianceForest::rowSorter`](../../src/bartcore/chain.hpp)) | chain | 12 | n*Tv | heteroscedastic |
-| variance scratch | [`VarianceForest::combinedVariance`](../../src/bartcore/chain.hpp) and three siblings, plus the chain's mean weights | chain | 8 | 5*n | heteroscedastic |
+| variance forest | [`VarianceForest::leafOf`](../../src/bartcore/chain.hpp), a [`LeafMap`](../../src/bartcore/leaf_map.hpp); its trees and leaf values are as a mean forest's | chain | 1, or 4 from the first of its trees past 256 nodes on | n*Tv | heteroscedastic |
+| variance scratch | [`VarianceForest::combinedVariance`](../../src/bartcore/chain.hpp), [`VarianceForest::scaledSquares`](../../src/bartcore/chain.hpp) and the chain's mean weights | chain | 8 | 3*n, and n more ([`VarianceForest::rowCounts`](../../src/bartcore/chain.hpp)) where a precision weight or the mask is 0 | heteroscedastic |
 | multinomial glue | [`MultinomialForestCombiner::above_`](../../src/bartcore/combiner.hpp), [`MultinomialForestCombiner::combined_`](../../src/bartcore/combiner.hpp) | chain | 8 | 2*n*K, plus n*K more under a category offset | multinomial; and every per-forest row above runs K times |
 | ordinal cutpoints | [`OrdinalResponse::gamma_`](../../src/bartcore/model.hpp) | chain | 8 | 2*(K-1) | ordinal |
 | test fits | [`Forest::totalTestFits`](../../src/bartcore/combiner.hpp), from [`Chain::resizeTestStorage`](../../src/bartcore/chain.hpp) | test row | 8 | nTest per forest per chain | a test set |
@@ -231,6 +230,11 @@ peak footprint of a sampler built and swept three times, p = 5, medians of 3:
 
 From T = 75 to 200 a tree takes 1.0 byte a row, 5.0 with lists, and from C = 1
 to 4 at 1e6 rows and 75 trees a chain takes 107 a row, 75 of them the map.
+
+The variance trees kept their lists then, and a factor a row beside them. With a
+map in place of both the last row takes 115.0 MB (2026-12-31). At 1e5 rows, 75
+trees and 200 variance trees a sampler takes 135.2 MB and took 357.0, against
+114.0 with no variance forest.
 
 Two channels carry no row above, both owed once
 [6. Memory consequence](per-draw-callbacks.md#6-memory-consequence)'s
@@ -429,7 +433,7 @@ second row is its own TODO entry rather than a change in this arc.
 | a flat arena for saved trees instead of a vector per tree (keepTrees only) | 4 MB/chain at keepTrees TRUE | 4 MB/chain at keepTrees TRUE | one engine struct | own TODO entry, post-release |
 | drop the raw x when no mutation surface is in use | 16 MB | 400 MB | ingestion and predict both touched | not recommended; re-quantization needs it |
 | leafOf in one byte, four from the first tree past 256 nodes on | 60 MB/chain | 600 MB/chain | [`LeafMap`](../../src/bartcore/leaf_map.hpp) | TAKEN (dec-B1030). Two bytes, with a refusal past 65535 nodes, were declined by measurement before it |
-| no list of rows for a mean tree, its rows read off the leaf map | 80 MB/chain | 800 MB/chain | [`MappedRows`](../../src/bartcore/tree_rows.hpp), and the moves over it | TAKEN, for every leaf: a linear leaf's cache, keyed by a mark in place of its rows, gives up as much again. The variance forest alone keeps its lists |
+| no list of rows for a mean tree, its rows read off the leaf map | 80 MB/chain | 800 MB/chain | [`MappedRows`](../../src/bartcore/tree_rows.hpp), and the moves over it | TAKEN, for every leaf: a linear leaf's cache, keyed by a mark in place of its rows, gives up as much again. The variance forest followed, at 1 byte a row a tree where it had 12 |
 
 What the consuming arcs take from this. Within-chain threading (dec-B89,
 [docs/decisions.md](../decisions.md)) weighs the per-chain block, 23.4 MB in

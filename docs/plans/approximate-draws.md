@@ -1899,7 +1899,7 @@ What is built:
   the old ones were read from; the rows a mask leaves out at setActiveRows (a row it brings back in is marked
   already, never drawn while out); and, at an unforced predictor update, the rows whose total fit in some forest
   moves, bit for bit ([`rebuildFitsFromParameters`](../../src/bartcore/chain.hpp)), or whose variance factor moves
-  ([`rebuildVarianceFactors`](../../src/bartcore/chain.hpp)).
+  ([`placeVarianceRows`](../../src/bartcore/chain.hpp)).
 - Not marked, as moving no row's latent conditional: priors, proposal and run settings, test rows and hooks. For a
   prior this holds while it is fixed or drawn given the leaves. One changed by another rule, a coin say, leaves no joint
   distribution for the step, or for a fresh draw, to keep.

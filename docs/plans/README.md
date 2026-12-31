@@ -612,10 +612,8 @@ Notes on single workflows:
     and growing from the root, threads, what runs between sweeps, and a tree
     past 256 nodes, which the leafmap suite has.
   - The slow ways that a slice of
-    [engine-abstractions.md](engine-abstractions.md) ends: the variance forest
-    keeps lists of its trees' rows, moves them to score a birth or a new rule of
-    a leaf's parent, and sums its leaves after the residual (S7f). S7h turns the monotone and the
-    several-forest cells refused in single precision into fits.
+    [engine-abstractions.md](engine-abstractions.md) ends: S7h turns the
+    monotone and the several-forest cells refused in single precision into fits.
   - Those that stay: linear leaves list the rows of the leaves a move proposes,
     of every leaf in the first sweep and in each sweep of a logistic fit, whose
     cross-products are not held, of one below the switch to the square-root
