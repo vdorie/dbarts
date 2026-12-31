@@ -2394,6 +2394,15 @@ void runSetterArms(const MissingData& data) {
           make, start, [&](SamplerBase& s) { (void) setter.call(s); },
           std::string(setter.name) + ", " + name);
     }
+    // what a caller that keeps its own copy of the weights relies on: once an
+    // array is in, a copy of it goes in with nothing left to fail
+    if (swept->shape().facts().weights != WeightsMeaning::none) {
+      const std::vector<double> copy(data.active);
+      swept->setWeights(data.active.data());
+      check(countAllocations([&]() { swept->setWeights(copy.data()); }) == 0,
+            (name + ": weights in force, from another array, allocate nothing")
+              .c_str());
+    }
     printf("ok: %s, setters that allocate nothing: %s\n", name.c_str(),
            silent.empty() ? "none" : silent.c_str());
   };

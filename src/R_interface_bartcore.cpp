@@ -4038,9 +4038,9 @@ auto predictorUpdateOrRefuse(
 // The answer of \p change, an engine call for \p caller which an allocation
 // that fails can stop part-way: with the sampler moved and R's record of its
 // data not, or with chains apart. The sampler is then released, for its next
-// use to re-create from its stored state over that record. A leaf covariate's
-// refusal comes before anything moves, and passes through. Raises outside the
-// handler, and owns nothing across the raise.
+// use to re-create over that record from the last state stored. A leaf
+// covariate's refusal comes before anything moves, and passes through. Raises
+// outside the handler, and owns nothing across the raise.
 template <typename Change>
 auto changeOrRelease(BartcoreHolder& holder, const char* caller,
                      Change change) {
@@ -4056,7 +4056,8 @@ auto changeOrRelease(BartcoreHolder& holder, const char* caller,
   }
   holder.sampler.reset();
   Rf_error("%s failed part-way (%s), so the sampler was released; its next "
-           "use re-creates it from its stored state, as after a reload",
+           "use re-creates it from the last state stored, and the sweeps "
+           "since are lost",
            caller, failure);
 }
 
@@ -6695,12 +6696,13 @@ SEXP bartcore_setWeights(SEXP ptrExpr, SEXP weightsExpr,
   // all ones is no weights where the data conduits hand the engine none
   const bool asNone =
     dropsUnitWeights(shape.responseKind) && allOnes(weights, numObservations);
-  // written where the chains already read the weights in force
-  const double* installed =
-    adoptVector(holder.ownedWeights, asNone ? NULL : weights, numObservations);
-  bartcore_bridge::changeOrRelease(holder, "$setWeights", [&]() {
-    holder.sampler->setWeights(installed);
-  });
+  if (asNone) weights = NULL;
+  // R's vector goes in first, which makes all the room these weights need, so
+  // an allocation that fails leaves the buffer the chains read as it was; the
+  // copy written into that buffer then goes in without allocating
+  holder.sampler->setWeights(weights);
+  holder.sampler->setWeights(
+    adoptVector(holder.ownedWeights, weights, numObservations));
   return rederiveAfterInstall(holder, "$setWeights", updateScale,
                               updateStandardization, tooFewUnits);
 }
