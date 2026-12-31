@@ -7503,7 +7503,7 @@ Of [dec-B1141]; on the branches noise-prior-study and noise-prior-reading, not l
 4. [Builder] A corrected mean over a family is the mean of the settings' log ratios. The alternative was the ratio of the settings' equally weighted means, the earlier call.
 5. [Builder] The control's interval on the two means is at the level of the 2,204, and on the mean over real outcomes at that of the 29.
 6. [Builder] A word that only failed fits withheld is put down to failed fits. The alternative was the way to average, which is not so.
-Record: scratch/noise-prior/run/ledger.md, calls 1 to 9; scratch/noise-prior/reading/ledger.md, calls 1 to 19 (11 replaced by 15). See also: [dec-B1141], [dec-A783], [dec-A784]. Marked: blank. [dec-A791]
+Record: scratch/noise-prior/run/ledger.md, calls 1 to 9; scratch/noise-prior/reading/ledger.md, calls 1 to 19 (11 replaced by 15). See also: [dec-B1141], [dec-A783], [dec-A784]. Marked: no calls (dec-B893), 2026-12-31. [dec-A791]
 
 **Large counts: the last cut, the words, gates and baselines, and a start at 0: the calls made**
 Of [dec-B1128], [dec-B1139], [dec-B1146], [dec-B592] and [dec-B606]; landed, with every step of the plan, as dbarts 411fe9bad (pull request 267). Adds to [dec-A781] and [dec-A790].
@@ -7517,7 +7517,7 @@ Of [dec-B1128], [dec-B1139], [dec-B1146], [dec-B592] and [dec-B606]; landed, wit
 8. [Builder] The scenario wtlogisticstep is recorded with the default prior on k, under which 1,500 sweeps do not settle it, so it is compared bit for bit only. The alternative was other data, with 0/1 rows that the trees cannot part.
 9. [Builder] The help on large counts and very rare events is in ?dbartsFamilies. The alternative was ?bart.
 The review's last question, whether trees are larger under the new sampler in long runs, was settled: the number of nodes is slow to settle under either kind of latent, and after 100,000 sweeps and 40,000 more the two kinds, run in one engine from the same states, stood .9 nodes apart in 99 (standard error .6), one target.
-Record: scratch/large-counts-mixing/s6/ledger.md (the other calls, on tests, inner form, baselines and documents), prompt.md and prompt-2.md; scratch/large-counts-mixing/referee-3/report.md; scratch/large-counts-mixing/s6-review/report.md. See also: [dec-A781], [dec-A790], [dec-B1128], [dec-B1139]. Marked: blank. [dec-A792]
+Record: scratch/large-counts-mixing/s6/ledger.md (the other calls, on tests, inner form, baselines and documents), prompt.md and prompt-2.md; scratch/large-counts-mixing/referee-3/report.md; scratch/large-counts-mixing/s6-review/report.md. See also: [dec-A781], [dec-A790], [dec-B1128], [dec-B1139]. Marked: its calls kept, not flagged by either lens (dec-B871), 2026-12-31; the rest not calls (dec-B893), 2026-12-31. [dec-A792]
 
 **The standard error and intervals of "p.weight": the calls made**
 Landed as bartCause 48ab180 (pull request 79). For the average effect the standard error of method.rsp = "p.weight" was far too small at scores near .5. Adds to [dec-A788].
@@ -7528,7 +7528,7 @@ Landed as bartCause 48ab180 (pull request 79). For the average effect the standa
 5. [Builder] A glm att or atc group of one row has NA for its sd, its intervals and its draws; its estimate stays. The alternative was an interval from the posterior draws alone, leaving the variation between people out without saying so.
 6. [Builder] pate.style = "var.exp" counts the rows of positive weight, for every method. The alternative was not to take k / (k - 1), so that equal weights and none would differ from var() / n.
 7. [Builder] The built-in "att" and "atc" still start from the logistic step made for "ate". The alternative was to start as the package tmle does, which would move an att that is not wrong today.
-Record: scratch/bc-pweight-se/ledger.md (all 14 calls), derivation.md and referee/report.md. See also: [dec-A788], [dec-B718]. Marked: blank. [dec-A793]
+Record: scratch/bc-pweight-se/ledger.md (all 14 calls), derivation.md and referee/report.md. See also: [dec-A788], [dec-B718]. Marked: its calls kept, not flagged by either lens (dec-B871), 2026-12-31. [dec-A793]
 
 **The trial of the k step for negative binomial fits: the calls made running it**
 Of [dec-B1057] and [dec-B1059]. The trial ran on a branch and nothing of it is landed. Whether to build the step is the maintainer's choice, and it is not made.
@@ -7537,7 +7537,7 @@ Of [dec-B1057] and [dec-B1059]. The trial ran on a branch and nothing of it is l
 3. [Builder] Equal time is a third arm with more kept draws, run where the step costs over 5 percent of a fit, chosen from seconds alone. The alternative was extra draws in every setting.
 4. [Builder] The four designs beside the list ran one arm after the other, so their seconds are not a clean comparison, and by the rule they got no extra draws. The alternative was extra draws there whatever the seconds.
 5. [Builder] The outcome is called "mixed", by the rule written before the run: the step helps on rare rows and on effects by row, and the list calls the coverage of four settings, already above 95 percent, worse. The alternative was to read "worse" as more error or intervals that are too short, which would make it "better"; that changes the rule after the reading, so it is left to the maintainer.
-Record: scratch/k-nbinom-run/protocol.md, report.md and ledger.md (all 9 calls). See also: [dec-B1057], [dec-B1059]. Marked: blank. [dec-A794]
+Record: scratch/k-nbinom-run/protocol.md, report.md and ledger.md (all 9 calls). See also: [dec-B1057], [dec-B1059]. Marked: no calls (dec-B893), 2026-12-31. [dec-A794]
 
 **Messages, checks and helpers that the three packages share are written once: the calls made building it**
 Landed as dbarts 9c9d88f40 (pull request 268), stan4bart 89eae73 (pull request 85) and bartCause 7551828 (pull request 81). Two faults are mended: a predictive draw of an rbart_vi fit in a session with no seed left the session on the fit's random numbers; an interrupted or failing extract() of a bartCause fit left it at the fit's seed. No draw moves.
@@ -7547,7 +7547,7 @@ Landed as dbarts 9c9d88f40 (pull request 268), stan4bart 89eae73 (pull request 8
 4. [Builder] xbart() reads leaf.prior with every prior name in scope, as bart() does: a variable of the user's named fixed, chisq, student, cgm or dart is no longer seen inside normal(), and the call stops and says so. The alternative was the hand-made list, one more to keep.
 5. [Builder] One test of what is a package's function: a generic made of a package's function, such as Matrix's mean, is now read by name in a fit's held values. The alternative was the other of the two tests.
 6. [Builder] stan4bart and bartCause take dbarts' messages and rules by asNamespace(), none exported. The alternative was each package's own copy.
-Record: scratch/shared-once/ledger.md, with "From the review"; board item 363543586. Marked: blank. [dec-A795]
+Record: scratch/shared-once/ledger.md, with "From the review"; board item 363543586. Marked: its calls kept, not flagged by either lens (dec-B871), 2026-12-31; the rest not calls (dec-B893), 2026-12-31. [dec-A795]
 
 **`method.rsp = "tmle"` in bartCause covers people with no recorded response: the calls made building it**
 Builds [dec-B1147], and the seed for each draw of [dec-B895]; landed as bartCause c0a4920 (pull request 80). With every response recorded no BART draw moves, nor any "ate" by draw; "att" and "atc" by draw move where tmle fits the scores again.
@@ -7569,7 +7569,7 @@ Follows [dec-A669] and [dec-A727]. On dbarts's main (pull request 271, at 42e74a
 4. [Builder] No test pins the bridge's order of writes or the releases but `$setData`'s. A runtime switch that fails an allocation, about 15 lines in shipped code, would pin them all and was declined, as docs/plans/b6-engine-robustness.md had chosen a compile-time switch in tests/cpp, which cannot reach the R bridge.
 5. [Builder] Dropped: new data with another row count in the C++ classes, where R already releases the sampler (about 300 lines and twice the data through the call); kept draws under new units and the sides of a first missing value, which R reaches only through a change that releases (a second set of kept trees, or a journal); and `sampleHyperparametersFromPrior` stopping part way, where each chain is a valid draw and R makes the call on a sampler it throws away at an error.
 Reviews: LAND AFTER four fixes (the help, `$setWeights`, the error, dbarts.h); the fix round was LAND.
-Record: src/bartcore, src/R_interface_bartcore.cpp; tests/cpp/test_alloc.cpp; docs/plans/review-2026-11-06/engine-robustness.md; board 326890060; scratch/alloc-residuals/ledger.md (all 14 calls), report.md, review/report.md and review/report-20261231T143427.md. Marked: blank. [dec-A797]
+Record: src/bartcore, src/R_interface_bartcore.cpp; tests/cpp/test_alloc.cpp; docs/plans/review-2026-11-06/engine-robustness.md; board 326890060; scratch/alloc-residuals/ledger.md (all 14 calls), report.md, review/report.md and review/report-20261231T143427.md. Marked: its calls kept, not flagged by either lens (dec-B871), 2026-12-31; the rest not calls (dec-B893), 2026-12-31. [dec-A797]
 
 **bartCause's population effect counts who was sampled: the calls made**
 Builds [dec-B1149]. On bartCause's main (pull request 82, at 2f8d533). No sampler draw moves. Each call with its alternative:
@@ -7582,7 +7582,7 @@ Builds [dec-B1149]. On bartCause's main (pull request 82, at 2f8d533). No sample
 7. [Builder] The "quant" and "hpd" intervals of a grouped total are of a new sample of everyone, so they agree with its sd. The alternative was groups of fixed size, the groups' draws added by their sizes.
 8. [Builder] "tmle" still reads a row with a count as one person, so its sd is then too large; the help says so and to write the rows out, and the fix is on the board (bartcause-tmle-counts). The alternative was to mend it in this change.
 Reviews: a second agent checked the sd against its own formula on rows written out, seeded fits against main and coverage in simulation, and was LAND AFTER the fix in call 5. The fix round was LAND.
-Record: bartCause's R and tests; board item 363856538; scratch/bc-pate-build/ledger.md, report.md and review/report.md. See also: [dec-A793], [dec-B718]. Marked: blank. [dec-A798]
+Record: bartCause's R and tests; board item 363856538; scratch/bc-pate-build/ledger.md, report.md and review/report.md. See also: [dec-A793], [dec-B718]. Marked: call 8 decided by dec-B1124, a fix owed (bartcause-tmle-counts, before 1.0-0; dec-B892), 2026-12-31; the other calls kept, not flagged by either lens (dec-B871), 2026-12-31. [dec-A798]
 
 ## B. Decisions with maintainer evidence
 
