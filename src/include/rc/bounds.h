@@ -3,8 +3,6 @@
 
 #include <stdbool.h> // for bool
 
-#include <misc/stddef.h> // misc_size_t
-
 #include <external/Rinternals.h> // SEXP, R_NilValue
 
 #ifdef __cplusplus
@@ -30,15 +28,9 @@ extern "C" {
 //
 // NA_NO is the default
 
-int rc_getInt0(SEXP x, const char* name);
 int rc_getInt(SEXP x, const char* name, ...);
-int rc_getIntAt(SEXP v, misc_size_t i, const char* name, ...);
-double rc_getDouble0(SEXP x, const char* name);
 double rc_getDouble(SEXP x, const char* name, ...);
-double rc_getDoubleAt(SEXP v, misc_size_t i, const char* name, ...);
-bool rc_getBool0(SEXP x, const char* name);
 bool rc_getBool(SEXP x, const char* name, ...);
-bool rc_getBoolAt(SEXP v, misc_size_t i, const char* name, ...);
 
 void rc_assertIntConstraints(SEXP x, const char* name, ...);
 void rc_assertDoubleConstraints(SEXP x, const char* name, ...);

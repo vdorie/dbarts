@@ -33,19 +33,11 @@ typedef enum {
 ext_rng* ext_rng_create(ext_rng_algorithm_t algorithm, const void* state);
 void ext_rng_destroy(ext_rng* generator);
 
-void ext_rng_setState(ext_rng* generator, const void* state);
-
 #ifndef DBARTS_HOST_STANDALONE
 // a generator that draws from R's own stream, unif_rand and norm_rand, so R's
-// main thread only, between GetRNGstate and PutRNGstate. R only, as is
-// ext_rng_usesNativeRNG below.
+// main thread only, between GetRNGstate and PutRNGstate. R only.
 ext_rng* ext_rng_createDefault(void);
 #endif
-
-const char* ext_rng_getAlgorithmName(ext_rng_algorithm_t algorithm);
-
-bool ext_rng_seedsAreEqual(const ext_rng* rng1, const ext_rng* rng2);
-unsigned int ext_rng_getState0(const ext_rng* rng);
 
 // state can be null; for USER_NORM, it should be a userFunction outlined below
 int ext_rng_setStandardNormalAlgorithm(
@@ -70,10 +62,6 @@ void ext_rng_readSerializedState(ext_rng* generator, const void* state);
 // only stuck state). The gamma memo is not judged; a read recomputes it.
 bool ext_rng_serializedStateIsValid(const ext_rng* generator,
                                     const void* state);
-
-#ifndef DBARTS_HOST_STANDALONE
-bool ext_rng_usesNativeRNG(const ext_rng* generator);
-#endif
 
 double ext_rng_simulateContinuousUniform(ext_rng* generator); // randomBase.c
 double ext_rng_simulateStandardNormal(ext_rng* generator);    // randomNorm.c

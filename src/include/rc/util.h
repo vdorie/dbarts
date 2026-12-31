@@ -13,17 +13,6 @@ extern "C" {
 SEXP rc_setDims(SEXP obj, ...);
 #define rc_getDims(_X_) Rf_getAttrib(_X_, R_DimSymbol)
 
-SEXP rc_allocateInSlot(SEXP obj, SEXP slotName, SEXPTYPE type, R_xlen_t length);
-
-#define rc_allocateInSlot2(_R_, _O_, _S_, _T_, _L_) \
-{                                               \
-  SEXP _V_;                                     \
-  PROTECT(_V_ = Rf_allocVector(_T_, _L_));      \
-  R_do_slot_assign(_O_, _S_, _V_);              \
-  UNPROTECT(1);                                 \
-  _R_ = _V_;                                    \
-}
-
 // returns R_NilValue if name not in names of list
 SEXP rc_getListElement(SEXP list, const char* name);
 
@@ -51,8 +40,6 @@ SEXP rc_getListElement(SEXP list, const char* name);
 #define rc_getLevels(_X_) Rf_getAttrib(_X_, R_LevelsSymbol)
 
 bool rc_isS4Null(SEXP obj);
-
-int rc_getRuntimeVersion(int* major, int* minor, int* revision);
 
 #ifdef __cplusplus
 }

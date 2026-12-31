@@ -36,7 +36,7 @@
 #include <stddef.h> // size_t, malloc
 #include <stdint.h> // uint32_t
 #include <stdlib.h>
-#include <string.h> // memcpy, memcmp
+#include <string.h> // memcpy
 
 #ifdef HAVE_UNISTD_H
 #  include <unistd.h> // getpid
@@ -125,25 +125,7 @@ ext_rng* ext_rng_create(ext_rng_algorithm_t algorithm, const void* v_state)
   return result;
 }
 
-void ext_rng_setState(ext_rng* generator, const void* v_state)
-{
-  size_t stateLength = stateLengths[generator->algorithm];
-  
-  if (v_state != NULL)
-    memcpy(generator->state, v_state, stateLength);
-}
-
-
 #ifndef DBARTS_HOST_STANDALONE
-bool ext_rng_usesNativeRNG(const ext_rng* generator) {
-  return
-    generator->algorithm == EXT_RNG_ALGORITHM_USER_UNIFORM
-    && ((ext_rng_userFunction*) generator->state)->f.stateless == &unif_rand
-    && generator->standardNormalAlgorithm == EXT_RNG_STANDARD_NORMAL_USER_NORM
-    && generator->normalState.f.stateless == &norm_rand;
-}
-
-
 ext_rng* ext_rng_createDefault(void)
 {
   ext_rng_userFunction uniformFunction;
@@ -169,22 +151,6 @@ void ext_rng_destroy(ext_rng* generator)
   free(generator);
 }
 
-bool ext_rng_seedsAreEqual(const ext_rng* rng1, const ext_rng* rng2){
-  if (rng1->algorithm != rng2->algorithm) return false;
-  
-  size_t stateLength = stateLengths[rng1->algorithm];
-  
-  return memcmp(rng1->state, rng2->state, stateLength) == 0;
-}
-
-const char* ext_rng_getAlgorithmName(ext_rng_algorithm_t algorithm)
-{
-  if (algorithm > EXT_RNG_ALGORITHM_INVALID || algorithm < EXT_RNG_ALGORITHM_MERSENNE_TWISTER)
-    algorithm = EXT_RNG_ALGORITHM_INVALID;
-  
-  return rngNames[algorithm];
-}
-
 int ext_rng_setStandardNormalAlgorithm(ext_rng* generator, ext_rng_standardNormal_t standardNormalAlgorithm, const void* state)
 {
   if (generator == NULL) return EFAULT;
@@ -202,26 +168,6 @@ int ext_rng_setStandardNormalAlgorithm(ext_rng* generator, ext_rng_standardNorma
   }
 
   return 0;
-}
-
-unsigned int ext_rng_getState0(const ext_rng* generator)
-{
-  if (generator == NULL) return (unsigned int) -1;
-  
-  switch (generator->algorithm) {
-    case EXT_RNG_ALGORITHM_MERSENNE_TWISTER:
-    {
-      MersenneTwisterState* mt = (MersenneTwisterState*) generator->state;
-
-      return (unsigned int) mt->state[0];
-    }
-    break;
-    case EXT_RNG_ALGORITHM_USER_UNIFORM:
-    case EXT_RNG_ALGORITHM_INVALID:
-    default:
-    return (unsigned int) -1;
-    break;
-  }
 }
 
 static void validateSeed(ext_rng* generator, bool isFirstRun);

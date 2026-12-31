@@ -35,32 +35,7 @@ static void assertIntConstraint(const char* name, rc_boundType_ boundType, int v
 static void assertDoubleConstraint(const char* name, rc_boundType_ boundType, double value, double bound);
 static void assertBoolConstraint(const char* name, rc_boundType_ boundType, bool value, bool bound);
 
-int rc_getInt0(SEXP x, const char* name)
-{
-  if (!Rf_isInteger(x)) Rf_error("%s must be of type integer", name);
-  
-  if (rc_getLength(x) == 0) Rf_error("%s cannot be of length 0", name);
-  
-  return INTEGER(x)[0];
-}
-
 static inline int vgetInt(SEXP x, const char* name, va_list argsPointer);
-
-int rc_getIntAt(SEXP v, size_t i, const char* name, ...)
-{
-  va_list argsPointer;
-  va_start(argsPointer, name);
-  
-  int result;
-  if (i >= rc_getLength(v))
-    result = vgetInt(R_NilValue, name, argsPointer);
-  else
-    result = vgetInt(VECTOR_ELT(v, i), name, argsPointer);
-  
-  va_end(argsPointer);
-  
-  return result;
-}
 
 int rc_getInt(SEXP x, const char* name, ...) {
   va_list argsPointer;
@@ -251,32 +226,7 @@ void rc_assertIntConstraints(SEXP x, const char* name, ...)
   }
 }
 
-double rc_getDouble0(SEXP x, const char* name)
-{
-  if (!Rf_isReal(x)) Rf_error("%s must be of type real", name);
-  
-  if (XLENGTH(x) == 0) Rf_error("%s cannot be of length 0", name);
-  
-  return REAL(x)[0];
-}
-
 static inline double vgetDouble(SEXP x, const char* name, va_list argsPointer);
-
-double rc_getDoubleAt(SEXP v, size_t i, const char* name, ...)
-{
-  va_list argsPointer;
-  va_start(argsPointer, name);
-  
-  double result;
-  if (i >= rc_getLength(v))
-    result = vgetDouble(R_NilValue, name, argsPointer);
-  else
-    result = vgetDouble(VECTOR_ELT(v, i), name, argsPointer);
-  
-  va_end(argsPointer);
-  
-  return result;
-}
 
 double rc_getDouble(SEXP x, const char* name, ...) {
   va_list argsPointer;
@@ -467,32 +417,7 @@ void rc_assertDoubleConstraints(SEXP x, const char* name, ...)
   }
 }
 
-bool rc_getBool0(SEXP x, const char* name)
-{
-  if (!Rf_isLogical(x)) Rf_error("%s must be of type logical", name);
-  
-  if (XLENGTH(x) == 0) Rf_error("%s cannot be of length 0", name);
-  
-  return LOGICAL(x)[0];
-}
-
 static inline bool vgetBool(SEXP x, const char* name, va_list argsPointer);
-
-bool rc_getBoolAt(SEXP v, size_t i, const char* name, ...)
-{
-  va_list argsPointer;
-  va_start(argsPointer, name);
-  
-  bool result;
-  if (i >= rc_getLength(v))
-    result = vgetBool(R_NilValue, name, argsPointer);
-  else
-    result = vgetBool(VECTOR_ELT(v, i), name, argsPointer);
-  
-  va_end(argsPointer);
-  
-  return result;
-}
 
 bool rc_getBool(SEXP x, const char* name, ...) {
   va_list argsPointer;
