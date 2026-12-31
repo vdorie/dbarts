@@ -2,13 +2,11 @@
 #define BARTCORE_TREE_ROWS_HPP
 
 #include <algorithm>
-#include <bit>
 #include <cassert>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <numeric>
-#include <utility>
 #include <vector>
 
 #include <misc/linearAlgebra.h>
@@ -22,17 +20,16 @@
 
 /// \file
 /// Where the rows of a tree are. A Tree holds its splits and how many rows each
-/// node has; which they are is held beside it: by MappedRows in the forest's
-/// map of rows to leaves, or, for the trees of the variance forest alone, by
-/// StoredRows in lists.
+/// node has; which they are is held beside it, in the forest's map of rows to
+/// leaves (MappedRows).
 ///
-/// Both answer the same calls (TreeRows). reset() and place() put every row
-/// where the tree has it. A move works on the rows under one node: it calls
-/// choose() while the tree and its rows agree, may ask listLeaves() for the
-/// rows of each leaf there, changes the tree, has split() part the rows by the
-/// rules as they then stand, and calls keep() if the change is taken. Until
-/// then nothing of where the rows are has changed, so a move that is not taken
-/// has its nodes to put back and nothing else, and keep() allocates nothing.
+/// reset() and place() put every row where the tree has it. A move works on the
+/// rows under one node: it calls choose() while the tree and its rows agree, may
+/// ask listLeaves() for the rows of each leaf there, changes the tree, has
+/// split() part the rows by the rules as they then stand, and calls keep() if
+/// the change is taken. Until then nothing of where the rows are has changed, so
+/// a move that is not taken has its nodes to put back and nothing else, and
+/// keep() allocates nothing.
 
 namespace bartcore {
 
@@ -287,149 +284,6 @@ private:
   bool inOrder_ = false;
 };
 
-/// Puts lists of rows in ascending order, for StoredRows, whose leaves lie in
-/// the order of the tree. Holds a bit a row.
-class RowSorter {
-public:
-  /// Room for lists of the rows below \p numRows.
-  explicit RowSorter(std::size_t numRows = 0) { resize(numRows); }
-
-  /// Makes the room for lists of the rows below \p numRows instead.
-  void resize(std::size_t numRows) { marks_.assign((numRows + 63) / 64, 0); }
-
-  /// Writes \p count rows, no two the same, to \p out in ascending order. The
-  /// two may be one list; otherwise \p rows is left as it is.
-  void sort(const index_t* rows, std::size_t count, index_t* out) {
-    if (sortsByMarks(count, marks_.size())) {
-      sortByMarks(rows, count, out);
-    } else {
-      if (out != rows) std::copy_n(rows, count, out);
-      std::sort(out, out + count);
-    }
-  }
-
-private:
-  friend struct TestPeer;
-
-  /// Lists shorter than this sort by comparison.
-  static constexpr std::size_t minMarkedRows = 16;
-  /// Words of marks a row above which the walk over the words costs more than
-  /// a comparison sort of the list.
-  static constexpr std::size_t maxWordsPerRow = 6;
-
-  /// Whether \p count rows sort by marking them in \p numWords words rather
-  /// than by comparison: a choice of speed, the ascending order of distinct
-  /// rows being one.
-  static bool sortsByMarks(std::size_t count, std::size_t numWords) {
-    return count >= minMarkedRows && numWords <= maxWordsPerRow * count;
-  }
-
-  /// sort() by marking each row and reading the marks back in order. Every
-  /// word read is cleared, so the marks are zero on return as on entry.
-  void sortByMarks(const index_t* rows, std::size_t count, index_t* out) {
-    for (std::size_t m = 0; m < count; ++m) {
-      assert(rows[m] / 64 < marks_.size());
-      marks_[rows[m] / 64] |= std::uint64_t{1} << (rows[m] % 64);
-    }
-    [[maybe_unused]] const index_t* const end = out + count;
-    for (std::size_t w = 0; w < marks_.size(); ++w)
-      for (std::uint64_t word = std::exchange(marks_[w], 0); word != 0;
-           word &= word - 1)
-        *out++ = static_cast<index_t>(
-          64 * w + static_cast<std::size_t>(std::countr_zero(word)));
-    assert(out == end);
-  }
-
-  std::vector<std::uint64_t> marks_;
-};
-
-/// The rows of a tree of the variance forest, the one forest without a map, in
-/// a list of its own, leaf after leaf, the left first and each leaf's
-/// ascending. Made for the tree's turn and thrown away after.
-class StoredRows {
-public:
-  /// \p rows is the tree's list of all \p numRows.
-  StoredRows(index_t* rows, std::size_t numRows, RowScratch& scratch,
-             RowSorter& sorter)
-    : rows_(rows), numRows_(numRows), scratch_(scratch), sorter_(sorter) {
-    assert(scratch.numRows() >= numRows);
-  }
-
-  /// Puts every row in the root.
-  void reset() noexcept { std::iota(rows_, rows_ + numRows_, index_t{0}); }
-
-  /// Puts every row in the leaf the tree takes it to and counts them. Allocates
-  /// nothing.
-  void place(const ColumnStore& data, Tree& tree) {
-    tree.giveRows(0, numRows_);
-    if (tree.hasSingleNode()) reset();
-    tree.partitionBelow(data, 0, rows_, scratch_.spare());
-  }
-
-  /// Takes the rows under \p nodeIndex for the calls below.
-  void choose(const Tree& tree, std::int32_t nodeIndex) {
-    node_ = nodeIndex;
-    count_ = tree.at(nodeIndex).numObservations;
-    first_ = rows_ + numBefore(tree, nodeIndex);
-    isLeaf_ = tree.at(nodeIndex).isBottom();
-  }
-
-  /// The chosen rows leaf after leaf, as Tree::forEachLeaf() takes them, the
-  /// tree being as it was when they were chosen.
-  const index_t* listLeaves(const ColumnStore&, const Tree&) const {
-    return first_;
-  }
-
-  /// The chosen rows parted among the leaves now below their node, which get
-  /// their counts (Tree::partitionBelow). The list stands until the next is
-  /// asked for.
-  index_t* split(const ColumnStore& data, Tree& tree) {
-    index_t* const list = scratch_.list();
-    // a split root's rows are all there are, and nothing reads their list
-    if (node_ != 0 || tree.at(0).isBottom()) {
-      if (isLeaf_)
-        std::copy_n(first_, count_, list);
-      else
-        sorter_.sort(first_, count_, list);
-    }
-    tree.partitionBelow(data, node_, list, scratch_.spare());
-    return list;
-  }
-
-  /// Puts the chosen rows where the tree now has them, as split() parted them.
-  void keep(const ColumnStore&, const Tree&) noexcept {
-    std::copy_n(scratch_.list(), count_, first_);
-  }
-
-  /// The rows the list has in \p leaf, the counts of the nodes above it and
-  /// beside them being as they were when it was made.
-  OneList rowsOfLeaf(const Tree& tree, std::int32_t leaf) const {
-    return {rows_ + numBefore(tree, leaf), tree.at(leaf).numObservations};
-  }
-
-private:
-  /// How many rows lie before a node's: those of every left child whose sibling
-  /// is on the way up.
-  static std::size_t numBefore(const Tree& tree, std::int32_t nodeIndex) {
-    std::size_t result = 0;
-    for (std::int32_t i = nodeIndex; tree.at(i).parent != invalidNode;
-         i = tree.at(i).parent) {
-      const std::int32_t left = tree.at(tree.at(i).parent).leftChild;
-      if (i != left) result += tree.at(left).numObservations;
-    }
-    return result;
-  }
-
-  index_t* rows_;
-  std::size_t numRows_;
-  RowScratch& scratch_;
-  RowSorter& sorter_;
-  std::int32_t node_ = invalidNode;
-  std::size_t count_ = 0;
-  index_t* first_ = nullptr;
-  bool isLeaf_ = false;  // whether the chosen rows were one leaf's
-};
-
 /// What the moves and the installs ask of a tree's rows.
 template <typename Rows>
 concept TreeRows =
@@ -442,7 +296,7 @@ concept TreeRows =
     { rows.keep(data, tree) } noexcept;
     { rows.rowsOfLeaf(tree, node) } -> std::same_as<OneList>;
   };
-static_assert(TreeRows<MappedRows> && TreeRows<StoredRows>);
+static_assert(TreeRows<MappedRows>);
 
 /// The weight a merge gives a leaf: the number of its rows, or, where weights
 /// is not null, the sum of theirs.

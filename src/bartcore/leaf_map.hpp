@@ -16,6 +16,7 @@
 #include "compiler.hpp"
 #include "data.hpp"
 #include "paths.hpp"
+#include "rowpass.hpp"
 
 /// \file
 /// Which leaf each row is in, in each tree of a forest.
@@ -213,6 +214,22 @@ private:
   /// it to see a small tree widen the map.
   std::size_t maxByteNodes_ = 256;
 };
+
+/// Calls use(fitOf), fitOf(t) being tree t's fit by row (GatheredFit) where
+/// each leaf holds one value: \p valuesByTree has each tree's by node, and
+/// \p map each row's leaf.
+template <typename Use>
+BARTCORE_ALWAYS_INLINE inline void
+withGatheredFits(const LeafMap& map,
+                 const std::vector<std::vector<double>>& valuesByTree,
+                 const Use& use) {
+  map.withRows([&](const auto& rowsOf) BARTCORE_ALWAYS_INLINE {
+    use([&](std::size_t t) BARTCORE_ALWAYS_INLINE {
+      return GatheredFit{valuesByTree[t].data(), LeafOfRow{rowsOf(t)},
+                         valuesByTree[t].size()};
+    });
+  });
+}
 
 }  // namespace bartcore
 

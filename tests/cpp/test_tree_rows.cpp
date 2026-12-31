@@ -1,5 +1,5 @@
-// Where a tree's rows are (tree_rows.hpp): MappedRows and StoredRows, each held
-// after every call to the rows a walk down the tree's rules gives each leaf,
+// Where a tree's rows are (tree_rows.hpp): MappedRows, held after every call to
+// the rows a walk down the tree's rules gives each leaf,
 // over trees that grow, change a rule and shrink, and over numbers of rows on
 // either side of the block a map is searched by.
 
@@ -9,7 +9,6 @@
 #include <memory>
 #include <numeric>
 #include <string>
-#include <type_traits>
 #include <unordered_map>
 
 namespace {
@@ -64,30 +63,14 @@ public:
 /// The room MappedRows keeps rows in, able to name \p maxNodes nodes.
 class Mapped {
 public:
-  using Rows = MappedRows;
   Mapped(std::size_t numRows, std::size_t maxNodes) {
     map_.reset(numRows, 2);
     map_.provideFor(maxNodes);
   }
-  Rows rows(RowScratch& scratch) { return MappedRows(map_, 1, scratch); }
+  MappedRows rows(RowScratch& scratch) { return MappedRows(map_, 1, scratch); }
 
 private:
   LeafMap map_;
-};
-
-/// The room StoredRows keeps rows in.
-class Stored {
-public:
-  using Rows = StoredRows;
-  Stored(std::size_t numRows, std::size_t)
-    : list_(numRows), sorter_(numRows) {}
-  Rows rows(RowScratch& scratch) {
-    return StoredRows(list_.data(), list_.size(), scratch, sorter_);
-  }
-
-private:
-  std::vector<index_t> list_;
-  RowSorter sorter_;
 };
 
 /// The rows of each leaf below \p node by a walk down the rules, ascending, one
@@ -111,8 +94,7 @@ std::vector<index_t> walked(const Tree& tree, const ColumnStore& data,
   return result;
 }
 
-/// Drives one tree over one kind of rows and holds the two together.
-template <typename Room>
+/// Drives one tree over its rows and holds the two together.
 class Drive {
 public:
   Drive(const Table& table, std::size_t maxNodes)
@@ -214,34 +196,31 @@ private:
     });
   }
 
-  /// Sums the two leaves below \p node by their lists and, a map having a way
-  /// of its own, where the rows lie.
-  void sumTwo(std::int32_t node, bool mayListNothing) {
+  /// Parts the chosen rows between the two leaves below \p node, or sums them
+  /// where they lie and holds the sums to those of their lists.
+  void sumTwo(std::int32_t node) {
     const double* const w = drawWeights();
-    if constexpr (std::is_same_v<typename Room::Rows, MappedRows>) {
-      if (mayListNothing && runif01() < 0.5) {
-        rows_.sumChildren(table_.data, tree_, table_.y.data(), w);
-        const Node left = tree_.at(tree_.at(node).leftChild),
-                   right = tree_.at(tree_.at(node).leftChild + 1);
-        // the sums' own answer comes from a holder that has split nothing, so
-        // that keep() is asked to do without
-        MappedRows other = room_.rows(otherScratch_);
-        other.choose(before_, node);
-        Tree twin(tree_);
-        twin.sumLeaves(node, other.split(table_.data, twin), table_.y.data(),
-                       w);
-        for (std::int32_t c = 0; c < 2; ++c) {
-          const Node& scored = c == 0 ? left : right;
-          const Node& listed = twin.at(twin.at(node).leftChild + c);
-          summed_ &= scored.numObservations == listed.numObservations &&
-                     scored.sumWeights == listed.sumWeights &&
-                     scored.sumWeightedResponse == listed.sumWeightedResponse;
-        }
-        parted_ &= countsAreThoseOfTheirRows(node);
-        return;
+    if (runif01() < 0.5) {
+      rows_.sumChildren(table_.data, tree_, table_.y.data(), w);
+      const Node left = tree_.at(tree_.at(node).leftChild),
+                 right = tree_.at(tree_.at(node).leftChild + 1);
+      // the sums' own answer comes from a holder that has split nothing, so
+      // that keep() is asked to do without
+      MappedRows other = room_.rows(otherScratch_);
+      other.choose(before_, node);
+      Tree twin(tree_);
+      twin.sumLeaves(node, other.split(table_.data, twin), table_.y.data(),
+                     w);
+      for (std::int32_t c = 0; c < 2; ++c) {
+        const Node& scored = c == 0 ? left : right;
+        const Node& listed = twin.at(twin.at(node).leftChild + c);
+        summed_ &= scored.numObservations == listed.numObservations &&
+                   scored.sumWeights == listed.sumWeights &&
+                   scored.sumWeightedResponse == listed.sumWeightedResponse;
       }
+      parted_ &= countsAreThoseOfTheirRows(node);
+      return;
     }
-    (void) mayListNothing;
     part(node);
   }
 
@@ -252,7 +231,7 @@ private:
     choose(node);
     before_ = tree_;
     tree_.splitLeaf(node, table_.drawRule());
-    sumTwo(node, true);
+    sumTwo(node);
     if (taken)
       rows_.keep(table_.data, tree_);
     else
@@ -270,7 +249,7 @@ private:
     tree_.snapshotSubtree(node, snapshot);
     tree_.at(node).rule = table_.drawRule();
     if (tree_.childrenAreBottom(node))
-      sumTwo(node, true);
+      sumTwo(node);
     else
       part(node);
     if (taken)
@@ -293,12 +272,11 @@ private:
     const index_t* const list = part(node);
     const std::size_t count = tree_.at(node).numObservations;
     const std::vector<index_t> its(list, list + count);
-    if constexpr (std::is_same_v<typename Room::Rows, MappedRows>)
-      weighed_ &= rows_.template sumOfWeights<double>(table_.weights.data()) ==
-                  sumRows(table_.y.data(), OneList{its.data(), count},
-                          RowWeights<LeafSum::weightAndResponse>{
-                            table_.weights.data()})
-                    .weight;
+    weighed_ &= rows_.sumOfWeights<double>(table_.weights.data()) ==
+                sumRows(table_.y.data(), OneList{its.data(), count},
+                        RowWeights<LeafSum::weightAndResponse>{
+                          table_.weights.data()})
+                  .weight;
     if (taken) {
       rows_.keep(table_.data, tree_);
       tree_.releasePair(unmerged.leftChild);
@@ -349,9 +327,9 @@ private:
 
   const Table& table_;
   std::size_t maxNodes_;
-  Room room_;
+  Mapped room_;
   RowScratch scratch_, otherScratch_{table_.numRows()};
-  typename Room::Rows rows_;
+  MappedRows rows_;
   Tree tree_, before_;
   std::vector<std::uint8_t> isUnder_;
   // a set of rows is known by the sum of its rows' numbers here
@@ -442,15 +420,12 @@ void runTreeRowsTests() {
     const Table table(n);
     // nodes a byte names, and more than it can
     for (const std::size_t maxNodes : {std::size_t{61}, std::size_t{601}}) {
-      Drive<Mapped> mapped(table, maxNodes);
+      Drive mapped(table, maxNodes);
       mapped.run(maxNodes == 61 ? 150 : 700);
       mapped.report(maxNodes == 61 ? "a map of bytes" : "a map of four bytes");
       check(maxNodes == 61 || mapped.numNodes() > 256,
             "the tree outgrows a map of bytes");
     }
-    Drive<Stored> stored(table, 61);
-    stored.run(150);
-    stored.report("a list");
   }
   testChosenAfterAListing();
   rngState = savedRngState;

@@ -1032,11 +1032,15 @@ static void testVarianceDivisorGuard() {
   vf.initialize(m, n, 1.0);
   double f0[n] = {1.5, 0.8, 2.0, 1.1};
   double f1[n] = {0.7, 1.3, 0.9, 1.6};
-  for (size_t i = 0; i < n; ++i) {
-    vf.factorByTree[0 * n + i] = f0[i];
-    vf.factorByTree[1 * n + i] = f1[i];
-    vf.combinedVariance[i] = f0[i] * f1[i];
-  }
+  // row i in node i of either tree, which a map does not ask to be a leaf
+  vf.leafOf.withRows([&](const auto& rowsOf) {
+    for (size_t j = 0; j < m; ++j)
+      for (index_t i = 0; i < n; ++i)
+        RecordLeaf{rowsOf(j)}(static_cast<std::int32_t>(i), &i, 1);
+  });
+  vf.muByTree[0].assign(f0, f0 + n);
+  vf.muByTree[1].assign(f1, f1 + n);
+  for (size_t i = 0; i < n; ++i) vf.combinedVariance[i] = f0[i] * f1[i];
   double e[n] = {0.3, -0.5, 0.2, 0.9};
 
   vf.formTreeResidual(0, e);
@@ -1050,7 +1054,7 @@ static void testVarianceDivisorGuard() {
   // perturb tree 0's OWN factor (keep combined = f0 * f1 consistent): the
   // scaled residual and thus the suffstat must be unchanged.
   for (size_t i = 0; i < n; ++i) {
-    vf.factorByTree[0 * n + i] = f0[i] * 3.0;
+    vf.muByTree[0][i] = f0[i] * 3.0;
     vf.combinedVariance[i] = (f0[i] * 3.0) * f1[i];
   }
   vf.formTreeResidual(0, e);
@@ -1065,7 +1069,7 @@ static void testVarianceDivisorGuard() {
 
   // perturb ANOTHER tree's factor: tree 0's residual MUST move.
   for (size_t i = 0; i < n; ++i) {
-    vf.factorByTree[1 * n + i] = f1[i] * 2.0;
+    vf.muByTree[1][i] = f1[i] * 2.0;
     vf.combinedVariance[i] = (f0[i] * 3.0) * (f1[i] * 2.0);
   }
   vf.formTreeResidual(0, e);
