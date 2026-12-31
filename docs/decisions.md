@@ -7539,6 +7539,28 @@ Of [dec-B1057] and [dec-B1059]. The trial ran on a branch and nothing of it is l
 5. [Builder] The outcome is called "mixed", by the rule written before the run: the step helps on rare rows and on effects by row, and the list calls the coverage of four settings, already above 95 percent, worse. The alternative was to read "worse" as more error or intervals that are too short, which would make it "better"; that changes the rule after the reading, so it is left to the maintainer.
 Record: scratch/k-nbinom-run/protocol.md, report.md and ledger.md (all 9 calls). See also: [dec-B1057], [dec-B1059]. Marked: blank. [dec-A794]
 
+**Messages, checks and helpers that the three packages share are written once: the calls made building it**
+Landed as dbarts 9c9d88f40 (pull request 268), stan4bart 89eae73 (pull request 85) and bartCause 7551828 (pull request 81). Two faults are mended: a predictive draw of an rbart_vi fit in a session with no seed left the session on the fit's random numbers; an interrupted or failing extract() of a bartCause fit left it at the fit's seed. No draw moves.
+1. [Builder] One function makes a fit's sampler and runs its checks, though it adds 14 lines: bart(samplerOnly = TRUE) no longer advises predict(fit, ...), which a sampler does not have. The alternative was to pass samplerOnly at five advice calls.
+2. [Builder] The warning of terms that predict() refuses is known by a class, dbartsHeldTermsWarning, listed on ?bart. A classed warning cannot ask to print at once, so options(warn = 1) is set for the call where warn is 0, and under warn = -1 it is silent, as base R's warnings are. The alternative was to know it by its text.
+3. [Builder] A held-terms warning can now come before a refusal of the response or of the offset. The alternative was to check twice.
+4. [Builder] xbart() reads leaf.prior with every prior name in scope, as bart() does: a variable of the user's named fixed, chisq, student, cgm or dart is no longer seen inside normal(), and the call stops and says so. The alternative was the hand-made list, one more to keep.
+5. [Builder] One test of what is a package's function: a generic made of a package's function, such as Matrix's mean, is now read by name in a fit's held values. The alternative was the other of the two tests.
+6. [Builder] stan4bart and bartCause take dbarts' messages and rules by asNamespace(), none exported. The alternative was each package's own copy.
+Record: scratch/shared-once/ledger.md, with "From the review"; board item 363543586. Marked: blank. [dec-A795]
+
+**`method.rsp = "tmle"` in bartCause covers people with no recorded response: the calls made building it**
+Builds [dec-B1147], and the seed for each draw of [dec-B895]; landed as bartCause c0a4920 (pull request 80). With every response recorded no BART draw moves, nor any "ate" by draw; "att" and "atc" by draw move where tmle fits the scores again.
+1. [Builder] Who has a response is fit by the kind method.trt names, on the outcome model's terms and the treatment; where scores are given, by BART. The alternative was the treatment model's own confounders, and for given scores a glm.
+2. [Builder] An arm, or a group's arm, with no recorded response is refused before any fit. The alternative was to return the untargeted estimate.
+3. [Builder] With method.trt = "glm" and responses missing, a missing confounder of the outcome is refused before any fit, by name. The alternative was to fit that one model by BART, not the kind method.trt names.
+4. [Builder] With a response missing and the package tmle absent, the call stops before any fit and names what else to do. The alternative was the built-in stand-in over the recorded rows, with a warning.
+5. [Builder] refit() of an earlier version's fit with missing responses stops and says to call bartc() again. The alternative was the earlier estimate, for the recorded rows only.
+6. [Builder] refit() takes n.threads, by default the machine's cores, as bartc() does; the fit does not save the count. The alternative was serial by default.
+7. [Builder] p.scoreBounds is now applied with posteriorOfTMLE = FALSE, as the help said and the code did not. Over 350 simulated data sets with every response recorded, no difference in squared error of "att" or "atc" reached 2 standard errors, though at 1,000 rows "att" leaned nearer the truth; single estimates move by up to .49. The alternative was to change the help.
+What tmle itself does not do, said in the help: for "att" and "atc" it does not make up for a poor outcome model where responses are missing.
+Record: scratch/bc-tmle-delta/ledger.md (all 16 calls), report.md, review/report.md and review/report-20261231T114903.md; board item 363666339. See also: [dec-A788]. Marked: blank. [dec-A796]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
