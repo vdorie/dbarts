@@ -219,8 +219,8 @@ struct ParsedControl {
   // reaches the forests through the move install (resolveMoveSettings), never
   // through bartcore_setControl
   bartcore::LevelGibbsMode levelGibbs = bartcore::LevelGibbsMode::automatic;
-  // the binary families' step rescaling the leaves and k together
-  // (control@rescaleTrees); bartcore_setControl pushes a change
+  // the step of binary and negative-binomial fits rescaling the leaves and k
+  // together (control@rescaleTrees); bartcore_setControl pushes a change
   bool rescaleTrees = true;
   bool keepTrees = false;
   // opt-in fp32 running residual (control@storage == "single"); the

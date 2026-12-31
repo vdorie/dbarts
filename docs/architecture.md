@@ -394,12 +394,12 @@ calls `run` on the `SamplerBase` it holds, which is `Sampler::run`
 1. The per-sweep hook, if one is set: where a caller changes conditioning
    state between sweeps ([Callbacks and errors](#callbacks-and-errors)).
 2. On a logistic or negative binomial fit of constant leaves with a drawn `k`
-   whose prior scale is finite, with probability one quarter, the collapsed rescaling move
-   (`drawCollapsedRescale`): the occupied leaves multiplied, and `k` divided,
-   by one factor from its conditional with the latents integrated out. It
-   reads the offset the hook leaves and no latent, and step 3, at the scaled
-   fit, completes it, so a cancel inside that draw puts the move back with it;
-   elsewhere it draws nothing. [collapsed-scale-move.md](design/collapsed-scale-move.md)
+   whose prior scale is finite, with probability one quarter, the collapsed
+   rescaling move (`drawCollapsedRescale`): the occupied leaves multiplied, and
+   `k` divided, by one factor from its conditional with the latents integrated
+   out. It reads the offset the hook leaves and no latent, and step 3, at the
+   scaled fit, completes it, so a cancel inside that draw puts the move back
+   with it; elsewhere it draws nothing. [collapsed-scale-move.md](design/collapsed-scale-move.md)
    has the fits it covers.
 3. Draw the response family's augmentation variables
    (`ResponseModel::refreshLatents`) against the combined fits as the previous
