@@ -3884,9 +3884,9 @@ reapplyMirrors <- function(sampler, ptr) {
 ## state to rebuild it from, which a reload and a copy give alike.
 stopWithoutStoredState <- function() {
   stop(
-    "samplers cannot be re-created without a stored state; call ",
-    "storeState() before serializing (see the Saving section of ",
-    "?`dbartsSampler-class`)",
+    "samplers cannot be re-created without a stored state; make a new one. ",
+    "To save or copy a sampler, call its storeState() first (see the Saving ",
+    "section of ?`dbartsSampler-class`)",
     call. = FALSE
   )
 }

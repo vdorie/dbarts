@@ -117,7 +117,10 @@
 ///   until the R object is garbage collected or REPLACES its pointer, which the
 ///   object does whenever it re-creates its engine from a stored state, so
 ///   re-read the handle after any R-side restore and keep the R object
-///   reachable for as long as you hold one. What this header does not reach -
+///   reachable for as long as you hold one. A change made through R that runs
+///   out of memory may release the engine, as its error then says: a handle
+///   kept from before is dead, and a response or offset set here since the R
+///   object last read its data is lost. What this header does not reach -
 ///   models of several forests, the predictor and weight changes, the state
 ///   round trip, tree extraction - is an R method on that same object, and the
 ///   two views drive one engine; a sampler made by dbarts_sampler_create has
