@@ -1,8 +1,8 @@
 # Approximate draws: Polya-Gamma latents whose exact cost grows with their shape
 
-Status: PARTLY LANDED 2026-12-21: slices S1 (the certified density and one row's step), S2a (the marks), S2 (the
+Status: LANDED 2026-12-21: slices S1 (the certified density and one row's step), S2a (the marks), S2 (the
 per-row rule in the sampler) and S3 (fractional weights and the setters) on main (dec-A561, dec-B993); S4, S5 and the
-defaults study planned, on a fresh branch. Planned 2026-11-07
+defaults study dropped 2026-12-30 (dec-B1146). Planned 2026-11-07
 ([approximate-draws: Polya-Gamma latents whose exact cost grows with their shape](../plans/approximate-draws.md#approximate-draws-polya-gamma-latents-whose-exact-cost-grows-with-their-shape)).
 The proof and the S1 note beside it: [The accept-or-keep Polya-Gamma step: proof](approximate-draws-proof/README.md#the-accept-or-keep-polya-gamma-step-proof).
 The unit draw the sums are made of has a proof of its own there: [The unit draw](approximate-draws-proof/README.md#the-unit-draw)
@@ -153,8 +153,8 @@ Each chain counts its steps, its rows drawn in pieces, its fractions' rejection 
   arms of benchmarks/R/geweke-mc.R, the single-tree posteriors of benchmarks/R/logistic-reference.R, the collapsed
   scale move's gate under the forced step and the simulation-based calibration arms of benchmarks/R/sbc.R.
 - S3: real weights and shapes under the step, every setter taken at fractional shapes (dec-B607).
-- S4: the series with a moment-matched remainder as an approximate method, chosen by a tolerance.
-- S5: the method by name at the doors users reach.
+- Dropped (dec-B1146): the series with a moment-matched remainder as an approximate method, chosen by a tolerance.
+- Dropped with it: the method by name at the doors users reach.
 
 ## The proof
 
