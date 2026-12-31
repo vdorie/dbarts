@@ -69,7 +69,7 @@ struct FuzzGeometry {
   std::vector<std::vector<std::vector<double>>> fits;      // chain, forest
   std::vector<std::vector<std::vector<double>>> totals;    // chain, forest
   std::vector<std::vector<FuzzTree>> varianceTrees;        // chain, tree
-  std::vector<std::vector<double>> varianceFactors;        // chain
+  std::vector<std::vector<std::vector<double>>> varianceLeaves;  // chain, tree
   std::vector<std::vector<double>> varianceFits;           // chain
   bool operator==(const FuzzGeometry&) const = default;
 };
@@ -108,7 +108,7 @@ static FuzzSnapshot<S> fuzzCapture(S& s) {
   g.fits.resize(s.numChains());
   g.totals.resize(s.numChains());
   g.varianceTrees.resize(s.numChains());
-  g.varianceFactors.resize(s.numChains());
+  g.varianceLeaves.resize(s.numChains());
   g.varianceFits.resize(s.numChains());
   for (size_t c = 0; c < s.numChains(); ++c) {
     const auto& ch(s.chain(c));
@@ -129,8 +129,7 @@ static FuzzSnapshot<S> fuzzCapture(S& s) {
     for (size_t j = 0; j < m; ++j)
       g.varianceTrees[c].push_back(fuzzCaptureTree(
         ch.varianceTree(j), TestPeer::varianceLeafOfRows(ch, j)));
-    const double* factors = TestPeer::varianceFactors(ch);
-    g.varianceFactors[c].assign(factors, factors + m * n);
+    g.varianceLeaves[c] = TestPeer::varianceForest(ch).muByTree;
     const double* combined = TestPeer::varianceFits(ch);
     g.varianceFits[c].assign(combined, combined + n);
   }
@@ -274,7 +273,7 @@ static const char* fuzzInvariantViolation(S& s, const double* z, size_t sweeps,
     // fresh product at its end, so it must equal that product exactly here; a
     // factor is a drawn scale and is strictly positive by construction.
     const double* combined = TestPeer::varianceFits(ch);
-    const double* factors = TestPeer::varianceFactors(ch);
+    const std::vector<double> factors = TestPeer::varianceFactors(ch);
     for (size_t i = 0; i < n; ++i) {
       double product = 1.0;
       for (size_t j = 0; j < m; ++j) {
@@ -1493,8 +1492,8 @@ static void testSnapshotCoversEveryFamily() {
          }},
         {"a variance leaf assignment",
          [](FuzzSnap& t) { ++t.geom.varianceTrees[0][0].leafOf[0]; }},
-        {"a variance factor",
-         [](FuzzSnap& t) { t.geom.varianceFactors[0][0] += 1.0; }},
+        {"a live variance leaf",
+         [](FuzzSnap& t) { t.geom.varianceLeaves[0][0][0] += 1.0; }},
         {"the combined variance",
          [](FuzzSnap& t) { t.geom.varianceFits[0][0] += 1.0; }},
       });
@@ -1883,14 +1882,14 @@ static F6Capture f6Capture(Sampler<ConstantGaussianLeaf>& s) {
     if (ch.hasVarianceForest()) {
       // the variance twin of the per-forest slab: the tree's own factors
       // h_j(x_i), and the product s^2(x) they compose
-      const double* factors = TestPeer::varianceFactors(ch);
+      const std::vector<double> factors = TestPeer::varianceFactors(ch);
       size_t m = ch.numVarianceTrees();
       out.varianceTrees[c].resize(m);
       for (size_t j = 0; j < m; ++j) {
         F6Tree& e(out.varianceTrees[c][j]);
         e.tree = fuzzCaptureTree(ch.varianceTree(j),
                                  TestPeer::varianceLeafOfRows(ch, j));
-        e.fits.assign(factors + j * n, factors + (j + 1) * n);
+        e.fits.assign(factors.data() + j * n, factors.data() + (j + 1) * n);
       }
       const double* combined = TestPeer::varianceFits(ch);
       out.combinedVariance[c].assign(combined, combined + n);
@@ -2098,15 +2097,11 @@ static void testLinearCovariateMove() {
 
 // ---------------------------------------------------------------------------
 // The two gates on the variance forest's half of the transaction: the
-// rollback identity and the recovery ordering.
+// rollback identity and what an accepted one keeps.
 
 // After an ACCEPTED transaction, every observation's factor is the
-// PRE-transaction factor of the leaf it now lands in. That is the ordering
-// claim - the recovery reads each leaf's current members before any row is
-// placed again - stated over a quantity a caller can see. Recovering after
-// instead reads the new members out of the old leaves' slots, which moves a
-// factor wherever a row changed leaves.
-static void testVarianceRecoveryOrdering() {
+// PRE-transaction factor of the leaf it now lands in, and s^2(x) their product.
+static void testVarianceFactorsFollowTheRows() {
   rngState = 0x2D77C41B5E0093ull;
   const size_t n = 240, p = 4;
   MultiForestFixture fixture;
@@ -2126,16 +2121,11 @@ static void testVarianceRecoveryOrdering() {
 
       const auto& ch(s.chain(0));
       size_t m = ch.numVarianceTrees();
-      std::vector<std::vector<double>> nodeFactors(m);
+      const std::vector<std::vector<double>> nodeFactors =
+        TestPeer::varianceForest(ch).muByTree;
       std::vector<std::vector<int32_t>> ownerBefore(m);
-      const double* factorsBefore = TestPeer::varianceFactors(ch);
-      for (size_t j = 0; j < m; ++j) {
-        nodeFactors[j].assign(ch.varianceTree(j).nodes.size(), 0.0);
+      for (size_t j = 0; j < m; ++j)
         ownerBefore[j] = TestPeer::varianceLeafOfRows(ch, j);
-        for (size_t i = 0; i < n; ++i)
-          nodeFactors[j][static_cast<size_t>(ownerBefore[j][i])] =
-            factorsBefore[j * n + i];
-      }
 
       if (s.updatePredictor(candidate.data(), &column, 1, false, false) !=
           PredictorUpdateResult::accepted)
@@ -2143,7 +2133,9 @@ static void testVarianceRecoveryOrdering() {
       ++accepted;
       for (size_t i = 0; i < n; ++i) current[column * n + i] = candidate[i];
 
-      const double* factorsAfter = TestPeer::varianceFactors(ch);
+      check(TestPeer::treesRouteTheirRows(ch),
+            "each row is where its variance trees have it, s^2 their product");
+      const std::vector<double> factorsAfter = TestPeer::varianceFactors(ch);
       for (size_t j = 0; j < m; ++j) {
         const std::vector<int32_t> ownerAfter =
           TestPeer::varianceLeafOfRows(ch, j);
@@ -2161,13 +2153,13 @@ static void testVarianceRecoveryOrdering() {
   check(moved > 0,
         "the accepted transactions moved rows between variance leaves");
   ext_rng_destroy(r);
-  printf("ok: variance recovery ordering (%zu accepted transactions, %zu "
+  printf("ok: variance factors follow the rows (%zu accepted transactions, %zu "
          "observations changed variance leaves)\n", accepted, moved);
 }
 
 // A ROLLED BACK transaction leaves a heteroscedastic sampler bitwise where it
 // was, under the widened snapshot - which covers the leaf
-// each variance tree has a row in, the per-tree factor slab and s^2(x). The
+// each variance tree has a row in, its leaf values and s^2(x). The
 // validate phase judges the variance trees before the veto fires, so it must
 // place none of their rows.
 static void testVarianceRollback() {
@@ -2319,7 +2311,7 @@ void runFuzzTests(int numSeeds) {
   testPerObservationMaskExactness();
   testUntouchedTreeExactness();
   testLinearCovariateMove();
-  testVarianceRecoveryOrdering();
+  testVarianceFactorsFollowTheRows();
   testVarianceRollback();
   testMutationFuzzer(numSeeds);
 }

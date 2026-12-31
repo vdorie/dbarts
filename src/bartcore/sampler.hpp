@@ -2584,17 +2584,11 @@ public:
         leafRows.derive);
     }
     // recover parameters against the old fits and rows before anything
-    // moves; the old cut values drive the split remap. The variance forest's
-    // factors ride the same phase: their per-observation slab is strided by
-    // the store's observation count, which the replacement moves.
+    // moves; the old cut values drive the split remap
     std::vector<typename Chain<L, ResidT>::ForestParameters> params(
       chains_.size());
-    std::vector<typename Chain<L, ResidT>::TreeParameters>
-      varianceParams(chains_.size());
-    for (size_t c = 0; c < chains_.size(); ++c) {
+    for (size_t c = 0; c < chains_.size(); ++c)
       chains_[c]->recoverTreeParameters(params[c]);
-      chains_[c]->recoverVarianceParameters(varianceParams[c]);
-    }
 
     std::vector<std::vector<double>> oldCutPoints(data_.cutPoints);
     std::vector<std::uint8_t> raisedMissing(data_.hasMissing);
@@ -2651,7 +2645,7 @@ public:
     try {
       for (; c < chains_.size(); ++c)
         chains_[c]->applyNewData(y, weights, offset, oldCutPoints, params[c],
-                                 varianceParams[c], kept,
+                                 kept,
                                  anyRaised ? raisedMissing.data() : nullptr,
                                  choices, leafRows);
     } catch (...) {
@@ -4552,8 +4546,7 @@ private:
       const CachedTree& entry(cached_[t]);
       const Chain<L, ResidT>& chain(*sampler_.chains_[entry.chain]);
       return entry.forest == varianceForest
-        ? chain.varianceTree(entry.tree)
-            .findBottomNodeForObservation(sampler_.data_, i)
+        ? chain.varianceLeafHolding(entry.tree, i)
         : chain.leafHolding(entry.forest, entry.tree, i);
     }
 

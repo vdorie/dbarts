@@ -4375,7 +4375,7 @@ static void testVarianceForestPriorDraw() {
   sampler->sampleVarianceForestFromPrior();
 
   const auto& chain = sampler->chain(0);
-  const double* factors = TestPeer::varianceFactors(chain);
+  const std::vector<double> factors = TestPeer::varianceFactors(chain);
   const double* surface = TestPeer::varianceFits(chain);
   bool surfaceMoved = false, productHolds = true, positive = true;
   for (size_t i = 0; i < n; ++i) {

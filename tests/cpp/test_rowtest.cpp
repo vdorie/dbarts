@@ -1,7 +1,6 @@
 // The row tests of rowtest.hpp and the loops that move rows. Each test is held
 // to a rule written out here, partitionRows() to std::stable_partition, row for
-// row, RowSorter::sort() to std::sort, and Tree::withRowTest() and
-// withFlatRowTest() to the test a rule needs.
+// row, and Tree::withRowTest() and withFlatRowTest() to the test a rule needs.
 
 #include "common.hpp"
 
@@ -515,88 +514,6 @@ void testRowBlocks() {
   check(covered, "a range of rows is routed whole, a block at a time");
 }
 
-/// A RowSorter sorts a list by marking its rows or by comparison, as
-/// sortsByMarks() rules. Rows are distinct, so both give the one ascending
-/// order: each is called directly at every size against std::sort, then
-/// through sort(), in place and to another list. A row's mark left set
-/// beforehand says which way ran: only the walk over the marks clears it. A
-/// list holds rows 0 and n - 1 and, from three rows and n = 64, one in the
-/// upper half of a word.
-void testRowSorter() {
-  const auto below = [](std::size_t bound) {
-    return std::min(bound - 1, static_cast<std::size_t>(
-                                 runif01() * static_cast<double>(bound)));
-  };
-  const auto drawRows = [&](std::size_t n, std::size_t count) {
-    std::vector<index_t> rows(n);
-    std::iota(rows.begin(), rows.end(), index_t{0});
-    std::swap(rows[1], rows[n - 1]);
-    std::size_t numFixed = 2;
-    if (count > 2 && n >= 64)
-      std::swap(rows[numFixed++], rows[32 + count % 31]);
-    for (std::size_t i = numFixed; i < count; ++i)
-      std::swap(rows[i], rows[i + below(n - i)]);
-    for (std::size_t i = count - 1; i > 0; --i)
-      std::swap(rows[i], rows[below(i + 1)]);
-    rows.resize(count);
-    return rows;
-  };
-
-  // rows and the words that mark them; at 6145 rows the 97 words are one past
-  // 6 a row at 16 rows, where 6145 / 64 is not
-  struct Case { std::size_t n, numWords; };
-  bool sized = true, sorts = true, followsRule = true, leftZero = true;
-  RowSorter sorter(1);
-  for (const Case& c : {Case{12, 1}, Case{64, 1}, Case{110, 2}, Case{500, 8},
-                        Case{4097, 65}, Case{6145, 97}, Case{30000, 469},
-                        Case{100, 2}}) {
-    const std::size_t n = c.n;
-    sorter.resize(n);
-    std::vector<std::uint64_t>& marks = TestPeer::marks(sorter);
-    sized &= marks.size() == c.numWords;
-    std::vector<std::size_t> counts;
-    for (std::size_t m = 2; m <= std::min(n, std::size_t{64}); ++m)
-      counts.push_back(m);
-    if (n >= 500) counts.insert(counts.end(), {65, 128, 200});
-    for (const std::size_t m : counts) {
-      const std::vector<index_t> rows = drawRows(n, m);
-      std::vector<index_t> sorted(rows), out(m), inPlace(rows);
-      std::sort(sorted.begin(), sorted.end());
-      TestPeer::sortByMarks(sorter, rows.data(), m, out.data());
-      sorts &= out == sorted;
-
-      std::uint64_t& word = marks[rows[0] / 64];
-      const std::uint64_t mark = std::uint64_t{1} << (rows[0] % 64);
-      const auto walks = [&](const auto& sort) {
-        word |= mark;
-        sort();
-        const bool walked = (word & mark) == 0;
-        word &= ~mark;
-        return walked;
-      };
-      const bool byMarks = TestPeer::sortsByMarks(m, c.numWords);
-      followsRule &= walks([&] {
-        sorter.sort(rows.data(), m, out.data());
-      }) == byMarks && out == sorted;
-      followsRule &= walks([&] {
-        sorter.sort(inPlace.data(), m, inPlace.data());
-      }) == byMarks && inPlace == sorted;
-    }
-    for (const std::uint64_t word : marks) leftZero &= word == 0;
-  }
-  check(sized, "a sorter has a mark for each row it is sized to");
-  check(sorts, "the walk over the marks orders a list of rows");
-  check(followsRule, "a list sorts by the way its rule names");
-  check(leftZero, "a sort leaves every mark clear");
-  // the rule: from 16 rows, at most 6 words a row
-  check(!TestPeer::sortsByMarks(15, 1) && TestPeer::sortsByMarks(16, 1) &&
-          !TestPeer::sortsByMarks(15, 90) && TestPeer::sortsByMarks(16, 96) &&
-          !TestPeer::sortsByMarks(16, 97) && TestPeer::sortsByMarks(17, 102) &&
-          !TestPeer::sortsByMarks(17, 103) &&
-          TestPeer::sortsByMarks(64, 384) && !TestPeer::sortsByMarks(64, 385),
-        "marks serve lists of 16 rows up to 6 words a row");
-}
-
 }  // namespace
 
 void runRowTestTests() {
@@ -605,7 +522,6 @@ void runRowTestTests() {
   testEachRowTest(std::type_identity<RowTests>{});
   testRulesInATree();
   testRowBlocks();
-  testRowSorter();
   rngState = savedRngState;
   printf("ok: row tests and the loop that moves rows\n");
 }

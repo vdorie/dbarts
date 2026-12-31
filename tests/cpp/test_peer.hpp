@@ -91,11 +91,12 @@ struct TestPeer {
   static bool leafMapIsWide(const LeafMap& map) {
     return map.leaves_.index() != 0;
   }
-  /// Calls visit(map) for the map of the training rows of each mean forest,
-  /// then for each map of the test rows, the variance forest's last.
+  /// Calls visit(map) for each forest's map of the training rows, then for each
+  /// one's of the test rows, the variance forest's the last of either.
   template <IntegrableLeafModel L, typename R, typename Visit>
   static void eachLeafMap(Chain<L, R>& chain, Visit&& visit) {
     for (auto& forest : chain.forests_) visit(forest.leafOf);
+    if (chain.varianceForest_) visit(chain.varianceForest_->leafOf);
     for (auto& forest : chain.forests_) visit(forest.testLeaves.leafOf_);
     if (chain.varianceForest_) visit(chain.varianceForest_->testLeaves.leafOf_);
   }
@@ -112,36 +113,25 @@ struct TestPeer {
   template <IntegrableLeafModel L, typename R>
   static std::vector<std::int32_t> leafOfRows(const Chain<L, R>& chain,
                                               std::size_t f, std::size_t t) {
-    const auto& forest = chain.forests_[f];
-    std::vector<std::int32_t> result(chain.data_.numObservations);
-    for (std::size_t i = 0; i < result.size(); ++i)
-      result[i] = static_cast<std::int32_t>(forest.leafOf.at(t, i));
-    return result;
+    return leavesOfTree(chain.forests_[f].leafOf, t);
   }
-  /// leafOfRows() for variance tree \p j, by its list: a row out of its leaf's
-  /// ascending order is given none.
+  /// leafOfRows() for variance tree \p j.
   template <IntegrableLeafModel L, typename R>
   static std::vector<std::int32_t> varianceLeafOfRows(const Chain<L, R>& chain,
                                                       std::size_t j) {
-    const auto& vf = *chain.varianceForest_;
-    return leafOfListed(vf.trees[j], vf.listOf(j), vf.numObservations());
+    return leavesOfTree(chain.varianceForest_->leafOf, j);
   }
-  static std::vector<std::int32_t> leafOfListed(const Tree& tree,
-                                                const index_t* list,
-                                                std::size_t numRows) {
-    std::vector<std::int32_t> result(numRows, invalidNode);
-    tree.forEachLeaf(0, list, [&](std::int32_t leaf, const index_t* rows,
-                                  std::size_t count) {
-      for (std::size_t k = 0; k < count; ++k)
-        if (k == 0 || rows[k] > rows[k - 1]) result[rows[k]] = leaf;
-    });
+  static std::vector<std::int32_t> leavesOfTree(const LeafMap& map,
+                                                std::size_t t) {
+    std::vector<std::int32_t> result(map.numRows());
+    for (std::size_t i = 0; i < result.size(); ++i)
+      result[i] = static_cast<std::int32_t>(map.at(t, i));
     return result;
   }
   /// Whether every tree, mean and variance, holds a row in every leaf, and
-  /// holds in each leaf, ascending, the rows the store's codes send there;
-  /// whether each mean tree's map and a vector leaf's fits are those its leaves
-  /// give; and whether each variance tree's factor is one value over each leaf
-  /// and the variance surface their product. The chain against its own store,
+  /// holds in each leaf the rows the store's codes send there; whether a vector
+  /// leaf's fits are those its leaves give; and whether the variance surface is
+  /// the product of its trees' leaf values. The chain against its own store,
   /// for a step that moved the store.
   template <IntegrableLeafModel L, typename R>
   static bool treesRouteTheirRows(const Chain<L, R>& chain) {
@@ -163,7 +153,7 @@ struct TestPeer {
         if (rows.empty() || rows.size() != tree.at(b).numObservations)
           return false;
         for (index_t obs : rows)
-          if (!rowHolds(b, obs, rows[0])) return false;
+          if (!rowHolds(b, obs)) return false;
       }
       return true;
     };
@@ -173,7 +163,7 @@ struct TestPeer {
         bool holds = routes(forest.trees[t],
                             leafOfRows(chain, static_cast<std::size_t>(
                               &forest - chain.forests_.data()), t),
-                            [&](std::int32_t b, std::size_t obs, std::size_t) {
+                            [&](std::int32_t b, std::size_t obs) {
           if constexpr (L::hasVectorParams) {
             const std::size_t q = forest.leaf.numCovariates();
             const double* const params = forest.paramsByTree[t].data() +
@@ -192,19 +182,16 @@ struct TestPeer {
     if (chain.varianceForest_) {
       const auto& vf = *chain.varianceForest_;
       for (std::size_t j = 0; j < vf.numTrees; ++j) {
-        const double* factor = vf.factorByTree.data() + j * n;
-        const Tree& tree = vf.trees[j];
-        bool holds = routes(tree, varianceLeafOfRows(chain, j),
-                            [&](std::int32_t, std::size_t obs,
-                                std::size_t firstRow) {
-          return factor[obs] == factor[firstRow];
-        });
-        if (!holds) return false;
+        if (!vf.leafOf.holds(vf.trees[j].nodes.size()) ||
+            !routes(vf.trees[j], varianceLeafOfRows(chain, j),
+                    [](std::int32_t, std::size_t) { return true; }))
+          return false;
       }
+      const std::vector<double> factors = varianceFactors(chain);
       for (std::size_t i = 0; i < n; ++i) {
         double product = 1.0;
         for (std::size_t j = 0; j < vf.numTrees; ++j)
-          product *= vf.factorByTree[j * n + i];
+          product *= factors[j * n + i];
         if (!near(vf.combinedVariance[i], product)) return false;
       }
     }
@@ -564,11 +551,18 @@ struct TestPeer {
       return sigmaDegreesOfFreedom(*aft);
     return 0.0;
   }
-  /// The per-tree factor slab h_j(x_i), tree-major (numVarianceTrees x n),
-  /// whose product over j is the combined variance varianceFits reports.
+  /// Each variance tree's leaf value at each row, h_j(x_i), tree-major
+  /// (numVarianceTrees x n), whose product over j is the combined variance
+  /// varianceFits reports.
   template <IntegrableLeafModel L, typename R>
-  static const double* varianceFactors(const Chain<L, R>& chain) {
-    return chain.varianceForest_->factorByTree.data();
+  static std::vector<double> varianceFactors(const Chain<L, R>& chain) {
+    const VarianceForest& vf = *chain.varianceForest_;
+    std::vector<double> factors;
+    factors.reserve(vf.numTrees * vf.numObservations());
+    for (std::size_t j = 0; j < vf.numTrees; ++j)
+      for (std::size_t i = 0; i < vf.numObservations(); ++i)
+        factors.push_back(vf.muByTree[j].at(vf.leafOf.at(j, i)));
+    return factors;
   }
   /// The scale leaf's calibration (nu', lambda'^2) in force, which is what a
   /// re-anchoring swap must restate.
@@ -1147,18 +1141,6 @@ struct TestPeer {
                            tree.at(nodeIndex).numObservations, y, weights,
                              (k / leaf.scale) * sigma, crossproduct, out);
     leaf.drawGivenFactor(rng, sigma, crossproduct, out);
-  }
-  /// A RowSorter's sort by marks, the rule that picks it and the marks,
-  /// writable so a test can leave one set and read whether the walk ran.
-  static void sortByMarks(RowSorter& sorter, const index_t* rows,
-                          std::size_t count, index_t* out) {
-    sorter.sortByMarks(rows, count, out);
-  }
-  static bool sortsByMarks(std::size_t count, std::size_t numWords) {
-    return RowSorter::sortsByMarks(count, numWords);
-  }
-  static std::vector<std::uint64_t>& marks(RowSorter& sorter) {
-    return sorter.marks_;
   }
   /// The residual-variance posterior's degrees of freedom, nu_0 + #{w_i > 0}
   /// over the model's own precisions, nu_0 + sum of the counts over the rows
