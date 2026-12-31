@@ -11,13 +11,9 @@
 # Design: mu = 8 exp(x1), five uniform predictors, default bart() settings
 # except n.chains = 2, on three cells: r0 = 0.5 at n = 400, where the counts are
 # far from Poisson and r is known to about a tenth, and r0 = 8 at n = 400 and 10
-# at n = 500, where its posterior is wide (central 95% from 7 to 12 and 9 to 14
+# at n = 500, where its posterior is wide (central 95% from 7 to 12 and 9 to 15
 # in the median data set). r0 = 30 is left out on purpose: at these means 30 and
 # 50 are hard to tell apart, and the forest absorbs the variance difference.
-#
-# These widths and the false failures below were measured when r's prior was an
-# exponential with rate 0.1. Under its prior now (NBShapePrior) the full gate has
-# been run once, and passed.
 #
 # A chain keeps 2000 draws in quick mode and 4000 in full, not bart()'s 500.
 #
@@ -44,26 +40,29 @@
 # quick runs seed 1 of each cell and checks (i) to (iv); full runs seeds 1 to 3
 # and adds (v).
 #
-# False failures, measured on the correct sampler. The coverage of a run is set
-# by its data far more than by the engine's stream (sd 0.016 over data sets,
-# 0.002 to 0.007 over streams), so its limits are the mean 0.899 of 135 fresh
-# data sets plus and minus 3.5 sd, rounded; those lie between 0.853 and 0.940.
-# Full mode, the nine pinned data sets on 14 fresh engine streams, 126 runs:
+# False failures, measured on the correct sampler under r's prior (NBShapePrior,
+# an inverse gamma(0.4, 0.3)). The coverage of a run is set by its data far more
+# than by the engine's stream (sd 0.016 over data sets, 0.002 to 0.007 over
+# streams), so its limits are the mean 0.899 of 300 fresh data sets, 100 a cell,
+# plus and minus 3.5 sd, rounded; those lie between 0.854 and 0.940.
+# Full mode, the nine pinned data sets on 40 fresh engine streams, 360 runs:
 # none failed (i) to (iv), and no stream failed (v) (95% interval for a stream
-# 0 to 23%). Largest split-Rhat 1.020, coverage 0.852 to 0.926. The 95% set
-# missed r0 on one data set, seed 3 of r0 = 10, in all 14 streams, and on no
+# 0 to 9%). Largest split-Rhat 1.034, coverage 0.850 to 0.928. The 95% set
+# missed r0 on one data set, seed 3 of r0 = 10, in all 40 streams, and on no
 # other, so (v) needs two more. Quick mode, 100 fresh streams, 300 runs: none
-# failed (0 to 3.6% a stream), largest split-Rhat 1.029.
+# failed (0 to 3.6% a stream), largest split-Rhat 1.011.
 #
-# On data sets that are not pinned (iii) does fail a correct sampler: 2 of 45 at
-# r0 = 8. The forest takes up part of the dispersion, so r reads high: the 95%
-# set lay above r0 in 3, 8 and 7 of the 45 data sets a cell and below it in none.
-# The sampler before this one, whose r was one of 13 whole numbers, gives the
-# same posterior of r under its prior on 8 of these data sets, to 1% in the mean.
+# On data sets that are not pinned (iii) does fail a correct sampler: 3 of the
+# 300, two at r0 = 8 and one at 10; nothing else did. The forest takes up part
+# of the dispersion, so r reads high: the 95% set lay above r0 in 4, 16 and 21 of
+# the 100 data sets a cell and below it in 1, 0 and 0. An earlier sampler, whose r
+# was one of 13 whole numbers, gave the same posterior of r under its prior on 8
+# data sets of these cells, to 1% in the mean.
 # So a new seed or cell is measured before it is pinned.
 #
 # What it catches, measured with the shape draw mutated in a build of its own,
-# over 12 engine streams in quick mode and 4 in full:
+# over 12 engine streams in quick mode and 4 in full, when r's prior was an
+# exponential with rate 0.1:
 #   - a shape that never moves: quick 12 of 12, by (i) and (ii), and by (iv) on
 #     the two larger r0;
 #   - a move applied one sweep in 100: quick 11 of 12, full 4 of 4, by split-Rhat;
