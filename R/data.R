@@ -209,12 +209,11 @@ takeOwnNaAction <- function(matched) {
     y <- readResponseFrame(y, if (response == "data") n else NA)
   }
   subset <- given("subset")
-  handedOver <- x
-  if (inherits(x, "dgCMatrix")) {
-    x <- as.matrix(x)
-  }
-  wide <- is.data.frame(x) || is.matrix(x)
-  known <- wide || is.numeric(x) || is.factor(x)
+  known <- is.data.frame(x) ||
+    is.matrix(x) ||
+    inherits(x, "dgCMatrix") ||
+    is.numeric(x) ||
+    is.factor(x)
   if (!known || NROW(y) != n) {
     return(matched)
   }
@@ -236,61 +235,26 @@ takeOwnNaAction <- function(matched) {
     return(matched)
   }
 
-  columns <- if (wide) as.list(as.data.frame(x)) else list(x = x)
-  blank <- is.na(names(columns)) | names(columns) == ""
-  names(columns)[blank] <- paste0("V", which(blank))
-  others <- c("y", "(weights)", "(offset)")
-  names(columns) <- make.unique(c(others, names(columns)))[-(1:3)]
-  sparse <- Filter(isSparseDataFrameColumn, columns)
-  columns[names(sparse)] <- lapply(sparse, denseColumn)
-  names <- observationRowNames(x)
-  if (is.matrix(x)) {
-    # its values are in 'columns', and a second copy can be very large
-    x <- selectDesignRows(x, 0L)
-  }
+  shown <- predictorsShown(x, c("y", "(weights)", "(offset)"))
+  names <- shown$names
   table <- structure(
-    lapply(c(list(y = y), columns, beside), chosen),
+    lapply(c(list(y = y), shown$columns, beside), chosen),
     class = "data.frame",
     row.names = make.unique(paste(if (is.null(names)) rows else names[rows])),
     terms = stats::terms(y ~ 1)
   )
   taken <- callNaAction(frame$na.action, table)
   kept <- as.list(taken$frame)
-  new <- kept[names(columns)]
-  new[names(sparse)] <- Map(sparseAgain, new[names(sparse)], sparse)
-  if (
-    is.matrix(x) && all(vapply(new, is.numeric, NA) & lengths(new) == taken$n)
-  ) {
-    held <- attributes(x)
-    held$dim[1L] <- taken$n
-    held$dimnames <- if (!is.null(names) || !is.null(colnames(x))) {
-      list(if (!is.null(names)) row.names(taken$frame), colnames(x))
-    }
-    x <- as.double(unlist(new, use.names = FALSE))
-    attributes(x) <- held
-    if (isS4(handedOver)) {
-      x <- sparseAgain(x, handedOver)
-    }
-  } else if (wide) {
-    x <- structure(
-      new,
-      names = names(as.data.frame(x)),
-      class = "data.frame",
-      row.names = attr(taken$frame, "row.names")
-    )
-  } else {
-    x <- new[[1L]]
-  }
 
   at <- if (is.null(taken$at)) rep_len(NA_integer_, taken$n) else rows[taken$at]
   handed <- list(
-    formula = x,
+    formula = predictorsReturned(shown, taken),
     na.action = settledNaAction(
       at,
       n,
       attr(taken$frame, "na.action"),
       as.matrix(table$y)[, 1L],
-      handedOver
+      x
     )
   )
   handed[[response]] <- kept$y
@@ -310,6 +274,65 @@ takeOwnNaAction <- function(matched) {
   }
   list2env(handed, frame)
   handOn(matched, handed, as.list(writtenCall(matched)))
+}
+
+## Predictors `x`, a data frame, a matrix or one variable, as a caller's own
+## 'na.action' is given them: `columns`, each under its own name, or one made for
+## it, and none of the names `beside`, with every value of a sparse one written
+## out. The rest of what is returned is for predictorsReturned().
+predictorsShown <- function(x, beside) {
+  of <- x
+  if (inherits(x, "dgCMatrix")) {
+    x <- as.matrix(x)
+  }
+  wide <- is.data.frame(x) || is.matrix(x)
+  columns <- if (wide) as.list(as.data.frame(x)) else list(x = x)
+  own <- names(columns)
+  blank <- is.na(own) | own == ""
+  names(columns)[blank] <- paste0("V", which(blank))
+  names(columns) <- make.unique(c(beside, names(columns)))[
+    -seq_along(beside)
+  ]
+  sparse <- Filter(isSparseDataFrameColumn, columns)
+  columns[names(sparse)] <- lapply(sparse, denseColumn)
+  list(
+    columns = columns,
+    sparse = sparse,
+    own = if (wide) own,
+    names = observationRowNames(x),
+    of = of
+  )
+}
+
+## The predictors that predictorsShown() gave as a caller's 'na.action' returned
+## them (callNaAction), `taken`, in the form they had.
+predictorsReturned <- function(shown, taken) {
+  x <- shown$of
+  sparse <- shown$sparse
+  new <- as.list(taken$frame)[names(shown$columns)]
+  new[names(sparse)] <- Map(sparseAgain, new[names(sparse)], sparse)
+  if (is.null(shown$own)) {
+    return(new[[1L]])
+  }
+  isMatrix <- !is.data.frame(x) &&
+    all(vapply(new, is.numeric, NA) & lengths(new) == taken$n)
+  if (!isMatrix) {
+    return(structure(
+      new,
+      names = shown$own,
+      class = "data.frame",
+      row.names = attr(taken$frame, "row.names")
+    ))
+  }
+  # a dgCMatrix has no attributes of a matrix's to keep
+  held <- if (isS4(x)) list() else attributes(x)
+  held$dim <- c(taken$n, length(new))
+  held$dimnames <- if (!is.null(shown$names) || !is.null(colnames(x))) {
+    list(if (!is.null(shown$names)) row.names(taken$frame), colnames(x))
+  }
+  result <- as.double(unlist(new, use.names = FALSE))
+  attributes(result) <- held
+  if (isS4(x)) sparseAgain(result, x) else result
 }
 
 ## The 'na.action' that stands for one that has been applied: it keeps every
@@ -1074,8 +1097,9 @@ testColumnLabels <- function(columns, x.train) {
   )
 }
 
-## A fit's own test rows take no na.action, so the way on is predict(), which
-## has one and needs the trees; 'inPredict' is a caller that is already there.
+## Test rows take no na.action, so those of a sampler or a data object have only
+## to be left out; a fitting function adds the way on (withTestMissingAdvice).
+## 'inPredict' is a caller that takes one.
 refuseTestMissingness <- function(
   x.test,
   x.train,
@@ -1088,17 +1112,48 @@ refuseTestMissingness <- function(
   if (length(offending) == 0L) {
     return(invisible(NULL))
   }
-  stop(
+  refuseMissingInTest(
     "test predictors have missing values in ",
     testColumnLabels(offending, x.train),
     ", which had none in training, so these rows cannot be predicted. Leave ",
-    "them out, or ",
+    "them out",
     if (inPredict) {
-      "use na.action = na.pass"
-    } else {
-      "fit with keepTrees = TRUE and call predict(fit, newdata, na.action = na.pass)"
-    },
-    " to give NA for them, or na.omit to drop them"
+      ", or use na.action = na.pass to give NA for them, or na.omit to drop them"
+    }
+  )
+}
+
+## Stops for a missing value in the rows to predict, with the message '...'.
+refuseMissingInTest <- function(...) {
+  stop(errorCondition(
+    paste0(...),
+    class = "dbartsTestMissingError",
+    call = NULL
+  ))
+}
+
+## 'expr', the reading of a fitting function's data, where a refusal of a missing
+## value in its test rows goes on to say how its fit can take them: by predict(),
+## which has an na.action and needs the trees. 'keepTrees' is the argument that
+## keeps them and 'given' what predict() is given.
+withTestMissingAdvice <- function(
+  expr,
+  keepTrees = "keepTrees",
+  given = "fit, newdata"
+) {
+  withCallingHandlers(
+    expr,
+    dbartsTestMissingError = function(e) {
+      stop(
+        conditionMessage(e),
+        ", or fit with ",
+        keepTrees,
+        " = TRUE and call predict(",
+        given,
+        ", na.action = na.pass) to give NA for them",
+        call. = FALSE
+      )
+    }
   )
 }
 
@@ -1461,11 +1516,18 @@ subsetPredictBases <- function(bases, rows, stub) {
 ## stay dropped, and a placeholder's answer is cut to zero width or all NA.
 ## The row margin is the first ('first') or the one 'trailing' places before
 ## the last. The "s" attribute, laid out as draws by rows, goes the same way.
+## A caller's own function may put rows in an order: 'index' then has the place
+## in 'x' of each row of the result, and 'at' the rows it kept.
 padPredictedRows <- function(x, rows, trailing = 0L, first = FALSE) {
-  if (is.null(rows$keep) || (!rows$pad && !rows$placeholder)) {
+  if (
+    is.null(rows$keep) ||
+      (!rows$pad && !rows$placeholder && is.null(rows$index))
+  ) {
     return(x)
   }
-  index <- if (rows$pad) {
+  index <- if (!is.null(rows$index)) {
+    rows$index
+  } else if (rows$pad) {
     index <- rep_len(NA_integer_, rows$n)
     if (!rows$placeholder) {
       index[rows$keep] <- seq_len(sum(rows$keep))
@@ -1474,8 +1536,13 @@ padPredictedRows <- function(x, rows, trailing = 0L, first = FALSE) {
   } else {
     integer(0L)
   }
-  names <- if (rows$pad) rows$names else rows$names[rows$keep]
+  names <- if (rows$pad) {
+    rows$names
+  } else {
+    rows$names[if (is.null(rows$at)) rows$keep else rows$at]
+  }
   s <- attr(x, "s")
+  ranef <- attr(x, "ranef")
   d <- dim(x)
   if (is.null(d)) {
     x <- x[index]
@@ -1498,6 +1565,8 @@ padPredictedRows <- function(x, rows, trailing = 0L, first = FALSE) {
   if (!is.null(s)) {
     attr(x, "s") <- padPredictedRows(s, rows, first = first)
   }
+  # the effects of the groups the fit never saw have no margin of rows
+  attr(x, "ranef") <- ranef
   x
 }
 
@@ -2305,6 +2374,14 @@ refuseMissingVariables <- function(
 ## The fit's offset() terms evaluated on 'newdata', as predict.lm evaluates
 ## them, or NULL when the fit's formula has none.
 formulaTermOffset <- function(x.train, newdata, argument) {
+  shares <- formulaOffsetTerms(x.train, newdata, argument)
+  if (!is.null(shares)) {
+    Reduce(`+`, shares, numeric(numNewRows(newdata)))
+  }
+}
+
+## The values of each of those terms, by the name model.frame() gives it.
+formulaOffsetTerms <- function(x.train, newdata, argument) {
   terms <- attr(x.train, "terms")
   offsets <- attr(terms, "offset")
   if (is.null(offsets)) {
@@ -2330,10 +2407,11 @@ formulaTermOffset <- function(x.train, newdata, argument) {
     "the formula's offset() term"
   )
   n <- numNewRows(newdata)
-  result <- numeric(n)
   values <- storedValues(attr(terms, "needs"))
-  for (i in offsets) {
-    value <- rowValues(eval(predvars[[i + 1L]], columns, values), n)
+  names <- modelFrameNames(terms)[offsets]
+  shares <- lapply(seq_along(offsets), function(i) {
+    value <- eval(predvars[[offsets[i] + 1L]], columns, values)
+    value <- rowValues(value, n)
     # as the fit does, which takes TRUE as 1 in an offset() term
     if (!is.logical(value)) {
       refuseNonNumericOffset(value)
@@ -2342,7 +2420,7 @@ formulaTermOffset <- function(x.train, newdata, argument) {
     if (length(value) != n && length(value) != 1L) {
       stop(
         "the formula's offset() term '",
-        modelFrameNames(terms)[i],
+        names[i],
         "' has ",
         length(value),
         " values for the ",
@@ -2352,9 +2430,9 @@ formulaTermOffset <- function(x.train, newdata, argument) {
         "'"
       )
     }
-    result <- result + value
-  }
-  result
+    value
+  })
+  stats::setNames(shares, names)
 }
 
 ## An argument with a value for each row as written, `what`, for the data object's
@@ -2891,19 +2969,12 @@ datesAsTrained <- function(rows, kept) {
   rows
 }
 
-## A data frame of new rows as a design of the columns of 'x.train', the one
-## reader of a user's frame: the fit's variables are found by name, any others
-## ignored, and factors coded by label. 'argument' is the user's name for the
-## frame and 'training' whether its rows take the place of training rows, for
-## the refusals. A sparse column stays sparse where the fit takes it so.
-## 'computed' is readTermColumns()'s.
-readPredictorFrame <- function(
-  rows,
-  x.train,
-  argument,
-  training = FALSE,
-  computed = NULL
-) {
+## The columns of 'rows', a data frame of new rows, that the design 'x.train'
+## has, as a model frame of the fit has them: its variables found by name, any
+## others ignored, and a term computed. 'argument' is the user's name for the
+## frame. A sparse column stays sparse where the fit takes it so. 'computed' is
+## readTermColumns()'s.
+fitPredictorColumns <- function(rows, x.train, argument, computed = NULL) {
   labels <- attr(x.train, "term.labels")
   predictorNames <- colnames(x.train)
   # a fit made from a matrix has no terms, and names its columns alone
@@ -2940,6 +3011,23 @@ readPredictorFrame <- function(
     }
     rows <- readTermColumns(rows, terms, labels, argument, computed)
   }
+  rows
+}
+
+## A data frame of new rows as a design of the columns of 'x.train', the one
+## reader of a user's frame: its columns (fitPredictorColumns) with factors coded
+## by label. 'training' is whether its rows take the place of training rows, for
+## the refusals.
+readPredictorFrame <- function(
+  rows,
+  x.train,
+  argument,
+  training = FALSE,
+  computed = NULL
+) {
+  labels <- attr(x.train, "term.labels")
+  predictorNames <- colnames(x.train)
+  rows <- fitPredictorColumns(rows, x.train, argument, computed)
   rows <- datesAsTrained(rows, attr(x.train, "date.columns"))
   # before a matrix of one column is made of a number, which a factor's one
   # indicator may look like
@@ -4956,7 +5044,9 @@ callNaAction <- function(
   if (byRecord) {
     at <- setdiff(seq_len(n), record)
   }
-  if (length(at) != count || anyNA(at) || anyDuplicated(at) > 0L) {
+  if (count == 0L) {
+    at <- integer()
+  } else if (length(at) != count || anyNA(at) || anyDuplicated(at) > 0L) {
     at <- NULL
   }
   left <- if (!is.null(at)) seq_len(n)[seq_len(n) %not_in% at]
@@ -6184,7 +6274,7 @@ dbartsData <- function(
   # a test weight is held as a training weight is: a missing one is refused
   # here as every door refuses the object, and a negative or infinite one
   if (!is.null(weights.test)) {
-    refuseMissingTestWeights(weights.test, fit = fitDoor)
+    refuseMissingTestWeights(weights.test)
     if (any(weights.test < 0)) {
       stop("'weights.test' must all be non-negative", call. = FALSE)
     }

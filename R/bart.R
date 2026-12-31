@@ -1793,7 +1793,9 @@ bart <- function(
             "test",
             "multinomial"
           )
-          refuseMissingTestWeights(multinomialTestWeights)
+          withTestMissingAdvice(
+            refuseMissingTestWeights(multinomialTestWeights)
+          )
         }
         matchedCall$weights <- extracted$weights
       }
@@ -2148,7 +2150,7 @@ bart <- function(
   # response, which the fit records for its summary
   sigestFallback <- FALSE
   sampler <- withCallingHandlers(
-    eval(samplerCall, envir = callingEnv),
+    withTestMissingAdvice(eval(samplerCall, envir = callingEnv)),
     dbartsSigmaFallback = function(condition) {
       sigestFallback <<- sigmaFallbackRecord(condition)
     }
@@ -2913,7 +2915,7 @@ bart2Multinomial <- function(
     samplerCall$data <- y
   }
 
-  sampler <- eval(samplerCall, envir = callingEnv)
+  sampler <- withTestMissingAdvice(eval(samplerCall, envir = callingEnv))
   # no store: the fresh sampler's state stays the promise read at first use;
   # the offset loses the rows the sampler's na.action dropped
   offset <- alignCategoryColumns(offset, levels(y), "offset")
@@ -3021,7 +3023,7 @@ bart2MultinomialCounts <- function(
     samplerCall$data <- y
   }
 
-  sampler <- eval(samplerCall, envir = callingEnv)
+  sampler <- withTestMissingAdvice(eval(samplerCall, envir = callingEnv))
   # no store: the fresh sampler's state stays the promise read at first use;
   # the offset loses the rows the sampler's na.action dropped
   synthesized <- is.null(colnames(y))
@@ -3247,7 +3249,7 @@ bart2Ordinal <- function(
     family = "ordinal"
   )
 
-  sampler <- eval(samplerCall, envir = callingEnv)
+  sampler <- withTestMissingAdvice(eval(samplerCall, envir = callingEnv))
   if (isTRUE(samplerOnly)) {
     return(sampler)
   }
@@ -3431,7 +3433,7 @@ bart2Negbin <- function(
     family = "nbinom"
   )
 
-  sampler <- eval(samplerCall, envir = callingEnv)
+  sampler <- withTestMissingAdvice(eval(samplerCall, envir = callingEnv))
   if (isTRUE(samplerOnly)) {
     return(sampler)
   }
@@ -3839,7 +3841,7 @@ ingestHurdleData <- function(
   }
   handed$formula <- markFitDoor(handed$formula)
   ingested <- withCallingHandlers(
-    eval(handOn(dataCall, handed), callingEnv),
+    withTestMissingAdvice(eval(handOn(dataCall, handed), callingEnv)),
     # an offset written as a list is refused in its part's words
     dbartsOffsetRowsError = function(e) {
       if (isTRUE(offsets$offset$list) && identical(e$rows, "test")) {
@@ -4781,7 +4783,9 @@ hazardSurvivalProbabilities <- function(
       # the subject's own comes off, the new one goes on, then the link
       offset <- valuePerRow(offset, "offset", n, rows = "test subject")
       subjects <- trainingRowsAnswered(n, na.action, offset, NULL)
-      offset <- fillMissingChannel(offset, 0)
+      if (!is.null(subjects)) {
+        offset <- subjects$offset
+      }
       latent <- extract(
         object,
         type = "bart",
@@ -4848,7 +4852,9 @@ hazardSurvivalProbabilities <- function(
       if (!is.null(offset)) {
         offset <- valuePerRow(offset, "offset", n, rows = "training subject")
         subjects <- trainingRowsAnswered(n, na.action, offset, NULL)
-        offset <- fillMissingChannel(offset, 0)
+        if (!is.null(subjects)) {
+          offset <- subjects$offset
+        }
         bigOffset <- rep(rep_len(as.double(offset), n), times = K)
       }
       periodValues <- as.double(rep(seq_len(K), each = n))
@@ -5184,7 +5190,7 @@ survivalProbabilityDraws <- function(
     )
     subjects <- trainingRowsAnswered(numSubjects, na.action, offset, NULL)
     if (!is.null(subjects)) {
-      offset <- fillMissingChannel(offset, 0)
+      offset <- subjects$offset
     }
   }
   linearPredictor <- if (sample == "test") {
@@ -5593,7 +5599,10 @@ bartBT <- function(
   sigestFallback <- FALSE
   sampler <- tryCatch(
     withCallingHandlers(
-      do.call(dbarts::dbarts, args, envir = parent.frame(1L)),
+      withTestMissingAdvice(
+        do.call(dbarts::dbarts, args, envir = parent.frame(1L)),
+        "keeptrees"
+      ),
       dbartsAutoFamilyMessage = function(m) invokeRestart("muffleMessage"),
       dbartsStartingSigmaMessage = function(m) {
         cat(conditionMessage(m))

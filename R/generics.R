@@ -749,6 +749,28 @@ predictTermOffset <- function(
   if (missing(newdata) || is.null(newdata)) {
     return(offset)
   }
+  offset <- predictArgumentOffset(data, newdata, offset, caller, own)
+  if (!is.null(own$offset)) {
+    return(offset)
+  }
+  addFormulaTermOffset(
+    dataPredictors(data),
+    newdata,
+    offset,
+    "offset",
+    "newdata"
+  )
+}
+
+## The same without the formula's offset() terms: the fit's offset argument
+## there, plus the 'offset' given.
+predictArgumentOffset <- function(
+  data,
+  newdata,
+  offset,
+  caller = "predict",
+  own = NULL
+) {
   if (!is.null(own$offset)) {
     return(own$offset[[1L]])
   }
@@ -769,14 +791,7 @@ predictTermOffset <- function(
     }
     argument <- NULL
   }
-  offset <- addOffsetShares(argument, offset, "offset", "newdata")
-  addFormulaTermOffset(
-    dataPredictors(data),
-    newdata,
-    offset,
-    "offset",
-    "newdata"
-  )
+  addOffsetShares(argument, offset, "offset", "newdata")
 }
 
 ## predict with no newdata (dec-B341): every type at the training rows, read off
@@ -1146,9 +1161,18 @@ trainingChannelIncomplete <- function(value, nObs, argument) {
 ## resolver newdata runs (resolvePredictRows): the default refuses with the
 ## same hint, na.pass returns the row with NA draws, na.omit drops it,
 ## na.exclude pads it and na.fail refuses. The rows have no predictors to
-## route, so the resolver is given none. NULL where no row is incomplete and
-## every row stands; otherwise the record padPredictedRows reads.
-trainingRowsAnswered <- function(nObs, na.action, offset, weights) {
+## route, so the resolver is given none. A caller's own function is given the
+## values themselves. 'parts' has the offsets of a hurdle fit's two parts, whose
+## sum is 'offset'. NULL where every row stands as it was given; otherwise the
+## record padPredictedRows reads, with 'offset', 'parts' and 'weights' as the
+## draws are to take them.
+trainingRowsAnswered <- function(
+  nObs,
+  na.action,
+  offset,
+  weights,
+  parts = NULL
+) {
   extra <- list()
   for (name in c("offset", "weights")) {
     incomplete <- trainingChannelIncomplete(
@@ -1160,20 +1184,23 @@ trainingRowsAnswered <- function(nObs, na.action, offset, weights) {
       extra[[name]] <- incomplete
     }
   }
+  na.action <- resolvePredictNaAction(na.action)
+  if (!onlyDropsRows(na.action)) {
+    return(trainingRowsReturned(nObs, na.action, offset, weights, parts))
+  }
   if (length(extra) == 0L) {
     return(NULL)
   }
   noPredictors <- matrix(0, nObs, 0L)
-  resolved <- resolvePredictRows(
-    resolvePredictNaAction(na.action),
-    noPredictors,
-    noPredictors,
-    extra
-  )
+  resolved <- resolvePredictRows(na.action, noPredictors, noPredictors, extra)
   if (is.null(resolved)) {
     return(NULL)
   }
-  keptRowsRecord(resolved, NULL)
+  rows <- keptRowsRecord(resolved, NULL)
+  rows["offset"] <- list(fillMissingChannel(offset, 0))
+  rows["weights"] <- list(fillMissingChannel(weights, 1))
+  rows$parts <- lapply(parts, fillMissingChannel, 0)
+  rows
 }
 
 ## a channel with its missing values set to 'fill', the stand-in a row na.action
@@ -1291,8 +1318,8 @@ trainingRowDraws <- function(
   }
   rows <- trainingRowsAnswered(nObs, na.action, offset, weights)
   if (!is.null(rows)) {
-    offset <- fillMissingChannel(offset, 0)
-    weights <- fillMissingChannel(weights, 1)
+    offset <- rows$offset
+    weights <- rows$weights
   }
   if (!is.null(weights)) {
     weights <- trainingRowWeights(object, weights, type)
@@ -1527,6 +1554,9 @@ predict.bart <- function(
   refuseNonNumericOffset(offset)
   if (!trainingRows && isAt(newdata)) {
     return(predictAt(predict.bart, environment(), parent.frame()))
+  }
+  if (!trainingRows && !onlyDropsRows(na.action)) {
+    return(predictReturnedRows(predict.bart, environment()))
   }
   # above the type = "forest" and amplitude-blend returns below, so every arm's
   # value is checked rather than only the one that reaches the sampler here
@@ -3830,6 +3860,9 @@ predict.bartMultinomial <- function(
   if (isAt(newdata)) {
     return(predictAt(predict.bartMultinomial, environment(), parent.frame()))
   }
+  if (!onlyDropsRows(na.action)) {
+    return(predictReturnedRows(predict.bartMultinomial, environment()))
+  }
   # after the fit check, whose absence the default here would otherwise report
   # as a missing slot
   n.threads <- validatePredictThreads(n.threads)
@@ -4297,6 +4330,9 @@ predict.bartOrdinal <- function(
   if (isAt(newdata)) {
     return(predictAt(predict.bartOrdinal, environment(), parent.frame()))
   }
+  if (!onlyDropsRows(na.action)) {
+    return(predictReturnedRows(predict.bartOrdinal, environment()))
+  }
   # after the store check, whose absence the default here would otherwise
   # report as a missing slot
   n.threads <- validatePredictThreads(n.threads)
@@ -4678,6 +4714,9 @@ predict.bartNegbin <- function(
   }
   if (isAt(newdata)) {
     return(predictAt(predict.bartNegbin, environment(), parent.frame()))
+  }
+  if (!onlyDropsRows(na.action)) {
+    return(predictReturnedRows(predict.bartNegbin, environment()))
   }
   # after the store check, whose absence the default here would otherwise
   # report as a missing slot
@@ -5540,6 +5579,9 @@ predict.bartHurdle <- function(
   if (isAt(newdata)) {
     return(predictAt(predict.bartHurdle, environment(), parent.frame()))
   }
+  if (!onlyDropsRows(na.action)) {
+    return(predictReturnedRows(predict.bartHurdle, environment()))
+  }
   own <- atOwn(newdata)
   newdata <- newRows(newdata)
   weights <- readPredictWeights(weights, numNewRows(newdata))
@@ -5731,11 +5773,12 @@ hurdleTrainingDraws <- function(
       (if (is.null(given$zero)) 0 else given$zero) +
         (if (is.null(given$positive)) 0 else given$positive)
     },
-    weights
+    weights,
+    given
   )
   if (!is.null(rows)) {
-    weights <- fillMissingChannel(weights, 1)
-    given <- lapply(given, fillMissingChannel, 0)
+    weights <- rows$weights
+    given <- rows$parts
   }
   # an offset given replaces its part's at the training rows, read off the stored
   # draws: the zero part's training channel is shifted, and the positive part's

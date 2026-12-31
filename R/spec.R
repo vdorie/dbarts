@@ -796,14 +796,11 @@ enforceWeightPolicy <- function(data, family) {
 }
 
 ## A test frame's missing weight, refused naming the rows and the remedies.
-## Where there is no fit yet, a bare dbartsData(), predict's na.action is not
-## the remedy, so 'fit' is FALSE there and the refusal stops at filling the
-## weights or dropping the rows.
-refuseMissingTestWeights <- function(weights, fit = TRUE) {
+refuseMissingTestWeights <- function(weights) {
   if (anyNA(weights)) {
     rows <- which(is.na(weights))
     several <- length(rows) > 1L
-    stop(
+    refuseMissingInTest(
       "the weight",
       if (several) "s",
       " of the test row",
@@ -814,20 +811,9 @@ refuseMissingTestWeights <- function(weights, fit = TRUE) {
       if (several) " are" else " is",
       " missing; fill ",
       if (several) "them" else "it",
-      ", ",
-      if (fit) "drop " else "or drop ",
+      ", or drop ",
       if (several) "those rows" else "that row",
-      " from 'test'",
-      if (fit) {
-        paste0(
-          ", or fit without ",
-          if (several) "them" else "it",
-          " and give predict(fit, newdata, na.action = na.pass) the ",
-          if (several) "rows" else "row",
-          " to leave at NA draws"
-        )
-      },
-      call. = FALSE
+      " from 'test'"
     )
   }
   invisible(NULL)

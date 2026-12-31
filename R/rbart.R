@@ -362,7 +362,10 @@ rbart_vi <- function(
   data <- withMatrixResponseRestated(
     "rbart_vi()",
     "auto",
-    eval(dataCall, envir = callingEnv)
+    withTestMissingAdvice(
+      eval(dataCall, envir = callingEnv),
+      given = "fit, newdata, group.by"
+    )
   )
   data <- withReadValues(data, groupReads, source)
 
@@ -1300,8 +1303,8 @@ refuseLegacyRbart <- function(object) {
   invisible(NULL)
 }
 
-## The weights of a fit's predictive draws at the rows of 'newdata': those
-## stated, else the fit's weights column found there (or, lacking it, weight 1,
+## The weights of a fit's predictive draws at the rows of 'newdata', a missing
+## one its row's na.action's to answer: those stated, else the fit's weights column found there (or, lacking it, weight 1,
 ## said once). A binary fit's weights only mark rows in or out, so a stated one
 ## is warned of and its 0 gives NA, as the fit's own and a column's do.
 rbartNewdataWeights <- function(object, newdata, weights, nObs, own) {
@@ -1313,10 +1316,7 @@ rbartNewdataWeights <- function(object, newdata, weights, nObs, own) {
         call. = FALSE
       )
     }
-    if (anyNA(weights)) {
-      stop("'weights' has missing values", call. = FALSE)
-    }
-    weights <- rep_len(as.double(weights), nObs)
+    weights <- as.double(weights)
     if (fitIsBinary(object)) {
       warning(
         "'weights' other than 0 are not used by a binary rbart_vi fit's ",
@@ -1345,6 +1345,7 @@ predict.rbart <- function(
   type = c("ev", "ppd", "bart", "ranef"),
   combineChains = TRUE,
   weights = NULL,
+  na.action = dbarts::na.keepPredictors,
   ...
 ) {
   combineChains <- checkCombineChains(combineChains)
@@ -1387,11 +1388,6 @@ predict.rbart <- function(
     )
   }
   type <- type[1L]
-  # a character or numeric grouping names its levels by value, as at fit
-  if (!missing(group.by) && !is.factor(group.by)) {
-    group.by <- as.factor(group.by)
-  }
-
   if (missing(offset)) {
     offset <- NULL
   }
@@ -1412,17 +1408,58 @@ predict.rbart <- function(
   if (type != "ranef" && !object$fit[[1L]]$control@keepTrees) {
     refuseWithoutTrees("predict")
   }
+  if (type != "ranef" && !onlyDropsRows(na.action)) {
+    return(predictReturnedRows(predict.rbart, environment()))
+  }
   # a formula's offset() terms are evaluated on newdata, as predict.lm does
   if (type != "ranef") {
+    data <- object$fit[[1L]]$data
     own <- atOwn(newdata)
-    given <- newdata
     newdata <- newRows(newdata)
-    offset <- predictTermOffset(
-      object$fit[[1L]]$data,
+    offset <- predictTermOffset(data, newdata, offset, own = own)
+    if (numNewRows(newdata) != length(group.by)) {
+      stop("length of group.by not equal to number of rows in test")
+    }
+    if (type == "ppd") {
+      weights <- rbartNewdataWeights(
+        object,
+        newdata,
+        weights,
+        length(group.by),
+        own
+      )
+    }
+    rows <- preparePredictRows(
       newdata,
-      offset,
-      own = own
+      dataPredictors(data),
+      na.action,
+      list(
+        offset = offset,
+        weights = if (type == "ppd") weights,
+        # only its own trees read no group
+        group.by = if (type != "bart") group.by
+      ),
+      dataMissingSeen(data),
+      computed = own$computed
     )
+    # the draws of this class have no names of rows
+    rows$names <- NULL
+    if (isTRUE(rows$placeholder)) {
+      restoreSeed <- protectRandomSeed()
+      on.exit(restoreSeed(), add = TRUE)
+    }
+    offset <- subsetPredictInput(offset, rows, "offset")
+    weights <- subsetPredictInput(weights, rows, "weights")
+    group.by <- subsetPredictInput(
+      group.by,
+      rows,
+      "group.by",
+      object$group.by[1L]
+    )
+  }
+  # a character or numeric grouping names its levels by value, as at fit
+  if (!missing(group.by) && !is.factor(group.by)) {
+    group.by <- as.factor(group.by)
   }
 
   n.chains <- if (is.null(object$n.chains)) {
@@ -1439,24 +1476,16 @@ predict.rbart <- function(
   # utilize bart stuff to get n.obs, since we would otherwise have to build
   # the test matrix
   if (type != "ranef") {
-    if (n.chains > 1L) {
-      n.obs <- NULL
-      nonParametricPart <- array(
-        sapply(seq_len(n.chains), function(i) {
-          res <- object$fit[[i]]$predict(given, offset)
-          if (is.null(n.obs)) {
-            n.obs <<- dim(res)[1L]
-          }
-          res
-        }),
-        c(n.obs, n.samples, n.chains)
+    nonParametricPart <- lapply(object$fit, function(sampler) {
+      predictCodedTest(sampler, rows$x, offset, sampler$control@n.threads)
+    })
+    nonParametricPart <- if (n.chains > 1L) {
+      array(
+        unlist(nonParametricPart),
+        c(NROW(rows$x), n.samples, n.chains)
       )
     } else {
-      nonParametricPart <- object$fit[[1L]]$predict(given, offset)
-      n.obs <- nrow(nonParametricPart)
-    }
-    if (n.obs != length(group.by)) {
-      stop("length of group.by not equal to number of rows in test")
+      nonParametricPart[[1L]]
     }
 
     nonParametricPart <- convertSamplesFromDbartsToBart(
@@ -1467,7 +1496,7 @@ predict.rbart <- function(
   }
 
   if (type == "bart") {
-    return(nonParametricPart)
+    return(padPredictedRows(nonParametricPart, rows))
   }
 
   ranef <- 0
@@ -1591,7 +1620,7 @@ predict.rbart <- function(
     result <- sampleFromPPD(
       result,
       object,
-      rbartNewdataWeights(object, newdata, weights, length(group.by), own),
+      if (!is.null(weights)) rep_len(weights, length(group.by)),
       n.chains
     )
   }
@@ -1600,7 +1629,7 @@ predict.rbart <- function(
     attr(result, "ranef") <- unmeasuredRanef
   }
 
-  result
+  padPredictedRows(result, rows)
 }
 
 extract.rbart <- function(

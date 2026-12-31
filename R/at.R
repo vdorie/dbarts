@@ -1381,6 +1381,15 @@ atRowArguments <- function(arguments, base, settings, env) {
   arguments
 }
 
+## The number of dimensions after that of the rows in what predict gives.
+marginsAfterRows <- function(object, type, weights) {
+  as.integer(
+    type == "forest" ||
+      inherits(object, c("bartMultinomial", "bartOrdinal")) &&
+        categoryDrawsCount(object, type, weights)
+  )
+}
+
 ## predict for an at() object given as 'newdata', for 'method', the method of the
 ## fit's class, called from 'env': the method at the stacked rows, whose result
 ## gets the settings' margin. 'frame' is the method's own, which has its
@@ -1389,11 +1398,7 @@ predictAt <- function(method, frame, env) {
   arguments <- methodArguments(method, frame)
   object <- arguments$object
   type <- arguments$type
-  trailing <- as.integer(
-    type == "forest" ||
-      inherits(object, c("bartMultinomial", "bartOrdinal")) &&
-        categoryDrawsCount(object, type, arguments$weights)
-  )
+  trailing <- marginsAfterRows(object, type, arguments$weights)
   base <- atBaseOfFit(object, type == "survival")
   if (!is.null(arguments$newdata$data)) {
     base <- atBaseOfRows(arguments$newdata, base)
