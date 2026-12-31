@@ -140,12 +140,12 @@ which the ruling (dec-B592) would keep from being a default.
 
 ## Steps
 
-**S0. The base. Neutral for every fit main takes.** Rebase branch large-counts (5ccef5599) and keep, from it:
+**S0. The base. Neutral for every fit main takes.** Rebase the branch large-counts and keep, from it:
 counts, trials and weights of any size at every door, with their tests; the end of a drawn shape at 1e15 and
 `productsEnd`; the ranges in negbin-exact.R and sbc.R. Take out before anything lands: the warning
 (`dbartsLongSweepWarning`, `latentUnits`, `expectedUnits`, `SweepWork`, the clock in host.hpp), "Large counts" in
-dbartsFamilies.Rd, the sentence in NEWS, the warning's tests. Its baseline (equivalence-7db75849.rds) stays if the
-compare is identical without the warning.
+dbartsFamilies.Rd, the sentence in NEWS, the warning's tests. Its baseline stays if the compare is identical
+without the warning.
 
 **S1. The row, alone. Neutral: nothing calls it.**
 1. The table: script benchmarks/R/log-gamma-mixture.R; generated header; the coarsest grid that
