@@ -394,7 +394,8 @@ average over draws of the normal distributions with that mean and sd.
   default against itself on another seed. It prints how wide a study's intervals would
   be, and no score. A setting where 100 data sets would leave a half-width over .01 in
   the log score or 5 percent in an error is named in `moreSets` in `noise-problems.R`,
-  and gets 200. The pilot shows only the sampler's own chance, a floor, so it never
+  and gets 200; commit that before the first full study, since it sets the data sets of
+  each question. The pilot shows only the sampler's own chance, a floor, so it never
   lowers a number.
 
 Its four sizes, each with its own seeds:
@@ -406,7 +407,16 @@ Its four sizes, each with its own seeds:
     Rscript run.R run size=noise-accuracy-1/full question=<name> processes=4
     Rscript run.R report size=<the same> question=<name>
 
-Quick is `flat-weak`, `both`, `tied` and `falling`, 25 data sets each.
+Quick is `flat-weak`, `both`, `tied` and `falling`, 25 data sets each. A question goes:
+an arm (below), quick and its report, the page and the entry, a commit of all three, the
+full size and its report.
+
+- The simulated settings need no download, and a full run fetches the files it lacks.
+- `dry=yes` prints what a run would do. `reps=1:2` and `problems=both,tied` run a part, to
+  see that a version works. `report` waits for all of a size.
+- A run says how many fits it has at its start and how many failed at its end, nothing
+  between, and puts its fits in `results/` at its end. Of one that was stopped, `report`
+  counts every fit as missing until the same command is given again and ends.
 
 **A version** is an arm in `arms.R`, `kinds = "noise"`, whose `args` are any arguments of
 `bart()`. What the call must read unevaluated, a forest or a prior, goes in `quote()`:
