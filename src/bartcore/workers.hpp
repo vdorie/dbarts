@@ -25,10 +25,9 @@ namespace bartcore {
 /// counted once for each draw of it: one for each 65,536 rows of a tree, at
 /// least 1 and otherwise at most \p most.
 ///
-/// So many take several times as long as waking a thread, or starting one, on
-/// the machines timed (docs/design/engine-constants.md). A tree costs as much
-/// before its first row as some 32 rows do, hence the 32. No result depends on
-/// the answer.
+/// So many take several times as long as waking a thread, or starting one. A
+/// tree costs as much before its first row as some 32 rows do, hence the 32. No
+/// result depends on the answer.
 inline std::size_t threadsFor(std::size_t numRows, std::size_t numTrees,
                               std::size_t most) {
   constexpr std::size_t rowsPerThread = 65536;
