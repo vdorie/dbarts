@@ -8920,8 +8920,9 @@ private:
   ///
   ///   -nu v - (k e^-v / s)^2 / 2 + sum_i l_i(e^v f_i + u_i + o_i)
   ///
-  /// under a chi prior, a half-t one having its own second term,
-  /// the Jacobian r^(M - 1) of the M scaled leaves and k against the leaf
+  /// under a chi prior, and under a half-t one with
+  /// KHyperprior::halfTTermOfRescale in place of the second term: the
+  /// Jacobian r^(M - 1) of the M scaled leaves and k against the leaf
   /// prior's r^-M and the k prior's r^-(nu - 1). The density reads no leaf
   /// scale, the group leaving every standardized leaf invariant whatever its
   /// tree's or its sharer's scale. Its first two terms are

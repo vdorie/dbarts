@@ -664,7 +664,7 @@ resolveLeafHyperprior <- function(
   } else if (monotone && !is.numeric(k)) {
     stop(
       "a 'k' hyperprior is not supported under a monotone constraint; ",
-      "supply a fixed numeric k (the truncated leaf prior has no chi-k update)"
+      "supply a fixed numeric k (the sampler cannot draw k under a constraint)"
     )
   }
   if (is.numeric(k)) {
@@ -3111,7 +3111,7 @@ resolveLeafPrior <- function(
   if (monotone) {
     stop(
       "an 'sd' hyperprior is not supported under a monotone constraint; ",
-      "supply a fixed numeric sd (the truncated leaf prior has no chi-k update)"
+      "supply a fixed numeric sd (the sampler cannot draw it under a constraint)"
     )
   }
   if (sd@scale == 0.0) {
