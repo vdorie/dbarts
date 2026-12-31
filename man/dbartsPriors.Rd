@@ -52,7 +52,8 @@
       \code{alpha} is the concentration, optionally sampled
       (\code{update.alpha}) on a grid with a Beta(\code{a}, \code{b}) prior
       on \code{alpha / (alpha + rho)}; \code{rho} defaults to the number of
-      predictors. The grid holds no \code{alpha} below 1e-300 times the number
+      predictors. A small \code{rho} can keep a chain on one set of columns for
+      a long time. The grid holds no \code{alpha} below 1e-300 times the number
       of predictors or above 1e24 times it. That matters only for an \code{a}
       below about 0.01 or a \code{b} below about 0.1, where the prior puts
       weight on such values. \code{NA} is a missing value, not a spelling of the default,
