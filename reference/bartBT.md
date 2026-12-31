@@ -183,8 +183,8 @@ family(object, ...)
   logistic latent variable (\\\pi / \sqrt{3}\\ each), the same three-sd
   span probit's \\\pm 3\\ covers. In both cases, the bigger \\k\\ is,
   the more conservative the fitting will be. The value can be either a
-  fixed number, or a *hyperprior* of the form
-  `chi(df = 1.5, scale = 2)`. `bartBT`'s own default is the fixed value
+  fixed number, or a *hyperprior* of the form `chi(df = 1.5, scale = 2)`
+  or `halfcauchy(scale = 2)`. `bartBT`'s own default is the fixed value
   2; see [`bart`](https://vdorie.github.io/dbarts/reference/bart.md)'s
   `k` item for its `NULL` default, a `chi(1.5, 2)` hyperprior on binary
   responses. The default of 2 for continuous responses follows Chipman,
@@ -876,10 +876,12 @@ generally differ from theirs.
 
 The amount of shrinkage of the leaf parameters is controlled by `k`. `k`
 can be given as either a fixed, positive number, or as any value that
-can be used to build a supported hyperprior. At present, only
-\\\chi\_\nu s\\ priors are supported, where \\\nu\\ is a degrees of
-freedom and \\s\\ is a scale. Both values must be positive and the
-degrees of freedom finite (an infinite \\\nu\\ would put `k` at
+can be used to build a supported hyperprior. These are
+`halfcauchy(scale)` (see
+[`dbartsPriors`](https://vdorie.github.io/dbarts/reference/dbartsPriors.md))
+and `chi(df, scale)`, a \\\chi\_\nu s\\ prior, where \\\nu\\ is a
+degrees of freedom and \\s\\ is a scale. Both values must be positive
+and the degrees of freedom finite (an infinite \\\nu\\ would put `k` at
 infinity, which `k = Inf` states); the scale can be infinite, which
 yields an improper prior, which is interpreted as just the polynomial
 part of the distribution. If \\\nu\\ is 1 and \\s\\ is \\\infty\\, the
@@ -1624,7 +1626,7 @@ bartFit <- bartBT(x, y)
 #> iteration: 800 (of 1000)
 #> iteration: 900 (of 1000)
 #> iteration: 1000 (of 1000)
-#> total seconds in loop: 0.116628
+#> total seconds in loop: 0.116142
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 2 2 3 2 2 2 2 2 2 1 2 2 2 3 2 3 3 

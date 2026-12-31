@@ -66,10 +66,10 @@ A list of functions:
   of one tree.
 
   `k` is relative to the scale the data fixes: a positive scalar, a
-  hyperprior on `k` built with `chi`, or `NULL` for the default, 2 for
-  continuous responses and `chi(1.5, 2)` for binary ones and counts
-  (`nbinom`). The continuous default follows Chipman, George, and
-  McCulloch's argument that with leaf standard deviation
+  hyperprior on `k` built with `chi` or `halfcauchy`, or `NULL` for the
+  default, 2 for continuous responses and `chi(1.5, 2)` for binary ones
+  and counts (`nbinom`). The continuous default follows Chipman, George,
+  and McCulloch's argument that with leaf standard deviation
   `sigma_mu = 0.5 / (k * sqrt(m))` for `m` trees, `k` prior standard
   deviations of \\f(x)\\ span the whole response range regardless of
   `m`; see
@@ -82,8 +82,8 @@ A list of functions:
   `sd` is the standard deviation of the normal prior on the leaf model's
   own parameter, for the forest total, on the scale the family's forest
   fits: a positive number, or a hyperprior on the sd itself built with
-  `invchi`. It takes no string form. The scale and the `k.scale` `k` is
-  relative to, per family:
+  `invchi`, `halfcauchy` or `halft`. It takes no string form. The scale
+  and the `k.scale` `k` is relative to, per family:
 
   |                   |                   |                                  |
   |-------------------|-------------------|----------------------------------|
@@ -107,8 +107,9 @@ A list of functions:
   marginal prior variance to `sd^2`, and `sd` is a lower bound on the
   prior sd of \\f(x)\\ in the interior. A named `sd` is absolute, and is
   another way of writing `k`: the sampler runs `sd = s` as
-  `k = k.scale / s` against the table's `k.scale`, and
-  `sd = invchi(df, s)` as `k = chi(df, k.scale / s)` started at
+  `k = k.scale / s` against the table's `k.scale`, and a hyperprior of
+  scale `s` on the sd as the same prior on `k`, of scale `k.scale / s`
+  (`sd = invchi(df, s)` as `k = chi(df, k.scale / s)`), started at
   `k.scale / s`, and restates either whenever the response transform is
   re-anchored (see
   [`dbartsSampler-class`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)),
@@ -187,11 +188,34 @@ A list of functions:
   `invchi(df, 0)`; the binary defaults are `invchi(1.5, 1.5)` on probit
   and `invchi(1.5, pi * sqrt(3) / 2)` on logistic. In Stan's terms it is
   `scaled_inv_chi_square(df, scale / sqrt(df))` on the variance, and an
-  inverse gamma with shape `df / 2` and scale `scale^2 / 2`. No other
-  distribution on the sd is offered: this is the one conjugate to the
-  normal leaves, which the sampler draws exactly; a half-t or
-  half-Cauchy would need a non-conjugate update. Refused under a
-  monotone constraint, as a `chi` on `k` is.
+  inverse gamma with shape `df / 2` and scale `scale^2 / 2`. Refused
+  under a monotone constraint, as every hyperprior on `k` or `sd` is.
+
+- `halfcauchy(scale)`:
+
+  Half-Cauchy hyperprior over a leaf prior's `k` or `sd`. Half of its
+  weight is below `scale`, a single positive finite number. On `sd`
+  `scale` must be given, in the units of `sd`. On `k` it is 2 if left
+  out, and a larger one means trees that vary less. `k` is `normal`'s
+  first argument, so `normal(halfcauchy(1.5))` is a prior on `k`, not on
+  the sd. `sd = halfcauchy(s)` is the same prior as
+  `k = halfcauchy(k.scale / s)`.
+
+  Use it when the predictors may explain nothing: more than `chi`, it
+  leaves room for trees that hardly vary. Where the predictors explain a
+  little and the rows are few, its intervals can be too narrow. `k` also
+  settles more slowly under it, so run longer chains.
+
+- `halft(df, scale)`:
+
+  Half-t hyperprior over a leaf prior's `sd`, with `df` degrees of
+  freedom and scale `scale`, in the units of `sd`. Both must be given,
+  each a single positive finite number. `halft(1, s)` is
+  `halfcauchy(s)`. A larger `df` makes a very large `sd` less likely;
+  choose one when you know roughly how large `sd` can be. More than half
+  of the weight is then below `scale`: for `df = 3`, half is below 0.76
+  times it. With `df` in the hundreds `k` moves slowly. `k` does not
+  take it.
 
 - `chisq(df = 3, quant = 0.9)`:
 

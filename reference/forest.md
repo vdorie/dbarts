@@ -529,11 +529,12 @@ forest(
   link's own error has standard deviation 1 and \\\pi/\sqrt{3}\\. One
   number; a name on it is ignored. What it is the size of depends on
   what multiplies the forest. It is a number, not a prior: a function of
-  your own named `normal`, `fixed`, `student` or `invchi` that you have
-  defined is called there, as in `sd = normal(0.5)`, and where you have
-  defined none the call is refused, those names meaning dbarts's priors
-  only in `amplitude` (and in `leaf.prior` at the fitting function). The
-  same holds for the other arguments that take a number.
+  your own with the name of a prior, such as `normal` or `student`, that
+  you have defined is called there, as in `sd = normal(0.5)`, and where
+  you have defined none the call is refused, those names meaning
+  dbarts's priors only in `amplitude` (and in `leaf.prior` at the
+  fitting function). The same holds for the other arguments that take a
+  number.
 
   **No basis.** The forest enters as \\a\\f(x)\\, and `sd` is the size
   of \\a\\f(x)\\.
@@ -730,29 +731,29 @@ forest(
   `fixed()` forest's, since the coefficient and the trees are both
   random, and thinner tails than `student(df)`'s. With no basis `sd` is
   the size of the trees or, where none is stated, the size the fitting
-  function's leaf prior gives, its prior median where `k` has a `chi()`
-  prior or the `sd` an `invchi()` prior, and refused where that prior or
-  `k` is flat and gives no size. Bayesian causal forests' prognostic
-  prior is written `amplitude = student(1), sd = 2 * sd(y)`, with
-  `sd = 1` under `"probit"` and `sd = pi / sqrt(3)` under `"logistic"`.
-  The draw is exact: under `student(df)` a normal coefficient given a
-  variance drawn from its inverse-gamma conditional, under `normal()` a
-  normal coefficient alone. A forest on a factor, a character or a
-  logical vector has two coefficients, and under `student(df)` they
-  share one scale, one variance drawn for the pair, so that their
-  difference is itself a Student-t with the median size of the normal's.
-  `fixed()` holds it at 1 until `$setForest(f, amplitude = )` changes
-  it; a held coefficient is 1, or 0 at a factor's first level and 1 at
-  its second, and what it multiplies is the basis, so a forest with no
-  `basis` enters at 1, a forest on a numeric column at the column as
-  given, and a forest on a factor, a character or a logical vector of
-  two levels at 0 for the first level and 1 for the second. The forest
-  is then held out of the first level and enters at full size for the
-  second, so it is the second level's difference from the first. Another
-  coding is another basis, and another size is `sd`, which a held
-  coefficient makes exact: the forest's contribution then has prior
-  standard deviation `sd`. A held forest with no basis that states no
-  `sd` takes the leaf prior
+  function's leaf prior gives, its prior median where `k` or the `sd`
+  has a prior, and refused where that prior or `k` is flat and gives no
+  size. Bayesian causal forests' prognostic prior is written
+  `amplitude = student(1), sd = 2 * sd(y)`, with `sd = 1` under
+  `"probit"` and `sd = pi / sqrt(3)` under `"logistic"`. The draw is
+  exact: under `student(df)` a normal coefficient given a variance drawn
+  from its inverse-gamma conditional, under `normal()` a normal
+  coefficient alone. A forest on a factor, a character or a logical
+  vector has two coefficients, and under `student(df)` they share one
+  scale, one variance drawn for the pair, so that their difference is
+  itself a Student-t with the median size of the normal's. `fixed()`
+  holds it at 1 until `$setForest(f, amplitude = )` changes it; a held
+  coefficient is 1, or 0 at a factor's first level and 1 at its second,
+  and what it multiplies is the basis, so a forest with no `basis`
+  enters at 1, a forest on a numeric column at the column as given, and
+  a forest on a factor, a character or a logical vector of two levels at
+  0 for the first level and 1 for the second. The forest is then held
+  out of the first level and enters at full size for the second, so it
+  is the second level's difference from the first. Another coding is
+  another basis, and another size is `sd`, which a held coefficient
+  makes exact: the forest's contribution then has prior standard
+  deviation `sd`. A held forest with no basis that states no `sd` takes
+  the leaf prior
   [`bart`](https://vdorie.github.io/dbarts/reference/bart.md) gives the
   one forest of an ordinary fit, so `fixed()` restates what such a
   forest has with no prior stated. A numeric column held enters as
@@ -1006,7 +1007,7 @@ fit <- bart(y ~ forest(x1 + x3) +
 #>   2 scale(w): numeric basis, mean 0, sd 1, range -2.666 to 1.923; sd 1.139 per unit, 1.139 per sd (default)
 #>   trees: 10, 10; 20 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.000420
+#> total seconds in loop: 0.000410
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 2 2 2 3 2 2 3 3 2 

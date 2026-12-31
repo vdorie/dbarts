@@ -1350,7 +1350,7 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
 
   For `setLeafPrior`, a leaf prior specification in the vocabulary a
   fitting function's `leaf.prior` takes, resolved inside the call as it
-  is there: `normal(sd = )`, `normal(k = )`,
+  is there: `normal(sd = )`, `normal(k = )`, a prior on either, as in
   `normal(sd = invchi(df, scale))`, or `linear(sd = )` on that leaf
   model (see
   [`dbartsPriors`](https://vdorie.github.io/dbarts/reference/dbartsPriors.md)).
@@ -2557,13 +2557,13 @@ resulting forest at `x.test` - there is no MCMC dependence between rows
 of the result, unlike a posterior sample from `run`.
 
 The hyperparameters drawn are those the sampler draws: \\k\\ from its
-`chi()` hyperprior (which `normal(sd = invchi())` is), a Student-t df
-from its prior on the family's grid when the df is estimated, a
-negative-binomial shape from its prior when the shape is estimated, and
-an ordinal sampler's cutpoints (the first at 0, each gap log-normal),
-one set per sample shared by every row. A fixed \\k\\, df or shape is
-used as it stands. An improper leaf prior, `invchi()` with scale 0 or
-`chi()` with an infinite scale, has no prior draws and is refused.
+hyperprior (which one on `sd` is too), a Student-t df from its prior on
+the family's grid when the df is estimated, a negative-binomial shape
+from its prior when the shape is estimated, and an ordinal sampler's
+cutpoints (the first at 0, each gap log-normal), one set per sample
+shared by every row. A fixed \\k\\, df or shape is used as it stands. An
+improper leaf prior, `invchi()` with scale 0 or `chi()` with an infinite
+scale, has no prior draws and is refused.
 
 Under `split.probs = dart()` the prior the sampler runs is not the
 stated Dirichlet on the split probabilities alone: the sampler never
@@ -3207,34 +3207,32 @@ For `getLeafPrior`, the leaf prior a forest runs under, alone, as a
 named list: `leaf.prior`, the specification in the terms it was named
 in - a `normal()` or `linear()` object (see
 [`dbartsPriors`](https://vdorie.github.io/dbarts/reference/dbartsPriors.md))
-carrying one of `k`, a number or a `chi()` prior, or `sd`, a number or
-an `invchi()` prior, the family default when none was named - which goes
-back into `setLeafPrior` or a fitting function's `leaf.prior` as is;
-`leaf.model`, one of `"constant"`, `"monotone"` or `"linear"`;
-`prior.sd.of`, what the sd is the sd of: `"forest"` or `"coefficient"`
-(linear, per standardized covariate); `prior.mean`; `k.scale`, the value
-`k` is relative to, so the spread in force on each chain is
-`k.scale / getK()` - the data's scale, which the family and the response
-transform fix and no spelling of the prior moves, so that under an
-`sd`-named prior `k` is `k.scale` over the sd; and `response.scale` and
-`response.shift`. A forest the calibration map does not set also
-carries, after `leaf.prior`, `sd`, its size in force in the response's
-units - `k.scale` over `k` at a fixed `k`, the number as stated where an
-`sd` was, and `NA` where `k` is drawn or the `sd` is under `invchi()`,
+carrying one of `k` or `sd`, a number or a prior, the family default
+when none was named - which goes back into `setLeafPrior` or a fitting
+function's `leaf.prior` as is; `leaf.model`, one of `"constant"`,
+`"monotone"` or `"linear"`; `prior.sd.of`, what the sd is the sd of:
+`"forest"` or `"coefficient"` (linear, per standardized covariate);
+`prior.mean`; `k.scale`, the value `k` is relative to, so the spread in
+force on each chain is `k.scale / getK()` - the data's scale, which the
+family and the response transform fix and no spelling of the prior
+moves, so that under an `sd`-named prior `k` is `k.scale` over the sd;
+and `response.scale` and `response.shift`. A forest the calibration map
+does not set also carries, after `leaf.prior`, `sd`, its size in force
+in the response's units - `k.scale` over `k` at a fixed `k`, the number
+as stated where an `sd` was, and `NA` where `k` or the `sd` is drawn,
 which have no one number - and `sd.stated`, whether the leaf prior is
 named by an `sd`, at creation or through `setLeafPrior`. A fixed `k` is
-the one in force, read off the engine; an `sd`, a number or under
-`invchi()`, is reported as it was named. Every chain runs under the
-sampler's one prior and one response transform, which no state install
-moves, so every value is shared by the chains. A drawn `k` is chain
-state, read by `getK`. At the default `forest = NULL` a multi-forest
-sampler returns a list of one prior per forest, named by the forests'
-labels, a multinomial sampler's by the response's levels; a
-single-forest sampler's `NULL` read is bitwise its `forest = 1` read. An
-`NA` spread is refused by `setLeafPrior`, `setModel` and the fitting
-functions. On a forest whose scale a multi-forest calibration map sets,
-`k` is pinned at 1 and `leaf.prior` is the statement of the forest's
-size:
+the one in force, read off the engine; an `sd`, a number or a prior, is
+reported as it was named. Every chain runs under the sampler's one prior
+and one response transform, which no state install moves, so every value
+is shared by the chains. A drawn `k` is chain state, read by `getK`. At
+the default `forest = NULL` a multi-forest sampler returns a list of one
+prior per forest, named by the forests' labels, a multinomial sampler's
+by the response's levels; a single-forest sampler's `NULL` read is
+bitwise its `forest = 1` read. An `NA` spread is refused by
+`setLeafPrior`, `setModel` and the fitting functions. On a forest whose
+scale a multi-forest calibration map sets, `k` is pinned at 1 and
+`leaf.prior` is the statement of the forest's size:
 [`forest`](https://vdorie.github.io/dbarts/reference/forest.md)`(sd = v)`,
 `v` the number as it was written, where an `sd` was stated, and
 [`forest()`](https://vdorie.github.io/dbarts/reference/forest.md) where
@@ -3301,9 +3299,9 @@ constraint's direction across several the spread (see `monotone` in
 [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)).
 
 This is the authoritative reader of the prior in force. A named `sd` is
-absolute: the sampler holds it as `k = k.scale / sd`, or as the `chi`
-prior on `k` at that scale, and restates it whenever the response
-transform is re-anchored - `setResponse`, `setOffset`, `setWeights` or
+absolute: the sampler holds it as `k = k.scale / sd`, or as the prior on
+`k` at that scale, and restates it whenever the response transform is
+re-anchored - `setResponse`, `setOffset`, `setWeights` or
 `setActiveRows` at `updateScale = TRUE`, `setResponseRange`, `setData`,
 and `setResponse` and `setOffset` made by compiled code through
 `dbarts.h`, which has no entry for the others - so a fixed sd, and the
@@ -3319,45 +3317,45 @@ For `setLeafPrior`, `NULL` invisibly. It changes the leaf prior's spread
 or the hyperprior it is drawn under, on every chain, and nothing else:
 not the response transform, not `sigma` (which `setModel` re-pins on a
 fixed-sigma gaussian sampler), not the tree prior or a DART split prior.
-Into a drawn prior - a `chi` or `invchi` prior - each chain keeps the
-spread in force at the call, whatever the prior before it, fixed or
-drawn and in either the `k` or the `sd` form: `k.scale` is the data's
-under every prior, so `k` is not touched, `getK` does not move, and the
-new prior acts from the next draw of `k`. A fixed `k` or `sd` stated
-sets the spread as written, a fixed `sd` as `k = k.scale / sd`. Because
-the write keeps the chains' spread, on a sampler that has not yet run it
-is not the start that creation under the new prior would make. The write
-takes effect on the next sweep, reinterpreting no leaf value already
-drawn; a write that reproduces what is already in force is skipped
-bitwise, so a read followed by a write cannot perturb a draw. It is
-total over the four leaf models, and a DART sampler is served. A
-multinomial sampler takes `normal(k = )` and applies the `k` to every
-category forest, leaving the softmax map's leaf scale; a named sd or a
-`k` hyperprior is refused there, as at creation. On a sampler whose
-forests carry amplitudes the `leaf.prior` is the fitting function's,
-written on the forests it reaches as creation under it gives them. Where
-one forest has no basis it is written there whatever that forest states,
-a stated `sd` going: a `k` or a named `sd` as at creation, and on a
-forest stating a coefficient's prior, which has no `k`, the size the
-prior gives at the scale creation set - `normal(sd = v)` the size `v`,
-`normal(k = v)` that scale over `v`, a `chi()` prior on `k` that scale
-over its median, once, with no `k` drawn there - leaving the
-coefficient's prior and every leaf and coefficient drawn. Where several
-forests have no basis, those sharing one prior total take it, each
-keeping the part of it its creation gave it, so after a forest has left
-the group (see `setForest`) the sizes no longer add up to it, and those
-stating their own `sd` keep it. Where none shares, as where every forest
-has a basis or every forest with no basis states its `sd`, the default
-restated changes nothing and any other `leaf.prior` is refused, naming
-`setForest(forest, sd = )`. Into a drawn `k` a forest starts at the
-spread in force. A write changes the model. The write is recorded where
-re-creation reads it. The map's k.scale is recorded at creation too, so
-a re-creation after `setResponse` or `setOffset` at
-`updateScale = FALSE` states every forest against the same k.scale as
-the live sampler. A value that is not a single positive finite number is
-an error. A heteroscedastic sampler's variance forest is a separate leaf
-model, which `setLeafPrior` does not reach; `setVarianceForest` changes
-its settings. `setModel` changes everything else.
+Into a drawn prior each chain keeps the spread in force at the call,
+whatever the prior before it, fixed or drawn and in either the `k` or
+the `sd` form: `k.scale` is the data's under every prior, so `k` is not
+touched, `getK` does not move, and the new prior acts from the next draw
+of `k`. A fixed `k` or `sd` stated sets the spread as written, a fixed
+`sd` as `k = k.scale / sd`. Because the write keeps the chains' spread,
+on a sampler that has not yet run it is not the start that creation
+under the new prior would make. The write takes effect on the next
+sweep, reinterpreting no leaf value already drawn; a write that
+reproduces what is already in force is skipped bitwise, so a read
+followed by a write cannot perturb a draw. It is total over the four
+leaf models, and a DART sampler is served. A multinomial sampler takes
+`normal(k = )` and applies the `k` to every category forest, leaving the
+softmax map's leaf scale; a named sd or a `k` hyperprior is refused
+there, as at creation. On a sampler whose forests carry amplitudes the
+`leaf.prior` is the fitting function's, written on the forests it
+reaches as creation under it gives them. Where one forest has no basis
+it is written there whatever that forest states, a stated `sd` going: a
+`k` or a named `sd` as at creation, and on a forest stating a
+coefficient's prior, which has no `k`, the size the prior gives at the
+scale creation set - `normal(sd = v)` the size `v`, `normal(k = v)` that
+scale over `v`, a `chi()` prior on `k` that scale over its median, once,
+with no `k` drawn there - leaving the coefficient's prior and every leaf
+and coefficient drawn. Where several forests have no basis, those
+sharing one prior total take it, each keeping the part of it its
+creation gave it, so after a forest has left the group (see `setForest`)
+the sizes no longer add up to it, and those stating their own `sd` keep
+it. Where none shares, as where every forest has a basis or every forest
+with no basis states its `sd`, the default restated changes nothing and
+any other `leaf.prior` is refused, naming `setForest(forest, sd = )`.
+Into a drawn `k` a forest starts at the spread in force. A write changes
+the model. The write is recorded where re-creation reads it. The map's
+k.scale is recorded at creation too, so a re-creation after
+`setResponse` or `setOffset` at `updateScale = FALSE` states every
+forest against the same k.scale as the live sampler. A value that is not
+a single positive finite number is an error. A heteroscedastic sampler's
+variance forest is a separate leaf model, which `setLeafPrior` does not
+reach; `setVarianceForest` changes its settings. `setModel` changes
+everything else.
 
 For `getForest`, every value in force on one forest as a plain named
 list, no class and no attribute, in `setForest`'s order and with the
