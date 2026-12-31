@@ -269,6 +269,30 @@ struct ResidualRolled {
 template <typename Held, typename Fit>
 ResidualRolled(const Held*, Fit, Fit) -> ResidualRolled<Held, Fit>;
 
+/// A variance tree's square: the one before it, with this tree's old factor
+/// admitted and the previous tree's new factor retired, whose inverse is given.
+template <typename Fit, typename PreviousInverse>
+struct SquareRolled {
+  const double* squares;
+  Fit factor;
+  PreviousInverse previousInverse;
+
+  BARTCORE_ALWAYS_INLINE double operator()(std::size_t i) const {
+    return squares[i] * (factor(i) * previousInverse(i));
+  }
+
+  template <std::size_t Width>
+    requires ReadsBatch<Fit, Width>
+  BARTCORE_ALWAYS_INLINE auto overBatch(std::size_t first) const {
+    return bartcore::SquareRolled{
+      squares, bartcore::overBatch<Width>(factor, first),
+      bartcore::overBatch<Width>(previousInverse, first)};
+  }
+};
+template <typename Fit, typename PreviousInverse>
+SquareRolled(const double*, Fit, PreviousInverse)
+  -> SquareRolled<Fit, PreviousInverse>;
+
 // ---- what is done with it --------------------------------------------------
 
 /// Writes a row's value.

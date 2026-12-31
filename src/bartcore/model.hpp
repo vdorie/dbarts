@@ -64,16 +64,6 @@ template <typename L>
 concept LeafModelCore =
   requires { { L::hasVectorParams } -> std::convertible_to<bool>; };
 
-/// Leaf models scored from a node's own rows, \p rows, ascending: every one but
-/// a scalar leaf, which has all it reads in the node's sums.
-template <typename L>
-concept RowScoredLeafModel = LeafModelCore<L> &&
-  requires(const L leaf, const Tree& tree, const index_t* rows, const double* v,
-           double d, std::int32_t node) {
-    { leaf.logIntegratedLikelihoodForNode(tree, rows, v, v, d, d, node) }
-      -> std::same_as<double>;
-  };
-
 template <typename L>
 concept ScalarLeafModel = LeafModelCore<L> && !L::hasVectorParams &&
   requires(const L leaf, ext_rng* rng, const Tree& tree, const double* v,
@@ -86,10 +76,12 @@ concept ScalarLeafModel = LeafModelCore<L> && !L::hasVectorParams &&
   };
 
 template <typename L>
-concept VectorLeafModel = RowScoredLeafModel<L> && L::hasVectorParams &&
+concept VectorLeafModel = LeafModelCore<L> && L::hasVectorParams &&
   requires(const L leaf, L mutableLeaf, ext_rng* rng, const Tree& tree,
            const index_t* rows, const double* v, double d, std::int32_t node,
            double* out, std::size_t i) {
+    { leaf.logIntegratedLikelihoodForNode(tree, rows, v, v, d, d, node) }
+      -> std::same_as<double>;
     { leaf.numParams() } -> std::same_as<std::size_t>;
     { leaf.readsRows(tree, node, d, d) } -> std::same_as<bool>;
     { leaf.beginTreeDraw(tree) } -> std::same_as<void>;
@@ -134,32 +126,6 @@ struct SlowCountTally {
 
 template <typename L>
 concept IntegrableLeafModel = ScalarLeafModel<L> || VectorLeafModel<L>;
-
-/// A conjugate scale leaf: one positive variance factor per leaf, scored and
-/// drawn through the weighted sum of squared residuals over the node. It
-/// has the one parameter of a ScalarLeafModel but its score and its draw read
-/// the node's rows - the conjugate statistic is a scale suffstat the node does
-/// not cache - rather than the cached location suffstat (sum w, sum wz) the
-/// ScalarLeafModel ones read.
-/// The variance forest (heteroscedastic BART) declares it; no location leaf
-/// does, and it is not IntegrableLeafModel, so
-/// the scale path never instantiates in an existing sampler.
-template <typename L>
-concept ScaleLeafModel = RowScoredLeafModel<L> && !L::hasVectorParams &&
-  requires(const L leaf, ext_rng* rng, const Tree& tree, const index_t* rows,
-           const double* v, double d, std::int32_t node) {
-    { leaf.drawFromPosteriorForNode(rng, tree, rows, v, v, d, d, node) }
-      -> std::same_as<double>;
-    { leaf.drawFromPrior(rng) } -> std::same_as<double>;
-  };
-
-/// Leaf models whose birth/death/change/swap structure moves the conjugate
-/// machinery can score: any integrable leaf, plus the scale leaf. The scale
-/// leaf falls through the SAME per-leaf marginal sum (logLikelihoodForBranch)
-/// with a scale statistic in place of a location one; only the leaf parameter
-/// DRAW differs, and that is dispatched outside the move.
-template <typename L>
-concept MoveScorableLeafModel = IntegrableLeafModel<L> || ScaleLeafModel<L>;
 
 /// Optional leaf-model seams the engine dispatches on at compile time; no
 /// default leaf declares either, so both compile out and the rng stream is
@@ -315,23 +281,20 @@ static_assert(ScalarLeafModel<ConstantGaussianLeaf>);
 /// positive variance
 /// factor s^2_k ~ chi^-2(nu', lambda'^2) - the scaled-inverse-chi-squared prior
 /// dbarts's sigma prior uses (ChiSquaredScalePrior), here calibrated per
-/// variance tree. The conjugate statistic is (n_k, sum_k w_i r_i^2) over the
-/// node's rows, where r_i is the caller-supplied scaled residual
-/// e_i / sqrt(s^2_{-j}(x_i)) and w_i the case weight; the leaf accumulates its
-/// own per call (the LinearGaussianLeaf precedent), so no shared node stat
-/// widens and the mean path stays byte-identical. `scale` is on the VARIANCE
-/// scale (= ChiSquaredScalePrior::scale = Pratola et al. (2020)'s lambda'^2),
-/// so at m' = 1
-/// the calibration collapses to the homoscedastic (nu, scale) exactly.
+/// variance tree. The conjugate statistic is (n_k, sum_k r_i) over the node's
+/// rows, r_i = u_i e_i^2 / s^2_{-j}(x_i) being a row's squared residual over
+/// the other trees' product and u_i its precision weight. The two are the
+/// node's sums, taken with r in place of a response and the count c_i of
+/// observations a row stands for in place of a weight: sumWeights is n_k and
+/// sumWeightedResponse sum c_i r_i. A row out of the likelihood has count 0.
+/// `scale` is on the VARIANCE scale (= ChiSquaredScalePrior::scale = Pratola et
+/// al. (2020)'s lambda'^2), so at m' = 1 the calibration collapses to the
+/// homoscedastic (nu, scale) exactly.
 struct ConstantVarianceLeaf {
   static constexpr bool hasVectorParams = false;
 
   double degreesOfFreedom = 3.0;  // nu'
   double scale = 1.0;             // lambda'^2, variance scale
-  // whether the weights the leaf reads are frequencies, each row standing for
-  // w observations in its count, or precisions, each positive row one; the
-  // owner sets it at every calibration, which builds the leaf afresh
-  bool weightsCount = false;
 
   /// Per-tree calibration from the homoscedastic sigma prior
   /// (nu, scale) over m' variance trees, mean-matching the leaf product's
@@ -342,17 +305,17 @@ struct ConstantVarianceLeaf {
     double m = static_cast<double>(numTrees);
     double leafScale = std::pow(scale, 1.0 / m);
     double leafDf = 2.0 / (1.0 - std::pow(1.0 - 2.0 / df, 1.0 / m));
-    return ConstantVarianceLeaf{leafDf, leafScale, false};
+    return ConstantVarianceLeaf{leafDf, leafScale};
   }
 
   /// log integral of prod N(r_i; 0, s^2 / w_i) against the chi^-2(nu, scale)
   /// prior (paper eq. 7), dropping the (2 pi)^{-n/2} (prod w_i)^{1/2} factor
   /// additive over the node's members - conserved under any repartition, the
   /// same reason the constant leaf drops its raw sum of squares. With n
-  /// positive-weight rows and ssr = sum w_i r_i^2:
+  /// observations and ssr = sum w_i r_i^2:
   ///   (nu/2) log(nu scale / 2) - lgamma(nu/2)
   ///     + lgamma((n+nu)/2) - ((n+nu)/2) log((ssr + nu scale)/2).
-  /// A leaf no positive-weight row reaches (n = 0) returns exactly 0: the
+  /// A leaf no counted row reaches (n = 0) returns exactly 0: the
   /// four terms cancel there in exact arithmetic and not in floating point.
   double logIntegratedLikelihood(double n, double ssr) const {
     if (n == 0.0) return 0.0;
@@ -363,60 +326,33 @@ struct ConstantVarianceLeaf {
            0.5 * (n + degreesOfFreedom) * std::log(0.5 * (ssr + priorScale));
   }
 
-  double logIntegratedLikelihoodForNode(const Tree& tree, const index_t* rows,
-                                        const double* y, const double* weights,
-                                        double, double,
+  /// The leaf takes nothing of k and of a residual variance but their place in
+  /// the engine's calls (ScalarLeafModel).
+  double logIntegratedLikelihoodForNode(const Tree& tree, const double*,
+                                        const double*, double, double,
                                         int32_t nodeIndex) const {
-    double n, ssr;
-    accumulate(rows, tree.at(nodeIndex).numObservations, y, weights,
-               weightsCount, n, ssr);
-    return logIntegratedLikelihood(n, ssr);
+    const Node& node(tree.at(nodeIndex));
+    return logIntegratedLikelihood(node.sumWeights, node.sumWeightedResponse);
   }
 
   /// s^2_k | r ~ chi^-2(nu + n, [nu scale + ssr] / (nu + n)) (paper eq. 6),
   /// drawn as (nu scale + ssr) / chisq(nu + n) - ChiSquaredScalePrior's update
-  /// per leaf. An empty leaf falls through to the prior draw (no data term).
-  double drawFromPosteriorForNode(ext_rng* rng, const Tree& tree,
-                                  const index_t* rows, const double* y,
-                                  const double* weights, double, double,
-                                  int32_t nodeIndex) const {
-    double n, ssr;
-    accumulate(rows, tree.at(nodeIndex).numObservations, y, weights,
-               weightsCount, n, ssr);
-    double posteriorScale = degreesOfFreedom * scale + ssr;
+  /// per leaf. A leaf of no counted row draws from the prior (no data term).
+  double drawFromPosteriorForNode(ext_rng* rng, const Tree& tree, double,
+                                  double, int32_t nodeIndex) const {
+    const Node& node(tree.at(nodeIndex));
+    double posteriorScale = degreesOfFreedom * scale + node.sumWeightedResponse;
     return posteriorScale /
-           ext_rng_simulateChiSquared(rng, degreesOfFreedom + n);
+           ext_rng_simulateChiSquared(rng, degreesOfFreedom + node.sumWeights);
   }
 
-  double drawFromPrior(ext_rng* rng) const {
+  double drawFromPrior(ext_rng* rng, double) const {
     return degreesOfFreedom * scale /
            ext_rng_simulateChiSquared(rng, degreesOfFreedom);
   }
-
-private:
-  /// One pass over a node's \p numRows rows: the count of observations the
-  /// positive-weight rows stand for - one each, or w each where
-  /// \p weightsCount - and the weighted sum of squared (already scaled)
-  /// residuals. Zero-weight rows drop from both, as they drop from
-  /// ChiSquaredScalePrior's posterior df and SSR.
-  static void accumulate(const index_t* rows, std::size_t numRows,
-                         const double* y, const double* weights,
-                         bool weightsCount, double& n, double& ssr) {
-    n = 0.0;
-    ssr = 0.0;
-    for (std::size_t m = 0; m < numRows; ++m) {
-      std::size_t i = rows[m];
-      double w = weights == nullptr ? 1.0 : weights[i];
-      if (w <= 0.0) continue;
-      n += weightsCount ? w : 1.0;
-      ssr += w * y[i] * y[i];
-    }
-  }
 };
 
-static_assert(ScaleLeafModel<ConstantVarianceLeaf>);
-static_assert(!ScalarLeafModel<ConstantVarianceLeaf>);
-static_assert(!IntegrableLeafModel<ConstantVarianceLeaf>);
+static_assert(ScalarLeafModel<ConstantVarianceLeaf>);
 
 // ---- Monotone (mBART) constrained constant leaf ---------------------------
 //

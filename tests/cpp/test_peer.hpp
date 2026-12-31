@@ -564,6 +564,41 @@ struct TestPeer {
         factors.push_back(vf.muByTree[j].at(vf.leafOf.at(j, i)));
     return factors;
   }
+  /// Takes a sweep of the variance trees as far as the sums of tree \p j's
+  /// leaves, every tree before it keeping the leaf values it has. Returns the
+  /// sweep's counts (Chain::startVarianceSweep).
+  template <IntegrableLeafModel L, typename R>
+  static const double* rollVarianceTo(Chain<L, R>& chain, std::size_t j) {
+    VarianceForest& vf = *chain.varianceForest_;
+    const double* counts = chain.startVarianceSweep(
+      chain.response_->workingResponse(), chain.forests_[0].totalFits.data());
+    for (std::size_t k = 0; k <= j; ++k) {
+      if (k > 0) {
+        vf.inverseMu.clear();
+        for (double h : vf.muByTree[k - 1]) vf.inverseMu.push_back(1.0 / h);
+      }
+      withRowWeights(counts, [&](auto rowCounts) {
+        chain.rollSquaresAndSumLeaves(k, rowCounts);
+      });
+    }
+    return counts;
+  }
+  /// Multiplies the leaf values of variance tree \p j by \p factor.
+  template <IntegrableLeafModel L, typename R>
+  static void scaleVarianceTree(Chain<L, R>& chain, std::size_t j,
+                                double factor) {
+    for (double& h : chain.varianceForest_->muByTree[j]) h *= factor;
+    chain.formVarianceProduct();
+  }
+  /// The mean residual a sweep of the variance trees would start from.
+  template <IntegrableLeafModel L, typename R>
+  static std::vector<double> meanResidual(const Chain<L, R>& chain) {
+    std::vector<double> e(chain.data_.numObservations);
+    for (std::size_t i = 0; i < e.size(); ++i)
+      e[i] = chain.response_->workingResponse()[i] -
+             chain.forests_[0].totalFits[i];
+    return e;
+  }
   /// The scale leaf's calibration (nu', lambda'^2) in force, which is what a
   /// re-anchoring swap must restate.
   template <IntegrableLeafModel L, typename R>

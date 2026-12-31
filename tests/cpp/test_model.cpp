@@ -866,8 +866,8 @@ static void testChainMathLeavesSigngamAlone() {
   printf("ok: pnorm, dnorm, qnorm and the t log density leave signgam alone\n");
 }
 
-// (a) the scale marginal matches direct quadrature over (n, ssr), and the
-// node-context own-span accumulation reproduces the direct form over a split.
+// (a) the scale marginal matches direct quadrature over (n, ssr), and scores a
+// node by the count and the squares its sums hold.
 static void testVarianceLeafMarginal() {
   struct Case { double df, scale, n, ssr; };
   Case cases[] = {
@@ -883,42 +883,33 @@ static void testVarianceLeafMarginal() {
   checkNear(leaf.logIntegratedLikelihood(0.0, 0.0), 0.0, 0.0,
             "empty variance leaf contributes zero");
 
-  // the node-context path over a split's two children, with a zero weight to
-  // exercise the positive-weight count
+  // over a split's two children, one of whose rows counts for nothing
   const size_t n = 6;
-  double r[n] = {0.4, -0.8, 1.1, 0.2, -0.5, 0.9};
-  double w[n] = {1.0, 2.0, 0.0, 1.5, 0.7, 1.2};
+  const double squares[n] = {0.16, 1.28, 0.0, 0.06, 0.175, 0.972};
+  const double counts[n] = {1.0, 1.0, 0.0, 1.0, 1.0, 1.0};
   std::vector<double> x(n);
   for (size_t i = 0; i < n; ++i) x[i] = (double) i;
   ColumnStore store;
   built(store.build(x.data(), n, 1, 100));
   RowedTree tree;
   tree.initialize(n);
-  std::vector<double> rv(r, r + n), wv(w, w + n);
   Rule rule;
   rule.variableIndex = 0;
   rule.setSplitIndex(2);
-  tree.birth(store, 0, rule, rv.data(), wv.data());
+  tree.birth(store, 0, rule, squares, counts);
   ConstantVarianceLeaf vleaf{4.0, 0.6};
-  auto refNode = [&](int32_t nodeIndex) {
+  const int32_t left = tree.at(0).leftChild;
+  for (int32_t child : {left, left + 1}) {
     double nn = 0.0, ssr = 0.0;
-    for (index_t i : tree.rowsUnder(nodeIndex)) {
-      if (wv[i] <= 0.0) continue;
-      nn += 1.0;
-      ssr += wv[i] * rv[i] * rv[i];
+    for (index_t i : tree.rowsUnder(child)) {
+      nn += counts[i];
+      ssr += counts[i] * squares[i];
     }
-    return vleaf.logIntegratedLikelihood(nn, ssr);
-  };
-  int32_t left = tree.at(0).leftChild;
-  checkNear(vleaf.logIntegratedLikelihoodForNode(tree, tree.rowsAt(left),
-                                                 rv.data(), wv.data(),
-                                                 1.0, 1.0, left),
-            refNode(left), 1e-12, "node-context variance marginal, left child");
-  checkNear(vleaf.logIntegratedLikelihoodForNode(tree, tree.rowsAt(left + 1),
-                                                 rv.data(), wv.data(),
-                                                 1.0, 1.0, left + 1),
-            refNode(left + 1), 1e-12,
-            "node-context variance marginal, right child");
+    checkNear(vleaf.logIntegratedLikelihoodForNode(tree, squares, counts, 1.0,
+                                                   1.0, child),
+              vleaf.logIntegratedLikelihood(nn, ssr), 1e-12,
+              "variance marginal from a child's sums");
+  }
   printf("ok: variance leaf marginal\n");
 }
 
@@ -931,14 +922,16 @@ static void testVarianceLeafDraw() {
   struct Case { double df, scale; size_t n; };
   Case cases[] = {{4.0, 0.5, 5}, {3.0, 0.8, 500}};
   for (const Case& c : cases) {
-    std::vector<double> r(c.n), w(c.n, 1.0);
+    std::vector<double> squares(c.n);
     double ssr = 0.0;
     for (size_t i = 0; i < c.n; ++i) {
-      r[i] = 0.3 + 0.1 * std::sin((double) i);
-      ssr += w[i] * r[i] * r[i];
+      const double r = 0.3 + 0.1 * std::sin((double) i);
+      squares[i] = r * r;
+      ssr += squares[i];
     }
     RowedTree tree;
     tree.initialize(c.n);
+    tree.sumLeavesUnder(0, squares.data(), nullptr);
     ConstantVarianceLeaf leaf{c.df, c.scale};
 
     double posteriorScale = c.df * c.scale + ssr;
@@ -950,9 +943,7 @@ static void testVarianceLeafDraw() {
     const int numDraws = 400000;
     double sum = 0.0, sumOfSquares = 0.0;
     for (int d = 0; d < numDraws; ++d) {
-      double s2 = leaf.drawFromPosteriorForNode(rng, tree, tree.rowsAt(0),
-                                                r.data(), w.data(),
-                                                1.0, 1.0, 0);
+      double s2 = leaf.drawFromPosteriorForNode(rng, tree, 1.0, 1.0, 0);
       sum += s2;
       sumOfSquares += s2 * s2;
     }
@@ -969,7 +960,7 @@ static void testVarianceLeafDraw() {
     leaf.degreesOfFreedom * leaf.scale / (leaf.degreesOfFreedom - 2.0);
   const int numDraws = 400000;
   double sum = 0.0;
-  for (int d = 0; d < numDraws; ++d) sum += leaf.drawFromPrior(rng);
+  for (int d = 0; d < numDraws; ++d) sum += leaf.drawFromPrior(rng, 1.0);
   checkNear(sum / numDraws, priorMeanExpected, 0.01 * priorMeanExpected,
             "variance leaf prior draw mean");
   ext_rng_destroy(rng);
@@ -987,22 +978,24 @@ static void testVarianceLeafCalibration() {
             "m'=1 calibration scale collapses to lambda^2");
 
   // at m' = 1 the leaf draw is bitwise ChiSquaredScalePrior's: a 5-row node
-  // makes the leaf's own scan and the weighted-SSR unroll sum identically.
+  // makes the node's sums and the weighted-SSR unroll sum identically.
   const size_t n = 5;
-  std::vector<double> r(n), w(n, 1.0), fits(n, 0.0);
-  for (size_t i = 0; i < n; ++i) r[i] = 0.2 * (double) i - 0.3;
+  std::vector<double> r(n), squares(n), w(n, 1.0), fits(n, 0.0);
+  for (size_t i = 0; i < n; ++i) {
+    r[i] = 0.2 * (double) i - 0.3;
+    squares[i] = r[i] * r[i];
+  }
   RowedTree tree;
   tree.initialize(n);
+  tree.sumLeavesUnder(0, squares.data(), nullptr);
   ChiSquaredScalePrior prior;
   prior.degreesOfFreedom = df;
   prior.scale = scale;
 
   ext_rng* local = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
   ext_rng_setSeed(local, 20240719u);
-  double leafDraw = collapsed.drawFromPosteriorForNode(local, tree,
-                                                       tree.rowsAt(0),
-                                                       r.data(),
-                                                       w.data(), 1.0, 1.0, 0);
+  double leafDraw = collapsed.drawFromPosteriorForNode(local, tree, 1.0, 1.0,
+                                                       0);
   ext_rng_setSeed(local, 20240719u);
   double priorDraw = prior.drawSigmaSqFromPosterior(local, r.data(), fits.data(),
                                                     w.data(), n, n);
@@ -1022,62 +1015,107 @@ static void testVarianceLeafCalibration() {
   printf("ok: variance leaf calibration\n");
 }
 
-// The divisor guard (design rider i): tree j is scored/drawn against the OTHER
-// trees' product s^2_{-j} = s^2 / h_j, so perturbing tree j's OWN leaf must not
-// move its suffstat (only another tree's leaf may). Exercises the multiplicative
-// roll directly, the one gate the m'=1 reductions cannot reach (divisor == 1).
-static void testVarianceDivisorGuard() {
-  const size_t n = 4, m = 2;
-  VarianceForest vf;
-  vf.initialize(m, n, 1.0);
-  double f0[n] = {1.5, 0.8, 2.0, 1.1};
-  double f1[n] = {0.7, 1.3, 0.9, 1.6};
-  // row i in node i of either tree, which a map does not ask to be a leaf
-  vf.leafOf.withRows([&](const auto& rowsOf) {
-    for (size_t j = 0; j < m; ++j)
-      for (index_t i = 0; i < n; ++i)
-        RecordLeaf{rowsOf(j)}(static_cast<std::int32_t>(i), &i, 1);
-  });
-  vf.muByTree[0].assign(f0, f0 + n);
-  vf.muByTree[1].assign(f1, f1 + n);
-  for (size_t i = 0; i < n; ++i) vf.combinedVariance[i] = f0[i] * f1[i];
-  double e[n] = {0.3, -0.5, 0.2, 0.9};
-
-  vf.formTreeResidual(0, e);
-  std::vector<double> r0(vf.treeResidual);
-  double ssr0 = 0.0;
-  for (size_t i = 0; i < n; ++i) {
-    checkNear(vf.divisor[i], f1[i], 1e-13, "s^2_{-0} excludes tree 0's factor");
-    ssr0 += r0[i] * r0[i];
-  }
-
-  // perturb tree 0's OWN factor (keep combined = f0 * f1 consistent): the
-  // scaled residual and thus the suffstat must be unchanged.
-  for (size_t i = 0; i < n; ++i) {
-    vf.muByTree[0][i] = f0[i] * 3.0;
-    vf.combinedVariance[i] = (f0[i] * 3.0) * f1[i];
-  }
-  vf.formTreeResidual(0, e);
-  double ssrOwn = 0.0;
-  for (size_t i = 0; i < n; ++i) {
-    checkNear(vf.treeResidual[i], r0[i], 1e-13,
-              "tree 0 own-leaf perturbation leaves its residual unmoved");
-    ssrOwn += vf.treeResidual[i] * vf.treeResidual[i];
-  }
-  checkNear(ssrOwn, ssr0, 1e-13,
-            "tree 0 own-leaf perturbation leaves its suffstat unmoved");
-
-  // perturb ANOTHER tree's factor: tree 0's residual MUST move.
-  for (size_t i = 0; i < n; ++i) {
-    vf.muByTree[1][i] = f1[i] * 2.0;
-    vf.combinedVariance[i] = (f0[i] * 3.0) * (f1[i] * 2.0);
-  }
-  vf.formTreeResidual(0, e);
-  bool moved = false;
+// A sweep's sums of each leaf of each variance tree, against a loop over the
+// leaf's rows here, under each way a row can count: how many observations it
+// stands for, and their squared residuals over the product of the OTHER trees'
+// factors. Tree j is thus scored and drawn against s^2_{-j}: scaling its own
+// leaf values does not move its squares, scaling another tree's does.
+static void testVarianceSums() {
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
+  ext_rng_setSeed(rng, 20261231u);
+  const size_t n = 230, p = 2, numVarianceTrees = 5;
+  std::vector<double> x(n * p), y(n);
+  for (double& value : x) value = ext_rng_simulateContinuousUniform(rng);
   for (size_t i = 0; i < n; ++i)
-    if (std::fabs(vf.treeResidual[i] - r0[i]) > 1e-9) moved = true;
-  check(moved, "another tree's leaf perturbation moves tree 0's suffstat");
-  printf("ok: variance divisor guard\n");
+    y[i] = (x[i] < 0.5 ? 0.3 : 2.0) * ext_rng_simulateStandardNormal(rng);
+  std::vector<double> precisions(n), counts(n);
+  for (size_t i = 0; i < n; ++i) {
+    precisions[i] = 0.25 + (double) (i % 7) / 3.0;
+    counts[i] = (double) (i % 4);
+  }
+  std::vector<double> someZero(precisions);
+  for (size_t i = 0; i < n; i += 5) someZero[i] = 0.0;
+  ColumnStore store;
+  built(store.build(x.data(), n, p, 100));
+
+  struct Case {
+    const char* name;
+    const std::vector<double>* weights;
+    WeightsReading reading;
+    bool rowsAreCounted;  // whether the sweep holds a count for each row
+  };
+  const Case cases[] = {
+    {"no weights", nullptr, WeightsReading::precision, false},
+    {"precision weights", &precisions, WeightsReading::precision, false},
+    {"precision weights, some 0", &someZero, WeightsReading::precision, true},
+    {"frequency weights", &counts, WeightsReading::frequency, true}};
+  for (const Case& c : cases) {
+    const std::string name = std::string("variance sums, ") + c.name + ": ";
+    SamplerOptions options;
+    options.numTrees = 10;
+    options.numVarianceTrees = numVarianceTrees;
+    options.weightsReading = c.reading;
+    Chain<ConstantGaussianLeaf> chain(
+      store, y.data(), c.weights == nullptr ? nullptr : c.weights->data(),
+      nullptr, ResponseFamily::gaussian, 1.0, 3.0, 0.37804942330213542, options,
+      rng);
+    Results empty;
+    chain.run(60, 0, empty);
+    const VarianceForest& vf = TestPeer::varianceForest(chain);
+    const std::vector<double> e = TestPeer::meanResidual(chain);
+
+    size_t numSplit = 0;
+    for (size_t j = 0; j < numVarianceTrees; ++j) {
+      check((TestPeer::rollVarianceTo(chain, j) != nullptr) == c.rowsAreCounted,
+            (name + "a count a row where one is not 1").c_str());
+      const std::vector<double> factors = TestPeer::varianceFactors(chain);
+      const std::vector<int32_t> leafOf = TestPeer::varianceLeafOfRows(chain, j);
+      const Tree& tree = chain.varianceTree(j);
+      std::vector<double> numIn(tree.nodes.size(), 0.0), squaresIn(numIn);
+      for (size_t i = 0; i < n; ++i) {
+        const double w = c.weights == nullptr ? 1.0 : (*c.weights)[i];
+        double others = 1.0;
+        for (size_t k = 0; k < numVarianceTrees; ++k)
+          if (k != j) others *= factors[k * n + i];
+        const size_t leaf = static_cast<size_t>(leafOf[i]);
+        numIn[leaf] +=
+          c.reading == WeightsReading::frequency ? w : (w > 0.0 ? 1.0 : 0.0);
+        squaresIn[leaf] += w * e[i] * e[i] / others;
+      }
+      std::vector<int32_t> leaves;
+      tree.fillBottom(0, leaves);
+      numSplit += leaves.size() > 1 ? 1 : 0;
+      for (int32_t leaf : leaves) {
+        const size_t node = static_cast<size_t>(leaf);
+        checkNear(tree.at(leaf).sumWeights, numIn[node], 0.0,
+                  (name + "the observations of a leaf").c_str());
+        checkNear(tree.at(leaf).sumWeightedResponse, squaresIn[node],
+                  1e-12 * squaresIn[node],
+                  (name + "the squares of a leaf").c_str());
+      }
+
+      const std::vector<double> squares(vf.scaledSquares);
+      const auto largestChange = [&]() {
+        TestPeer::rollVarianceTo(chain, j);
+        double largest = 0.0;
+        for (size_t i = 0; i < n; ++i)
+          largest = std::max(largest, std::fabs(vf.scaledSquares[i] -
+                                                squares[i]) / (squares[i] + 1.0));
+        return largest;
+      };
+      TestPeer::scaleVarianceTree(chain, j, 3.0);
+      check(largestChange() < 1e-12,
+            (name + "a tree's own factors leave its squares").c_str());
+      TestPeer::scaleVarianceTree(chain, (j + 1) % numVarianceTrees, 2.0);
+      check(largestChange() > 1e-3,
+            (name + "another tree's factors move them").c_str());
+      TestPeer::scaleVarianceTree(chain, (j + 1) % numVarianceTrees, 0.5);
+      TestPeer::scaleVarianceTree(chain, j, 1.0 / 3.0);
+    }
+    check(numSplit > 0, (name + "a variance tree has split").c_str());
+  }
+  ext_rng_destroy(rng);
+  printf("ok: a variance leaf's sums\n");
 }
 
 // End-to-end: a variance forest on a step-heteroscedastic problem recovers a
@@ -2007,6 +2045,85 @@ static void testVarianceDataSwapReanchorIdentity() {
   rngState = savedRngState;
   printf("ok: variance data swap re-anchor identity (surface %.2g, fit %.2g, "
          "s^2 %.2g)\n", worstSurface, worstFit, worstVariance);
+}
+
+// Leaves of a variance tree that a replacement of the data merges, their rows
+// gone with the old data, are averaged in log by the weights of those rows. A
+// sweep leaves how many rows each has in the same place, under weights that
+// are precisions, so one comes between the leaves' install and the merge.
+static void testVarianceDataSwapMerge() {
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
+  ext_rng_setSeed(rng, 20261231u);
+  const std::size_t n = 200, p = 1;
+  std::vector<double> x(n), y(n), weights(n), halved(n);
+  for (std::size_t i = 0; i < n; ++i) {
+    x[i] = ext_rng_simulateContinuousUniform(rng);
+    y[i] = ext_rng_simulateStandardNormal(rng);
+    weights[i] = x[i] <= 0.8 ? 0.25 : 3.0;
+    halved[i] = 0.5 * x[i];
+  }
+
+  // no move is made, so a sweep draws the leaves and leaves the tree
+  SamplerOptions options;
+  options.numTrees = 5;
+  options.numVarianceTrees = 2;
+  options.birthOrDeathProbability = 0.0;
+  options.swapProbability = 0.0;
+  options.changeProbability = 0.0;
+  ConstantLeafSampler sampler(x.data(), y.data(), n, p, weights.data(), nullptr,
+                              ResponseFamily::gaussian, 1.0, 3.0,
+                              0.37804942330213542, options, &rng);
+  SamplerStateData state;
+  sampler.getState(state);
+  const auto cutNear = [&](double value) {
+    const std::vector<double>& cuts = state.cutPoints[0];
+    return *std::lower_bound(cuts.begin(), cuts.end(), value);
+  };
+  // x <= 0.6, and above it x <= 0.8: on half the values both cuts are past the
+  // last, which the first of them takes and which leaves the second no place
+  std::vector<FlatNode>& tree = state.chains[0].varianceTrees[0];
+  tree.assign(5, FlatNode());
+  for (std::size_t node : {0, 2}) {
+    tree[node].variable = 0;
+    tree[node].value = cutNear(node == 0 ? 0.6 : 0.8);
+    setFlatKind(tree[node], FlatKind::ordinal);
+  }
+  for (std::size_t node : {1, 3, 4}) tree[node].value = 1.0;
+  const double outer = tree[0].value, inner = tree[2].value;
+  check(sampler.setState(state, nullptr), "variance merge: the tree installs");
+  Results empty;
+  sampler.run(1, 0, empty);
+  sampler.getState(state);
+  const std::vector<FlatNode> drawn = state.chains[0].varianceTrees[0];
+  check(drawn.size() == 5, "variance merge: a sweep leaves the splits");
+  if (drawn.size() != 5) return;
+
+  double low = 0.0, high = 0.0, numLow = 0.0, numHigh = 0.0;
+  for (std::size_t i = 0; i < n; ++i) {
+    if (x[i] <= outer) continue;
+    (x[i] <= inner ? low : high) += weights[i];
+    (x[i] <= inner ? numLow : numHigh) += 1.0;
+  }
+  const auto meanInLog = [&](double left, double right) {
+    return std::exp((left * std::log(drawn[3].value) +
+                     right * std::log(drawn[4].value)) / (left + right));
+  };
+  check(sampler.setData(halved.data(), y.data(), n, weights.data(), nullptr,
+                        nullptr, 0),
+        "variance merge: the data are replaced");
+  sampler.getState(state);
+  const std::vector<FlatNode>& merged = state.chains[0].varianceTrees[0];
+  check(merged.size() == 3, "variance merge: two leaves become one");
+  if (merged.size() == 3) {
+    checkNear(merged[1].value, drawn[1].value, 1e-13,
+              "variance merge: the leaf beside them keeps its value");
+    checkNear(merged[2].value, meanInLog(low, high), 1e-13,
+              "variance merge: they are averaged by their rows' weights");
+  }
+  check(std::fabs(meanInLog(low, high) - meanInLog(numLow, numHigh)) > 1e-3,
+        "variance merge: which their numbers of rows do not give");
+  ext_rng_destroy(rng);
+  printf("ok: a variance tree's merge as the data are replaced\n");
 }
 
 static void testSampleFromPrior(ext_rng* rng) {
@@ -13188,7 +13305,7 @@ void runModelTests(ext_rng* rng) {
   testVarianceLeafMarginal();
   testVarianceLeafDraw();
   testVarianceLeafCalibration();
-  testVarianceDivisorGuard();
+  testVarianceSums();
   testPolyaGamma(rng);
   testSampleFromPrior(rng);
   testLinearLeafMarginal();
@@ -13298,6 +13415,7 @@ void runModelTests(ext_rng* rng) {
   testVarianceM1Reduction();
   testVarianceScaleReanchorIdentity();
   testVarianceDataSwapReanchorIdentity();
+  testVarianceDataSwapMerge();
   testFlatFamilyCreatePaths();
   testOrdinalLogLikelihoodPin();
   testLogisticSettersRebuildWorking();
