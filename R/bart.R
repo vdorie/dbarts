@@ -5598,7 +5598,7 @@ bartBT <- function(
     withCallingHandlers(
       withTestMissingAdvice(
         do.call(dbarts::dbarts, args, envir = parent.frame(1L)),
-        "keeptrees"
+        "keeptrees = TRUE"
       ),
       dbartsAutoFamilyMessage = function(m) invokeRestart("muffleMessage"),
       dbartsStartingSigmaMessage = function(m) {

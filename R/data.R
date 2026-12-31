@@ -980,21 +980,34 @@ methods::setMethod(
 )
 
 makeTestModelMatrix <- function(data, newdata) {
+  codeNewRows(data, newdata, refuseMissing = TRUE)$x
+}
+
+## Which rows of 'newdata' miss a value that no split rule of a fit to 'data' has
+## a side for; stan4bart reads it.
+unroutedNewRows <- function(data, newdata) {
+  coded <- codeNewRows(data, newdata, refuseMissing = FALSE)
+  unroutableTestRows(coded$x, coded$x.train, coded$missing.seen)
+}
+
+## 'newdata' coded to the predictors of 'data', and what they are.
+codeNewRows <- function(data, newdata, refuseMissing) {
   if (dataKeepsFrame(data)) {
     coding <- data@build$coding
-    return(validateXTest(
-      newdata,
-      coding$x,
-      missing.seen = coding$missing.seen,
-      argument = "newdata"
-    ))
+    x.train <- coding$x
+    missing.seen <- coding$missing.seen
+  } else {
+    x.train <- dataPredictors(data)
+    missing.seen <- dataMissingSeen(data)
   }
-  validateXTest(
+  x <- validateXTest(
     newdata,
-    dataPredictors(data),
-    missing.seen = dataMissingSeen(data),
+    x.train,
+    refuseMissing = refuseMissing,
+    missing.seen = missing.seen,
     argument = "newdata"
   )
+  list(x = x, x.train = x.train, missing.seen = missing.seen)
 }
 
 ## A split rule holds a route for NA only on a column that can hold one: its
@@ -1134,11 +1147,11 @@ refuseMissingInTest <- function(...) {
 
 ## 'expr', the reading of a fitting function's data, where a refusal of a missing
 ## value in its test rows goes on to say how its fit can take them: by predict(),
-## which has an na.action and needs the trees. 'keepTrees' is the argument that
-## keeps them and 'given' what predict() is given.
+## which has an na.action and needs the trees. 'keepTrees' is what asks for
+## them and 'given' what predict() is given.
 withTestMissingAdvice <- function(
   expr,
-  keepTrees = "keepTrees",
+  keepTrees = "keepTrees = TRUE",
   given = "fit, newdata"
 ) {
   withCallingHandlers(
@@ -1148,7 +1161,7 @@ withTestMissingAdvice <- function(
         conditionMessage(e),
         ", or fit with ",
         keepTrees,
-        " = TRUE and call predict(",
+        " and call predict(",
         given,
         ", na.action = na.pass) to give NA for them",
         call. = FALSE
