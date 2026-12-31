@@ -7,7 +7,8 @@
 # collapsed rescaling move, which draws the factor with the latents integrated
 # out ahead of the sweep's draw of the latents. Each must leave the posterior
 # of (k, leaves) exactly where it was while moving along the direction k
-# mixes slowest in.
+# mixes slowest in. Negative binomial counts take the collapsed move too, ahead
+# of the draws of the shape and the latents: its arms are the last section here.
 #
 # THE CONFIGURATION, per link. One tree whose structure is frozen (every
 # structural proposal probability zero), drawn once from the prior at a fixed
@@ -75,6 +76,12 @@
 # quick and 0.0034 full. Read on arm64 alone; the x86-64 chain takes another
 # path, and the bounds hold for it only once its two sides are read too.
 #
+# Under negative binomial counts it is the arm `few` that is bounded: over seven
+# generator seeds on x86-64 its error is 0.0015 to 0.0022 at 1e6 sweeps with the
+# move and 0.0081 to 0.0147 without it, 0.0007 to 0.0010 and 0.0043 to 0.0101 at
+# 4e6. The bounds are by the same rule 0.0042 and 0.0021. The pure arm's two sides
+# lie too near each other there, 0.0072 and 0.0088.
+#
 # The gate cannot see k left unscaled after the latents and leaves are scaled
 # correctly: that mutant passes quick mode at a worst |z| of 4.3. The engine's
 # mapping tests (tests/cpp, runForestRescaleTests and runCollapsedRescaleTests)
@@ -107,13 +114,32 @@
 # held again after 50 more, which puts it back on it, its k starting at the
 # spread in force; it reads lone-factor's oracle.
 #
+# NEGATIVE BINOMIAL. The same frozen tree on counts, a leaf's value the log mean
+# less the center c and the offset. Given the shape r and k the leaves are
+# independent, so the posterior of (k, r) is one integral a leaf at each pair,
+# the counts' probabilities R's own, over a grid of log k and cells of log r that
+# take their mass under r's prior. The statistics are those above, E[mu_l] on each
+# leaf with a positive count, and P(r < q_j) where r is drawn. The arms:
+#   pure    r held at 5; every other leaf all zeros, which bounds its log mean on
+#           one side alone;
+#   mixed, offset, mask, mixed-half-cauchy  r drawn. The offset takes two values,
+#           and the mask leaves out all rows of one leaf besides a fifth of the
+#           others: that leaf is scaled with the rest and brings no likelihood;
+#   counts  r held at 5; weights 1 to 3;
+#   few     r held at 5; four rows a leaf in, all zeros, offsets 1 and 1.5.
+# few is there for one fault: latents not drawn afresh after the move. Under a
+# drawn r such latents are wrong with no move at all, the draw of r integrating
+# them out as well; with many rows in a leaf, or few rows of positive counts, the
+# move is short and the fault hides in the errors. large runs mask and few.
+#
 # Usage: Rscript probit-k-scale-exact.R [quick] [large] [probit] [logistic]
-#   [pure] [mixed] [offset] [mask] [counts] [shared] [shared-factor]
+#   [nbinom] [pure] [mixed] [offset] [mask] [counts] [shared] [shared-factor]
 #   [shared-offset] [lone-factor] [lone-factor-released]
 #   [shared-leave] [shared-leave-counts] [pure-half-cauchy]
-#   [mixed-half-cauchy] [mixed-half-t]
-# With no link named both run; with no arm named, every arm of each link. large
-# runs its seven logistic arms, or those of them named.
+#   [mixed-half-cauchy] [mixed-half-t] [few]
+# With no link named all three run; with no arm named, every arm of each link.
+# large runs its seven logistic and two negative binomial arms, or those of them
+# named.
 
 suppressPackageStartupMessages(library(dbarts))
 
@@ -121,7 +147,7 @@ args <- commandArgs(trailingOnly = TRUE)
 quick <- "quick" %in% args
 large <- "large" %in% args
 halfTArms <- c("pure-half-cauchy", "mixed-half-cauchy", "mixed-half-t")
-singleArms <- c("pure", "mixed", "offset", "mask", "counts", halfTArms)
+singleArms <- c("pure", "mixed", "offset", "mask", "counts", halfTArms, "few")
 sharedArms <- c(
   "shared",
   "shared-factor",
@@ -134,14 +160,16 @@ sharedArms <- c(
 )
 # a shared arm's seed is its position here, and a single forest's arm's its
 # position in singleArms
-allArms <- c(singleArms[1:4], sharedArms, "counts", halfTArms)
+allArms <- c(singleArms[1:4], sharedArms, "counts", halfTArms, "few")
 armsOf <- list(
   probit = c(singleArms[1:4], sharedArms, halfTArms),
-  logistic = c(singleArms, "shared", "shared-factor")
+  logistic = c(singleArms[1:4], "counts", halfTArms, "shared", "shared-factor"),
+  nbinom = c(singleArms[1:4], "counts", "mixed-half-cauchy", "few")
 )
 if (large) {
   armsOf <- list(
-    logistic = c(singleArms[1:4], "counts", "mixed-half-cauchy", "shared")
+    logistic = c(singleArms[1:4], "counts", "mixed-half-cauchy", "shared"),
+    nbinom = c("mask", "few")
   )
 }
 armNames <- intersect(allArms, args)
@@ -160,7 +188,8 @@ numBatches <- 50L
 zBound <- 4.5
 MIXING_BOUNDS <- list(
   probit = c(quick = 0.014, full = 0.01),
-  logistic = c(quick = 0.0068, full = 0.0034)
+  logistic = c(quick = 0.0068, full = 0.0034),
+  nbinom = c(quick = 0.0042, full = 0.0021)
 )
 deciles <- c(0.1, 0.25, 0.5, 0.75, 0.9)
 kPrior <- list(df = 1.5, scale = 2, half.t = FALSE)
@@ -212,6 +241,15 @@ logKPrior <- function(k, prior) {
     log(u) -
     (if (prior$half.t) 0.5 * (df + 1) * log1p(df * u^2) else 0.5 * u^2) +
     log(k)
+}
+
+# the exact deciles of a variable whose density on a grid of its log is given
+quantilesOnGrid <- function(logValues, density) {
+  cumulative <- c(0, cumsum((density[-1L] + density[-length(density)]) / 2))
+  cumulative <- cumulative / cumulative[length(cumulative)]
+  # the tails underflow to flat runs of 0 and 1, which the inverse skips
+  rising <- !duplicated(cumulative)
+  exp(approx(cumulative[rising], logValues[rising], xout = deciles)$y)
 }
 
 # tree is the frozen tree as list(leaf, numLeaves, leafScale); logCdf the
@@ -276,16 +314,79 @@ exactPosterior <- function(tree, logCdf, y, o, active, w, prior) {
   logPosterior <- logKPrior(exp(logK), prior) +
     Reduce(`+`, lapply(perLeaf, `[[`, "logIntegral"))
   density <- exp(logPosterior - max(logPosterior))
-  cumulative <- c(0, cumsum((density[-1L] + density[-length(density)]) / 2))
-  cumulative <- cumulative / cumulative[length(cumulative)]
   weight <- density / sum(density)
-  # the tails underflow to flat runs of 0 and 1, which the inverse skips
-  rising <- !duplicated(cumulative)
   list(
-    quantiles = exp(
-      approx(cumulative[rising], logK[rising], xout = deciles)$y
-    ),
+    quantiles = quantilesOnGrid(logK, density),
     leafMean = vapply(perLeaf, function(p) sum(weight * p$mean), 0)
+  )
+}
+
+# Negative binomial counts of shape r, or r drawn under the engine's prior where
+# r is NULL: inverse gamma(0.4, 0.3), cut at 1e15. shift is the center c. A leaf's
+# value is on a grid fine near 0 and reaching past the leaf prior at the smallest
+# k; a leaf prior narrower than its step is held to a mass of 1.
+countPosterior <- function(tree, y, o, active, w, prior, r, shift) {
+  logK <- logKGrid(prior)[seq(1L, 4001L, by = 4L)]
+  z <- seq(-18, 18, by = 0.02)
+  mu <- 0.1 * sinh(z)
+  leafPrior <- outer(mu, tree$leafScale / exp(logK), function(m, sd) {
+    dnorm(m, 0, sd)
+  }) *
+    cosh(z)
+  leafPrior <- leafPrior / rep(colSums(leafPrior), each = length(mu))
+  # cells fine enough that a share read inside one is right to 1e-4
+  edges <- exp(c(seq(log(1e-3), log(1e3), by = 0.02), seq(7, log(1e15), 0.1)))
+  shapes <- if (is.null(r)) sqrt(edges[-1L] * edges[-length(edges)]) else r
+  shapeMass <- if (is.null(r)) {
+    diff(pgamma(0.3 / edges, 0.4, lower.tail = FALSE))
+  } else {
+    1
+  }
+  logPosterior <- outer(logKPrior(exp(logK), prior), log(shapeMass), `+`)
+  leafMeans <- lapply(seq_len(tree$numLeaves), function(l) {
+    rows <- which(active > 0 & tree$leaf == l)
+    alike <- interaction(y[rows], o[rows], drop = TRUE)
+    logLik <- matrix(0, length(mu), length(shapes))
+    for (group in split(rows, alike)) {
+      i <- group[1L]
+      mean <- pmin(exp(mu + o[i] + shift), 1e300)
+      logLik <- logLik +
+        sum(w[group]) *
+          vapply(
+            shapes,
+            function(size) dnbinom(y[i], size = size, mu = mean, log = TRUE),
+            mean
+          )
+    }
+    largest <- apply(logLik, 2L, max)
+    likelihood <- exp(logLik - rep(largest, each = length(mu)))
+    integral <- crossprod(leafPrior, likelihood)
+    logPosterior <<- logPosterior +
+      log(integral) +
+      rep(largest, each = length(logK))
+    crossprod(leafPrior, mu * likelihood) / integral
+  })
+  posterior <- exp(logPosterior - max(logPosterior))
+  byShape <- colSums(posterior)
+  list(
+    quantiles = quantilesOnGrid(logK, rowSums(posterior)),
+    shapeQuantiles = if (is.null(r)) {
+      cumulative <- c(0, cumsum(byShape) / sum(byShape))
+      rising <- !duplicated(cumulative)
+      exp(approx(cumulative[rising], log(edges)[rising], xout = deciles)$y)
+    },
+    # NA in a leaf of no positive count, whose variance is infinite
+    leafMean = vapply(
+      seq_len(tree$numLeaves),
+      function(l) {
+        if (any(y[active > 0 & tree$leaf == l] > 0)) {
+          sum(posterior * leafMeans[[l]]) / sum(posterior)
+        } else {
+          NA_real_
+        }
+      },
+      0
+    )
   )
 }
 
@@ -356,11 +457,8 @@ sharedPosterior <- function(
   }
   logPosterior <- logKPrior(exp(logK), kPrior) + logMarginal
   density <- exp(logPosterior - max(logPosterior))
-  cumulative <- c(0, cumsum((density[-1L] + density[-length(density)]) / 2))
-  cumulative <- cumulative / cumulative[length(cumulative)]
-  rising <- !duplicated(cumulative)
   list(
-    quantiles = exp(approx(cumulative[rising], logK[rising], xout = deciles)$y),
+    quantiles = quantilesOnGrid(logK, density),
     leafMean = as.vector(crossprod(density / sum(density), means))
   )
 }
@@ -389,26 +487,15 @@ blockCheck <- function(sampler, arm, before) {
   !met
 }
 
-anyFailure <- FALSE
-heldSd <- 0.7
-for (link in links) {
-  logCdf <- if (link == "probit") {
-    function(q) pnorm(q, log.p = TRUE)
-  } else {
-    function(q) plogis(q, log.p = TRUE)
-  }
-  cdf <- if (link == "probit") pnorm else plogis
-  mixingBound <- MIXING_BOUNDS[[link]][[if (quick) "quick" else "full"]]
-  linkArms <- intersect(armNames, armsOf[[link]])
-
-  # ---- one forest ----
-
+# a sampler of one tree, drawn from the prior to hold three or four leaves and
+# frozen there
+frozenFit <- function(family) {
   sampler <- dbarts(
     x,
     as.double(rep_len(0:1, n)),
     leaf.prior = drawnK,
     control = control,
-    family = link,
+    family = family,
     n.trees = 1L
   )
   repeat {
@@ -419,45 +506,98 @@ for (link in links) {
     numLeaves <- length(unique(fits))
     if (numLeaves >= 3L && numLeaves <= 4L) break
   }
-  # the family's own scale for the one tree, not a constant written here
-  leafScale <- sampler$getLeafPrior()$k.scale
   tree <- list(
     leaf = match(fits, unique(fits)),
     numLeaves = numLeaves,
-    leafScale = leafScale
+    # the family's own scale for the one tree, not a constant written here
+    leafScale = sampler$getLeafPrior()$k.scale
   )
-  leaf <- tree$leaf
+  list(sampler = sampler, tree = tree)
+}
+
+# z of the shares of draws below the exact deciles, and the shares' errors
+shareCheck <- function(draws, quantiles) {
+  indicator <- lapply(quantiles, function(q) as.numeric(draws < q))
+  error <- vapply(indicator, batchMeansError, 0)
+  list(z = (vapply(indicator, mean, 0) - deciles) / error, error = error)
+}
+
+formatZ <- function(z) paste(sprintf("%+.1f", z), collapse = " ")
+
+anyFailure <- FALSE
+heldSd <- 0.7
+for (link in links) {
+  logCdf <- if (link == "probit") {
+    function(q) pnorm(q, log.p = TRUE)
+  } else {
+    function(q) plogis(q, log.p = TRUE)
+  }
+  cdf <- if (link == "probit") pnorm else plogis
+  isCount <- link == "nbinom"
+  mixingBound <- MIXING_BOUNDS[[link]][[if (quick) "quick" else "full"]]
+  linkArms <- intersect(armNames, armsOf[[link]])
+
+  # ---- one forest ----
+
+  fit <- if (link != "nbinom") frozenFit(link)
+  leafScale <- fit$tree$leafScale
 
   for (arm in intersect(linkArms, singleArms)) {
     set.seed(match(arm, singleArms) + 500L)
-    o <- if (arm == "offset") rep(0.4, n) else rep(0, n)
+    shape <- if (arm %in% c("pure", "counts", "few")) 5
+    if (isCount) {
+      fit <- frozenFit(dbartsFamilies$nbinom(shape = shape))
+    }
+    sampler <- fit$sampler
+    tree <- fit$tree
+    leaf <- tree$leaf
+    numLeaves <- tree$numLeaves
+    leafScale <- tree$leafScale
+    o <- if (arm == "few") {
+      rep_len(c(1, 1.5), n)
+    } else if (arm != "offset") {
+      rep(0, n)
+    } else if (isCount) {
+      rep_len(c(0.9, -0.2), n)
+    } else {
+      rep(0.4, n)
+    }
     active <- if (arm == "mask") {
       as.double(seq_len(n) %% 5L != 0L)
+    } else if (arm == "few") {
+      as.double(ave(seq_len(n), leaf, FUN = seq_along) <= 4L)
     } else {
       rep(1, n)
+    }
+    if (isCount && arm == "mask") {
+      active[leaf == 1L] <- 0
     }
     w <- switch(
       arm,
       counts = as.double(rep_len(1:3, n)),
       rep(1, n)
     )
-    probability <- if (startsWith(arm, "pure")) {
-      c(1, 0, 1, 0)[leaf]
+    prior <- if (arm %in% halfTArms) halfTPrior(arm) else kPrior
+    y <- if (isCount) {
+      logMean <- switch(
+        arm,
+        pure = c(-Inf, 1.2, -Inf, 0.4),
+        few = rep(-Inf, 4L),
+        c(1.2, -0.3, 0.6, -1)
+      )
+      rnbinom(
+        n,
+        size = if (is.null(shape)) 2 else shape,
+        mu = exp(o + logMean[leaf])
+      )
+    } else if (startsWith(arm, "pure")) {
+      rbinom(n, 1L, c(1, 0, 1, 0)[leaf])
     } else {
-      cdf(o + c(0.8, -0.5, 0.3, -1.2)[leaf])
+      rbinom(n, 1L, cdf(o + c(0.8, -0.5, 0.3, -1.2)[leaf]))
     }
-    y <- as.double(rbinom(n, 1L, probability))
-    exact <- exactPosterior(
-      tree,
-      logCdf,
-      y,
-      o,
-      active,
-      w,
-      if (arm %in% halfTArms) halfTPrior(arm) else kPrior
-    )
+    y <- as.double(y)
 
-    sampler$setOffset(if (arm == "offset") o else NULL)
+    sampler$setOffset(if (any(o != 0)) o else NULL)
     sampler$setLeafPrior(dbartsPriors$normal(k = 2))
     sampler$sampleLeafParametersFromPrior()
     sampler$setLeafPrior(switch(
@@ -470,15 +610,21 @@ for (link in links) {
       drawnK
     ))
     sampler$setResponse(y)
-    if (link == "logistic") {
+    if (link != "probit") {
       sampler$setWeights(w)
     }
-    sampler$setActiveRows(if (arm == "mask") active else NULL)
+    sampler$setActiveRows(if (any(active == 0)) active else NULL)
+    shift <- if (isCount) sampler$getLeafPrior()$response.shift else 0
+    exact <- if (isCount) {
+      countPosterior(tree, y, o, active, w, prior, shape, shift)
+    } else {
+      exactPosterior(tree, logCdf, y, o, active, w, prior)
+    }
     if (large) {
       dbarts:::setGammaRowTestSettings(
         sampler,
         leastTotal = 1,
-        excess = if (arm == "pure") 0 else 4
+        excess = switch(arm, pure = 0, few = 16, if (isCount) 0.7 else 4)
       )
     }
     blocksBefore <- dbarts:::gammaBlockCounts(sampler)
@@ -489,13 +635,17 @@ for (link in links) {
     k <- as.numeric(run$k)
     leafDraws <- vapply(
       seq_len(numLeaves),
-      function(l) colMeans(run$train[leaf == l, , drop = FALSE]),
+      function(l) {
+        colMeans(run$train[leaf == l, , drop = FALSE]) -
+          mean(o[leaf == l]) -
+          shift
+      },
       numeric(ncol(run$train))
-    ) -
-      o[1L]
-    indicator <- lapply(exact$quantiles, function(q) as.numeric(k < q))
-    errorP <- vapply(indicator, batchMeansError, 0)
-    zP <- (vapply(indicator, mean, 0) - deciles) / errorP
+    )
+    ofK <- shareCheck(k, exact$quantiles)
+    ofShape <- if (!is.null(exact$shapeQuantiles)) {
+      shareCheck(as.numeric(run$shape), exact$shapeQuantiles)
+    }
     unseparated <- which(!is.na(exact$leafMean))
     zMu <- vapply(
       unseparated,
@@ -505,24 +655,26 @@ for (link in links) {
       },
       0
     )
-    failed <- anyNA(c(zP, zMu)) || any(abs(c(zP, zMu)) > zBound)
-    mixingFailed <- arm == "pure" &&
+    z <- c(ofK$z, ofShape$z, zMu)
+    failed <- anyNA(z) || any(abs(z) > zBound)
+    mixingFailed <- arm == (if (isCount) "few" else "pure") &&
       !large &&
-      !(max(errorP) < mixingBound)
+      !(max(ofK$error) < mixingBound)
     cat(sprintf(
-      "%-8s %-20s %d leaves, %.0e sweeps in %.0f s | z(P(k < q)) %s | z(E mu) %s | max se(P) %.4f%s%s\n",
+      "%-8s %-20s %d leaves, %.0e sweeps in %.0f s | z(P(k < q)) %s | %sz(E mu) %s | max se(P) %.4f%s%s\n",
       link,
       arm,
       numLeaves,
       numSweeps,
       elapsed,
-      paste(sprintf("%+.1f", zP), collapse = " "),
-      if (length(zMu) > 0L) {
-        paste(sprintf("%+.1f", zMu), collapse = " ")
+      formatZ(ofK$z),
+      if (is.null(ofShape)) {
+        ""
       } else {
-        "-"
+        sprintf("z(P(r < q)) %s | ", formatZ(ofShape$z))
       },
-      max(errorP),
+      if (length(zMu) > 0L) formatZ(zMu) else "-",
+      max(ofK$error),
       if (failed) " <- FAIL" else "",
       if (mixingFailed) {
         sprintf(" <- FAIL mixing (bound %.4f)", mixingBound)
@@ -646,9 +798,7 @@ for (link in links) {
       numeric(ncol(run$train))
     ) -
       shift
-    indicator <- lapply(exact$quantiles, function(q) as.numeric(k < q))
-    zP <- (vapply(indicator, mean, 0) - deciles) /
-      vapply(indicator, batchMeansError, 0)
+    zP <- shareCheck(k, exact$quantiles)$z
     zMu <- vapply(
       seq_len(numShared),
       function(l) {
@@ -665,8 +815,8 @@ for (link in links) {
       numShared,
       numSweeps,
       elapsed,
-      paste(sprintf("%+.1f", zP), collapse = " "),
-      paste(sprintf("%+.1f", zMu), collapse = " "),
+      formatZ(zP),
+      formatZ(zMu),
       if (failed) " <- FAIL" else ""
     ))
     anyFailure <- anyFailure || failed

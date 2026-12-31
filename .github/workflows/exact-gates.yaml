@@ -36,11 +36,13 @@
 # gate.
 #
 # Two more jobs take the long gates, spread so that the three end at about the
-# same time. logistic-and-monotone runs two gates of 7 to 12 minutes each in
+# same time. logistic-and-monotone runs three gates of 7 to 12 minutes each in
 # quick mode, side by side:
 #   - the rescaling gate's logistic arms (probit-k-scale-exact.R logistic: the
 #     collapsed move on one frozen tree and on the forests that share one prior
 #     total), and beside them its arms of rows of large totals;
+#   - its negative binomial arms (nbinom: the move ahead of the draws of the
+#     shape and the latents), with their arms of rows of large totals;
 #   - the monotone enumeration gate (monotone-exact-enumeration.R: the
 #     corrected birth/death move against the exact one-tree posterior) under the
 #     "leaf" prior; long-gates runs it under the "joint" one.
@@ -426,18 +428,20 @@ jobs:
       # reads and runs in full mode. The monotone gates are quick even under
       # mode=full: full mode triples their draws, so it runs weekly, in a job
       # of that file. The enumeration gate runs every design under its prior.
-      - name: Run the logistic rescaling and monotone gates
+      - name: Run the logistic and negative binomial rescaling and monotone gates
         env:
           GATE_ARG: ${{ !(github.event_name == 'workflow_dispatch' && inputs.mode == 'full') && 'quick' || '' }}
         run: |
           arms="
             probit-k-scale-exact.R logistic
             probit-k-scale-exact.R logistic large
+            probit-k-scale-exact.R nbinom
+            probit-k-scale-exact.R nbinom large
           "
           {
             while read -r g a; do
               if [ -z "$g" ]; then continue; fi
-              printf '%s\t%s\n' "logistic-k-scale: $g $a" "Rscript benchmarks/R/$g $GATE_ARG $a"
+              printf '%s\t%s\n' "$g $a" "Rscript benchmarks/R/$g $GATE_ARG $a"
             done <<< "$arms"
             printf '%s\t%s\n' "monotone-exact-enumeration (leaf)" \
               "Rscript benchmarks/R/monotone-exact-enumeration.R quick engine leaf"

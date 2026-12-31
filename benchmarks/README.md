@@ -589,7 +589,7 @@ of the prior, as full mode always does.
     Rscript benchmarks/R/dart-exact.R quick check rule
 
 probit-k-scale-exact is the gate for the probit rescaling step and the
-logistic collapsed rescaling move: one frozen
+collapsed rescaling move of logistic and negative binomial fits: one frozen
 tree under probit with k ~ chi(1.5, 2), whose posterior of k and leaf means are
 exact by one quadrature a leaf, on four arms (every leaf separated, none, an
 offset, a mask), and three arms of two frozen single-tree forests with no basis
@@ -608,10 +608,16 @@ see k left unscaled after a correct draw; the engine's mapping tests catch
 that. Under each link three more arms put a half-Cauchy on k (separated leaves
 and mixed) and a half-t of 3 degrees of freedom on the sd (mixed), with that
 prior in the quadrature and no bound on the batch-means error.
-Quick mode is about 10 minutes for both links (6 of them logistic),
-full about 25.
+Negative binomial counts take the same tree on seven arms, the shape drawn or held
+at 5, P(r < q) checked where it is drawn, against a quadrature over the leaves, k
+and r. The mask leaves out every row of one leaf. The arm `few`, four rows a leaf
+of zero counts, fails by |z| over 100 where the latents are not drawn afresh after
+the move, and holds the bound on the batch-means error (0.0042 quick, 0.0021 full); `large` runs it and the mask arm with every row on gamma latents.
+Quick mode is about 10 minutes for probit and logistic (6 of them logistic),
+full about 25; negative binomial adds about 8 and 28.
 
     Rscript benchmarks/R/probit-k-scale-exact.R quick
+    Rscript benchmarks/R/probit-k-scale-exact.R quick nbinom
 
 bd-balance takes a second arm, `zeroweight`, which the workflow runs beside
 the first: the same enumeration under a weight vector that zeroes two adjacent
