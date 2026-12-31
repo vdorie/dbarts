@@ -692,7 +692,7 @@ logOdds <- qlogis(p.in) + w * ifelse(y == 1, plogis(psi, log.p = TRUE), plogis(-
 sampler$setActiveRows(as.double(runif(length(y)) < plogis(logOdds)))}
     If a row that is out has a likelihood of its own, subtract its log from \code{logOdds}.
 
-    \strong{Running out of memory.} A change that runs out of memory stops with an error and leaves the sampler as it was, or, where the error says that the sampler was released, its next use makes it again from its data before the call and its stored state. With no stored state, make a new sampler.
+    \strong{Running out of memory.} A change that runs out of memory stops with an error. The sampler then holds the old value or the new one, or was released, as the error then says: its next use makes it again from the last state stored, and the sweeps since are lost. With no stored state, make a new sampler.
   }
 
   \subsection{Saving}{

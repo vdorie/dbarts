@@ -100,13 +100,14 @@ expectReleased <- function(sampler) {
   failNextTestBuild()
   expect_error(
     sampler$setData(dbartsData(x[-1L, ], y[-1L], test = xTest)),
-    "the sampler was released"
+    "the sampler was released.*sweeps since are lost"
   )
 }
 sampler <- dbarts(x, y, control = control, n.trees = 5L)
 sampler$run(0L, 1L)
 sampler$storeState()
 trees <- sampler$getTrees()
+sampler$run(0L, 3L)
 expectReleased(sampler)
 expect_equal(sampler$getTrees(), trees)
 expect_equal(nrow(sampler$run(0L, 1L)$train), n)
