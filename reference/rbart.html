@@ -93,6 +93,7 @@ Fits a varying intercept/random effect BART model. A fallback this function make
 <span>    type <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"ev"</span>, <span class="st">"ppd"</span>, <span class="st">"bart"</span>, <span class="st">"ranef"</span><span class="op">)</span>,</span>
 <span>    combineChains <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>    weights <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>    na.action <span class="op">=</span> <span class="fu">dbarts</span><span class="fu">::</span><span class="va"><a href="na.keepPredictors.html">na.keepPredictors</a></span>,</span>
 <span>    <span class="va">...</span><span class="op">)</span></span>
 <span></span>
 <span><span class="co"># S3 method for class 'rbart'</span></span>
@@ -137,6 +138,9 @@ Fits a varying intercept/random effect BART model. A fallback this function make
 
   <dt id="arg-newdata">newdata<a class="anchor" aria-label="anchor" href="#arg-newdata"></a></dt>
 <dd><p>Same as <code>test</code>, but named to match <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></code> generic. With <code><a href="at.html">at</a></code>, as <code>test</code> or <code>newdata</code>, a row keeps its group unless the variable that <code>group.by</code> names is changed.</p></dd>
+
+  <dt id="arg-na-action">na.action<a class="anchor" aria-label="anchor" href="#arg-na-action"></a></dt>
+<dd><p>What <code>predict</code> does with the rows of <code>newdata</code> that have a missing value, or whose <code>offset</code>, <code>weights</code> or <code>group.by</code> has one; see ‘At Prediction’ in <code><a href="na.keepPredictors.html">na.keepPredictors</a></code>. The fit itself drops rows with missing values, so by default they are refused; <code>na.pass</code> gives <code>NA</code> for them.</p></dd>
 
   <dt id="arg-type">type<a class="anchor" aria-label="anchor" href="#arg-type"></a></dt>
 <dd><p>One of <code>"ev"</code>, <code>"ppd"</code>, <code>"bart"</code>, <code>"ranef"</code>, or <code>"trees"</code> for the posterior of the expected value, posterior predictive distribution, non-parametric/BART component, random effect, or saved trees respectively. The expected value is the sum of the BART component and the random effects, while the posterior predictive distribution is a response sampled with that mean. To synergize with <code><a href="https://rdrr.io/r/stats/predict.glm.html" class="external-link">predict.glm</a></code>, <code>"response"</code> can be used as a synonym for <code>"ev"</code> and <code>"link"</code> can be used as a synonym for <code>"bart"</code>. For additional details on tree extraction, see the corresponding subsection in <code><a href="bartBT.html">bartBT</a></code>.</p></dd>

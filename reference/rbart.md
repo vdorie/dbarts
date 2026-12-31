@@ -65,6 +65,7 @@ predict(
     type = c("ev", "ppd", "bart", "ranef"),
     combineChains = TRUE,
     weights = NULL,
+    na.action = dbarts::na.keepPredictors,
     ...)
 
 # S3 method for class 'rbart'
@@ -182,6 +183,15 @@ nobs(object, ...)
   [`at`](https://vdorie.github.io/dbarts/reference/at.md), as `test` or
   `newdata`, a row keeps its group unless the variable that `group.by`
   names is changed.
+
+- na.action:
+
+  What `predict` does with the rows of `newdata` that have a missing
+  value, or whose `offset`, `weights` or `group.by` has one; see ‘At
+  Prediction’ in
+  [`na.keepPredictors`](https://vdorie.github.io/dbarts/reference/na.keepPredictors.md).
+  The fit itself drops rows with missing values, so by default they are
+  refused; `na.pass` gives `NA` for them.
 
 - type:
 

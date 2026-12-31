@@ -106,7 +106,7 @@
   the data's rows. If the rows were numbered again with whole numbers, as
   <code>rownames(d) &lt;- NULL</code> does, they are taken to be the ones that the
   function's record leaves, or all of them if none is gone, in the order of the
-  data, if every value in them is unchanged. Otherwise, or if a row is repeated, the call stops.</p>
+  data, if every value in them that was not missing is unchanged. Otherwise, or if a row is repeated, the call stops.</p>
 <p>A forest's <code>basis</code> that names a predictor the function changed uses the
   values it returned.</p>
 <p>A sparse predictor is given to a function of your own as an ordinary column, and
@@ -118,8 +118,8 @@
     </div>
     <div class="section level2">
     <h2 id="at-prediction">At Prediction<a class="anchor" aria-label="anchor" href="#at-prediction"></a></h2>
-    <p>Every <code>predict</code> method on a fit (<code><a href="bartBT.html">predict.bart</a></code> and
-  <code><a href="bart.html">bart</a></code>'s four own classes) takes an <code>na.action</code> for
+    <p>Every <code>predict</code> method on a fit (<code><a href="bartBT.html">predict.bart</a></code>,
+  <code><a href="bart.html">bart</a></code>'s four own classes and <code><a href="rbart.html">rbart_vi</a></code>'s) takes an <code>na.action</code> for
   <code>newdata</code>, defaulting to this function; <code>NULL</code> applies no
   action, which on new data gives the default's result, and <code>getOption("na.action")</code> is never consulted.</p>
 <p>A missing value in <code>newdata</code> is <em>routable</em> when its column can
@@ -139,9 +139,21 @@
     <code>na.omit</code> on new data);</p></li>
 <li><p><code><a href="https://rdrr.io/r/stats/na.fail.html" class="external-link">na.fail</a></code> refuses any missing value, naming its
     columns.</p></li>
-</ul><p>Any other function is applied to a one-column frame that is <code>NA</code> on
-  the rows with a missing value, on every interface, and the rows it keeps
-  then meet the default's refusal. The result carries <code>newdata</code>'s row
+</ul><p>A function of your own is called once, and what it returns is predicted, as in
+  <code><a href="https://rdrr.io/r/stats/predict.lm.html" class="external-link">predict.lm</a></code>: it may fill in or change values, and leave out or
+  sort rows. It is given a data frame of the variables of the model, as the model
+  has them: under <code>y ~ log(x)</code> a column <code>log(x)</code>, and no <code>x</code>. For
+  a fit from a matrix these are the columns of <code>newdata</code>. Beside them are
+  those that have a value for each row of the formula's <code><a href="https://rdrr.io/r/stats/offset.html" class="external-link">offset()</a></code> terms, by
+  name; <code>(offset)</code>, the rest of the offset, or <code>(offset.zero)</code> and
+  <code>(offset.positive)</code> for the two parts of a hurdle fit; <code>(weights)</code>;
+  <code>(trials)</code>, for the predictive draws of a binomial or multinomial fit; and
+  <code>(group.by)</code> of an <code>rbart_vi</code> fit. It must return those columns. The
+  results are in the order of the rows returned, and rows it leaves out with
+  <code>na.exclude</code> are <code>NA</code>. What it leaves missing then meets the default's
+  refusal. With no <code>newdata</code> it is given the <code>offset</code> and
+  <code>weights</code> alone, and is called only where one has a missing value.</p>
+<p>The result carries <code>newdata</code>'s row
   names and no <code>"na.action"</code> attribute. When no row survives, or
   <code>newdata</code> has none, the result has the usual draw dimensions and
   zero rows (<code>NA</code> rows under <code>na.exclude</code> and <code>na.pass</code>),

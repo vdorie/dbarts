@@ -77,8 +77,8 @@ them back on rows it has sorted or left out, leave rows out with
 the data's rows. If the rows were numbered again with whole numbers, as
 `rownames(d) <- NULL` does, they are taken to be the ones that the
 function's record leaves, or all of them if none is gone, in the order
-of the data, if every value in them is unchanged. Otherwise, or if a row
-is repeated, the call stops.
+of the data, if every value in them that was not missing is unchanged.
+Otherwise, or if a row is repeated, the call stops.
 
 A forest's `basis` that names a predictor the function changed uses the
 values it returned.
@@ -95,11 +95,13 @@ above never make it.
 ## At Prediction
 
 Every `predict` method on a fit
-([`predict.bart`](https://vdorie.github.io/dbarts/reference/bartBT.md)
-and [`bart`](https://vdorie.github.io/dbarts/reference/bart.md)'s four
-own classes) takes an `na.action` for `newdata`, defaulting to this
-function; `NULL` applies no action, which on new data gives the
-default's result, and `getOption("na.action")` is never consulted.
+([`predict.bart`](https://vdorie.github.io/dbarts/reference/bartBT.md),
+[`bart`](https://vdorie.github.io/dbarts/reference/bart.md)'s four own
+classes and
+[`rbart_vi`](https://vdorie.github.io/dbarts/reference/rbart.md)'s)
+takes an `na.action` for `newdata`, defaulting to this function; `NULL`
+applies no action, which on new data gives the default's result, and
+`getOption("na.action")` is never consulted.
 
 A missing value in `newdata` is *routable* when its column can hold
 missing values: it had them in training or, on a sampler, has been given
@@ -128,13 +130,27 @@ holds a side, so the value is *unroutable*. Only the default and
 - [`na.fail`](https://rdrr.io/r/stats/na.fail.html) refuses any missing
   value, naming its columns.
 
-Any other function is applied to a one-column frame that is `NA` on the
-rows with a missing value, on every interface, and the rows it keeps
-then meet the default's refusal. The result carries `newdata`'s row
-names and no `"na.action"` attribute. When no row survives, or `newdata`
-has none, the result has the usual draw dimensions and zero rows (`NA`
-rows under `na.exclude` and `na.pass`), and R's random number stream is
-left as it was.
+A function of your own is called once, and what it returns is predicted,
+as in [`predict.lm`](https://rdrr.io/r/stats/predict.lm.html): it may
+fill in or change values, and leave out or sort rows. It is given a data
+frame of the variables of the model, as the model has them: under
+`y ~ log(x)` a column `log(x)`, and no `x`. For a fit from a matrix
+these are the columns of `newdata`. Beside them are those that have a
+value for each row of the formula's
+[`offset()`](https://rdrr.io/r/stats/offset.html) terms, by name;
+`(offset)`, the rest of the offset, or `(offset.zero)` and
+`(offset.positive)` for the two parts of a hurdle fit; `(weights)`;
+`(trials)`, for the predictive draws of a binomial or multinomial fit;
+and `(group.by)` of an `rbart_vi` fit. It must return those columns. The
+results are in the order of the rows returned, and rows it leaves out
+with `na.exclude` are `NA`. What it leaves missing then meets the
+default's refusal. With no `newdata` it is given the `offset` and
+`weights` alone, and is called only where one has a missing value.
+
+The result carries `newdata`'s row names and no `"na.action"` attribute.
+When no row survives, or `newdata` has none, the result has the usual
+draw dimensions and zero rows (`NA` rows under `na.exclude` and
+`na.pass`), and R's random number stream is left as it was.
 
 A per-row `offset`, `weights` or `bases` must match `newdata`'s rows and
 loses the rows `na.action` drops; a single value passes through
