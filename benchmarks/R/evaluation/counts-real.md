@@ -40,10 +40,13 @@ A line is out if any clause fails.
 the outcome stay, since "we compare descriptions of the data, not forecasts". But the
 report speaks of predicting rows that a version has not seen, and a column that the
 count itself brought about would do that work for it. The clause was changed once the
-files had been read, before any study was run on them; one was planned. It now reads: a
-predictor goes if it is settled only after the count is complete, or is brought about
-by it; one settled together with the count, or that measures its exposure, stays. Out
-went by the change alone:
+files had been read, and before any fit of the list's first study, of
+[twelve priors on the shape](../../../docs/design/negative-binomial.md#2c-the-prior).
+Those priors were written down by then; the people who made the change were not to
+know of that study. An earlier study, not of this list, had fitted 38 of the 95
+outcomes. The clause now reads: a predictor goes if it is settled only after the count
+is complete, or is brought about by it; one settled together with the count, or that
+measures its exposure, stays. Out went by the change alone:
 
 - brought about by the count: the host's rank (3), a team's wins, playoffs and ranks
   (16), the publisher's mark on the count (18), the yearly fee that only visitors pay
