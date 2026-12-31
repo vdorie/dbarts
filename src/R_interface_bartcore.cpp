@@ -4035,6 +4035,44 @@ auto predictorUpdateOrRefuse(
     LeafConstantsSource::sampler));
 }
 
+// The answer of \p change, an engine call for \p caller which an allocation
+// that fails can stop part-way: with the sampler moved and R's record of its
+// data not, or with chains apart. The sampler is then released, for its next
+// use to re-create from its stored state over that record. A leaf covariate's
+// refusal comes before anything moves, and passes through. Raises outside the
+// handler, and owns nothing across the raise.
+template <typename Change>
+auto changeOrRelease(BartcoreHolder& holder, const char* caller,
+                     Change change) {
+  char failure[256] = "";
+  try {
+    return change();
+  } catch (const bartcore::LeafStandardizationError&) {
+    throw;
+  } catch (const std::exception& error) {
+    std::snprintf(failure, sizeof(failure), "%s", error.what());
+  } catch (...) {
+    std::snprintf(failure, sizeof(failure), "unknown C++ exception");
+  }
+  holder.sampler.reset();
+  Rf_error("%s failed part-way (%s), so the sampler was released; its next "
+           "use re-creates it from its stored state, as after a reload",
+           caller, failure);
+}
+
+// \p update, a predictor update, for the entry whose closure holds \p refused
+// (predictorUpdateOrRefuse). One not forced that fails leaves the sampler as
+// it was; a forced one has kept nothing to go back to (changeOrRelease).
+template <typename Update>
+bartcore::PredictorUpdateResult predictorUpdate(
+    BartcoreHolder& holder, SEXP dataExpr, bool force,
+    std::optional<bartcore::LeafStandardizationError>& refused,
+    Update update) {
+  return predictorUpdateOrRefuse(dataExpr, refused, [&]() {
+    return force ? changeOrRelease(holder, "$setPredictor", update) : update();
+  });
+}
+
 } // namespace bartcore_bridge
 
 extern "C" {
@@ -4348,8 +4386,8 @@ static bartcore::CountsCoupling& requireCountsCoupling(
 // integer matrix as creation reads it, the trials their row sums. Nothing is
 // drawn: the engine rebuilds its working response from the latents in force
 // and the next sweep draws them under the new trials first. Validation is
-// total before anything is installed, and the new values are copied into the
-// buffers the engine already borrows.
+// total before anything is installed, and the vectors are the holder's once the
+// engine has taken them, as in bartcore_setCounts.
 static SEXP setBinomialCounts(BartcoreHolder& holder,
                               bartcore::BinomialCountsControl& control,
                               size_t n, SEXP countsExpr) {
@@ -4367,9 +4405,9 @@ static SEXP setBinomialCounts(BartcoreHolder& holder,
     UNPROTECT(1);
     readBinomialCounts(INTEGER(countsExpr), n, successes, trials,
                        "$setResponse");
-    const double* y = adoptVector(holder.ownedResponse, successes.data(), n);
-    const double* t = adoptVector(holder.ownedBinomialTrials, trials.data(), n);
-    control.setBinomialCounts(y, t);
+    control.setBinomialCounts(successes.data(), trials.data());
+    holder.ownedResponse.swap(successes);
+    holder.ownedBinomialTrials.swap(trials);
     return R_NilValue;
   });
 }
@@ -4393,8 +4431,9 @@ static SEXP setBinomialCounts(BartcoreHolder& holder,
 // Validation is total before anything is installed: the combiner BORROWS
 // ownedCounts.data(), so an in-place write would BE the mutation and an error
 // midway would leave half-new counts. The scratch is built and checked whole,
-// then swapped in, then the engine is pointed at the fresh buffers. The
-// scratch rides the unwindProtect closure, so an error frees it.
+// then the engine is pointed at it, and only then is it the holder's: a call
+// that fails leaves the buffers the engine still reads. The scratch rides the
+// unwindProtect closure, so an error frees it.
 SEXP bartcore_setCounts(SEXP ptrExpr, SEXP countsExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   bartcore::SamplerShape shape = holder.sampler->shape();
@@ -4415,9 +4454,9 @@ SEXP bartcore_setCounts(SEXP ptrExpr, SEXP countsExpr) {
     bartcore_bridge::parseMultinomialCounts(countsExpr, n, K, counts, trials,
                                             "$setResponse");
 
+    coupling.setCounts(counts.data(), trials.data());
     holder.ownedCounts.swap(counts);
     holder.ownedTrials.swap(trials);
-    coupling.setCounts(holder.ownedCounts.data(), holder.ownedTrials.data());
     return R_NilValue;
   });
 }
@@ -4454,10 +4493,8 @@ SEXP bartcore_setCategoryOffset(SEXP ptrExpr, SEXP offsetExpr) {
 
   return unwindProtect([&, offset = std::vector<double>{}]() mutable -> SEXP {
     parseCategoryOffset(offsetExpr, n, K, offset, "$setCategoryOffset");
+    coupling.setCategoryOffset(offset.empty() ? NULL : offset.data());
     holder.ownedCategoryOffset.swap(offset);
-    const double* installed = holder.ownedCategoryOffset.empty()
-      ? NULL : holder.ownedCategoryOffset.data();
-    coupling.setCategoryOffset(installed);
     return R_NilValue;
   });
 }
@@ -4732,26 +4769,14 @@ static void refuseRowsRederivation(const bartcore::SamplerBase& sampler,
 
 // Sampler::rederiveStandardization for \p caller. The sampler tests each
 // covariate as its leaves' own derivation does, so nothing past an allocation
-// throws; a throw can leave the chains on different standardizations, so the
-// sampler is released and re-created from its stored state on its next use,
-// as a setData that fails part-way is. Raises outside the handler, and owns
-// nothing across the raise.
+// throws; one can leave the chains on different standardizations.
 static std::vector<std::uint8_t> rederiveOrRelease(BartcoreHolder& holder,
                                                    const char* caller,
                                                    const std::uint8_t* replaced,
                                                    bool tooFewUnitsIn) {
-  char failure[256] = "";
-  try {
+  return bartcore_bridge::changeOrRelease(holder, caller, [&]() {
     return holder.sampler->rederiveStandardization(replaced, tooFewUnitsIn);
-  } catch (const std::exception& error) {
-    std::snprintf(failure, sizeof(failure), "%s", error.what());
-  } catch (...) {
-    std::snprintf(failure, sizeof(failure), "unknown C++ exception");
-  }
-  holder.sampler.reset();
-  Rf_error("%s failed part-way (%s), so the sampler was released; its next "
-           "use re-creates it from its stored state, as after a reload",
-           caller, failure);
+  });
 }
 
 // And once the rows are installed: at updateScale true the transform, and
@@ -6224,9 +6249,9 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
                        countTrials = std::vector<double>{},
                        categoryOffset = std::vector<double>{},
                        categoryTestOffset = std::vector<double>{},
-                       refused =
-                         std::optional<bartcore::LeafStandardizationError>{},
-                       failure = std::string{}]() mutable -> SEXP {
+                       refused = std::optional<
+                         bartcore::LeafStandardizationError>{}]() mutable
+                      -> SEXP {
     parseData(data, dataExpr);
     // a multinomial sampler's new data state its n x K counts and its
     // category offsets, the number of rows free, and its weights are counts
@@ -6417,22 +6442,14 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
     if (ownsCounts) replacement.categoryCounts = &categoryCounts;
     // made while a failure to make it still leaves the sampler as it was
     SEXP slicesExpr = PROTECT(borrowedSlices(dataExpr));
-    // a refusal comes before anything moves; any other failure, an
-    // allocation, can leave the chains part-swapped onto the closure's
-    // buffers, so the sampler is released, and the R object re-creates it
-    // from its stored state as after a reload
     bool installed = false;
     try {
-      installed = sampler.setData(x, y, weights, offset, xTest, testOffset,
-                                  replacement);
+      installed = bartcore_bridge::changeOrRelease(holder, "$setData", [&]() {
+        return sampler.setData(x, y, weights, offset, xTest, testOffset,
+                               replacement);
+      });
     } catch (const bartcore::LeafStandardizationError& error) {
       refused = error;
-    } catch (const std::exception& error) {
-      failure = error.what();
-      holder.sampler.reset();
-    } catch (...) {
-      failure = "unknown C++ exception";
-      holder.sampler.reset();
     }
     // worded once the handler is left, as the wording reads the data object
     if (refused)
@@ -6442,10 +6459,6 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
         bartcore_bridge::leafConstantsSource(
           replacement.standardization == bartcore::DerivedValueChoice::supply,
           data.suppliedLeafCenters, refused->covariate)));
-    if (!failure.empty())
-      Rf_error("$setData failed part-way (%s), so the sampler was released; "
-               "its next use re-creates it from its stored state, as after a "
-               "reload", failure.c_str());
     // the loop above holds every factor cell to the level table the engine
     // tests it against, so a refusal here is a fault of the package
     if (!installed)
@@ -6682,8 +6695,12 @@ SEXP bartcore_setWeights(SEXP ptrExpr, SEXP weightsExpr,
   // all ones is no weights where the data conduits hand the engine none
   const bool asNone =
     dropsUnitWeights(shape.responseKind) && allOnes(weights, numObservations);
-  holder.sampler->setWeights(
-    adoptVector(holder.ownedWeights, asNone ? NULL : weights, numObservations));
+  // written where the chains already read the weights in force
+  const double* installed =
+    adoptVector(holder.ownedWeights, asNone ? NULL : weights, numObservations);
+  bartcore_bridge::changeOrRelease(holder, "$setWeights", [&]() {
+    holder.sampler->setWeights(installed);
+  });
   return rederiveAfterInstall(holder, "$setWeights", updateScale,
                               updateStandardization, tooFewUnits);
 }
@@ -7372,13 +7389,13 @@ SEXP bartcore_setPredictor(SEXP ptrExpr, SEXP dataExpr, SEXP xExpr,
                                        true);
     bartcore::StandardizationUpdate standardization{
       updateStandardization, tooFewUnitsFromExpression(tooFewUnitsExpr)};
+    const bool force = Rf_asLogical(forceUpdateExpr) == TRUE;
     bartcore::PredictorUpdateResult result =
-      bartcore_bridge::predictorUpdateOrRefuse(
-        dataExpr, refused, [&]() {
-          return holder.sampler->setPredictor(
-            view, Rf_asLogical(forceUpdateExpr) == TRUE, rule != 0,
-            splitPlacementFromRule(rule), standardization);
-        });
+      bartcore_bridge::predictorUpdate(holder, dataExpr, force, refused, [&]() {
+        return holder.sampler->setPredictor(view, force, rule != 0,
+                                            splitPlacementFromRule(rule),
+                                            standardization);
+      });
     if (result == bartcore::PredictorUpdateResult::invalidCutPoints)
       Rf_error("%s", predictorLevelRefusal);
     std::vector<std::uint8_t> kept;
@@ -7455,14 +7472,13 @@ SEXP bartcore_updatePredictor(SEXP ptrExpr, SEXP dataExpr, SEXP xExpr,
                                        true);
     bartcore::StandardizationUpdate standardization{
       updateStandardization, tooFewUnitsFromExpression(tooFewUnitsExpr)};
+    const bool force = Rf_asLogical(forceUpdateExpr) == TRUE;
     bartcore::PredictorUpdateResult result =
-      bartcore_bridge::predictorUpdateOrRefuse(
-        dataExpr, refused, [&]() {
-          return holder.sampler->updatePredictor(
-            view, columns.data(), numColumns,
-            Rf_asLogical(forceUpdateExpr) == TRUE, rule != 0,
-            splitPlacementFromRule(rule), standardization);
-        });
+      bartcore_bridge::predictorUpdate(holder, dataExpr, force, refused, [&]() {
+        return holder.sampler->updatePredictor(
+          view, columns.data(), numColumns, force, rule != 0,
+          splitPlacementFromRule(rule), standardization);
+      });
     if (result == bartcore::PredictorUpdateResult::invalidCutPoints)
       Rf_error("%s", predictorLevelRefusal);
     // derived for the replaced columns alone, as their cut points are
@@ -7577,9 +7593,11 @@ SEXP bartcore_setCutPoints(SEXP ptrExpr, SEXP cutPointsExpr,
     // a whole list over factor columns alone names nothing to install
     if (columns.empty()) return R_NilValue;
 
-    holder.sampler->setCutPoints(cutPoints.data(), numCutPoints.data(),
-                                 columns.data(), columns.size(),
-                                 currentPredictors, placement);
+    bartcore_bridge::changeOrRelease(holder, "$setCutPoints", [&]() {
+      holder.sampler->setCutPoints(cutPoints.data(), numCutPoints.data(),
+                                   columns.data(), columns.size(),
+                                   currentPredictors, placement);
+    });
     return R_NilValue;
   });
 }

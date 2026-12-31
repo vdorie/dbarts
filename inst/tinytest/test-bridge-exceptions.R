@@ -10,6 +10,8 @@
 #   engine from the entry's own frame;
 # - a failed install over held test rows: the R object and the engine agree
 #   afterward on the test rows they hold;
+# - a change of the data that fails part way: the sampler released, made again
+#   from its stored state, or refused where there is none;
 # - creation and multinomial creation: the outcome, an R error and a sampler
 #   that can be created next (whether the creation freed what it owned is for
 #   a leak checker run over this file to say);
@@ -91,6 +93,27 @@ expect_error(
   "bad_alloc"
 )
 expectHeldRowsAgree(sampler)
+
+# --- a change that fails part way releases the sampler, which its next use
+# makes again from its data before the call and its stored state
+expectReleased <- function(sampler) {
+  failNextTestBuild()
+  expect_error(
+    sampler$setData(dbartsData(x[-1L, ], y[-1L], test = xTest)),
+    "the sampler was released"
+  )
+}
+sampler <- dbarts(x, y, control = control, n.trees = 5L)
+sampler$run(0L, 1L)
+sampler$storeState()
+trees <- sampler$getTrees()
+expectReleased(sampler)
+expect_equal(sampler$getTrees(), trees)
+expect_equal(nrow(sampler$run(0L, 1L)$train), n)
+
+sampler <- dbarts(x, y, control = control, n.trees = 5L)
+expectReleased(sampler)
+expect_error(sampler$run(0L, 1L), "without a stored state")
 
 # --- creation with test rows installs them inside an unwind-protected scope
 withTest <- dbarts(x, y, test = xTest, control = control, n.trees = 5L)
