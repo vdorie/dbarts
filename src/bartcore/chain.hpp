@@ -2442,12 +2442,7 @@ public:
         vf.testLeaves.markStale(j);
         misc_setVectorToConstant(vf.factorByTree.data() + j * n, n, 1.0);
       }
-      for (size_t i = 0; i < n; ++i) {
-        double product = 1.0;
-        for (size_t k = 0; k < vf.numTrees; ++k)
-          product *= vf.factorByTree[k * n + i];
-        vf.combinedVariance[i] = product;
-      }
+      formVarianceProduct();
     }
     varianceTreeInFlight_ = noTree;
     restUnreached_ = false;
@@ -4307,12 +4302,7 @@ public:
       vf.spreadFactors(j, leafValues);
       varianceTreeInFlight_ = noTree;
     }
-    for (size_t i = 0; i < n; ++i) {
-      double product = 1.0;
-      for (size_t j = 0; j < vf.numTrees; ++j)
-        product *= vf.factorByTree[j * n + i];
-      vf.combinedVariance[i] = product;
-    }
+    formVarianceProduct();
   }
 
   /// Replace every leaf parameter with a draw from the node prior and
@@ -4696,25 +4686,17 @@ public:
   }
 
   /// The variance forest's rebuild phase: place each surviving tree's rows,
-  /// give them its recovered factors, and recompute s^2(x) as the fresh
-  /// product. A pruned tree keeps its slab
-  /// entries, which its unchanged rows still describe, so the product is
-  /// the same one it would have been round tripped to.
+  /// give them its recovered factors, and form s^2(x) again where there is one.
+  /// Any other tree keeps its factors, which its unchanged rows still describe.
   void rebuildVarianceFactors(const ForestRevalidation& state) noexcept {
+    if (state.varianceSurvivors.empty()) return;
     VarianceForest& vf = *varianceForest_;
-    std::size_t n = data_.numObservations;
-    for (std::size_t k = 0; k < state.varianceSurvivors.size(); ++k) {
-      std::size_t j = state.varianceSurvivors[k];
+    for (std::size_t j : state.varianceSurvivors) {
       vf.testLeaves.markStale(j);
       treeRows(vf, j).place(data_, vf.trees[j]);
       vf.spreadFactors(j, state.varianceParams[j]);
     }
-    for (std::size_t i = 0; i < n; ++i) {
-      double product = 1.0;
-      for (std::size_t j = 0; j < vf.numTrees; ++j)
-        product *= vf.factorByTree[j * n + i];
-      vf.combinedVariance[i] = product;
-    }
+    formVarianceProduct();
   }
 
   /// First phase of a whole-data replacement: recover every forest's leaf
@@ -7991,9 +7973,16 @@ private:
       if (!structureFrozen && data_.hasPooledCategorical)
         vf.trees[j].compactMaskPoolIfNeeded(data_);
     }
-    // recompute s^2(x) as the fresh product (drift reset, so it equals the
-    // reporting/predict recompute exactly); the running per-tree update above
-    // stays correct within the sweep, this only retires its accumulated rounding
+    // retires the rounding of the running update above, so the surface is the
+    // one a prediction from these trees forms
+    formVarianceProduct();
+  }
+
+  /// Forms s^2(x) at the training rows, each row's factors multiplied in tree
+  /// order.
+  void formVarianceProduct() noexcept {
+    VarianceForest& vf = *varianceForest_;
+    std::size_t n = data_.numObservations;
     for (std::size_t i = 0; i < n; ++i) {
       double product = 1.0;
       for (std::size_t j = 0; j < vf.numTrees; ++j)
@@ -8110,10 +8099,8 @@ private:
       const std::vector<std::vector<FlatNode>>& trees,
       const std::vector<std::vector<std::uint64_t>>& masks, bool* altered) {
     VarianceForest& vf = *varianceForest_;
-    std::size_t n = data_.numObservations;
     if (trees.size() != vf.numTrees) return false;
     std::vector<double> leafValues;
-    for (std::size_t i = 0; i < n; ++i) vf.combinedVariance[i] = 1.0;
     for (std::size_t j = 0; j < vf.numTrees; ++j) {
       Tree& tree = vf.trees[j];
       beginVarianceRegrowth(j);
@@ -8140,10 +8127,9 @@ private:
       // forest.
       if (!tree.columnMaskSubtreeIsValid(0)) return false;
       vf.spreadFactors(j, leafValues);
-      const double* factor = vf.factorByTree.data() + j * n;
-      for (std::size_t i = 0; i < n; ++i) vf.combinedVariance[i] *= factor[i];
       varianceTreeInFlight_ = noTree;
     }
+    formVarianceProduct();
     return true;
   }
 
@@ -8172,9 +8158,10 @@ private:
   /// predictors, the cut grid, or the observation count: the scale analog of
   /// the forests_ body of forceRefreshTrees and applyNewData, which loop
   /// forests_ and so never reach it. trees are those the mutation can reach;
-  /// any other keeps its rows and its factors. oldCutPoints remaps split
-  /// indices onto a rebuilt grid (null when the grid is installed rather than
-  /// rebuilt, as setCutPoints and a forced predictor swap leave it).
+  /// any other keeps its rows and its factors, and s^2(x) stands where there
+  /// are none. oldCutPoints remaps split indices onto a rebuilt grid (null when
+  /// the grid is installed rather than rebuilt, as setCutPoints and a forced
+  /// predictor swap leave it).
   ///
   /// The order is load-bearing. Recovery reads the per-observation slab through
   /// each leaf's CURRENT members, so it must come before a row is placed again;
@@ -8194,8 +8181,8 @@ private:
       const std::vector<std::vector<double>>* oldCutPoints,
       SplitPlacement placement,
       const TreeParameters* recoveredFactors = nullptr) {
+    if (trees.empty()) return;
     VarianceForest& vf = *varianceForest_;
-    std::size_t n = data_.numObservations;
     std::vector<double> leafValues;
     for (std::size_t j : trees) {
       Tree& tree = vf.trees[j];
@@ -8225,12 +8212,7 @@ private:
       collapseTree<GeometricMerge>(tree, rows, leafValues);
       vf.spreadFactors(j, leafValues);
     }
-    for (std::size_t i = 0; i < n; ++i) {
-      double product = 1.0;
-      for (std::size_t j = 0; j < vf.numTrees; ++j)
-        product *= vf.factorByTree[j * n + i];
-      vf.combinedVariance[i] = product;
-    }
+    formVarianceProduct();
   }
 
   /// Calls use(fitOf), fitOf(t) being tree t's current fit by row, of one type
