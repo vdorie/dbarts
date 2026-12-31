@@ -4847,11 +4847,11 @@ hazardSurvivalProbabilities <- function(
       # per-subject x
       # (a container stays columnar; the period column is overwritten)
       fitX <- dataPredictors(object$fit$data)
-      firstPeriod <- as.vector(fitX[, periodCol]) == 1L
-      subject <- hazardRowSubset(fitX, which(firstPeriod))
+      first <- hazardFirstRows(object$fit$data)
+      subject <- hazardRowSubset(fitX, first)
       n <- nrow(subject)
       # a subject's period-1 row carries its own name under make.unique
-      subjectNames <- object[["row.names.train"]][firstPeriod]
+      subjectNames <- object[["row.names.train"]][first]
       bigX <- hazardRowSubset(subject, rep(seq_len(n), times = K))
       # a several-forest fit's bases are per subject, its own the ones its
       # period-1 rows carry
@@ -4860,13 +4860,13 @@ hazardSurvivalProbabilities <- function(
         bases,
         NULL,
         n,
-        which(firstPeriod)
+        first
       )
       # each subject's own offset, the one its period-1 row carries, at every
       # period
       trainOffset <- dataOffset(object$fit$data)
       bigOffset <- if (length(trainOffset) > 1L) {
-        rep(trainOffset[firstPeriod], times = K)
+        rep(trainOffset[first], times = K)
       } else {
         trainOffset
       }

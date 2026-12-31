@@ -164,7 +164,7 @@ atBaseOfData <- function(
   rows <- NULL
   units <- list(names = names)
   if (isHazard) {
-    first <- hazardFirstRows(data, held)
+    first <- hazardFirstRows(data)
     units$names <- names[first]
     if (subjects) {
       rows <- first
@@ -263,18 +263,11 @@ atBaseOfData <- function(
   base
 }
 
-## The rows of a hazard fit's data, 'held' as a frame, that are the subjects at
-## their first period, each before the rest of its own; NULL for another fit.
-hazardFirstRows <- function(data, held) {
-  if (!isTRUE(data@layout$hazard > 0L)) {
-    return(NULL)
-  }
-  period <- if (identical(data@layout$kind, "matrix")) {
-    held[["x"]][, ncol(held[["x"]])]
-  } else {
-    held[["period"]]
-  }
-  which(period == 1)
+## The rows of a hazard fit's data that are the subjects at their first period,
+## each before the rest of its own; the period is the data's last column.
+hazardFirstRows <- function(data) {
+  x <- dataPredictors(data)
+  which(as.vector(x[, ncol(x)]) == 1)
 }
 
 columnLevels <- function(column) {
