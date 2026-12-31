@@ -125,9 +125,11 @@ private:
   }
 
   std::vector<std::thread> helpers_;
+  /// Refers to run()'s argument. Read without the mutex by the taker of a
+  /// piece, since run() writes it only when every piece is done.
+  std::function<void(std::size_t)> piece_;
   std::mutex mutex_;  ///< Held to read or write what follows.
   std::condition_variable pieceOrStop_, allDone_;
-  std::function<void(std::size_t)> piece_;  ///< Refers to run()'s argument.
   std::size_t next_ = 0, numPieces_ = 0;    ///< The next piece, and their end.
   std::size_t numRunning_ = 0;              ///< Pieces taken and not finished.
   bool stopped_ = false;

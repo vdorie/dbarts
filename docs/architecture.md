@@ -692,8 +692,9 @@ called from one. The two paths of a run:
   chain's share of the thread budget, serial below `testFitParallelCutoff` test
   rows. The run's first split starts it and the run ends it, so that a process
   forked between runs never holds a pool without its threads; where the system
-  refuses a thread, the chain's own does all the rows. Each worker takes a range of the rows through every tree that changed since the last
-  recorded sweep, noting the leaf each reaches (`TestLeafMap`,
+  refuses a thread, the chain's own does all the rows. Each worker takes a range
+  of the rows through every tree that changed since the last recorded sweep,
+  noting the leaf each reaches (`TestLeafMap`,
   `test_leaf_map.hpp`; the map itself, a byte a row a tree as the training
   rows' is, `leaf_map.hpp`), then sums the range's fits.
   General within-chain parallelism is deliberately not used

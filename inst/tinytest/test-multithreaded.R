@@ -128,7 +128,8 @@ rm(fit2, fit, oldSeed)
 rm(testData)
 
 # a sampler whose test rows were split over threads runs in a forked child, which
-# has none of its parent's threads, and draws there what the parent would
+# has none of its parent's threads, draws there what the parent would and is
+# freed there
 if (.Platform$OS.type != "windows") {
   set.seed(5L)
   x <- matrix(runif(400L), 200L)
@@ -156,7 +157,12 @@ if (.Platform$OS.type != "windows") {
   forked <- tryCatch(
     parallel::mclapply(
       1L:2L,
-      function(i) sampler$run(0L, 2L)$test,
+      function(i) {
+        fit <- sampler$run(0L, 2L)$test
+        rm(sampler, inherits = TRUE)
+        gc()
+        fit
+      },
       mc.cores = 2L
     ),
     error = conditionMessage

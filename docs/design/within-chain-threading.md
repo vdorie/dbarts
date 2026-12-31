@@ -112,9 +112,9 @@ slab at a time in the loop, so the per-tree WS, not the slab, governs.
 ## 2. Substrate decision: a new std::barrier pool
 
 Three candidates: revive the dormant hierarchical thread manager
-(src/misc/hierarchicalThreadManager.c, zero live callers); extend the live
-misc_mt pool (src/misc/thread.c, the substrate testFitPool_ already uses); or a
-new C++20 std::thread + std::barrier pool. The workload is ~3 fan-out/join
+(src/misc/hierarchicalThreadManager.c, zero live callers); extend the misc_mt
+pool (src/misc/thread.c, the substrate testFitPool_ used when this was written;
+both managers are gone since); or a new C++20 std::thread + std::barrier pool. The workload is ~3 fan-out/join
 regions per tree x m trees = ~3m per sweep (a few hundred at defaults), so the
 decision hinges on per-sync overhead and on pool-persistence ergonomics.
 
@@ -147,10 +147,10 @@ std::barrier. A pure spin barrier is cheaper still but burns T-1 cores through
 the serial move/draw phase between the suffstat and scatter regions, and is
 fragile under oversubscription (cross-chain workers times within-chain workers);
 std::barrier (libc++'s spin-then-block atomic wait) keeps the low-contention
-cost while parking cleanly when a phase runs long. Keep the misc_mt pool exactly
-where it is -- testFitPool_ (retired: [`testFitPool_`](../../src/bartcore/chain.hpp)) is a COLD, coarse, once-per-run
-test-fit fan-out, for which condvar dispatch is fine; this note does not touch
-it. A spin-vs-block toggle on the new pool is a prototype tuning knob, not a
+cost while parking cleanly when a phase runs long. The test rows' own fan-out
+(then testFitPool_, retired: [`testFitPool_`](../../src/bartcore/chain.hpp);
+now [`WorkerPool`](../../src/bartcore/workers.hpp)) is one job a recorded sweep,
+for which condvar dispatch is fine; this note does not touch it. A spin-vs-block toggle on the new pool is a prototype tuning knob, not a
 design fork.
 
 ## 3. Fixed-block reduction: bitwise thread-count invariance by construction
@@ -202,9 +202,10 @@ The flagship consumer is an embedded single-chain Gibbs sampler calling
 run(0, 1) once per outer sweep. Per-run thread startup (spawn + join ~tens of us
 each) would swamp a per-sweep win, so the pool MUST persist across run() calls.
 
-PRECEDENT (gone since: the pool of test rows now ends with each run, because
-one kept past it hangs a forked child, which has the pool and none of its
-threads; a pool that persists has to answer that).
+PRECEDENT (gone since: the pool of test rows now ends with each run. A forked
+child has a kept pool and none of its threads: with the C manager it hung at its
+next run, and with a WorkerPool it would hang or abort where it frees the
+sampler, which joins them. A pool that persists has to answer that).
 testFitPool_ (retired: [`testFitPool_`](../../src/bartcore/chain.hpp), [`splitTestRows`](../../src/bartcore/chain.hpp)) is exactly this
 lifecycle: a pool held as a Chain member, lazily created on first use, resized
 only when the budget changes, reused across calls, destroyed in the Chain

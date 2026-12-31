@@ -923,8 +923,10 @@ already share one worker loop, [`runWorkers`](../../src/bartcore/sampler.hpp); t
 rows and the cutoffs remain.
 
 Step 1 built 2026-12-31: [`WorkerPool`](../../src/bartcore/workers.hpp) in the C manager's place, ended with the run
-rather than owned by the chain, since a kept pool hangs a forked child. The configure probes stay: the generator's seed
-reads the clocks, and std::thread needs the pthread flags. A thread the system refuses costs no error, only time.
+rather than owned by the chain. A forked child has a kept pool and none of its threads: with the C manager it hung at its
+next run, and with a `WorkerPool` it would hang or abort where it frees the sampler. The configure probes stay: the
+generator's seed reads the clocks, and std::thread needs the pthread flags. A thread the system refuses costs no error,
+only time.
 The timing against the C manager and the cutoffs are open.
 
 - **States once:** how a set of workers runs and how the first error returns: `runOnWorkers(n, body)`, at the three sites

@@ -2868,7 +2868,7 @@ public:
                               !varianceForest_ && !workingWeightsVaryPerSweep();
 
     // ends with the run however the run ends: a process forked later would have
-    // the pool and none of its threads
+    // the pool and none of its threads, and could not free it
     std::optional<WorkerPool> testRowPool;
 
     size_t totalIterations = (numBurnIn + numSamples) * numThin;
