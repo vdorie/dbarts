@@ -308,11 +308,13 @@ struct ConstantVarianceLeaf {
     return ConstantVarianceLeaf{leafDf, leafScale};
   }
 
-  /// log integral of prod N(r_i; 0, s^2 / w_i) against the chi^-2(nu, scale)
-  /// prior (paper eq. 7), dropping the (2 pi)^{-n/2} (prod w_i)^{1/2} factor
+  /// log integral of prod N(z_i; 0, s^2 / w_i) against the chi^-2(nu, scale)
+  /// prior (paper eq. 7), z_i = e_i / s_{-j}(x_i) being a residual over the
+  /// root of the other trees' product, dropping the
+  /// (2 pi)^{-n/2} (prod w_i)^{1/2} factor
   /// additive over the node's members - conserved under any repartition, the
   /// same reason the constant leaf drops its raw sum of squares. With n
-  /// observations and ssr = sum w_i r_i^2:
+  /// observations and ssr = sum w_i z_i^2:
   ///   (nu/2) log(nu scale / 2) - lgamma(nu/2)
   ///     + lgamma((n+nu)/2) - ((n+nu)/2) log((ssr + nu scale)/2).
   /// A leaf no counted row reaches (n = 0) returns exactly 0: the
@@ -335,7 +337,7 @@ struct ConstantVarianceLeaf {
     return logIntegratedLikelihood(node.sumWeights, node.sumWeightedResponse);
   }
 
-  /// s^2_k | r ~ chi^-2(nu + n, [nu scale + ssr] / (nu + n)) (paper eq. 6),
+  /// s^2_k | z ~ chi^-2(nu + n, [nu scale + ssr] / (nu + n)) (paper eq. 6),
   /// drawn as (nu scale + ssr) / chisq(nu + n) - ChiSquaredScalePrior's update
   /// per leaf. A leaf of no counted row draws from the prior (no data term).
   double drawFromPosteriorForNode(ext_rng* rng, const Tree& tree, double,

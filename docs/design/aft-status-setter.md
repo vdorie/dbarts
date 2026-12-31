@@ -190,7 +190,7 @@ documented contract), so `s(x)` has no prior-draw path. Three ways to get one:
   whose value is self-consistency.
 - **C, a third entry, `sampleVarianceForestFromPrior`.** The leaf half is that class's own prior draw; the tree half is not
   one call. It needs `sampleTreesFromPrior`'s per-tree rejection draw under the empty-leaf veto and its attempt cap, then a
-  `refreshVarianceForest` rebuilding `factorByTree` and `combinedVariance`, since
+  `refreshVarianceForest` placing the rows and rebuilding `combinedVariance`, since
   [`Chain::setState`](../../src/bartcore/chain.hpp)'s variance validation demands every leaf a positive scale and every
   bottom occupied. No stream moves and both contracts stay true.
 

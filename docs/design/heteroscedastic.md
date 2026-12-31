@@ -215,6 +215,9 @@ forcing the Gaussian signature to double as a scale leaf. This is a modest conce
 addition, not a seam reuse; be honest in the plan that monotone's seams are not the
 mechanism.
 
+Built so, and changed since: a node now holds the leaf's count and sum of squares, so the scale leaf is a
+`ScalarLeafModel` that leaves k and the residual variance unread, and `ScaleLeafModel` is gone.
+
 ## 4. Decision (fork 3) - the MoveStrategy is CONJUGATE, not non-conjugate
 
 RESOLVE: the variance forest uses the EXISTING conjugate move (metropolisJumpForTree
@@ -661,7 +664,11 @@ then drops stale missing directions, scatters the recovered factors through the
 new partition, and recomputes `combinedVariance`. `Chain::repartitionTrees`
 (the transaction's rollback route) gained a variance arm to match, so a
 rejected transaction restores the variance trees' partitions exactly rather
-than leaving them re-routed by the declined proposal.
+than leaving them re-routed by the declined proposal. Since the leaf values
+are held by node and the rows in a map, nothing is recovered or scattered: the
+check counts rows alone, and
+[`Chain::placeVarianceRows`](../../src/bartcore/chain.hpp) places them if the
+change is taken.
 
 A stored state is held to the same distribution by merging rather than
 refusing. `Chain::stateIsValid`'s variance branch checks tree well-formedness

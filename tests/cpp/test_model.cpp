@@ -1033,8 +1033,9 @@ static void testVarianceSums() {
     precisions[i] = 0.25 + (double) (i % 7) / 3.0;
     counts[i] = (double) (i % 4);
   }
-  std::vector<double> someZero(precisions);
+  std::vector<double> someZero(precisions), otherZeros(precisions);
   for (size_t i = 0; i < n; i += 5) someZero[i] = 0.0;
+  for (size_t i = 0; i < n; i += 3) otherZeros[i] = 0.0;
   ColumnStore store;
   built(store.build(x.data(), n, p, 100));
 
@@ -1060,6 +1061,13 @@ static void testVarianceSums() {
       nullptr, ResponseFamily::gaussian, 1.0, 3.0, 0.37804942330213542, options,
       rng);
     Results empty;
+    if (c.weights == &someZero) {
+      // a sweep counts the rows by the weights it is given, not by an earlier
+      // sweep's
+      chain.setWeights(otherZeros.data());
+      chain.run(1, 0, empty);
+      chain.setWeights(someZero.data());
+    }
     chain.run(60, 0, empty);
     const VarianceForest& vf = TestPeer::varianceForest(chain);
     const std::vector<double> e = TestPeer::meanResidual(chain);
@@ -2050,11 +2058,12 @@ static void testVarianceDataSwapReanchorIdentity() {
 // Leaves of a variance tree that a replacement of the data merges, their rows
 // gone with the old data, are averaged in log by the weights of those rows. A
 // sweep leaves how many rows each has in the same place, under weights that
-// are precisions, so one comes between the leaves' install and the merge.
+// are precisions, so one comes between the leaves' install and the merge. The
+// new data have fewer rows: the map is then emptied, and cannot give the old.
 static void testVarianceDataSwapMerge() {
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
   ext_rng_setSeed(rng, 20261231u);
-  const std::size_t n = 200, p = 1;
+  const std::size_t n = 200, numKept = 193, p = 1;
   std::vector<double> x(n), y(n), weights(n), halved(n);
   for (std::size_t i = 0; i < n; ++i) {
     x[i] = ext_rng_simulateContinuousUniform(rng);
@@ -2062,6 +2071,9 @@ static void testVarianceDataSwapMerge() {
     weights[i] = x[i] <= 0.8 ? 0.25 : 3.0;
     halved[i] = 0.5 * x[i];
   }
+  // the response's range is in rows that stay, so the leaves keep their units
+  y[0] = -5.0;
+  y[1] = 5.0;
 
   // no move is made, so a sweep draws the leaves and leaves the tree
   SamplerOptions options;
@@ -2108,8 +2120,8 @@ static void testVarianceDataSwapMerge() {
     return std::exp((left * std::log(drawn[3].value) +
                      right * std::log(drawn[4].value)) / (left + right));
   };
-  check(sampler.setData(halved.data(), y.data(), n, weights.data(), nullptr,
-                        nullptr, 0),
+  check(sampler.setData(halved.data(), y.data(), numKept, weights.data(),
+                        nullptr, nullptr, 0),
         "variance merge: the data are replaced");
   sampler.getState(state);
   const std::vector<FlatNode>& merged = state.chains[0].varianceTrees[0];
