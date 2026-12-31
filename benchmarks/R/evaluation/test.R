@@ -213,6 +213,17 @@ near(
 x <- c(1, 2, 3, 10)
 near(meanOver(x, c(1, 1, 1, 2))[1:2], c(6, sqrt((1 / 3 + 1) / 4)))
 near(meansOver(x, c(1, 1, 1, 2))$df, 2)
+# settings with variances 1 and 8 in three and two data sets, and so 1/3 and 4 for
+# their means; the first alone would have 2 degrees of freedom, the second 1
+x <- c(1, 2, 3, 2, 6)
+of <- c(1, 1, 1, 2, 2)
+near(meanOver(x, of)[1:2], c(3, sqrt((1 / 3 + 4) / 4)))
+near(meansOver(x, of)$df, (1 / 3 + 4)^2 / ((1 / 3)^2 / 2 + 4^2))
+# in any order, and in any column
+m <- meansOver(cbind(1:5, x)[5:1, ], of[5:1])
+near(m$var[2L, 2L], 13 / 12)
+near(m$var[1L, 2L], (1 / 3 + 1) / 4)
+near(m$df[2L], 338 / 289)
 round <- rep(1:77, 3L)
 x <- withSeed(8L, 5 * rnorm(77L)[round] + rnorm(231L))
 within <- anova(lm(x ~ factor(round)))

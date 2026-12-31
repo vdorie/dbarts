@@ -198,9 +198,12 @@ estimate <- function(
   c(estimate = value, error = error, lo = lo, hi = hi)
 }
 
-# The means over data sets of the columns of X, their covariance and its degrees
-# of freedom. With `settings`, a fixed list that the data sets were drawn from,
-# each setting weighs the same and the variance is the one within settings.
+# The means over data sets of the columns of X, their covariance and each one's
+# degrees of freedom. With `settings`, a fixed list that the data sets were drawn
+# from, each setting weighs the same and the variance is the one within settings:
+# pooled where all have as many data sets, else each setting's own, with
+# Satterthwaite's (1946) degrees of freedom. A setting of one data set then has the
+# pooled one.
 meansOver <- function(X, settings = NULL) {
   X <- as.matrix(X)
   group <- if (is.null(settings)) {
@@ -210,13 +213,24 @@ meansOver <- function(X, settings = NULL) {
   }
   sizes <- as.vector(table(group))
   means <- rowsum(X, group) / sizes
-  within <- X - means[match(group, sort(unique(group))), , drop = FALSE]
+  at <- match(group, sort(unique(group)))
+  within <- X - means[at, , drop = FALSE]
   df <- nrow(X) - length(sizes)
-  list(
-    mean = colMeans(means),
-    var = crossprod(within) / df * sum(1 / sizes) / length(sizes)^2,
-    df = df
-  )
+  if (all(sizes == sizes[1L])) {
+    var <- crossprod(within) / df * sum(1 / sizes)
+    df <- rep(df, ncol(X))
+  } else {
+    own <- sizes - 1
+    # what a setting's sum of squares counts for, its share of the pooled variance
+    # that stands in for those of one data set included
+    weight <- ifelse(own > 0, 1 / (sizes * own), 0) + sum(own == 0) / df
+    var <- crossprod(within, within * weight[at])
+    parts <- rowsum(within^2, group) * weight
+    spread <- colSums(parts)
+    known <- spread^2 / colSums(parts^2 / pmax(own, 1))
+    df <- ifelse(spread > 0, known, df)
+  }
+  list(mean = colMeans(means), var = var / length(sizes)^2, df = df)
 }
 
 # A mean over data sets and its Monte Carlo error (Morris 2019, Table 6). Where
@@ -266,10 +280,12 @@ rootRatioOver <- function(error, reference, settings = NULL, at = 0.975) {
   x <- m$mean[[1L]]
   y <- m$mean[[2L]]
   value <- log(x / y) / 2
-  if (m$df < 1L || all(error^2 == reference^2)) {
+  # those of the difference whose mean is 0 at the ratio
+  df <- meansOver(y * error^2 - x * reference^2, settings)$df
+  if (df == 0 || all(error^2 == reference^2)) {
     return(estimate(value, NA_real_))
   }
-  shrink <- stats::qt(at, m$df)^2
+  shrink <- stats::qt(at, df)^2
   a <- y^2 - shrink * m$var[2L, 2L]
   b <- x * y - shrink * m$var[1L, 2L]
   c <- x^2 - shrink * m$var[1L, 1L]
