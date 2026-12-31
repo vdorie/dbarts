@@ -471,7 +471,7 @@ refuseOtherRows <- function(what, expr, data, rows, env) {
     data,
     env
   )
-  # a response that goes by the other rows, scale(y), is made of those given
+  # a response that goes by the other rows, I(y - mean(y)), is made of those given
   if (what == "response" && length(needs$byRows) > 0L) {
     return(invisible(NULL))
   }
