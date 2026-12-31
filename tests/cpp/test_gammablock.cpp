@@ -22,7 +22,7 @@ constexpr std::size_t n = 90, p = 3;
 struct Setting {
   ResponseFamily family = ResponseFamily::nbinom;
   std::size_t numTrees = 3;
-  bool drawsK = false;
+  bool drawsK = false; ///< under a flat prior
   bool useDart = false;
   LevelGibbsMode levelGibbs = LevelGibbsMode::automatic;
   double shape = 300.0; ///< the negative binomial's r
@@ -220,7 +220,7 @@ void testDecision() {
         ratio += rule.logRatio(latents[j], proposed[i] + anchor[j]) -
                  rule.logRatio(latents[j], fits[i] + anchor[j]);
       }
-      const bool isKept = set.keepsBlock(proposed.data(), rng);
+      const bool isKept = set.keepsBlock(proposed.data(), false, rng);
       agree = agree && isKept == (std::log(ext_rng_simulateContinuousUniform(
                                     twin)) < ratio);
       ++(isKept ? kept : refused);
@@ -236,9 +236,20 @@ void testDecision() {
           set.counts().refused == static_cast<std::uint64_t>(refused),
         "gamma block: a set counts its blocks and its refusals");
 
-  std::vector<double> none(6, noNumber);
-  check(!set.keepsBlock(none.data(), rng),
+  const std::vector<double> none(6, noNumber), far(6, 40.0);
+  check(!set.keepsBlock(none.data(), false, rng) &&
+          !set.keepsBlock(none.data(), true, rng),
         "gamma block: a ratio that is no number refuses");
+  // log-odds of 40 are worth less to every row than any uniform
+  ext_rng* twin = cloneRng(rng);
+  const bool judged = set.keepsBlock(far.data(), false, rng);
+  const bool fromZero = set.keepsBlock(far.data(), true, rng);
+  (void) ext_rng_simulateContinuousUniform(twin);
+  (void) ext_rng_simulateContinuousUniform(twin);
+  check(!judged && fromZero && rngStreamsAgree(rng, twin, 2),
+        "gamma block: a block from leaves at 0 is kept at a ratio of nearly 0, "
+        "its uniform thrown");
+  ext_rng_destroy(twin);
   ext_rng_destroy(rng);
   printf("ok: gamma block, the decision (%ld kept, %ld refused)\n", kept,
          refused);
@@ -431,6 +442,49 @@ void testRefusal(ResponseFamily family, double excess) {
   check(tallied, "gamma block: DART counts the trees that stand");
   printf("ok: gamma block, refusals under the %s (%zu of 40)\n", nameOf<L>(),
          refusals);
+}
+
+/// A forest whose leaf values are all 0 has its block kept at normals so far off
+/// that any other is refused, one with a single number in its last tree that is
+/// not 0 included. The level step, where it is on, moves the leaves in between
+/// and changes neither. A k with a flat prior, which no leaves at 0 hold, is
+/// then no k that grew without bound.
+template <typename L>
+void testStartAtZero(LevelGibbsMode levelGibbs) {
+  const Data data;
+  Setting setting;
+  setting.rows.excess = 4.0;
+  setting.levelGibbs = levelGibbs;
+  setting.drawsK = !std::is_same_v<L, MonotoneConstantGaussianLeaf>;
+  constexpr std::size_t numChains = 20;
+  std::size_t kept = 0, refused = 0, diverged = 0;
+  bool moved = true;
+  for (std::uint32_t seed = 501; seed < 501 + numChains; ++seed) {
+    Built<L> built(data, setting, seed), other(data, setting, seed);
+    const Forest0 start(built);
+    built.sweep();
+    kept += built.refused() == 0;
+    moved = moved && !(Forest0(built) == start);
+    diverged += built.chain().kDiverged();
+
+    SamplerStateData state;
+    other.sampler->getState(state);
+    ForestStateData& forest = state.chains[0].forests[0];
+    if constexpr (std::is_same_v<L, LinearGaussianLeaf>)
+      forest.treeParams.back()[0] = 1e-3;
+    else forest.trees.back()[0].value = 1e-3;
+    check(other.sampler->setState(state, nullptr),
+          "gamma block: a state with one leaf not at 0 goes in");
+    other.sweep();
+    refused += other.refused();
+  }
+  check(kept == numChains && moved,
+        "gamma block: a block from leaves at 0 is kept");
+  check(refused == numChains,
+        "gamma block: a block from one leaf not at 0 is judged by its ratio");
+  check(diverged == 0,
+        "gamma block: no k is said to grow without bound at a fit's start");
+  printf("ok: gamma block, a start at 0 under the %s\n", nameOf<L>());
 }
 
 /// A sweep cut short in a monotone tree's order count, by a stop or a failed
@@ -946,6 +1000,32 @@ void testForestsApart(Coupling coupling) {
          name.c_str(), alone[0], alone[1], alone[2]);
 }
 
+/// The first sweep keeps the trees of every forest, all their leaves at 0,
+/// where the normals are so far off that the next refuses nearly all.
+void testForestsStartAtZero(Coupling coupling) {
+  const Data data;
+  const GammaRowTestSettings rows{.leastTotal = 1.0, .excess = 4.0};
+  std::size_t stood = 0, stoodNext = 0, numBlocks = 0;
+  for (std::uint32_t seed = 521; seed < 541; ++seed) {
+    Several built(data, coupling, rows, seed);
+    for (std::size_t* count : {&stood, &stoodNext}) {
+      std::vector<std::vector<double>> before;
+      for (std::size_t f = 0; f < built.numForests(); ++f)
+        before.push_back(built.fitsOf(f));
+      built.sweep();
+      for (std::size_t f = 0; f < built.numForests(); ++f)
+        *count += areNear(built.fitsOf(f), before[f]);
+    }
+    numBlocks += built.numForests();
+  }
+  const std::string name = coupling == Coupling::amplitudes
+                             ? "two forests: " : "a forest a category: ";
+  check(stood == 0 && stoodNext > numBlocks / 2,
+        (name + "each forest's block from leaves at 0 is kept").c_str());
+  printf("ok: gamma block, %sa start at 0 (%zu of %zu stood after)\n",
+         name.c_str(), stoodNext, numBlocks);
+}
+
 /// While a forest gives some row a weight of its own, 0 included, every row has
 /// a new Polya-Gamma latent every sweep, and the draws are those of a sampler
 /// whose rows take no other. Weights back at 1 bring the blocks back.
@@ -1037,10 +1117,15 @@ void runGammablockTests() {
   testSums<MonotoneConstantGaussianLeaf>();
   testMirror<ConstantGaussianLeaf>();
   testMirror<LinearGaussianLeaf>();
-  testRefusal<ConstantGaussianLeaf>(ResponseFamily::nbinom, 0.75);
+  testRefusal<ConstantGaussianLeaf>(ResponseFamily::nbinom, 0.1);
   testRefusal<ConstantGaussianLeaf>(ResponseFamily::logistic, 0.25);
   testRefusal<LinearGaussianLeaf>(ResponseFamily::nbinom, 0.1);
   testRefusal<MonotoneConstantGaussianLeaf>(ResponseFamily::logistic, 0.1);
+  for (LevelGibbsMode mode : {LevelGibbsMode::off, LevelGibbsMode::on}) {
+    testStartAtZero<ConstantGaussianLeaf>(mode);
+    testStartAtZero<LinearGaussianLeaf>(mode);
+    testStartAtZero<MonotoneConstantGaussianLeaf>(mode);
+  }
   testCutShort();
   testRowsOut();
   testRowsBelow();
@@ -1051,5 +1136,7 @@ void runGammablockTests() {
   testNoBlock();
   testForestsApart(Coupling::amplitudes);
   testForestsApart(Coupling::categories);
+  testForestsStartAtZero(Coupling::amplitudes);
+  testForestsStartAtZero(Coupling::categories);
   testForestWeights();
 }

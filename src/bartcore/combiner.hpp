@@ -1769,7 +1769,10 @@ private:
       double* amplitude = glue_.amplitudesOf(f);
       if (areBlocks) glue_.standing.assign(amplitude, amplitude + q);
       drawForestAmplitude(f, rng, invSigmaSq, y, w, forests);
-      if (areBlocks && !gammaRows->keepsBlock(combinedFits(forests), rng))
+      // a start at 0 needs no word here as the leaves' does: the multipliers'
+      // variance, held or drawn, is proper there, and no k follows them
+      if (areBlocks &&
+          !gammaRows->keepsBlock(combinedFits(forests), false, rng))
         std::copy_n(glue_.standing.data(), q, amplitude);
       if (!(prior.mixtureScale > 0.0)) continue;
       double squaredNorm = amplitude[0] * amplitude[0];

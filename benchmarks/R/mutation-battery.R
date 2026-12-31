@@ -1461,6 +1461,14 @@ mutations <- c(
       "",
       kCppSuite("sampler"),
       "a canceled refresh that drew the shape leaves its latents beside the shape put back"
+    ),
+    r3(
+      "m132",
+      "src/bartcore/gammarows.hpp",
+      "      (fromZero && !std::isnan(change));\n",
+      "      false;\n",
+      kCppSuite("gammablock"),
+      "rows of large totals: a block that begins with every leaf value at 0 is judged by its ratio, so that a fit can stay at its start while k is drawn with nothing to go by"
     )
   )
 )

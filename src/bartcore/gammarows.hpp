@@ -35,8 +35,12 @@
 /// where the draw of each tree is. It is exact if it keeps its direction, first
 /// tree to last or last to first, until it is refused, and then turns round.
 ///
+/// A block of trees that begins with every leaf value of its forest at 0 is kept
+/// whatever W' / W. No draw lands there, so the posterior stands; a fit starts
+/// there, where a refusal would leave k's draw nothing to go by.
+///
 /// The sum of the rows' log(f / g) may come out as no number at a fit far off,
-/// which must refuse.
+/// which must refuse, from a start at 0 too.
 ///
 /// All of it rests on the latents telling no more of the fit than their
 /// distributions do. Which way a row goes, a, and the length of the hold in 4
@@ -463,14 +467,17 @@ public:
 
   /// Whether the next block, which proposes \p fits, one a row of the data, is
   /// kept. It began at the fits that the last one left, the first at those the
-  /// rows were drawn at. Takes one uniform whatever the ratio; one that is no
-  /// number refuses.
-  bool keepsBlock(const double* fits, ext_rng* rng) {
+  /// rows were drawn at; \p fromZero says that every leaf value it draws was 0
+  /// then, which keeps it at any ratio. Takes one uniform whatever the ratio;
+  /// one that is no number refuses.
+  bool keepsBlock(const double* fits, bool fromZero, ext_rng* rng) {
     double proposed = 0.0;
     for (const Row& row : rows_)
       proposed += rule_.logRatio(row.latent, fits[row.index]);
-    const bool isKept = std::log(ext_rng_simulateContinuousUniform(rng)) <
-                        proposed - logRatio_;
+    const double change = proposed - logRatio_;
+    const bool isKept =
+      std::log(ext_rng_simulateContinuousUniform(rng)) < change ||
+      (fromZero && !std::isnan(change));
     ++counts_.blocks;
     if (isKept)
       logRatio_ = proposed;

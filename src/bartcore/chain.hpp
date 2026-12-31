@@ -3019,8 +3019,13 @@ public:
       // skip each decide on, and setModel can move it between sweeps, so the
       // two must read the same sweep's mixture and not read it twice.
       structureFrozenByForest_.resize(forests_.size());
+      // and whether its leaf values are all 0, which decides its block: read
+      // ahead of the level step, whose shift moves them
+      startsAtZeroByForest_.assign(forests_.size(), 0);
       for (size_t f = 0; f < forests_.size(); ++f) {
-        const Forest<L, ResidT>& forest = forests_[f];
+        Forest<L, ResidT>& forest = forests_[f];
+        if (gammaRows() != nullptr)
+          startsAtZeroByForest_[f] = leavesAreZero(forest);
         structureFrozenByForest_[f] = structureIsFrozen(
           forest.birthOrDeathProbability, forest.swapProbability,
           forest.changeProbability, forest.perturbProbability,
@@ -3204,7 +3209,8 @@ public:
         if (block) {
           const double* fits = combiner_ ? combiner_->gammaRowFits(f, forests_)
                                          : forest.totalFits.data();
-          if (gammaRows->keepsBlock(fits, rng_)) {
+          if (gammaRows->keepsBlock(fits, startsAtZeroByForest_[f] != 0,
+                                    rng_)) {
             block->keep();
           } else {
             block->undo();
@@ -9098,6 +9104,26 @@ private:
     }
   }
 
+  /// Whether every leaf value of \p forest is 0, a linear leaf's coefficients
+  /// all counted, as where a fit starts. Reads up to the first that is not.
+  bool leavesAreZero(Forest<L, ResidT>& forest) {
+    size_t numParams = 1;
+    if constexpr (!leafIsConstant) numParams = forest.leaf.numParams();
+    for (size_t t = 0; t < forest.numTrees; ++t) {
+      Tree& tree = forest.trees[t];
+      tree.bottomScratch.clear();
+      tree.fillBottom(0, tree.bottomScratch);
+      for (int32_t leaf : tree.bottomScratch) {
+        const double* params =
+          leafTables(forest)[t].data() + static_cast<size_t>(leaf) * numParams;
+        if (std::any_of(params, params + numParams,
+                        [](double value) { return value != 0.0; }))
+          return false;
+      }
+    }
+    return true;
+  }
+
   /// Draws tree t's leaf parameters, adds them to the k statistic
   /// (addToKStatistic) and writes the tree's fits. Under \p reversed a leaf that
   /// is drawn given its tree's others takes its turn in the reverse of the
@@ -10073,6 +10099,10 @@ private:
   // nothing after the first one; a mixture is mutable between sweeps, so this
   // is state of the sweep rather than of the chain.
   std::vector<unsigned char> structureFrozenByForest_;
+  // Whether each forest's leaf values were all 0 as the sweep found them
+  // (leavesAreZero), read there too and only for a family whose rows may take
+  // gamma latents.
+  std::vector<unsigned char> startsAtZeroByForest_;
 #ifndef NDEBUG
   // The debug cache check's scale: per forest, the running maximum of
   // max_i |forestY_i| over the sweeps since the count last summed its trees.
