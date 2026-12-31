@@ -352,28 +352,36 @@ makeFitSampler <- function(
 }
 
 ## The warning of the terms `names`, the `held` of storeExpressions or of
-## newdataVars; stan4bart gives it too.
-warnHeld <- function(names) {
+## newdataVars, with what to `add` to the data where that is not the term
+## itself; stan4bart gives it too.
+warnHeld <- function(names, add = NULL) {
   names <- sub("^offset\\((.*)\\)$", "\\1", unique(names))
-  if (length(names) > 0L) {
-    several <- length(names) > 1L
-    warning(
-      "predict() will not work for new rows: ",
-      paste0("'", names, "'", collapse = ", "),
-      if (several) " depend" else " depends",
-      " on the training rows; to predict, add ",
-      if (several) "them" else "it",
-      " to 'data' as ",
-      if (several) "columns" else "a column",
-      " and fit again",
-      call. = FALSE,
-      immediate. = TRUE
-    )
+  if (length(names) == 0L) {
+    return(invisible(NULL))
   }
-}
-
-isHeldWarning <- function(w) {
-  startsWith(conditionMessage(w), "predict() will not work for new rows: ")
+  several <- length(names) > 1L
+  if (is.null(add)) {
+    add <- if (several) {
+      "them to 'data' as columns"
+    } else {
+      "it to 'data' as a column"
+    }
+  }
+  # shown before the run, which a warning with a class cannot ask for by
+  # 'immediate.'
+  if (isTRUE(getOption("warn") == 0)) {
+    old <- options(warn = 1L)
+    on.exit(options(old))
+  }
+  warnClassed(
+    "dbartsHeldTermsWarning",
+    "predict() will not work for new rows: ",
+    paste0("'", names, "'", collapse = ", "),
+    if (several) " depend" else " depends",
+    " on the training rows; to predict, add ",
+    add,
+    " and fit again"
+  )
 }
 
 # The fit of a sampler of one location, from its draws in a fit's layout
@@ -4617,7 +4625,7 @@ bart2Hurdle <- function(
           warning = function(w) {
             if (
               isExcessThreadsWarning(w) ||
-                isHeldWarning(w) ||
+                inherits(w, "dbartsHeldTermsWarning") ||
                 inherits(w, "dbartsControlNotUsedWarning")
             ) {
               invokeRestart("muffleWarning")
