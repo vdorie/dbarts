@@ -521,7 +521,7 @@
   draws. They currently agree under R's default generator, but this is not
   guaranteed; only <code>seed</code> gives the same draws under any
   <code><a href="https://rdrr.io/r/base/Random.html" class="external-link">RNGkind</a></code>.</p>
-<p><strong>Warning classes.</strong> Only the warnings a caller has a reason to catch or mute apart from the rest carry a class, and every such class inherits <code>dbartsWarning</code>: deprecations (<code>dbartsDeprecatedWarning</code>, which also inherits base R's <code>deprecatedWarning</code>; see <code><a href="dbarts-deprecated.html">dbarts-deprecated</a></code>), the slow-count warning of a monotone fit (<code>dbartsSlowCountWarning</code>; see <code><a href="monotone.html">monotone</a></code>), warnings that a supplied input was replaced by another (<code>dbartsFallbackWarning</code>), the warning that the rows in the likelihood leave nothing to read the response's scale from, so every row is used (<code>dbartsScaleFallbackWarning</code>; see the <code>weights</code> item), the warning that a hazard fit's projected memory exceeds the machine's (<code>dbartsMemoryWarning</code>; see <code><a href="dbartsFamilies.html">dbartsFamilies</a></code>), the warning that a sampler's <code>setOffset</code> left the test rows' offset where dbarts 0.9-x moved it (<code>dbartsTestOffsetKeptWarning</code>; see <code><a href="dbartsSampler-class.html">dbartsSampler-class</a></code>), the warning, from a sampler's <code>run</code> or <code>predict</code>, that its new rows have no offset though the training rows have one (<code>dbartsTestOffsetMissingWarning</code>; see <code><a href="dbarts.html">dbarts</a></code>), the warning that <code>k</code> grew without bound (<code>dbartsKDivergenceWarning</code>), the warning that a setting of a control is not used by the call it is given to (<code>dbartsControlNotUsedWarning</code>), and the warning that rounding error left some random draws undecided (<code>dbartsCloseCallWarning</code>). Every other warning is an ordinary one, matched by its text.</p>
+<p><strong>Warning classes.</strong> Only the warnings a caller has a reason to catch or mute apart from the rest carry a class, and every such class inherits <code>dbartsWarning</code>: deprecations (<code>dbartsDeprecatedWarning</code>, which also inherits base R's <code>deprecatedWarning</code>; see <code><a href="dbarts-deprecated.html">dbarts-deprecated</a></code>), the slow-count warning of a monotone fit (<code>dbartsSlowCountWarning</code>; see <code><a href="monotone.html">monotone</a></code>), warnings that a supplied input was replaced by another (<code>dbartsFallbackWarning</code>), the warning that the rows in the likelihood leave nothing to read the response's scale from, so every row is used (<code>dbartsScaleFallbackWarning</code>; see the <code>weights</code> item), the warning that a hazard fit's projected memory exceeds the machine's (<code>dbartsMemoryWarning</code>; see <code><a href="dbartsFamilies.html">dbartsFamilies</a></code>), the warning that a sampler's <code>setOffset</code> left the test rows' offset where dbarts 0.9-x moved it (<code>dbartsTestOffsetKeptWarning</code>; see <code><a href="dbartsSampler-class.html">dbartsSampler-class</a></code>), the warning, from a sampler's <code>run</code> or <code>predict</code>, that its new rows have no offset though the training rows have one (<code>dbartsTestOffsetMissingWarning</code>; see <code><a href="dbarts.html">dbarts</a></code>), the warning that <code>k</code> grew without bound (<code>dbartsKDivergenceWarning</code>), the warning that a setting of a control is not used by the call it is given to (<code>dbartsControlNotUsedWarning</code>), the warning, before a run that keeps its trees, that <code>predict</code> will not work for new rows (<code>dbartsHeldTermsWarning</code>), and the warning that rounding error left some random draws undecided (<code>dbartsCloseCallWarning</code>). Every other warning is an ordinary one, matched by its text.</p>
 <p><strong>Chains and <code>n.threads</code>.</strong> Results never depend on the thread
   count: a fit, its <code>predict</code>, and the sampler's
   <code><a href="dbartsSampler-class.html">samplePriorPredictive</a></code> all give the same draws whatever <code>n.threads</code> is asked for. A given
@@ -686,7 +686,7 @@ Vincent Dorie: <a href="mailto:vdorie@gmail.com">vdorie@gmail.com</a>.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Number of cutoffs: (var: number of possible c):</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> (1: 59) (2: 59) </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000924</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000946</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 2 2 2 2 3 2 2 1 3 3 3 2 1 2 2 3 2 3 </span>
@@ -723,7 +723,7 @@ Vincent Dorie: <a href="mailto:vdorie@gmail.com">vdorie@gmail.com</a>.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Number of cutoffs: (var: number of possible c):</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> (1: 59) (2: 59) </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000539</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000515</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1 2 2 1 1 2 3 1 3 1 1 1 1 1 1 2 1 1 </span>
@@ -758,7 +758,7 @@ Vincent Dorie: <a href="mailto:vdorie@gmail.com">vdorie@gmail.com</a>.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Number of cutoffs: (var: number of possible c):</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> (1: 59) (2: 59) </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.001516</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.001420</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 3 3 3 2 3 3 1 3 2 2 3 2 2 2 2 3 2 2 </span>
@@ -812,7 +812,7 @@ Vincent Dorie: <a href="mailto:vdorie@gmail.com">vdorie@gmail.com</a>.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   trees: 10, 50; 60 in all</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.001287</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.001215</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 2 2 2 2 2 3 3 2 4 3 </span>

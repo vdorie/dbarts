@@ -2234,8 +2234,10 @@ no offset though the training rows have one
 [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)), the
 warning that `k` grew without bound (`dbartsKDivergenceWarning`), the
 warning that a setting of a control is not used by the call it is given
-to (`dbartsControlNotUsedWarning`), and the warning that rounding error
-left some random draws undecided (`dbartsCloseCallWarning`). Every other
+to (`dbartsControlNotUsedWarning`), the warning, before a run that keeps
+its trees, that `predict` will not work for new rows
+(`dbartsHeldTermsWarning`), and the warning that rounding error left
+some random draws undecided (`dbartsCloseCallWarning`). Every other
 warning is an ordinary one, matched by its text.
 
 **Chains and `n.threads`.** Results never depend on the thread count: a
@@ -2849,7 +2851,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000924
+#> total seconds in loop: 0.000946
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 2 2 1 3 3 3 2 1 2 2 3 2 3 
@@ -2886,7 +2888,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000539
+#> total seconds in loop: 0.000515
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 1 1 2 3 1 3 1 1 1 1 1 1 2 1 1 
@@ -2921,7 +2923,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001516
+#> total seconds in loop: 0.001420
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 3 3 2 3 3 1 3 2 2 3 2 2 2 2 3 2 2 
@@ -2975,7 +2977,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001287
+#> total seconds in loop: 0.001215
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 2 3 3 2 4 3 
