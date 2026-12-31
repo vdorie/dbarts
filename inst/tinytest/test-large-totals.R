@@ -79,6 +79,9 @@ for (weights in list(rep(c(0, 1), 20L), c(0.5, rep(1, 39L)))) {
   dbarts:::setGammaRowTestSettings(other, leastTotal = Inf)
   sampler$setForestWeights(2L, weights)
   other$setForestWeights(2L, weights)
+  # ones given to the other forest do not make every weight 1
+  sampler$setForestWeights(1L, rep(1, 40L))
+  other$setForestWeights(1L, rep(1, 40L))
   expect_identical(sampler$run(0L, 10L), other$run(0L, 10L))
   expect_equal(blocksOf(sampler), c(0, 0))
   sampler$setForestWeights(2L, rep(1, 40L))
