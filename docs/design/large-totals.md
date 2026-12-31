@@ -139,6 +139,9 @@ reverse is the sweep back, B = P_T ... P_1:
 ([`SweepDirection`](../../src/bartcore/combiner.hpp)). Propose S' by the sweep in direction d. With probability min(1,
 W(S') / W(S)) go there and *keep* d. Otherwise stay at S and *turn* d round.
 
+A block that begins with every leaf value of its forest at 0, as a fit starts, is kept whatever its ratio. That set has probability 0, so no
+claim here changes. A linear leaf's values are its coefficients. "Begins" is as the sweep finds the leaves, before the shift of level.
+
 **Claim.** The step leaves (S given (A, b)) x (d a fair coin) invariant. *Proof.* Write p for gamma W, normalized, and
 alpha(S, S') for the probability. What arrives at (S', F) is what an accepted sweep forward brings, and what stood at (S', B) and
 was refused:
@@ -180,12 +183,12 @@ a kernel that leaves the distribution of S given what it holds invariant, and no
 
 ## Several forests, and weights
 
-Where eta is a sum of forests' fits, each times a multiplier, the trees of one forest are one block, with a ratio and
-a direction of their own, the other forests held. The multipliers of one forest, drawn at once given the latents, are one
-reversible update, so a block with a ratio and no direction; two forests' multipliers under one ratio would be a fixed order
-again. The labels serve all blocks in turn, since each step leaves the same distribution invariant, and W(S) is then taken at
-the fit that the last block left. In a multinomial fit the latents of a category are drawn just before its trees, and its block is
-decided before the next category begins.
+Where eta is a sum of forests' fits, each times a multiplier, the trees of one forest are one block, with a ratio and a direction
+of their own, the other forests held. The multipliers of one forest, drawn at once given the latents, are one reversible update,
+so a block with a ratio and no direction, and no rule for a start at 0, as the prior of their size stays proper there; two
+forests' multipliers under one ratio would be a fixed order again. The labels serve all blocks in turn, since each step leaves the
+same distribution invariant, and W(S) is then taken at the fit that the last block left. In a multinomial fit the latents of a
+category are drawn just before its trees, and its block is decided before the next category begins.
 
 `$setForestWeights()` multiplies a row's precision in the trees of one forest and nowhere else. Unless every such weight
 is 1 the forests are drawn from conditionals of different joint distributions. There is then no posterior to be exact for,
@@ -223,7 +226,7 @@ refuse a block that carries such a row across. A cut nearer than about 8 D would
 
 ## The chain reaches the posterior
 
-**Claim.** Let k be held, or have a chi prior of finite scale, and suppose that the sampler whose latents are all Polya-Gamma converges to
+**Claim.** Let k be held at a finite value or have any proper prior, and suppose that the sampler whose latents are all Polya-Gamma converges to
 the posterior from every state. Then so does this one.
 
 *Proof.* (i) The posterior, with a fair coin for each direction, is invariant by the claims above.
@@ -243,17 +246,16 @@ single coordinates; for blocks we argue the same way, by induction on their numb
 never kept. Let H be the chain that leaves those blocks out, built from the same random numbers, the proposals and coins of A
 having numbers of their own. A refused block leaves nothing behind but its turned d, so until a block of A is kept
 the two agree in all of S. H converges to the posterior given what it cannot move: the structures of A's trees, and their leaf
-values up to scale and shift. That distribution is proper, since the likelihood is at most 1 and the priors are proper; where all
-those leaf values are 0 it takes the chi prior of finite scale to make the scale's share finite. Let eps(S) be the least chance, over the
+values up to scale and shift. It can reach all of that by the first sentence of (ii). Those leaf values are not all 0, or the block would
+have been kept. So that distribution is proper under any proper prior on k: with the leaves at r u, u fixed, their scale and the leaves that
+move integrate to a constant over k's powers, and the prior of k is left. Let eps(S) be the least chance, over the
 directions, that a sweep from S keeps a block of A. It is positive everywhere, so above some eps on a set C of
 positive probability, and H enters C for ever with probability one. At each entry the true chain keeps a block of A with chance eps at least,
 whatever its past. So one is kept at some time, by the conditional Borel-Cantelli lemma. From when every block has been kept S has a
 density with respect to the posterior, and by Theorem 6 there (page 4) convergence from every state follows. []
 
-*Under a half-t prior on k* (half-Cauchy among them) (i) and (ii) stand as they are, and (iii) stands from every state but those where the leaf values of
-some blocks are all 0, a set that no draw lands on. A fit starts at one. While its first blocks are refused, k has no proper conditional and runs
-up. The leaves that a sweep proposes then go to 0 themselves, W(S') / W(S) goes to 1, and a block is kept. That last step is an argument and
-not a proof.
+Two cases stand outside. A chi prior of infinite scale has no proper posterior. And with the level shift on and k drawn, this
+does not cover a start whose trees are constants, not all 0, that add up to 0.
 
 No rate is shown, and none should be read in: W has no upper bound where m >= 1.
 
@@ -339,8 +341,8 @@ Published, with the pages read:
 - The density h: the exponentially modified normal, turned round; for instance Plancade, Rozenholc and Lund (2012, arXiv 1112.4180), equation (3), page 5.
 - Convergence: Roberts and Rosenthal (2006), as cited above.
 
-Ours: taking whichever of up and down serves a row; the Poisson number m; a center other than the count, the rest carried by the exponential in (3); the hold (4) and
-its coin; a sweep over trees as the one proposal, with the direction kept; the continuous part of the mixture; the table and how it
-is fitted; and the steps of the convergence proof for blocks. Independent referees checked the claims and proofs before the engine was
-written. Two parts came after them: the left tail, checked by numbers in the engine's review, and the paragraph on the half-t prior, which nobody but its
-author has read.
+Ours: taking whichever of up and down serves a row; the Poisson number m; a center other than the count, the rest carried by the
+exponential in (3); the hold (4) and its coin; a sweep over trees as the one proposal, with the direction kept; the continuous
+part of the mixture; the table and how it is fitted; and the steps of the convergence proof for blocks. Independent referees
+checked the claims and proofs before the engine was written; a later one checked the proof of convergence and asked for the rule
+on leaf values at 0. The left tail came after the first, and was checked by numbers in the engine's review.

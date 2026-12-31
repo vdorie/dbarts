@@ -340,6 +340,9 @@ the bound of that plan was sized. S0 and S5 are guesses at removals, for which n
   ([How exact it is](../design/approximate-draws.md#how-exact-it-is)).
 - **k under a half-t prior** came to main while this was built. It is drawn after the decision, from the sums over the leaves that stand, as
   under a chi prior; `probit-k-scale-exact.R` has a `large` arm for it.
+- **A block that begins with every leaf value of its forest at 0 is kept**
+  ([The block](../design/large-totals.md#the-block-a-sweep-kept-or-undone)), so that the proof of convergence holds from a fit's start under any
+  proper prior on k. The plan did not have it.
 - **Verification, where each is.** The exact gates and their faults: the `large` arms of the scripts named and entries of
   mutation-battery.R. The joint distribution and the calibration: `geweke-mc.R` and `sbc.R`, in sbc.yaml. The joint test ranks no Polya-Gamma
   latent of such rows, whose draw takes a time in proportion to the total. Far starts: test-large-totals.R. The dossier's cells and the
