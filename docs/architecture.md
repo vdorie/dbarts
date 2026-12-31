@@ -682,9 +682,10 @@ called from one. The two paths of a run:
   ([`KeptWorkerPool`](../src/bartcore/workers.hpp)), a grow from the root using
   the same, where a prediction starts its own, since two threads may predict
   from one sampler at once. A fit's sampler lets them go once it has run
-  (`Sampler::releaseThreads`), since a session may keep many fits. Workers never call into R, so progress lines are queued
-  (`QueuedProgressSink`) for the main thread to print, and cancellation is an
-  atomic flag the main thread sets after polling for an interrupt. The main
+  (`Sampler::releaseThreads`), since a session may keep many fits. Workers never
+  call into R, so progress lines are queued (`QueuedProgressSink`) for the main
+  thread to print, and cancellation is an atomic flag the main thread sets after
+  polling for an interrupt. The main
   thread waits on a condition variable the last chain signals, so the call
   returns as soon as the chains finish; the wait wakes every 100ms only so
   the main thread can print progress and poll. On POSIX platforms `SIGINT` is blocked in worker threads, so a Ctrl-C

@@ -991,6 +991,7 @@ initializeForests <- function(
       cat(warmStartLine(report), "\n", sep = "")
     }
   } else if (n.grow.sweeps > 0L) {
+    on.exit(releaseThreads(sampler))
     sampler$growFromRoot(n.grow.sweeps, updateState = FALSE)
   } else if (fromPrior) {
     sampler$sampleTreesFromPrior(updateState = FALSE)

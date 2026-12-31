@@ -593,9 +593,9 @@ validateCallback <- function(
 # defaults and delegating through its external pointer; cf. bartcoreRun,
 # which drives a low-level bartcore handle directly. 'callback' is
 # validateCallback's result, and 'layout' fitLayout's, for the draws in the
-# order a fit stores them, or NULL for the order $run returns. A fit's run lets
-# the sampler's threads go. 'call' is the
-# user's, which a sweep check's error names; evaluated only for one.
+# order a fit stores them, or NULL for the order $run returns. A fit's run,
+# finished or stopped, lets the sampler's threads go. 'call' is the user's, which
+# a sweep check's error names; evaluated only for one.
 bartcoreSamplerRun <- function(
   sampler,
   numBurnIn,
@@ -644,6 +644,9 @@ bartcoreSamplerRun <- function(
     warnTestOffsetMissing(sampler)
   }
 
+  if (!is.null(layout)) {
+    on.exit(releaseThreads(sampler))
+  }
   # keepFits is a per-RUN argument at the .Call boundary, but this layer's
   # own callers all read it off the control slot rather than passing an
   # independent value: the sampler's run method takes 'callback' but not
@@ -660,9 +663,6 @@ bartcoreSamplerRun <- function(
     control@keepFits,
     layout
   )
-  if (!is.null(layout)) {
-    releaseThreads(sampler)
-  }
   # what there is to say of a run rides its result as attributes: most have
   # nothing to say, and return draws with only their names or, burning in, NULL
   if (is.null(result) || identical(names(attributes(result)), "names")) {

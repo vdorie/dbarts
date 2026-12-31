@@ -149,6 +149,19 @@ invisible(fit$fit$run(0L, 1L))
 expect_equal(held(fit$fit), 2L)
 expect_equal(held(fit$fit), 0L)
 
+# nor where the fit's run is stopped
+layout <- dbarts:::fitLayout(fit$fit, TRUE)
+stopped <- tryCatch(
+  {
+    setTimeLimit(elapsed = 0.2, transient = TRUE)
+    dbarts:::bartcoreSamplerRun(fit$fit, 10000000L, 1L, layout = layout)
+  },
+  error = conditionMessage
+)
+setTimeLimit()
+expect_true(grepl("time limit", stopped))
+expect_equal(held(fit$fit), 0L)
+
 # the test rows' thread, beside the chain's own
 xTest <- matrix(runif(2002L), 1001L)
 fit <- suppressWarnings(dbarts::rbart_vi(
@@ -169,7 +182,7 @@ fit <- suppressWarnings(dbarts::rbart_vi(
 expect_equal(held(fit$fit[[1L]]), 0L)
 invisible(fit$fit[[1L]]$run(0L, 1L))
 expect_equal(held(fit$fit[[1L]]), 1L)
-rm(held, x, y, xTest, fit)
+rm(held, layout, stopped, x, y, xTest, fit)
 
 # a sampler keeps the threads that its test rows are split over, and a forked child
 # has the sampler without them: it draws there what the parent would and is freed

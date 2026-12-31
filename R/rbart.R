@@ -834,6 +834,7 @@ rbart_vi_fit <- function(chain.num, seed, samplerArgs, rbartArgs) {
     warning = function(w) invokeRestart("muffleWarning")
   )
   sampler$control@call <- samplerArgs$control@control@call
+  on.exit(releaseThreads(sampler))
 
   oldUpdateState <- sampler$control@updateState
   verbose <- sampler$control@verbose
@@ -998,7 +999,6 @@ rbart_vi_fit <- function(chain.num, seed, samplerArgs, rbartArgs) {
 
   control@updateState <- oldUpdateState
   sampler$setControl(control)
-  releaseThreads(sampler)
   # a sampler that leaves a worker, or is saved, is re-created from this
   sampler$storeState()
 
