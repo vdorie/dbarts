@@ -4,7 +4,6 @@
 
 #include <chrono>
 #include <functional>
-#include <set>
 #include <thread>
 
 #include "bridge_core.hpp"  // ShippedSweepHook
@@ -2717,7 +2716,7 @@ static void testInterruptInLastBody() {
 }
 
 // The chains of a sampler with a thread for each run on threads that it keeps:
-// one run's are the next one's and a grow's, and none is the caller's.
+// one run's are the next one's, until it is told to let them go.
 static void testChainThreadsAreKept() {
   const size_t n = 200, numChains = 2;
   std::vector<double> x, y;
@@ -2733,11 +2732,14 @@ static void testChainThreadsAreKept() {
   ConstantLeafSampler sampler(x.data(), y.data(), n, 2, nullptr, nullptr,
                               ResponseFamily::gaussian, 1.0, 3.0,
                               0.37804942330213542, options, rngs.data());
-  // each chain waits for the other to begin, so that neither thread runs both
-  std::thread::id ran[numChains];
+  // each chain waits for the other to begin, so that neither thread runs both;
+  // a thread counts the chains it has run, its id being one that another may
+  // have after it
+  int numRun[numChains];
   std::atomic<size_t> numBegun(0);
-  auto noteThread = [&](ChainView&, size_t c, size_t, bool) {
-    ran[c] = std::this_thread::get_id();
+  auto countChains = [&](ChainView&, size_t c, size_t, bool) {
+    static thread_local int numByThread = 0;
+    numRun[c] = ++numByThread;
     ++numBegun;
     const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::seconds(10);
@@ -2747,18 +2749,45 @@ static void testChainThreadsAreKept() {
     return false;
   };
   Results none;
-  std::set<std::thread::id> threads;
-  for (int run = 0; run < 3; ++run) {
+  auto bothHaveRun = [&](int times) {
     numBegun.store(0);
-    sampler.run(0, 1, none, {}, sweepHookOf(noteThread));
-    threads.insert(ran, ran + numChains);
-    if (run == 1) sampler.growFromRoot(1);
-  }
-  check(threads.size() == numChains &&
-          threads.count(std::this_thread::get_id()) == 0,
-        "chains on threads: three runs and a grow have the same two");
+    sampler.run(0, 1, none, {}, sweepHookOf(countChains));
+    return numRun[0] == times && numRun[1] == times;
+  };
+  const bool kept = bothHaveRun(1) && bothHaveRun(2);
+  sampler.growFromRoot(1);
+  check(kept && bothHaveRun(3),
+        "chains on threads: three runs, a grow between them, have the same two");
+  check(sampler.releaseThreads() == 2 && sampler.releaseThreads() == 0,
+        "chains on threads: a sampler told to lets its threads go");
+  check(bothHaveRun(1) && sampler.releaseThreads() == 2,
+        "chains on threads: a run after that has two others");
   for (size_t c = numChains; c > 0; --c) ext_rng_destroy(rngs[c - 1]);
   printf("ok: a sampler keeps its chains' threads\n");
+}
+
+// What the caller hears of two bodies that fail is the first one's failure: the
+// second waits to be told to stop, and fails in its turn.
+static void testFirstFailureIsKept() {
+  std::atomic<bool> canceled(false);
+  WorkerPool pool(2);
+  std::string message;
+  try {
+    static_cast<void>(runWorkers(
+      pool,
+      [&](size_t w) {
+        if (w == 0) throw std::runtime_error("first");
+        const auto deadline =
+          std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (!canceled.load() && std::chrono::steady_clock::now() < deadline)
+          std::this_thread::yield();
+        throw std::runtime_error("second");
+      },
+      canceled, {}, []() {}));
+  } catch (const std::runtime_error& error) {
+    message = error.what();
+  }
+  check(message == "first", "workers that fail: the first failure is raised");
 }
 
 // The prior draws and the grow from the root told to stop part way. Two
@@ -20418,6 +20447,7 @@ void runSamplerTests(ext_rng* rng) {
   testPredictFanOutInterrupt();
   testInterruptInLastBody();
   testChainThreadsAreKept();
+  testFirstFailureIsKept();
   testPriorDrawInterrupt();
   testSetData(rng);
   testSetResponseScaleLock(rng);

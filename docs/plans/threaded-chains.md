@@ -72,11 +72,12 @@ Code read for this plan: dbarts main 6a34f43b1; stan4bart main 89af617; bartCaus
 posterior's identity against the code (scratch/pcthreads/crit/critique.md, not tracked).
 
 What exists:
-- [`Sampler::run`](../../src/bartcore/sampler.hpp) starts min(numThreads, numChains) workers at each call
-  through retired: [`spawnWorkers`](../../src/bartcore/workers.hpp) (threads it keeps, since 2026-12-31), with SIGINT masked on POSIX, a cancel flag the main
-  thread sets after its 100 ms interrupt poll, progress queued through
-  [`QueuedProgressSink`](../../src/bartcore/sampler.hpp), and the first exception a chain throws rethrown after
-  the join. It joins every worker before it returns, so chains meet only at the end of a run.
+- [`Sampler::run`](../../src/bartcore/sampler.hpp) runs the chains on min(numThreads, numChains) workers, threads
+  with SIGINT masked on POSIX: started at each call when this was written, and since 2026-12-31 kept from run to run
+  ([`KeptWorkerPool`](../../src/bartcore/workers.hpp)). The main thread sets a cancel flag after its 100 ms interrupt
+  poll, progress is queued through [`QueuedProgressSink`](../../src/bartcore/sampler.hpp), and the first exception a
+  chain throws is rethrown once every worker is done. It waits for every worker before it returns, so chains meet only
+  at the end of a run.
 - The per-sweep hook, [`SweepCallback`](../../src/bartcore/chain.hpp), fires in
   [`Chain::runSweeps`](../../src/bartcore/chain.hpp) before every sweep, after the cancel check and before the
   augmentation draw, so a change made there reaches the sweep's latents. `Sampler::run` passes it only on the

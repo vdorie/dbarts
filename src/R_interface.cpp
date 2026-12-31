@@ -445,6 +445,7 @@ static R_CallMethodDef R_callMethods[] = {
   DEF_FUNC("dbarts_bartcore_setFittingLeafPrior",
            bartcore_setFittingLeafPrior, 2),
   DEF_FUNC("dbarts_bartcore_setMoveSettings", bartcore_setMoveSettings, 3),
+  DEF_FUNC("dbarts_bartcore_releaseThreads", bartcore_releaseThreads, 1),
   DEF_FUNC("dbarts_bartcore_getSumsOfSquaredResiduals",
            bartcore_getSumsOfSquaredResiduals, 1),
   DEF_FUNC("dbarts_finalize", finalize, 0),

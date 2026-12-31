@@ -2242,6 +2242,8 @@ public:
 
   /// Between-run reconfiguration.
   void setNumThreads(size_t numThreads) { options_.numThreads = numThreads; }
+  /// Sampler::releaseThreads, for the threads of the test rows.
+  size_t releaseThreads() { return testRowPool_.release(); }
 
   /// Called after the shared store's test data changes. Allocates nothing
   /// where the store holds no test row; the maps of the test rows' leaves get

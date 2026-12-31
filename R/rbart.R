@@ -998,6 +998,7 @@ rbart_vi_fit <- function(chain.num, seed, samplerArgs, rbartArgs) {
 
   control@updateState <- oldUpdateState
   sampler$setControl(control)
+  releaseThreads(sampler)
   # a sampler that leaves a worker, or is saved, is re-created from this
   sampler$storeState()
 

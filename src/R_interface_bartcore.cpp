@@ -7046,6 +7046,13 @@ SEXP bartcore_setMoveSettings(SEXP ptrExpr, SEXP controlExpr,
   });
 }
 
+/// Ends the threads that the sampler keeps between runs, and returns how many
+/// there were.
+SEXP bartcore_releaseThreads(SEXP ptrExpr) {
+  BartcoreHolder& holder(holderFromExpression(ptrExpr));
+  return Rf_ScalarInteger(static_cast<int>(holder.sampler->releaseThreads()));
+}
+
 SEXP bartcore_isValidPointer(SEXP ptrExpr) {
   // two ways to be dead: a pointer that never carried a holder (a
   // deserialized one, whose address does not survive), and a holder whose

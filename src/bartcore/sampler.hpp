@@ -2104,6 +2104,14 @@ public:
     options_.numThreads = numThreads;
     for (auto& chain : chains_) chain->setNumThreads(numThreads);
   }
+  /// Ends the threads kept from run to run, the chains' and their test rows',
+  /// and returns how many there were. For a sampler that is kept once its work
+  /// is done; one that runs again starts them again.
+  size_t releaseThreads() override {
+    size_t numReleased = chainPool_.release();
+    for (auto& chain : chains_) numReleased += chain->releaseThreads();
+    return numReleased;
+  }
   void setNumThin(size_t numThin) override {
     options_.numThin = numThin;
     for (auto& chain : chains_) chain->setNumThin(numThin);

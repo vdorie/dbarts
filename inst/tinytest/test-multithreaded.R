@@ -127,6 +127,50 @@ rm(fit2, fit, oldSeed)
 
 rm(testData)
 
+# a fit's sampler, kept for as long as the fit is, holds none of the threads that it
+# ran on; one that a caller runs holds them until it goes
+held <- function(sampler) dbarts:::releaseThreads(sampler)
+set.seed(5L)
+x <- matrix(runif(400L), 200L)
+y <- x[, 1L] + rnorm(200L)
+fit <- dbarts::bart(
+  x,
+  y,
+  n.trees = 5L,
+  n.samples = 5L,
+  n.burn = 5L,
+  n.chains = 2L,
+  n.threads = 2L,
+  keepTrees = TRUE,
+  verbose = FALSE
+)
+expect_equal(held(fit$fit), 0L)
+invisible(fit$fit$run(0L, 1L))
+expect_equal(held(fit$fit), 2L)
+expect_equal(held(fit$fit), 0L)
+
+# the test rows' thread, beside the chain's own
+xTest <- matrix(runif(2002L), 1001L)
+fit <- suppressWarnings(dbarts::rbart_vi(
+  y ~ x,
+  data.frame(y = y, x = I(x)),
+  test = data.frame(x = I(xTest)),
+  group.by = gl(4L, 50L),
+  group.by.test = gl(4L, 251L, length = 1001L),
+  n.trees = 150L,
+  n.samples = 2L,
+  n.burn = 0L,
+  n.thin = 1L,
+  n.chains = 1L,
+  n.threads = 2L,
+  keepTrees = TRUE,
+  verbose = FALSE
+))
+expect_equal(held(fit$fit[[1L]]), 0L)
+invisible(fit$fit[[1L]]$run(0L, 1L))
+expect_equal(held(fit$fit[[1L]]), 1L)
+rm(held, x, y, xTest, fit)
+
 # a sampler keeps the threads that its test rows are split over, and a forked child
 # has the sampler without them: it draws there what the parent would and is freed
 # there, whether it has run there or not

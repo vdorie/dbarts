@@ -628,6 +628,8 @@ public:
   /// One nothing interrupts.
   void growFromRoot(std::size_t numSweeps) { growFromRoot(numSweeps, {}); }
   virtual void setNumThreads(std::size_t numThreads) = 0;
+  /// Sampler::releaseThreads.
+  virtual std::size_t releaseThreads() = 0;
   virtual void setNumThin(std::size_t numThin) = 0;
   virtual void setVerbose(bool verbose, std::size_t printEvery) = 0;
   /// Sampler::setRescaleTrees.

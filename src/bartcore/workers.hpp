@@ -193,6 +193,15 @@ public:
     return *pool_;
   }
 
+  /// Ends the pool's threads and returns how many there were; withHelpers()
+  /// starts others.
+  std::size_t release() {
+    letGoIfForked();
+    const std::size_t numReleased = pool_ ? pool_->numHelpers() : 0;
+    pool_.reset();
+    return numReleased;
+  }
+
 private:
   /// On Windows no process is forked from another, and one number does for all.
   static long thisProcess() {

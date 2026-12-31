@@ -667,6 +667,23 @@ void testPoolWaitsForItsHelper() {
         "worker pool: a job ends with the helper that is still at it");
 }
 
+/// A Ctrl-C is the calling thread's to take: its helpers block the signal, and
+/// it does not.
+void testHelpersBlockInterrupt() {
+#ifndef _WIN32
+  auto isBlocked = []() {
+    sigset_t blocked;
+    pthread_sigmask(SIG_BLOCK, nullptr, &blocked);
+    return sigismember(&blocked, SIGINT) == 1;
+  };
+  WorkerPool pool(1);
+  bool byHelper = false;
+  pool.runOnHelpers(1, [&](std::size_t) { byHelper = isBlocked(); }, []() {});
+  check(byHelper && !isBlocked(),
+        "worker pool: an interrupt is blocked in a helper and not in the caller");
+#endif
+}
+
 /// A job left to the helpers has all its pieces run by them while the caller does
 /// its own work, one after another where there are more pieces than helpers.
 void testPoolLeavesTheCallerFree() {
@@ -784,6 +801,7 @@ void testTestRowThreads() {
   testPoolRunsEachPieceOnce();
   testPoolWaitsForItsHelper();
   testPoolLeavesTheCallerFree();
+  testHelpersBlockInterrupt();
   testPoolIsKept();
   testThreadsForWork();
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
