@@ -271,7 +271,8 @@
             by default, naming the column (0.9-34 sent it down an arbitrary
             branch); the new \code{na.action} argument of every
             \code{predict} method chooses otherwise, \code{na.pass} returning
-            \code{NA} for such rows. 0.9-34 also dropped a data frame's
+            \code{NA} for such rows, and a function of your own may fill in
+            the values to predict from. 0.9-34 also dropped a data frame's
             incomplete rows, returning fewer rows than given; see
             \code{\link{na.keepPredictors}}.
       \item A named vector given as \code{newdata} is one row matched by

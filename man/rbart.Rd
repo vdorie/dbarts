@@ -57,6 +57,7 @@ rbart_vi(
     type = c("ev", "ppd", "bart", "ranef"),
     combineChains = TRUE,
     weights = NULL,
+    na.action = dbarts::na.keepPredictors,
     \dots)
 
 \S3method{residuals}{rbart}(object, \dots)
@@ -94,6 +95,9 @@ rbart_vi(
   }
   \item{newdata}{
     Same as \code{test}, but named to match \code{\link{predict}} generic. With \code{\link{at}}, as \code{test} or \code{newdata}, a row keeps its group unless the variable that \code{group.by} names is changed.
+  }
+  \item{na.action}{
+    What \code{predict} does with the rows of \code{newdata} that have a missing value, or whose \code{offset}, \code{weights} or \code{group.by} has one; see \sQuote{At Prediction} in \code{\link{na.keepPredictors}}. The fit itself drops rows with missing values, so by default they are refused; \code{na.pass} gives \code{NA} for them.
   }
   \item{type}{
     One of \code{"ev"}, \code{"ppd"}, \code{"bart"}, \code{"ranef"}, or \code{"trees"} for the posterior of the expected value, posterior predictive distribution, non-parametric/BART component, random effect, or saved trees respectively. The expected value is the sum of the BART component and the random effects, while the posterior predictive distribution is a response sampled with that mean. To synergize with \code{\link[stats]{predict.glm}}, \code{"response"} can be used as a synonym for \code{"ev"} and \code{"link"} can be used as a synonym for \code{"bart"}. For additional details on tree extraction, see the corresponding subsection in \code{\link{bartBT}}.

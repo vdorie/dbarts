@@ -402,3 +402,18 @@ paths' grids, records and row names agree. A length-1 offset passes
 through, so negbin and multinomial still refuse one, as before; an NA in
 a per-row offset or weights is refused by name (review fixup). Tests in
 inst/tinytest/test-predict-na-action.R.
+
+A caller's own function LANDED on the branch na-action-predict. It is called
+once with the model's variables at the new rows, as `model.frame()` gives them
+to `lm`'s, and the offset, weights, trials and groups that have a value per row;
+what it returns is predicted (`predictReturnedRows` in R/returnedRows.R, which
+hands the rows back to the method as `at()` hands its own, and shares
+`callNaAction`, `predictorsShown` and `predictorsReturned` with the fit). This
+replaces slice B's one-column frame. With no `newdata` it is given the offset
+and the weights, and is called only where one is missing
+(`trainingRowsReturned`). `predict()` of an `rbart_vi` fit takes `na.action`
+too, a missing group marking its row. The refusal of a missing value in test
+rows is a condition of class `dbartsTestMissingError`, to which each fitting
+function adds how its own fit predicts such rows (`withTestMissingAdvice`), so
+that a sampler or a data object names no fit. Tests in
+inst/tinytest/test-predict-na-action.R.

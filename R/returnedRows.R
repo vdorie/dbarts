@@ -35,6 +35,50 @@ offsetsShown <- function(data, rows, offset, own = NULL) {
   c(terms, list("(offset)" = predictArgumentOffset(data, rows, offset, own)))
 }
 
+## The values beside the predictors that `newdata`, the rows given to predict()
+## with the rest of its `arguments`, are predicted with, by the names a caller's
+## 'na.action' is given them by: `offset`, a list of its parts, the `weights` stated
+## or found in a column, the `trials` of a predictive draw and the `groups`.
+channelsShown <- function(arguments, newdata, own) {
+  object <- arguments$object
+  type <- arguments$type
+  parts <- atParts(object)
+  data <- atSampler(parts[[1L]])$data
+  isCategory <- inherits(object, "bartMultinomial")
+  offset <- if (inherits(object, "bartHurdle")) {
+    given <- splitHurdleOffset(arguments$offset)
+    offsets <- lapply(names(parts), function(name) {
+      hurdlePartOffset(parts[[name]], newdata, given[[name]], name, own)
+    })
+    names(offsets) <- paste0("(offset.", names(parts), ")")
+    offsets
+  } else if (isCategory || type == "forest") {
+    list("(offset)" = arguments$offset)
+  } else {
+    offsetsShown(data, newdata, arguments$offset, own)
+  }
+  weights <- readPredictWeights(arguments$weights, numNewRows(newdata))
+  trials <- NULL
+  if (type == "ppd" && is.null(weights)) {
+    if (isCategory || fitIsBinomial(object)) {
+      trials <- countNewDataTrials(
+        object[["trials.response"]],
+        newdata,
+        if (isCategory) object$K else 2L,
+        if (isCategory) multinomialCountsWhat else binomialCountsWhat,
+        own = own
+      )
+    }
+    weights <- newdataWeightsColumn(parts[[1L]], newdata, own)
+  }
+  list(
+    offset = offset,
+    weights = list("(weights)" = weights),
+    trials = list("(trials)" = trials),
+    groups = list("(group.by)" = arguments$group.by)
+  )
+}
+
 ## What `method`, a predict method called with the arguments in its `frame`, gives
 ## for the rows that the caller's own 'na.action' returns. The function is given
 ## each predictor as a model frame has it, log(x) and not x, and beside them the
@@ -45,9 +89,7 @@ predictReturnedRows <- function(method, frame) {
   arguments <- methodArguments(method, frame)
   object <- arguments$object
   type <- arguments$type
-  part <- atParts(object)[[1L]]
-  data <- atSampler(part)$data
-  x.train <- dataPredictors(data)
+  x.train <- dataPredictors(atSampler(atParts(object)[[1L]])$data)
   own <- atOwn(arguments$newdata)
   newdata <- newRows(arguments$newdata)
   isCurve <- type == "survival" && fitIsHazard(object)
@@ -59,48 +101,17 @@ predictReturnedRows <- function(method, frame) {
   }
   n <- numNewRows(newdata)
 
-  isCategory <- inherits(object, "bartMultinomial")
-  offset <- if (inherits(object, "bartHurdle")) {
-    parts <- atParts(object)
-    given <- splitHurdleOffset(arguments$offset)
-    offsets <- lapply(names(parts), function(name) {
-      hurdlePartOffset(parts[[name]], newdata, given[[name]], name, own)
-    })
-    names(offsets) <- paste0("(offset.", names(parts), ")")
-    offsets
-  } else if (isCategory) {
-    list("(offset)" = arguments$offset)
-  } else if (type != "forest") {
-    offsetsShown(data, newdata, arguments$offset, own)
-  }
-  weights <- readPredictWeights(arguments$weights, n)
-  trials <- column <- NULL
-  if (type == "ppd" && is.null(weights)) {
-    if (isCategory || fitIsBinomial(object)) {
-      trials <- countNewDataTrials(
-        object[["trials.response"]],
-        newdata,
-        if (isCategory) object$K else 2L,
-        if (isCategory) multinomialCountsWhat else binomialCountsWhat,
-        own = own
-      )
-    }
-    column <- newdataWeightsColumn(part, newdata, own)
-  }
-  beside <- c(
-    offset,
-    list(
-      "(weights)" = if (is.null(weights)) column else weights,
-      "(trials)" = if (!is.null(trials)) as.vector(trials),
-      "(group.by)" = arguments$group.by
-    )
-  )
+  channels <- channelsShown(arguments, newdata, own)
+  beside <- do.call(c, unname(channels))
   for (name in names(beside)) {
     argument <- sub("^[(](offset|weights|trials|group.by)\\b.*", "\\1", name)
     if (n != 1L) {
       predictChannelIncomplete(beside[[name]], n, argument)
     }
   }
+  # a refusal of the trials names the columns they were read from
+  held <- attributes(beside[["(trials)"]])
+  beside[["(trials)"]] <- as.vector(beside[["(trials)"]])
   shownBeside <- valuesBeside(beside, n)
 
   # as a hazard fit reads its subjects, whose period is none of their columns
@@ -127,6 +138,7 @@ predictReturnedRows <- function(method, frame) {
     ifNone = function() NULL
   )
   beside[names(shownBeside)] <- as.list(taken$frame)[names(shownBeside)]
+  attributes(beside[["(trials)"]]) <- held
   at <- taken$at
   if (!is.null(own) && is.unsorted(at)) {
     refuseLeftOutRows()
@@ -154,29 +166,23 @@ predictReturnedRows <- function(method, frame) {
     cut$placeholder <- FALSE
     arguments$bases <- subsetPredictBases(arguments$bases, cut)
   }
-  rows <- list(
-    rows = rows,
-    computed = computed,
-    weights = list(if (is.null(weights)) beside[["(weights)"]]),
-    trials = list(
-      if (!is.null(trials)) {
-        structure(beside[["(trials)"]], columns = attr(trials, "columns"))
-      }
-    )
-  )
-  if (!is.null(weights)) {
+  rows <- list(rows = rows, computed = computed)
+  if (is.null(arguments$weights)) {
+    rows$weights <- list(beside[["(weights)"]])
+    rows$trials <- list(beside[["(trials)"]])
+  } else {
     arguments$weights <- beside[["(weights)"]]
   }
   if (!is.null(arguments$group.by)) {
     arguments$group.by <- beside[["(group.by)"]]
   }
-  if (isCategory) {
-    arguments["offset"] <- beside["(offset)"]
-  } else if (type != "forest") {
-    offset <- beside[names(offset)]
+  offset <- beside[names(channels$offset)]
+  if (inherits(object, "bartMultinomial") || type == "forest") {
+    arguments["offset"] <- offset
+  } else {
     rows$offset <- list(
       if (inherits(object, "bartHurdle")) {
-        stats::setNames(offset, names(parts))
+        stats::setNames(offset, names(atParts(object)))
       } else {
         Reduce(`+`, Filter(Negate(is.null), offset))
       }
@@ -205,8 +211,8 @@ predictReturnedRows <- function(method, frame) {
 }
 
 ## trainingRowsAnswered() under a caller's own 'na.action', which is given the
-## offset and the weights that have a value for each row and nothing else: the
-## fit's own call has settled the rows. NULL where neither has.
+## offset and the weights that have a value for each row, one of them missing, and
+## nothing else: the fit's own call has settled the rows.
 trainingRowsReturned <- function(nObs, na.action, offset, weights, parts) {
   if (is.null(parts)) {
     given <- list("(offset)" = offset)
@@ -216,9 +222,6 @@ trainingRowsReturned <- function(nObs, na.action, offset, weights, parts) {
   }
   given <- c(given, list("(weights)" = weights))
   shown <- valuesBeside(given, nObs)
-  if (length(shown) == 0L) {
-    return(NULL)
-  }
   taken <- callNaAction(
     na.action,
     structure(

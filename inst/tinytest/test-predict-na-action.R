@@ -70,6 +70,39 @@ expect_error(
   "keepTrees = TRUE and call predict\\(fit, newdata, na.action = na.pass\\)"
 )
 expect_error(predict(fit, newX), "or use na.action = na.pass")
+# in each fitting function's own arguments; a sampler has no fit to name
+testNA <- newX[4L, , drop = FALSE]
+advised <- function(keepTrees, given = "fit, newdata") {
+  paste0(
+    "Leave them out, or fit with ",
+    keepTrees,
+    " = TRUE and call predict(",
+    given,
+    ", na.action = na.pass) to give NA for them"
+  )
+}
+legacy <- function(...) {
+  bartBT(
+    x[7:n, ],
+    y[7:n],
+    ...,
+    ntree = 3L,
+    ndpost = 6L,
+    nskip = 2L,
+    verbose = FALSE
+  )
+}
+expect_error(legacy(testNA), advised("keeptrees"), fixed = TRUE)
+expect_true(all(is.na(
+  predict(legacy(keeptrees = TRUE), testNA, na.action = na.pass)
+)))
+bare <- "so these rows cannot be predicted. Leave them out$"
+expect_error(dbarts(x, y, newX), bare)
+expect_error(dbartsData(x, y, newX), bare)
+quiet <- dbartsControl(n.chains = 1L, n.threads = 1L, verbose = FALSE)
+sampler <- dbarts(x, y, n.trees = 3L, control = quiet)
+expect_error(sampler$predict(newX), bare)
+expect_error(sampler$setTestPredictor(newX), bare)
 expect_error(predict(fit, newX, na.action = NULL), "'b'")
 routed <- predict(fit, newX[routable, ])
 expect_identical(lastNames(routed), newNames[routable])
@@ -145,22 +178,316 @@ expect_identical(
   predict(fit, newX[complete, ], na.action = na.fail),
   predict(fit, newX[complete, ])
 )
-# a custom function sees one column, NA on the incomplete rows
+
+# --- a caller's own function ---
+
+# it is given the predictors, and what it returns is predicted
 seen <- NULL
-dropSecond <- function(object, ...) {
+fillHalf <- function(object, ...) {
   seen <<- object
-  object[-2L, , drop = FALSE]
+  for (name in names(object)) {
+    column <- object[[name]]
+    if (is.factor(column)) {
+      column[is.na(column)] <- levels(column)[1L]
+    } else {
+      column[is.na(column)] <- 0.5
+    }
+    object[[name]] <- column
+  }
+  object
 }
-expect_error(predict(fit, newX, na.action = dropSecond), "'b'")
-expect_identical(names(seen), "predictors")
-expect_identical(which(is.na(seen$predictors)), c(2L, 4L))
+filledX <- newX
+filledX[is.na(newX)] <- 0.5
+expect_identical(
+  predict(fit, newX, na.action = fillHalf),
+  predict(fit, filledX)
+)
+expect_identical(names(seen), c("a", "b"))
+expect_identical(rownames(seen), newNames)
+# with nothing missing too, as lm() calls it
+expect_identical(
+  predict(fit, newX[complete, ], na.action = function(object, ...) {
+    object$a <- object$a + 1
+    object
+  }),
+  predict(fit, newX[complete, ] + rep(c(1, 0), each = 4L))
+)
 dropIncomplete <- function(object, ...) {
-  object[!is.na(object$predictors), , drop = FALSE]
+  object[complete.cases(object), , drop = FALSE]
 }
 expect_identical(
   predict(fit, newX, na.action = dropIncomplete),
   predict(fit, newX[complete, ])
 )
+expect_identical(
+  predict(fit, newX, na.action = function(object, ...) na.exclude(object)),
+  predict(fit, newX, na.action = na.exclude)
+)
+# in the order returned, and what it leaves missing meets the default's refusal
+expect_identical(
+  predict(fit, newX, na.action = function(object, ...) object[6:5, ]),
+  predict(fit, newX[6:5, ])
+)
+expect_error(
+  predict(fit, newX, na.action = function(object, ...) object[-2L, ]),
+  "'b'"
+)
+expect_error(
+  predict(fit, newX, na.action = function(object, ...) object["a"]),
+  "'na.action' must return the columns it is given, but it left out 'b'"
+)
+# the offset and the weights, where they have a value for each row
+expect_identical(
+  seeded(predict(
+    fit,
+    newX,
+    "ppd",
+    offset = c(1:5, NA),
+    weights = c(NA, 1:5),
+    na.action = fillHalf
+  )),
+  seeded(predict(
+    fit,
+    filledX,
+    "ppd",
+    offset = c(1:5, 0.5),
+    weights = c(0.5, 1:5)
+  ))
+)
+expect_identical(names(seen), c("a", "b", "(offset)", "(weights)"))
+
+# a formula's terms, not the variables that they are made of
+frame <- data.frame(
+  y = y,
+  u = exp(x[, "b"]),
+  g = factor(rep(c("s", "t"), length.out = n)),
+  o = x[, "b"] / 10,
+  w = rep(1:2, length.out = n)
+)
+logs <- quick(y ~ log(u) + g + offset(o), frame, weights = quote(w))
+newFrame <- frame[7:12, ]
+newFrame$u[2L] <- -1
+newFrame$g[3L] <- NA
+newFrame$o[4L] <- NA
+filledFrame <- newFrame
+filledFrame$u[2L] <- exp(0.5)
+filledFrame$g[3L] <- "s"
+filledFrame$o[4L] <- 0.5
+expect_equal(
+  suppressWarnings(predict(logs, newFrame, na.action = fillHalf)),
+  predict(logs, filledFrame),
+  tolerance = 1e-14
+)
+expect_identical(names(seen), c("log(u)", "g", "offset(o)"))
+expect_identical(
+  suppressWarnings(predict(
+    logs,
+    newFrame,
+    "ppd",
+    na.action = function(object, ...) {
+      seen <<- object
+      object[0L, ]
+    }
+  )),
+  predict(logs, newFrame[0L, ], "ppd")
+)
+expect_identical(names(seen), c("log(u)", "g", "offset(o)", "(weights)"))
+
+# every class, its result put back on the rows by na.exclude too
+frame$class <- factor(rep(c("p", "q", "r"), length.out = n))
+frame$rank <- factor(frame$class, ordered = TRUE)
+frame$count <- rep(0:3, length.out = n)
+frame$amount <- pmax(y, 0)
+frame$status <- rep(1L, n)
+classes <- list(
+  quick(class ~ u + g, frame),
+  quick(rank ~ u + g, frame),
+  quick(count ~ u + g, frame, family = "nbinom"),
+  quick(amount ~ u + g, frame, family = "hurdle.lognormal"),
+  quick(cbind(count, 4 - count) ~ u + g, frame, family = "logistic")
+)
+newFrame$u[2L] <- NA
+filledFrame$u[2L] <- 0.5
+for (one in classes) {
+  for (type in c("ev", "ppd")) {
+    expect_identical(
+      seeded(predict(one, newFrame, type, na.action = fillHalf)),
+      seeded(predict(one, filledFrame, type)),
+      info = paste(class(one), type)
+    )
+    expect_identical(
+      seeded(predict(
+        one,
+        newFrame,
+        type,
+        na.action = function(object, ...) na.exclude(object)
+      )),
+      seeded(predict(one, newFrame, type, na.action = na.exclude)),
+      info = paste(class(one), type)
+    )
+  }
+}
+expect_identical(names(seen), c("u", "g", "(trials)"))
+hurdle <- classes[[4L]]
+expect_identical(
+  predict(
+    hurdle,
+    newFrame,
+    offset = list(zero = c(NA, 1:5), positive = c(1:5, NA)),
+    na.action = fillHalf
+  ),
+  predict(
+    hurdle,
+    filledFrame,
+    offset = list(zero = c(0.5, 1:5), positive = c(1:5, 0.5))
+  )
+)
+expect_identical(
+  names(seen),
+  c("u", "g", "(offset.zero)", "(offset.positive)")
+)
+
+# survival curves, whose rows are subjects
+for (family in c("aft", "hazard.probit")) {
+  curves <- quick(
+    survival::Surv(count + 1, status) ~ u + g,
+    frame,
+    family = family
+  )
+  expect_identical(
+    predict(curves, newFrame, "survival", times = 1:3, na.action = fillHalf),
+    predict(curves, filledFrame, "survival", times = 1:3),
+    info = family
+  )
+  expect_identical(names(seen), c("u", "g"))
+}
+
+# at() changes the rows of each setting, all of which are to come back
+expect_identical(
+  predict(
+    classes[[3L]],
+    at(data = newFrame, g = list("s", "t")),
+    na.action = function(object, ...) {
+      object$u[is.na(object$u)] <- 0.5
+      object
+    }
+  ),
+  predict(classes[[3L]], at(data = filledFrame, g = list("s", "t")))
+)
+expect_error(
+  predict(
+    classes[[3L]],
+    at(data = newFrame, g = "s"),
+    na.action = dropIncomplete
+  ),
+  "use na.action = na.pass"
+)
+
+# with no newdata, the offset and the weights are all there is to answer
+trainOffset <- replace(rep(0, n), 3L, NA)
+expect_identical(
+  predict(fit, offset = trainOffset, na.action = fillHalf),
+  predict(fit, offset = replace(trainOffset, 3L, 0.5))
+)
+expect_identical(names(seen), "(offset)")
+expect_identical(
+  predict(fit, offset = trainOffset, na.action = function(object, ...) {
+    object[c(5L, 1L), , drop = FALSE]
+  }),
+  predict(fit, offset = trainOffset, na.action = na.omit)[, c(4L, 1L)]
+)
+expect_identical(
+  predict(
+    hurdle,
+    offset = list(zero = trainOffset, positive = 1),
+    na.action = fillHalf
+  ),
+  predict(
+    hurdle,
+    offset = list(zero = replace(trainOffset, 3L, 0.5), positive = 1)
+  )
+)
+
+# --- an rbart_vi fit ---
+
+grouped <- data.frame(frame[7:n, ], id = rep_len(letters[1:4], n - 6L))
+fitGrouped <- function(...) {
+  suppressWarnings(rbart_vi(
+    y ~ u + g,
+    grouped,
+    ...,
+    group.by = id,
+    n.samples = 6L,
+    n.burn = 4L,
+    n.thin = 1L,
+    n.trees = 3L,
+    n.threads = 1L,
+    verbose = FALSE
+  ))
+}
+expect_error(
+  fitGrouped(test = newFrame, group.by.test = rep("a", 6L), n.chains = 1L),
+  advised("keepTrees", "fit, newdata, group.by"),
+  fixed = TRUE
+)
+newGroups <- c("a", "b", "c", "zz", NA, "d")
+fullGroups <- replace(newGroups, 5L, "a")
+for (n.chains in 1:2) {
+  effects <- fitGrouped(n.chains = n.chains, keepTrees = TRUE)
+  for (type in c("ev", "ppd", "bart")) {
+    result <- function(rows, groups, ...) {
+      suppressWarnings(seeded(predict(effects, rows, groups, type = type, ...)))
+    }
+    info <- paste(n.chains, type)
+    expect_error(result(newFrame, fullGroups), "use na.action = na.pass")
+    # row 4 misses an 'o' that the fit does not read; the plain component
+    # reads no group
+    kept <- if (type == "bart") c(1L, 4L, 5L, 6L) else c(1L, 4L, 6L)
+    omitted <- result(newFrame, newGroups, na.action = na.omit)
+    expect_identical(
+      omitted,
+      result(newFrame[kept, ], newGroups[kept]),
+      info = info
+    )
+    for (action in list(na.pass, na.exclude)) {
+      padded <- result(newFrame, newGroups, na.action = action)
+      expect_equal(dim(padded), c(n.chains * 6L, 6L), info = info)
+      expect_true(all(is.na(padded[, -kept])), info = info)
+      expect_identical(
+        c(padded[, kept]),
+        c(omitted),
+        info = info
+      )
+      expect_identical(attr(padded, "ranef"), attr(omitted, "ranef"))
+    }
+    expect_identical(
+      result(newFrame, fullGroups, na.action = fillHalf),
+      result(filledFrame, fullGroups),
+      info = info
+    )
+    expect_identical(names(seen), c("u", "g", "(group.by)"))
+    expect_identical(
+      result(newFrame, newGroups, na.action = dropIncomplete),
+      result(newFrame[c(1L, 4L, 6L), ], newGroups[c(1L, 4L, 6L)]),
+      info = info
+    )
+  }
+  expect_error(
+    predict(effects, filledFrame, newGroups),
+    "'group.by' has missing values"
+  )
+  # a new group on a row that is left out draws no effect
+  expect_silent(predict(
+    effects,
+    newFrame[c(1L, 2L), ],
+    c("a", "zz"),
+    na.action = na.omit
+  ))
+  expect_identical(
+    dim(predict(effects, newFrame[2L, ], "a", na.action = na.omit)),
+    c(n.chains * 6L, 0L)
+  )
+}
 
 # --- no surviving row, and zero-row newdata ---
 

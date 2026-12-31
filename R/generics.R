@@ -1184,12 +1184,12 @@ trainingRowsAnswered <- function(
       extra[[name]] <- incomplete
     }
   }
+  if (length(extra) == 0L) {
+    return(NULL)
+  }
   na.action <- resolvePredictNaAction(na.action)
   if (!onlyDropsRows(na.action)) {
     return(trainingRowsReturned(nObs, na.action, offset, weights, parts))
-  }
-  if (length(extra) == 0L) {
-    return(NULL)
   }
   noPredictors <- matrix(0, nObs, 0L)
   resolved <- resolvePredictRows(na.action, noPredictors, noPredictors, extra)
@@ -3860,9 +3860,6 @@ predict.bartMultinomial <- function(
   if (isAt(newdata)) {
     return(predictAt(predict.bartMultinomial, environment(), parent.frame()))
   }
-  if (!onlyDropsRows(na.action)) {
-    return(predictReturnedRows(predict.bartMultinomial, environment()))
-  }
   # after the fit check, whose absence the default here would otherwise report
   # as a missing slot
   n.threads <- validatePredictThreads(n.threads)
@@ -3872,6 +3869,9 @@ predict.bartMultinomial <- function(
     "offset",
     identical(object$levels.source, "index")
   )
+  if (!onlyDropsRows(na.action)) {
+    return(predictReturnedRows(predict.bartMultinomial, environment()))
+  }
   own <- atOwn(newdata)
   newdata <- newRows(newdata)
   weights <- readPredictWeights(weights, numNewRows(newdata))

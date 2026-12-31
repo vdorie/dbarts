@@ -610,6 +610,8 @@ expect_identical(fit.wt$weights.test, w[test.rows])
 naTest <- test.frame
 naTest$weights[c(2L, 5L)] <- NA
 naTestMsg <- "weights of the test rows 2, 5 are missing; fill them.*na.pass"
+# a sampler has no fit to give predict()
+naSamplerMsg <- "2, 5 are missing; fill them, or drop those rows from 'test'$"
 expect_error(
   bart(
     y ~ a + b + c,
@@ -634,7 +636,7 @@ expect_error(
     n.trees = 10L,
     control = dbartsControl(n.chains = 1L, n.threads = 1L, verbose = FALSE)
   ),
-  naTestMsg
+  naSamplerMsg
 )
 # one row says it in the singular
 naTest1 <- test.frame
@@ -653,9 +655,9 @@ expect_error(
     verbose = FALSE
   ),
   paste0(
-    "the weight of the test row 5 is missing; fill it, drop that row from ",
-    "'test', or fit without it and give predict(fit, newdata, ",
-    "na.action = na.pass) the row to leave at NA draws"
+    "the weight of the test row 5 is missing; fill it, or drop that row from ",
+    "'test', or fit with keepTrees = TRUE and call predict(fit, newdata, ",
+    "na.action = na.pass) to give NA for them"
   ),
   fixed = TRUE
 )
@@ -703,9 +705,9 @@ naData <- dbartsData(
   weights = weights
 )
 naData@weights.test[c(2L, 5L)] <- NA_real_
-expect_error(cleanSampler$setData(naData), naTestMsg)
+expect_error(cleanSampler$setData(naData), naSamplerMsg)
 rm(cleanSampler, naData)
-rm(naTest, naTestMsg, mnTrain, mnTest)
+rm(naTest, naTestMsg, naSamplerMsg, mnTrain, mnTest)
 set.seed(4)
 ppd.t <- counted(extract(fit.wt, "ppd", sample = "test"))
 expect_identical(ppd.t$warnings, 0L)
@@ -1757,7 +1759,7 @@ for (bad in list(factor(c(0, 1, 1, 1, 1)), c("0", "1", "1", "1", "1"))) {
 }
 
 # the rbart_vi and hurdle fits give a missing test weight the fit's advice
-# too, as bart() and dbarts() do
+# too, as bart() does
 mkTrain <- data.frame(
   y = df$y,
   x = x[, 1L],
@@ -1770,7 +1772,7 @@ mkTest <- data.frame(
   wt = c(NA, rep(1, 9L)),
   g = factor(rep(1:2, 5L), levels = 1:5)
 )
-mkAdvice <- "fill it, drop that row from 'test', or fit without it"
+mkAdvice <- "drop that row from 'test', or fit with keepTrees = TRUE and call"
 expect_error(
   suppressWarnings(rbart_vi(
     y ~ x,

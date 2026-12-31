@@ -77,8 +77,8 @@ na.keepPredictors(object, \dots)
   needs two to four times the memory of the copy. The default and the functions of \R named above never make it.
 }
 \section{At Prediction}{
-  Every \code{predict} method on a fit (\code{\link{predict.bart}} and
-  \code{\link{bart}}'s four own classes) takes an \code{na.action} for
+  Every \code{predict} method on a fit (\code{\link{predict.bart}},
+  \code{\link{bart}}'s four own classes and \code{\link{rbart_vi}}'s) takes an \code{na.action} for
   \code{newdata}, defaulting to this function; \code{NULL} applies no
   action, which on new data gives the default's result, and \code{getOption("na.action")} is never consulted.
 
@@ -102,9 +102,22 @@ na.keepPredictors(object, \dots)
     \item \code{\link{na.fail}} refuses any missing value, naming its
     columns.
   }
-  Any other function is applied to a one-column frame that is \code{NA} on
-  the rows with a missing value, on every interface, and the rows it keeps
-  then meet the default's refusal. The result carries \code{newdata}'s row
+  A function of your own is called once, and what it returns is predicted, as in
+  \code{\link{predict.lm}}: it may fill in or change values, and leave out or
+  sort rows. It is given a data frame of the variables of the model, as the model
+  has them: under \code{y ~ log(x)} a column \code{log(x)}, and no \code{x}. For
+  a fit from a matrix these are the columns of \code{newdata}. Beside them are
+  those that have a value for each row of the formula's \code{offset()} terms, by
+  name; \code{(offset)}, the rest of the offset, or \code{(offset.zero)} and
+  \code{(offset.positive)} for the two parts of a hurdle fit; \code{(weights)};
+  \code{(trials)}, for the predictive draws of a binomial or multinomial fit; and
+  \code{(group.by)} of an \code{rbart_vi} fit. It must return those columns. The
+  results are in the order of the rows returned, and rows it leaves out with
+  \code{na.exclude} are \code{NA}. What it leaves missing then meets the default's
+  refusal. With no \code{newdata} it is given the \code{offset} and
+  \code{weights} alone, and is called only where one has a missing value.
+
+  The result carries \code{newdata}'s row
   names and no \code{"na.action"} attribute. When no row survives, or
   \code{newdata} has none, the result has the usual draw dimensions and
   zero rows (\code{NA} rows under \code{na.exclude} and \code{na.pass}),

@@ -238,7 +238,7 @@ expect_identical(
   )),
   paste0(
     "'test': the response columns 'a', 'b' and 'c' have missing values; ",
-    "fill them, drop those rows from 'test', or fit without them and give ",
-    "predict(fit, newdata, na.action = na.pass) the rows to leave at NA draws"
+    "fill them, or drop those rows from 'test', or fit with keepTrees = TRUE ",
+    "and call predict(fit, newdata, na.action = na.pass) to give NA for them"
   )
 )

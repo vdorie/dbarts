@@ -2426,12 +2426,12 @@ countFitTrials <- function(formula, matchedCall, env, width, what) {
     test <- eval(matchedCall$test, env)
     # the data object has read those of at()'s rows (resolveAtTest)
     if (!isAt(test)) {
-      result$trials.test <- countTestTrials(
+      result$trials.test <- withTestMissingAdvice(countTestTrials(
         response,
         newRows(test, "test"),
         width,
         what
-      )
+      ))
     }
   }
   result
@@ -2452,13 +2452,10 @@ countTestTrials <- function(response, test, width, what) {
   }
   # a test row whose trials are unknown is refused before the run (dec-B641)
   if (anyNA(trials)) {
-    stop(
+    refuseMissingInTest(
       "'test': ",
       countTrialsMissingSubject(trials),
-      " missing values; fill them, drop those rows from 'test', or fit ",
-      "without them and give predict(fit, newdata, na.action = na.pass) ",
-      "the rows to leave at NA draws",
-      call. = FALSE
+      " missing values; fill them, or drop those rows from 'test'"
     )
   }
   as.double(trials)
