@@ -10065,8 +10065,10 @@ static void testNBShapePrior() {
 /// and 40, with an offset, a mask and row counts, at counts no more spread than
 /// Poisson's, where the prior alone ends the conditional, at counts all 0 and at
 /// every row out, where the conditional is the prior, the cdf of r at ten points
-/// across the conditional. The lag 1 autocorrelation of log r is under 0.1, so the
-/// tolerance is about 6 standard errors.
+/// across the conditional. The lag 1 autocorrelation of log r is about 0.05 or
+/// less, and the tolerance about 6 standard errors, except near Poisson and with
+/// every row out: about 0.5, with a third of the draws effective and a tolerance
+/// of about 4 standard errors.
 static void testNBShapeDraw() {
   const std::size_t n = 48;
   struct Case {
