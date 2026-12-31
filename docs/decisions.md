@@ -7559,7 +7559,7 @@ Builds [dec-B1147], and the seed for each draw of [dec-B895]; landed as bartCaus
 6. [Builder] refit() takes n.threads, by default the machine's cores, as bartc() does; the fit does not save the count. The alternative was serial by default.
 7. [Builder] p.scoreBounds is now applied with posteriorOfTMLE = FALSE, as the help said and the code did not. Over 350 simulated data sets with every response recorded, no difference in squared error of "att" or "atc" reached 2 standard errors, though at 1,000 rows "att" leaned nearer the truth; single estimates move by up to .49. The alternative was to change the help.
 What tmle itself does not do, said in the help: for "att" and "atc" it does not make up for a poor outcome model where responses are missing.
-Record: scratch/bc-tmle-delta/ledger.md (all 16 calls), report.md, review/report.md and review/report-20261231T114903.md; board item 363666339. See also: [dec-A788]. Marked: blank. [dec-A796]
+Record: scratch/bc-tmle-delta/ledger.md (all 16 calls), report.md, review/report.md and review/report-20261231T114903.md; board item 363666339. See also: [dec-A788]. Marked: call 6 changed by the maintainer, 2026-12-31 ("(b)", dec-B1151); the other calls kept, not flagged by either lens (dec-B871), 2026-12-31. [dec-A796]
 
 **A change that runs out of memory part way releases the sampler or leaves it as it was: the calls made**
 Follows [dec-A669] and [dec-A727]. On dbarts's main (pull request 271, at 42e74a7d7). No draw moves. It mends a fault on main: a failed `$setResponse` of counts, multinomial or binomial, freed buffers that the engine still read, and the next run gave non-finite fits or did not end. The engine now takes the new vectors before the old are let go, and `$setCategoryOffset`, which had the same order, does too. Each call with its alternative:
@@ -13466,3 +13466,10 @@ Shown: (a) remove both and use the rule, recommended; `n.threads = 1` turns spli
 The rule: (a). The alternative was (b). The cost is that a user can no longer move either limit but by `n.threads`. No draw depends on it. He was told that the rule is not timed on x86, that it will be before it lands, and that it comes back to him if 65,536 is a poor choice there. Revises [dec-B91] for these two of its four settings. Not built.
 See also: [dec-B765], [dec-B91].
 Record: board one-thread-mechanism; scratch/ea-s13/recheck/plan.md, sections 3 and 4; scratch/rulings-2026-12-31.md. Marked: ruled by the maintainer, 2026-12-31. [dec-B1150]
+
+**`refit()` of a "tmle" fit in bartCause uses by default the number of threads the fit was given**
+`refit()` applies a new common support rule to a fit without running BART again; for `method.rsp = "tmle"` it runs the package tmle again on each posterior draw, over several R processes where it has more than one thread. Its argument `n.threads` ([dec-A796], call 6) took all the machine's cores by default, as `bartc()` does, and the fit does not keep its own count, so a fit made with `n.threads = 1` started a process for each core at `refit()`. The estimates do not depend on the count.
+Shown: (a) keep all cores by default; (b) the fit keeps its count and `refit()` defaults to it, recommended: an `n.threads` given to `refit()` still counts, a fit saved by an earlier version uses all cores, and `predict()` of a `bcf()` fit already goes by the fit's count. The maintainer, 2026-12-31: "(b)".
+The rule: (b). The alternative was (a). The cost is one more value in the fit, a line of help and a test. Not built.
+See also: [dec-A788], [dec-B782].
+Record: board item 364578855; scratch/close-out-2026-12-31/rulings.md. Marked: ruled by the maintainer, 2026-12-31. [dec-B1151]
