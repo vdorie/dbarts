@@ -16,12 +16,13 @@
 # workflow_dispatch-triggered run that turns visibly red on a FLAG.
 #
 # Admission: sbc.R Bonferroni's the ecdf band's alpha to 0.05/M over the
-# matrix's TOTAL functional count (M = 96), so a full matrix passes with
+# matrix's TOTAL functional count (M = 105), so a full matrix passes with
 # probability ~0.95 on a fresh stream rather than each arm alarming
-# independently at 5%. M sums the thirteen Bonferroni'd arms (gaussian,
-# probit-k, ordinal, nbinom, t, multinomial, aft, hetero, hetero-aft,
-# monotone-leaf, monotone-joint, logistic, binomial, the last two in
-# sbc-chunks); the matrix runs a further job, discrete-selfcheck, which is
+# independently at 5%. M sums the fifteen Bonferroni'd arms (gaussian,
+# probit-k, ordinal, nbinom, nbinom-large, t, multinomial, aft, hetero,
+# hetero-aft, monotone-leaf, monotone-joint, logistic, binomial,
+# binomial-large, logistic and binomial in sbc-chunks); the matrix runs a
+# further job, discrete-selfcheck, which is
 # outside that count. fail-fast is off so one arm's
 # FLAG never hides another's.
 # A widening M can only turn a recorded FLAG into a PASS, so admitting an arm
@@ -136,6 +137,19 @@ jobs:
             samples: 150
             thin: 20
             timeout: 30
+          # rows of large totals: counts of mean near 10,000, and 10,000 trials
+          # at rates near .01. A sweep takes 0.1 ms, so the burn (sbcBurnSweeps)
+          # and thin are generous
+          - config: nbinom-large
+            reps: 200
+            samples: 150
+            thin: 100
+            timeout: 60
+          - config: binomial-large
+            reps: 200
+            samples: 150
+            thin: 100
+            timeout: 60
           - config: t
             reps: 200
             samples: 150
@@ -250,7 +264,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        family: [logistic, binomial, nbinom, nbinom-r]
+        family: [logistic, binomial, nbinom, nbinom-r, nbinom-large, binomial-large]
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}

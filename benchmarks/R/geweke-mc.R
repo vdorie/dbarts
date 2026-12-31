@@ -106,6 +106,17 @@
 # its prior, any positive number), which holds the step on r, the draws at shapes
 # that are not whole and their order.
 #
+# Two more arms are for rows of large totals, whose latents are not
+# Polya-Gamma: nbinom-large, counts of mean near 10,000 and up to millions under
+# a drawn r, some rows of which have a total too small for those latents and
+# move to and fro as r does; and binomial-large, trials of 200 to a million.
+# Given their latents a sweep of the trees is one block, kept or refused by a
+# ratio, and in every other chain the table of normals they are drawn from is
+# made worse until six or seven blocks in ten are refused (setGammaRowTestSettings),
+# which leaves the joint what it was. These arms rank no omega, whose draw takes
+# a time that grows with the total and which outer-step-exact.R checks, and so
+# afford ten times the chains.
+#
 # What nbinom-r catches, on x86-64 in full: an r 3% high at every step puts
 # log.r at z = +11, and at +26 over the further seeds; the Jacobian of log r left
 # out puts it at -25, and there or with r moved after omega r runs off until the
@@ -122,7 +133,8 @@
 # that is no number) fails at once, at any seed.
 #
 # Usage: Rscript geweke-mc.R [quick] [poison=noise|sigmalag|fshrink|skip]
-#   [family=gaussian|logistic|binomial|nbinom|nbinom-r]
+#   [family=gaussian|logistic|binomial|nbinom|nbinom-r|nbinom-large|
+#   binomial-large]
 #   [seed=<integer>]  (the stream's seed, 20260818 by default; none of the
 #   furtherSeeds)
 
@@ -161,9 +173,18 @@ gewekeFamily <- if (length(familyArg) == 0L) {
 }
 stopifnot(
   gewekeFamily %in%
-    c("gaussian", "logistic", "binomial", "nbinom", "nbinom-r")
+    c(
+      "gaussian",
+      "logistic",
+      "binomial",
+      "nbinom",
+      "nbinom-r",
+      "nbinom-large",
+      "binomial-large"
+    )
 )
 latent <- gewekeFamily != "gaussian"
+large <- endsWith(gewekeFamily, "-large")
 seedArg <- grep("^seed=", args, value = TRUE)
 if (latent && poison != "none") {
   stop("the poisons act on the gaussian refresh; a latent family takes none")
@@ -203,6 +224,9 @@ if (latent) {
   nChain <- if (quick) 200L else 1000L
   nStep <- if (quick) 40L else 100L
 }
+if (large) {
+  nChain <- 10L * nChain
+}
 sweepsPerRefresh <- 3L
 nPool <- if (quick) 50L else 100L # marginal-conditional draws per rank block
 nNull <- if (quick) 300L else 1000L # replications of the null self-check
@@ -238,7 +262,21 @@ gewekeArms <- if (latent) {
   )
 }
 
-gewekeFunctionalNames <- if (latent) {
+gewekeFunctionalNames <- if (large) {
+  # the counts on the log scale: a mean's exp has a long tail
+  c(
+    "f.mean",
+    "f.row1",
+    "f.sd",
+    "log.y.mean",
+    "log.y.sd",
+    "resid.z",
+    if (gewekeFamily == "nbinom-large") "log.r",
+    "n.leaves",
+    "leaf.depth",
+    "splits.x1"
+  )
+} else if (latent) {
   c(
     "f.mean",
     "f.row1",
@@ -697,6 +735,8 @@ numSeriesTerms <- 200L
 # the shape from which the series draws a row whole: a sum of units needs memory
 # in proportion to the shape
 seriesFrom <- 1000
+# how far off the table of normals is in every other chain of a large arm
+worseTable <- 0.5
 
 ## PG(b, psi)'s mean and variance, by their series where |psi| is small.
 pgMoments <- function(b, psi) {
@@ -748,12 +788,13 @@ drawSeries <- function(b, psi) {
 ## row's shape b and log-odds psi from the link fit f (the log mean, c
 ## included, for nbinom), and y's mean and variance.
 latentSpec <- function(family) {
-  binomialRows <- family == "binomial"
-  nbinomRows <- family %in% c("nbinom", "nbinom-r")
+  binomialRows <- family %in% c("binomial", "binomial-large")
+  nbinomRows <- family %in% c("nbinom", "nbinom-r", "nbinom-large")
+  estimatesShape <- family %in% c("nbinom-r", "nbinom-large")
   list(
     binomialRows = binomialRows,
     nbinomRows = nbinomRows,
-    estimatesShape = family == "nbinom-r",
+    estimatesShape = estimatesShape,
     family = if (binomialRows) {
       binomial
     } else if (family == "nbinom") {
@@ -764,7 +805,7 @@ latentSpec <- function(family) {
       "logistic"
     },
     drawShape = function() {
-      if (family == "nbinom-r") {
+      if (estimatesShape) {
         sbcShapeDraw(1L)
       } else if (nbinomRows) {
         fixedShape
@@ -793,15 +834,18 @@ latentSpec <- function(family) {
   )
 }
 
-## Fixed design and build response: trials 2 to 90 for binomial rows; nbinom's
-## build counts set its center c once.
+## Fixed design and build response: trials 2 to 90 for binomial rows, 200 to a
+## million for large ones; nbinom's build counts set its center c once.
 latentDesign <- function(arm, spec) {
   set.seed(arm$designSeed)
   x <- matrix(runif(arm$n * arm$p), arm$n, arm$p)
   colnames(x) <- paste0("x", seq_len(arm$p))
   arm$x <- x
   arm$trials <- if (spec$binomialRows) {
-    rep(c(2, 6, 15, 40, 90), length.out = arm$n)
+    rep(
+      if (large) c(200, 1e3, 1e4, 1e5, 1e6) else c(2, 6, 15, 40, 90),
+      length.out = arm$n
+    )
   } else {
     rep(1, arm$n)
   }
@@ -809,7 +853,7 @@ latentDesign <- function(arm, spec) {
     successes <- arm$trials %/% 2
     cbind(successes, arm$trials - successes)
   } else if (spec$nbinomRows) {
-    rep(c(1, 3, 6), length.out = arm$n)
+    rep(c(1, 3, 6) * (if (large) 3e3 else 1), length.out = arm$n)
   } else {
     rep(c(0, 1), length.out = arm$n)
   }
@@ -838,6 +882,19 @@ latentSampler <- function(arm, spec) {
 
 latentFunctionals <- function(f, y, omega, r, trees, arm, spec) {
   moments <- spec$yMoments(f, r, arm)
+  residual <- sum(y - moments$mean) / sqrt(sum(moments$variance))
+  if (large) {
+    return(c(
+      mean(f),
+      f[1L],
+      sd(f),
+      log1p(mean(y)),
+      log1p(sd(y)),
+      residual,
+      if (spec$estimatesShape) log(r),
+      gewekeTreeStats(trees)
+    ))
+  }
   pg <- pgMoments(spec$shape(y, r, arm), spec$logOdds(f, r))
   c(
     mean(f),
@@ -845,7 +902,7 @@ latentFunctionals <- function(f, y, omega, r, trees, arm, spec) {
     sd(f),
     mean(y),
     sd(y),
-    sum(y - moments$mean) / sqrt(sum(moments$variance)),
+    residual,
     mean(log(omega)),
     log(omega[1L]),
     sum((omega - pg$mean) / sqrt(pg$variance)) / sqrt(arm$n),
@@ -865,7 +922,9 @@ latentMarginalPool <- function(sampler, arm, spec, nDraw) {
     pool[i, ] <- latentFunctionals(
       f,
       y,
-      drawReferenceLatents(spec$shape(y, r, arm), spec$logOdds(f, r)),
+      if (!large) {
+        drawReferenceLatents(spec$shape(y, r, arm), spec$logOdds(f, r))
+      },
       r,
       sampler$getTrees(current = TRUE),
       arm,
@@ -909,7 +968,7 @@ latentChain <- function(sampler, arm, spec) {
       kept[t - firstKept + 1L, ] <- latentFunctionals(
         f,
         y,
-        sampler$getLatents(),
+        if (!large) sampler$getLatents(),
         r,
         sampler$getTrees(current = TRUE),
         arm,
@@ -966,11 +1025,24 @@ latentCheck <- function(arm, spec, seed) {
   chainMeans <- matrix(NA_real_, nChain, nFunctional)
   finals <- matrix(NA_real_, nChain, nFunctional)
   for (i in seq_len(nChain)) {
+    if (large) {
+      dbarts:::setGammaRowTestSettings(
+        chainSampler,
+        excess = if (i %% 2L == 0L) worseTable else 0
+      )
+    }
     kept <- latentChain(chainSampler, arm, spec)
     chainMeans[i, ] <- colMeans(kept)
     finals[i, ] <- kept[nrow(kept), ]
   }
   draws <- gewekeDraws(pool, chainMeans, finals, nStep %/% 2L, nStep, started)
+  if (large) {
+    refused <- colSums(dbarts:::gammaBlockCounts(chainSampler))
+    cat(sprintf(
+      "blocks refused: %.3f of all\n",
+      refused[["refused"]] / refused[["blocks"]]
+    ))
+  }
   if (!identical(chainSampler$getLeafPrior(), calibration)) {
     stop("the build calibration moved during the run; p(theta) is not fixed")
   }

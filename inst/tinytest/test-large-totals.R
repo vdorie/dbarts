@@ -111,6 +111,32 @@ expect_true(max(abs(run$train)) > 30)
 since <- dbarts:::gammaBlockCounts(sampler) - before
 expect_true(all(since[, "refused"] < 0.1 * since[, "blocks"]))
 
+# counts a hundred times as large, under a shape held far above their own, are
+# reached from the fit of the small ones
+far <- matrix(runif(400L), 200L)
+farCounts <- function(mean) {
+  as.double(rnbinom(200L, mu = mean * exp(far[, 1L]), size = 0.5))
+}
+farSampler <- function(y) {
+  sampler <- dbarts(
+    far,
+    y,
+    family = dbartsFamilies$nbinom(shape = 1e6),
+    n.trees = 25L,
+    control = dbartsControl(n.chains = 1L, n.threads = 1L, verbose = FALSE)
+  )
+  sampler$run(200L, 1L)
+  sampler
+}
+small <- farSampler(farCounts(60))
+largeCounts <- farCounts(6000)
+small$setResponse(largeCounts)
+expect_equal(
+  mean(small$run(500L, 100L)$train),
+  mean(farSampler(largeCounts)$run(300L, 100L)$train),
+  tolerance = 0.02
+)
+
 # after a refused block the saved trees and the test rows go by the trees that
 # stand, as the fits do
 sampler <- dbarts(

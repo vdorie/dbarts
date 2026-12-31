@@ -1521,9 +1521,8 @@ makeScenarios <- function() {
   result$monotoneleaf <- monotoneScenario("leaf")
   result$monotonejoint <- monotoneScenario("joint")
 
-  # logistic family with whole count weights of 300 to 600: below the shape
-  # of 1,000 a row steps from, each is drawn by the sum of its units, or past
-  # log-odds of 2.25 by rejection draws of its shape's pieces
+  # logistic family with whole count weights of 300 to 600, each row a total
+  # that takes a gamma latent
   set.seed(5152L)
   x <- matrix(runif(600L * 10L), 600L)
   result$wtlogisticstep <- list(
@@ -1533,10 +1532,7 @@ makeScenarios <- function() {
     x.test = matrix(runif(n.test * 10L), n.test),
     binary = TRUE,
     samplerApi = TRUE,
-    samplerArgs = list(
-      family = "logistic",
-      leaf.prior = dbarts:::normal(dbarts:::chi(1.5, Inf))
-    )
+    samplerArgs = list(family = "logistic")
   )
 
   # logistic family with fractional count weights from 0.2 to 3.5: a row of
@@ -1609,6 +1605,31 @@ makeScenarios <- function() {
     binary = TRUE,
     samplerApi = TRUE,
     samplerArgs = list(family = "logistic")
+  )
+
+  # totals large enough for gamma latents at every row, where a sweep of the
+  # trees is kept or refused as a whole: counts of mean about 10,000, their
+  # shape drawn, and binomial rows of 1,000 trials
+  set.seed(5158L)
+  x <- matrix(runif(300L * 10L), 300L)
+  mu <- 1.0e4 * exp(0.6 * as.vector(scale(friedman(x))))
+  result$nbinomlarge <- list(
+    x = x,
+    y = as.double(rnbinom(300L, size = 4L, mu = mu)),
+    x.test = matrix(runif(n.test * 10L), n.test),
+    binary = TRUE,
+    nbinomFit = TRUE
+  )
+  set.seed(5159L)
+  x <- matrix(runif(600L * 10L), 600L)
+  successes <- rbinom(600L, 1000L, plogis(scale(friedman(x)) - 2))
+  result$binomiallarge <- list(
+    x = x,
+    y = cbind(successes, 1000 - successes),
+    x.test = matrix(runif(n.test * 10L), n.test),
+    binary = TRUE,
+    samplerApi = TRUE,
+    samplerArgs = list(family = "binomial")
   )
 
   result

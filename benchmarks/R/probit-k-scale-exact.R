@@ -41,13 +41,14 @@
 #   mixed-half-t  the forest's sd under a half-t of 3 degrees of freedom whose
 #           scale is half the leaf scale, so (k / 2)^2 ~ F(3, 1).
 #
-# With `large` named, the logistic pure, mixed, offset, mask and counts arms run
-# with every row taking the gamma latents of rows of large totals, given which
-# the draw of the leaves is one block, kept or refused by a ratio: the sums k is
-# drawn from must be those of the leaves that stand, and a row out of the
-# likelihood is no part of the ratio. Their table of normals is made worse until
-# 4 to 9 blocks in 10 are refused (setGammaRowTestSettings), which leaves the
-# posterior what it was. The pure arm keeps the table of every fit: its rows go
+# With `large` named, the logistic pure, mixed, offset, mask, counts,
+# mixed-half-cauchy and shared arms run with every row taking the gamma latents
+# of rows of large totals, given which the draw of a forest's leaves is one
+# block, kept or refused by a ratio: the sums k is drawn from must be those of
+# the leaves that stand, whichever prior k has and in each forest that shares
+# it, and a row out of the likelihood is no part of the ratio. Their table of
+# normals is made worse until 4 to 9 blocks in 10 are refused
+# (setGammaRowTestSettings), which leaves the posterior what it was. The pure arm keeps the table of every fit: its rows go
 # with k to where the other kind is not expected at all, past the table's end,
 # and it fails where more than 1 block in 10 is refused there. No mixing bound
 # is on it: that is the collapsed move's, read under the other latents.
@@ -110,7 +111,7 @@
 #   [shared-leave] [shared-leave-counts] [pure-half-cauchy]
 #   [mixed-half-cauchy] [mixed-half-t]
 # With no link named both run; with no arm named, every arm of each link. large
-# runs its five logistic arms, or those of them named.
+# runs its seven logistic arms, or those of them named.
 
 suppressPackageStartupMessages(library(dbarts))
 
@@ -137,7 +138,9 @@ armsOf <- list(
   logistic = c(singleArms, "shared", "shared-factor")
 )
 if (large) {
-  armsOf <- list(logistic = c("pure", "mixed", "offset", "mask", "counts"))
+  armsOf <- list(
+    logistic = c(singleArms[1:4], "counts", "mixed-half-cauchy", "shared")
+  )
 }
 armNames <- intersect(allArms, args)
 if (length(armNames) == 0L) {
@@ -621,6 +624,10 @@ for (link in links) {
       shared$setForest(1L, amplitude = dbartsPriors$fixed())
       stopifnot(abs(shared$getLeafPrior(1L)$k.scale - firstScale) < 1e-12)
     }
+    if (large) {
+      dbarts:::setGammaRowTestSettings(shared, leastTotal = 1, excess = 4)
+    }
+    blocksBefore <- dbarts:::gammaBlockCounts(shared)
     started <- proc.time()[[3L]]
     run <- shared$run(2000L, as.integer(numSweeps / thin))
     elapsed <- proc.time()[[3L]] - started
@@ -655,6 +662,9 @@ for (link in links) {
       if (failed) " <- FAIL" else ""
     ))
     anyFailure <- anyFailure || failed
+    if (large) {
+      anyFailure <- blockCheck(shared, arm, blocksBefore) || anyFailure
+    }
   }
 }
 

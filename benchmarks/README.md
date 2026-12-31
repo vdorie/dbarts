@@ -648,7 +648,8 @@ are `large` of six gates and one more arm of three:
 - logistic-reference `large`: one tree under every kind of move, and three trees of
   one leaf each, which a sweep in one fixed order gets wrong;
 - probit-k-scale-exact `large`: k after a refusal, with an offset, a mask and counts,
-  and, at the shipped normals, k where every leaf's rows are of one kind, which
+  under a half-Cauchy, and shared by two forests, each with a block of its own; and,
+  at the shipped normals, k where every leaf's rows are of one kind, which
   fails where more than 1 block in 10 is refused;
 - level-shift-exact `logistic large`: the level move ahead of the block;
   `logistic-latent large`: a larger sampler that conditions on the draw's latents,
@@ -666,6 +667,12 @@ are `large` of six gates and one more arm of three:
   whose moves and leaves are drawn in reverse in a sweep back, and `dart()`.
 
     Rscript benchmarks/R/negbin-exact.R quick large
+
+Two statistical checks on sbc.yaml's schedule take such rows at the size they are for:
+geweke-mc.R `family=nbinom-large` and `family=binomial-large`, the joint distribution
+of forests and counts at totals of 200 to a million, half the chains at worse normals;
+and sbc.R nbinom-large and binomial-large, calibration at counts of mean near 10,000
+and at 10,000 trials at rates near .01, at the shipped ones.
 
 frequency-exact is the gate for frequency weights (docs/plans/frequency-weights.md,
 S7). Seven arms hold a weighted fit to the fit on its rows written out, draw for
@@ -702,15 +709,15 @@ nominal level and run on no pull request.
 
 sbc.R draws theta0 from the sampler's own prior, simulates data, refits and
 ranks theta0 among the posterior draws; ranks are uniform for a calibrated
-sampler. .github/workflows/sbc.yaml runs a matrix of arms, M = 84 functionals,
-each band at alpha = 0.05 / 84, so a correct matrix is green about 95% of the
+sampler. .github/workflows/sbc.yaml runs a matrix of arms, M = 105 functionals,
+each band at alpha = 0.05 / 105, so a correct matrix is green about 95% of the
 time. It is a statistical test: it runs on a schedule and by hand, never on a
 push.
 
 The probit-k arm draws k under chi(1.5, 2) and ranks it beside the other
 functionals. k is flagged when its ecdf difference leaves the band or its
 chi-square p (20 bins over the 100 ranks 0 to 99) is below the band's alpha,
-6e-4: k is tested by two rules, while M stays 84. Detection floor, at
+5e-4: k is tested by two rules, while M stays 105. Detection floor, at
 R = 600, L = 99, thin 700: an error of one half in the shape of the k^2
 conditional (a missing Jacobian, a leaf too many, the prior's df off by one) is
 flagged about 80% of the time; an error that scales with the number of leaves
@@ -731,9 +738,9 @@ sbc.yaml included; run
 
 and read each job's report in the log of its "Run the SBC calibration check"
 step (`gh run view <id> --log`, or the job's page). Green is the band verdict,
-not the reading: for every arm look at the chisqP column. Of the 84 functionals expect about four
-under 0.05 and one under 0.01 (they are not independent, so read nine or more
-under 0.05, or any under 6e-4, as a finding to look at); discrete-selfcheck
+not the reading: for every arm look at the chisqP column. Of the 105 functionals expect about five
+under 0.05 and one under 0.01 (they are not independent, so read ten or more
+under 0.05, or any under 5e-4, as a finding to look at); discrete-selfcheck
 must be green. The probit-k job takes
 67 minutes on the laptop and up to twice that on the runner.
 

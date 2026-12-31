@@ -17,6 +17,7 @@
 #   Rscript benchmarks/R/sbc.R binomial 200 150 120
 #   Rscript benchmarks/R/sbc.R ordinal 200 150 30   # family tiers, plan
 #   Rscript benchmarks/R/sbc.R nbinom|t|multinom 200 150 30
+#   Rscript benchmarks/R/sbc.R nbinom-large|binomial-large 200 150 100
 #   Rscript benchmarks/R/sbc.R aft 200 150 30 <burn> # aft/survival, reused
 #   Rscript benchmarks/R/sbc.R hetero|hetero-aft 200 150 <thin> # variance forest
 #   Rscript benchmarks/R/sbc.R bcf-probit 200 150 30 <burn> # latent BCF arms
@@ -366,7 +367,9 @@ sbcConfig <- function(
   weights = NULL,
   numCategories = 4L,
   configSeed = 1L,
-  trials = rep_len(c(2, 5, 10, 20), n)
+  trials = rep_len(c(2, 5, 10, 20), n),
+  meanCount = 5,
+  offset = NULL
 ) {
   family <- match.arg(family)
   set.seed(configSeed)
@@ -393,9 +396,9 @@ sbcConfig <- function(
       ordered = TRUE
     )
   } else if (family == "nbinom") {
-    # mean count 5: the build response fixes the log-mean shift c = log(5)
-    # the prior draw centers on, and the fit is rebuilt from it so it shares c
-    as.double(rep_len(c(2L, 4L, 6L, 8L), n))
+    # the build response fixes the log-mean shift c = log(meanCount) the prior
+    # draw centers on, and the fit is rebuilt from it so it shares c
+    rep_len(c(0.4, 0.8, 1.2, 1.6) * meanCount, n)
   } else if (family == "binomial") {
     # binomial rows of 2 to 20 trials, half of each a success; a refresh
     # gives the successes against these trials
@@ -429,6 +432,7 @@ sbcConfig <- function(
     weights = weights,
     K = as.integer(numCategories),
     trials = trials,
+    offset = offset, # one number, every row's
     hasSigma = family %in% c("gaussian", "t")
   )
 }
@@ -556,6 +560,10 @@ sbcMakeSampler <- function(config, L, thin, seed, y = NULL) {
   }
   if (!is.null(config$weights)) {
     args$weights <- config$weights
+  }
+  if (!is.null(config$offset)) {
+    args$offset <- rep(config$offset, config$n)
+    args$offset.test <- rep(config$offset, config$nTest)
   }
   if (!is.null(config$weightsType)) {
     args$weights.type <- config$weightsType
@@ -2019,6 +2027,34 @@ sbcFamilySpec <- function(config, thin = 30L, seed = 20260709L) {
         c(r, mean(exp(res$train[, 1])), mean(res$test[, 1]))
       }
     )
+  } else if (config$family == "binomial") {
+    # rows with an offset, whose fits and predictions both hold it
+    gen <- sbcMakeSampler(config, 1L, thin, seed)
+    offset <- rep(config$offset, config$n)
+    offsetTest <- rep(config$offset, config$nTest)
+    spec <- list(
+      draw = function() {
+        gen$sampleTreesFromPrior()
+        gen$sampleLeafParametersFromPrior()
+        eta0 <- as.numeric(gen$predict(config$x, offset))
+        eta0Test <- as.numeric(gen$predict(config$xTest, offsetTest))
+        list(
+          y = as.double(rbinom(config$n, config$trials, plogis(eta0))),
+          theta = c(avg.eta = mean(eta0), eta.star = eta0Test)
+        )
+      },
+      fit = function(y) {
+        gen$sampleTreesFromPrior()
+        gen$sampleLeafParametersFromPrior()
+        gen$setResponse(y)
+        gen
+      },
+      burnRun = function(f, burn) f$run(burn, 0L),
+      sample = function(f) {
+        res <- f$run(0L, 1L)
+        c(mean(res$train[, 1]), res$test[, 1])
+      }
+    )
   } else if (config$family == "t") {
     sampler <- sbcMakeSampler(config, 1L, thin, seed)
     drawSigma <- sbcSigmaDraw(config$sigest, config$sigDf, config$sigQuant)
@@ -2387,6 +2423,10 @@ sbcBCFLatentConfig <- function(link, n = 200L) {
 sbcArmName <- function(config) {
   if (is.null(config$arm)) config$family else config$arm
 }
+sbcNameArm <- function(config, arm) {
+  config$arm <- arm
+  config
+}
 
 # The configuration each family arm runs at, in one place so the burn ladder,
 # the R=200 verdict run and the CI matrix cannot drift apart. Sizing notes:
@@ -2397,11 +2437,30 @@ sbcArmName <- function(config) {
 # because the Polya-Gamma draw loops sum(y_i + r) times per sweep and wide
 # log-mean draws are lognormal-tailed and unbudgetable - a tightened prior
 # still validates NB; multinomial takes K = 3 forests.
+# Under nbinom-large and binomial-large, counts of mean near 10,000 and 10,000
+# trials at rates near .01, nearly every row takes the latents of a row of a
+# large total, whose time does not grow with it. Such rows say far more of the
+# fit than nbinom's do, and the trees mix the slower for it: binomial-large ranks
+# the log-odds of single rows, which at nbinom's k are still autocorrelated past
+# lag 200, so its k is tightened further, to log-odds of sd 0.15.
 sbcFamilyConfig <- function(family) {
   switch(
     family,
     ordinal = sbcConfig(family = "ordinal", numCategories = 4L, nTest = 3L),
     nbinom = sbcConfig(family = "nbinom", k = 3 / 0.68),
+    "nbinom-large" = sbcNameArm(
+      sbcConfig(family = "nbinom", k = 3 / 0.68, meanCount = 1e4),
+      "nbinom-large"
+    ),
+    "binomial-large" = sbcNameArm(
+      sbcConfig(
+        family = "binomial",
+        k = 3 / 0.15,
+        trials = rep(1e4, 150L),
+        offset = qlogis(0.01)
+      ),
+      "binomial-large"
+    ),
     t = sbcConfig(family = "t"),
     multinom = ,
     multinomial = sbcConfig(family = "multinomial", numCategories = 3L),
@@ -2458,7 +2517,11 @@ sbcCheckLatentConsistency <- function(config, seed = 99L) {
   res <- fit$run(0L, 1L)
   # a variance forest's sampler predicts its variances beside the means
   meanAt <- function(x) {
-    predicted <- fit$predict(x)
+    predicted <- if (is.null(config$offset)) {
+      fit$predict(x)
+    } else {
+      fit$predict(x, rep(config$offset, nrow(x)))
+    }
     as.numeric(if (is.list(predicted)) predicted$mean else predicted)
   }
   maxDiff <- max(abs(res$train[, 1] - meanAt(config$x)))
@@ -2555,6 +2618,11 @@ sbcCheckMultinomialProbs <- function(config, seed = 99L) {
 sbcBurnSweeps <- c(
   ordinal = 36000,
   nbinom = 4000,
+  # over 20000 and 40000 sweeps x 4 datasets every functional clears ACF 0.1 by
+  # lag 51 and 54, and a start off the posterior is gone within 2000 sweeps; a
+  # sweep takes 0.1 ms, so the burn and a thin of 100 are generous
+  "nbinom-large" = 20000,
+  "binomial-large" = 20000,
   t = 12000,
   multinomial = 6000,
   # 10x the transient the 400-sweep-block ladder resolves; thin 40 covers the
@@ -2927,9 +2995,9 @@ rankUniformity <- function(
 # the ecdf band's alpha Bonferroni'd over the matrix's TOTAL functional count,
 # so a full-matrix pass has probability ~0.95 on a fresh stream rather than each
 # arm alarming independently at its own nominal 5%. M is
-# gaussian 7 + probit-k 7 + ordinal 10 + nbinom 3 + t 4 + multinomial 6 + aft 9 +
+# gaussian 7 + probit-k 7 + ordinal 10 + nbinom 3 + nbinom-large 3 + t 4 + multinomial 6 + aft 9 +
 # hetero 8 + hetero-aft 10 + monotone-leaf 10 + monotone-joint 10 +
-# logistic 6 + binomial 6. aft counts
+# logistic 6 + binomial 6 + binomial-large 6. aft counts
 # its censored-latent functional even though a replication that draws an empty
 # censored set contributes no rank there: the count is of functionals READ, not
 # of ranks collected, and an arm whose R varies by replication would otherwise
@@ -2939,6 +3007,7 @@ sbcMatrixConfigs <- c(
   "probit-k",
   "ordinal",
   "nbinom",
+  "nbinom-large",
   "t",
   "multinom",
   "multinomial",
@@ -2948,13 +3017,15 @@ sbcMatrixConfigs <- c(
   "monotone-leaf",
   "monotone-joint",
   "logistic",
-  "binomial"
+  "binomial",
+  "binomial-large"
 )
 sbcMatrixFunctionals <- sum(c(
   gaussian = 7L,
   `probit-k` = 7L,
   ordinal = 10L,
   nbinom = 3L,
+  `nbinom-large` = 3L,
   t = 4L,
   multinomial = 6L,
   aft = 9L,
@@ -2963,7 +3034,8 @@ sbcMatrixFunctionals <- sum(c(
   `monotone-leaf` = 10L,
   `monotone-joint` = 10L,
   logistic = 6L,
-  binomial = 6L
+  binomial = 6L,
+  `binomial-large` = 6L
 ))
 sbcMatrixAlpha <- 0.05 / sbcMatrixFunctionals
 
@@ -3821,7 +3893,16 @@ if (sys.nframe() == 0L) {
   isFamilyTier <- isHetero ||
     isMonotone ||
     which %in%
-      c("ordinal", "nbinom", "t", "multinom", "multinomial", "aft")
+      c(
+        "ordinal",
+        "nbinom",
+        "nbinom-large",
+        "binomial-large",
+        "t",
+        "multinom",
+        "multinomial",
+        "aft"
+      )
 
   config <- if (isFamilyTier || isLatentBCF) {
     sbcFamilyConfig(which)
