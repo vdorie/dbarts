@@ -747,7 +747,8 @@ public:
 /// whose session accepted an observation another declined takes its draw
 /// back before its next observation is judged, so the two samplers' flags
 /// and directions move together. installed receives one flag per
-/// observation.
+/// observation. The samplers must be distinct: a session counts the rows of its
+/// sampler's leaves as if it alone moved them.
 /// Returns the conjunction of the finalize() validities, true by construction
 /// of the guard.
 ///
