@@ -202,8 +202,8 @@ estimate <- function(
 # degrees of freedom. With `settings`, a fixed list that the data sets were drawn
 # from, each setting weighs the same and the variance is the one within settings:
 # pooled where all have as many data sets, else each setting's own, with
-# Satterthwaite's (1946) degrees of freedom. A setting of one data set then has the
-# pooled one.
+# Satterthwaite's (1946) degrees of freedom. A setting of one data set then takes the
+# others' pooled one, which is right only if it is as noisy as they are.
 meansOver <- function(X, settings = NULL) {
   X <- as.matrix(X)
   group <- if (is.null(settings)) {

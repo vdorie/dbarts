@@ -72,7 +72,8 @@ logNormalChance <- function(a, b) {
 # short in the middle of G and longer away from it, for the long tails that a few
 # draws of large sd give it. In nine fits, of default and wilder noise forests, the
 # worst of 75 rows each was within 3e-5 of the exact sum over pairs of draws. Draws
-# of f in four heaps, 300 sds and more from each other, gave 8 percent too much.
+# of f in a few heaps were 5 percent off where these lay about 100 sds apart, and 8
+# where they lay 300 and more.
 mixtureCrps <- function(y, f, s, steps = 40L) {
   z <- inSds(y, f, s)
   toY <- colMeans(s * (2 * dnorm(z) + z * (2 * pnorm(z) - 1)))

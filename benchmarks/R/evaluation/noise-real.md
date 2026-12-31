@@ -15,7 +15,8 @@ verdicts, agrees on 46. They would leave out `airfoil` by clause 1: its level is
 measured one less a formula in speed, thickness, span and distance (NASA RP-1218, eq.
 19), the thickness being read off fitted curves. It stays: speed and thickness are among
 its predictors, so given them the outcome is the measured level moved by a known amount,
-and its noise is the measurement's.
+and its noise is the measurement's. They read clause 1 before it said that the
+arithmetic may use the row's predictors; we added that because of this set.
 
 ## The rule
 
