@@ -190,16 +190,6 @@ namesRead <- function(expr) {
   found
 }
 
-## Whether a function is a package's: a primitive, or one whose environment is
-## a namespace or the base environment. A package function is read by name.
-isPackageFunction <- function(fn) {
-  env <- environment(fn)
-  is.primitive(fn) ||
-    identical(env, baseenv()) ||
-    isNamespace(env) ||
-    startsWith(environmentName(env), "package:")
-}
-
 ## Holds `value` under `name` in `env`, as heldFunction holds a function; a
 ## package function the global environment finds as this one, and a name read
 ## nowhere, are not held.
@@ -209,7 +199,7 @@ holdValue <- function(env, name, value, copies) {
   }
   if (is.function(value)) {
     if (
-      isPackageFunction(value) &&
+      isPackageCode(value) &&
         identical(value, get0(name, globalenv(), mode = "function"))
     ) {
       return(invisible(NULL))
@@ -228,7 +218,7 @@ holdValue <- function(env, name, value, copies) {
 ## it stands. `copies` pairs each function copied with its copy, so a function
 ## that reads itself, or two that read each other, are copied once.
 heldFunction <- function(fn, copies) {
-  if (isPackageFunction(fn)) {
+  if (isPackageCode(fn)) {
     return(fn)
   }
   env <- environment(fn)

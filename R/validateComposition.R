@@ -29,15 +29,8 @@ sbcDiscreteRank <- function(draws, theta0) {
 # created it. Any on.exit inside expr binds to the frame expr is written in,
 # not to this one.
 withPreservedSeed <- function(expr) {
-  hasSeed <- exists(".Random.seed", envir = globalenv(), inherits = FALSE)
-  oldSeed <- if (hasSeed) get(".Random.seed", envir = globalenv()) else NULL
-  on.exit({
-    if (hasSeed) {
-      assign(".Random.seed", oldSeed, envir = globalenv())
-    } else if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
-      rm(".Random.seed", envir = globalenv())
-    }
-  })
+  restoreSeed <- protectRandomSeed()
+  on.exit(restoreSeed())
   expr
 }
 
@@ -192,20 +185,8 @@ dbartsValidateComposition <- function(
     # set.seed() does not itself restore the caller's stream; the whole
     # replication loop below runs under it, so the restore has to wait for
     # this function to return rather than living in a smaller withPreservedSeed
-    hasSeed <- exists(".Random.seed", envir = globalenv(), inherits = FALSE)
-    oldSeed <- if (hasSeed) get(".Random.seed", envir = globalenv()) else NULL
-    on.exit(
-      {
-        if (hasSeed) {
-          assign(".Random.seed", oldSeed, envir = globalenv())
-        } else if (
-          exists(".Random.seed", envir = globalenv(), inherits = FALSE)
-        ) {
-          rm(".Random.seed", envir = globalenv())
-        }
-      },
-      add = TRUE
-    )
+    restoreSeed <- protectRandomSeed()
+    on.exit(restoreSeed(), add = TRUE)
     set.seed(seed)
   }
 

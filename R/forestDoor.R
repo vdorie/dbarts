@@ -264,7 +264,7 @@ fixedSettingRefusal <- function(name, own, given) {
 }
 
 ## The sd in force on a forest of a model that has one, NULL where there is no
-## one positive finite number to give back: a drawn k, an sd under invchi(), a
+## one positive finite number to give back: a drawn k or sd, a
 ## k of infinity and a unit that is not positive. A numeric forest's carries its
 ## column's name, as getLeafPrior's does; the door takes it back.
 forestSdInForce <- function(sampler, index, raw) {

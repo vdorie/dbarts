@@ -1709,14 +1709,18 @@ functionsNamed <- function(expr) {
 }
 
 ## Whether a function is a package's own, a generic that attaching another package
-## made of one, as Matrix does of mean, among them.
+## made of one, as Matrix does of mean, among them. Such a function is read by
+## name.
 isPackageCode <- function(x) {
   if (methods::is(x, "genericFunction")) {
     return(isNamespaceLoaded(x@package))
   }
   env <- environment(x)
   is.primitive(x) ||
-    (is.function(x) && (isNamespace(env) || identical(env, baseenv())))
+    (is.function(x) &&
+      (isNamespace(env) ||
+        identical(env, baseenv()) ||
+        startsWith(environmentName(env), "package:")))
 }
 
 isOwnFunction <- function(x) is.function(x) && !isPackageCode(x)

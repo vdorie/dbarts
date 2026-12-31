@@ -465,14 +465,7 @@ xbart <- function(
   if (!is.null(matchedCall[["leaf.prior"]])) {
     leafSpec <- evalInVocabulary(
       matchedCall[["leaf.prior"]],
-      dbartsPriors[c(
-        "normal",
-        "linear",
-        "chi",
-        "invchi",
-        "halfcauchy",
-        "halft"
-      )],
+      dbartsPriors,
       evalEnv,
       resolvedAs(
         "leaf.prior",
