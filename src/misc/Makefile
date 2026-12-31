@@ -25,8 +25,8 @@ simd.source.neon = $(simd.source.neon.$(have.neon))
 simd.sources = $(simd.source.avx) $(simd.source.neon)
 simd.objects = $(simd.sources:.c=.o)
 
-LOCAL_SOURCES=byteScan.c linearAlgebra.c logGamma.c moments.c simd.c thread.c $(simd.sources)
-LOCAL_OBJECTS=byteScan.o linearAlgebra.o logGamma.o moments.o simd.o thread.o $(simd.objects)
+LOCAL_SOURCES=byteScan.c linearAlgebra.c logGamma.c moments.c simd.c $(simd.sources)
+LOCAL_OBJECTS=byteScan.o linearAlgebra.o logGamma.o moments.o simd.o $(simd.objects)
 
 all : library
 
@@ -51,7 +51,6 @@ $(INCLUDE_DIR)/misc/linearAlgebra.h : $(INCLUDE_DIR)/misc/stddef.h
 $(INCLUDE_DIR)/misc/simd.h :
 $(INCLUDE_DIR)/misc/stats.h : $(INCLUDE_DIR)/misc/stddef.h
 $(INCLUDE_DIR)/misc/stddef.h :
-$(INCLUDE_DIR)/misc/thread.h : $(INCLUDE_DIR)/misc/stddef.h
 
 byteScan.o : byteScan.c $(INCLUDE_DIR)/misc/byteScan.h
 	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c $< -o $@
@@ -80,7 +79,4 @@ moments.o : moments.c $(INCLUDE_DIR)/misc/stats.h
 	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c $< -o $@
 
 simd.o : simd.c $(INCLUDE_DIR)/misc/simd.h
-	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c $< -o $@
-
-thread.o : thread.c $(INCLUDE_DIR)/misc/thread.h pthread.h
 	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c $< -o $@

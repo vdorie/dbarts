@@ -107,8 +107,7 @@ linearAlgebra_neon.c could go. Cycles against the plain loops as they are:
 
 ### Support (not hot-path)
 
-The thread manager (misc/thread.h, `misc_mt_*`), and `misc_vectorIsConstant`,
-which the bridge asks of a predictor's column.
+`misc_vectorIsConstant`, which the bridge asks of a predictor's column.
 
 `misc_logGamma` (misc/stats.h, src/misc/logGamma.c) is the engine's one
 log-gamma: the C library's own value, bit for bit, through its reentrant

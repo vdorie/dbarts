@@ -922,6 +922,11 @@ A landing of its own (E3) on S4: dec-B765's option (a), then dec-A624's first ca
 already share one worker loop, [`runWorkers`](../../src/bartcore/sampler.hpp); the C thread manager that splits test
 rows and the cutoffs remain.
 
+Step 1 built 2026-12-31: [`WorkerPool`](../../src/bartcore/workers.hpp) in the C manager's place, ended with the run
+rather than owned by the chain, since a kept pool hangs a forked child. The configure probes stay: the generator's seed
+reads the clocks, and std::thread needs the pthread flags. A thread the system refuses costs no error, only time.
+The timing against the C manager and the cutoffs are open.
+
 - **States once:** how a set of workers runs and how the first error returns: `runOnWorkers(n, body)`, at the three sites
   that start threads (run, grow-from-root, predict); and a persistent C++ pool the chain owns, for the routing of test
   rows each sweep. An allocation failure in a predict worker then arrives as one, where today it turns generic.

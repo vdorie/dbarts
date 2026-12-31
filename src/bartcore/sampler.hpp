@@ -14,9 +14,6 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#ifndef _WIN32
-#include <csignal>  // block SIGINT in worker threads; see run()
-#endif
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -31,6 +28,7 @@
 #include "facade.hpp"
 #include "interrupted.hpp"
 #include "model.hpp"
+#include "workers.hpp"
 
 namespace bartcore {
 
@@ -132,40 +130,6 @@ struct CallbackRelay {
                         relay.draw.fn(relay.draw.context, draw));
   }
 };
-
-/// Starts numWorkers threads, worker w running body(w), with SIGINT blocked
-/// across the spawn so the workers inherit the block and a Ctrl-C reaches only
-/// the calling thread, whose mask is restored before return. body is copied
-/// into each thread, so it must capture only what outlives the caller's join.
-/// A spawn that fails (std::system_error at the process thread limit) must not
-/// unwind past a joinable std::thread, which is std::terminate: stopStarted
-/// tells the workers already running to finish early, they are joined, and the
-/// exception is rethrown on the caller's thread with workers left empty.
-template <typename Body, typename StopStarted>
-void spawnWorkers(std::vector<std::thread>& workers, std::size_t numWorkers,
-                  const Body& body, StopStarted&& stopStarted) {
-  workers.reserve(numWorkers);
-#ifndef _WIN32
-  sigset_t interruptSet, previousSet;
-  sigemptyset(&interruptSet);
-  sigaddset(&interruptSet, SIGINT);
-  pthread_sigmask(SIG_BLOCK, &interruptSet, &previousSet);
-#endif
-  try {
-    for (std::size_t w = 0; w < numWorkers; ++w) workers.emplace_back(body, w);
-  } catch (...) {
-#ifndef _WIN32
-    pthread_sigmask(SIG_SETMASK, &previousSet, nullptr);
-#endif
-    stopStarted();
-    for (std::thread& worker : workers) worker.join();
-    workers.clear();
-    throw;
-  }
-#ifndef _WIN32
-  pthread_sigmask(SIG_SETMASK, &previousSet, nullptr);
-#endif
-}
 
 /// Runs body(w) for every w in [0, numWorkers), each on a thread of its own,
 /// and returns once all have finished; the caller's thread waits for them,

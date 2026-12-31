@@ -11,7 +11,6 @@
 #define PACKAGE_VERSION "1.0-0"
 #define STDC_HEADERS 1
 #define HAVE_UNISTD_H 1
-#define HAVE_CLOCK_GETTIME 1
 #define HAVE_ALLOCA_H 1
 #if defined(__x86_64__)
 #  define COMPILER_SUPPORTS_AVX 1

@@ -1939,6 +1939,62 @@ private:
   std::vector<ext_rng*> all_;
 };
 
+/// Two sweeps whose test rows two threads share, with each allocation refused,
+/// alone and with every later one. One that starts the second thread costs the
+/// run nothing but time: it ends with the fits of a run refused none.
+void runTestRowThreadsArm(const HarnessData& data) {
+  using S = Sampler<ConstantGaussianLeaf>;
+  const std::string name =
+    "allocation failure in a sweep whose test rows two threads share";
+  SamplerOptions options = birthsAndDeaths(SamplerOptions());
+  options.numThreads = 2;
+  options.testFitParallelCutoff = 1;
+  HarnessRngs rngs;
+  auto make = [&]() {
+    return makeHarnessSampler<ConstantGaussianLeaf>(data, options,
+                                                    rngs.next(20261231u, 1));
+  };
+  SamplerStateData stumps;
+  make()->getState(stumps);
+  report(failEachAllocation(make, stumps, sweepTestRows<S>), name);
+
+  // swept first, so that a sweep takes no memory after its thread's
+  auto makeSwept = [&]() {
+    auto sampler = make();
+    Results none;
+    sampler->run(5, 0, none);
+    return sampler;
+  };
+  std::vector<double> fits(2 * HarnessData::numTest, 0.0);
+  Results results;
+  results.testFits = fits.data();
+  for (Failing failing : {Failing::one, Failing::everyLater}) {
+    // a second one needs memory for its own trees
+    const std::size_t numSweeps = failing == Failing::one ? 2 : 1;
+    const auto sweep = [&](S& s) { s.run(0, numSweeps, results); };
+    std::fill(fits.begin(), fits.end(), 0.0);
+    auto whole = makeSwept();
+    const long allocations = countAllocations([&]() { sweep(*whole); });
+    const std::vector<double> wholeFits = fits;
+    long absorbed = 0, same = 0;
+    bool otherException = false;
+    for (long n = 1; n <= allocations; ++n) {
+      auto sampler = makeSwept();
+      std::fill(fits.begin(), fits.end(), 0.0);
+      bool reached = false;
+      if (failsAt(n, [&]() { sweep(*sampler); }, otherException, reached,
+                  nullptr, failing) || !reached)
+        continue;
+      ++absorbed;
+      same += fits == wholeFits;
+    }
+    check(absorbed > 0 && same == absorbed && !otherException,
+          (name + (failing == Failing::one ? "" : ", and every later one") +
+           ": a thread refused leaves the fits as they were")
+            .c_str());
+  }
+}
+
 /// The updates of the predictors that promise the sampler whole, over
 /// MissingData, on samplers \p make builds: each row by row, a whole matrix
 /// taken, refused and with its grids derived again, and some columns. Each
@@ -3288,6 +3344,7 @@ void runAllocTests() {
   runCreationArm();
   runMultinomialTestRowsArm(tested);
   runTestLeafRoomArm(tested);
+  runTestRowThreadsArm(tested);
   runMonotoneSettleArm(data);
   runMonotoneMessageArm(data);
   runMaskPoolCompactionArm();

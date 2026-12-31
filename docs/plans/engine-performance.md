@@ -66,7 +66,7 @@ measured where possible, and the ones that bind become settings.
   `min(numThreads, numChains)` raw threads that stride chains and
   decrement `numChainsRunning` while the caller spins on a 100 ms sleep,
   polling the interrupt and flushing `QueuedProgressSink` per wake; misc
-  has [`misc_mt_runTasksWithInfo`](../../src/include/misc/thread.h).
+  has (retired: `misc_mt_runTasksWithInfo`).
 - The draw-path reduction is NOT one kernel. The default gaussian
   constant-leaf unweighted path takes the in-header fused roll plus
   node-average pass, retired: [`rollAndSetNodeAveragesFused`](../../src/bartcore/chain.hpp),

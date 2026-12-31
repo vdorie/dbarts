@@ -148,7 +148,7 @@ the serial move/draw phase between the suffstat and scatter regions, and is
 fragile under oversubscription (cross-chain workers times within-chain workers);
 std::barrier (libc++'s spin-then-block atomic wait) keeps the low-contention
 cost while parking cleanly when a phase runs long. Keep the misc_mt pool exactly
-where it is -- testFitPool_ ([`testFitPool_`](../../src/bartcore/chain.hpp)) is a COLD, coarse, once-per-run
+where it is -- testFitPool_ (retired: [`testFitPool_`](../../src/bartcore/chain.hpp)) is a COLD, coarse, once-per-run
 test-fit fan-out, for which condvar dispatch is fine; this note does not touch
 it. A spin-vs-block toggle on the new pool is a prototype tuning knob, not a
 design fork.
@@ -202,7 +202,10 @@ The flagship consumer is an embedded single-chain Gibbs sampler calling
 run(0, 1) once per outer sweep. Per-run thread startup (spawn + join ~tens of us
 each) would swamp a per-sweep win, so the pool MUST persist across run() calls.
 
-PRECEDENT. testFitPool_ ([`testFitPool_`](../../src/bartcore/chain.hpp), [`splitTestRows`](../../src/bartcore/chain.hpp)) is exactly this
+PRECEDENT (gone since: the pool of test rows now ends with each run, because
+one kept past it hangs a forked child, which has the pool and none of its
+threads; a pool that persists has to answer that).
+testFitPool_ (retired: [`testFitPool_`](../../src/bartcore/chain.hpp), [`splitTestRows`](../../src/bartcore/chain.hpp)) is exactly this
 lifecycle: a pool held as a Chain member, lazily created on first use, resized
 only when the budget changes, reused across calls, destroyed in the Chain
 destructor. The new pool follows it structurally -- a persistent Chain member,

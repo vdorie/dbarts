@@ -27,7 +27,6 @@
 
 #include <external/random.h>
 #include <misc/linearAlgebra.h>
-#include <misc/thread.h>
 
 #include "combiner.hpp"
 #include "data.hpp"
@@ -43,6 +42,7 @@
 #include "sweep_check.hpp"
 #include "test_leaf_map.hpp"
 #include "tree.hpp"
+#include "workers.hpp"
 
 namespace bartcore {
 
@@ -1510,10 +1510,6 @@ public:
     resizeTestStorage();
   }
 
-  ~Chain() {
-    if (testFitPool_ != nullptr) misc_mt_destroy(testFitPool_);
-  }
-
   std::size_t numForests() const { return forests_.size(); }
   std::size_t numTreesInForest(std::size_t f) const {
     return forests_[f].numTrees;
@@ -1541,7 +1537,8 @@ public:
     }
     std::size_t nTest = data_.numTestObservations;
     if (nTest == 0) return false;
-    refreshVarianceTestFits();
+    std::optional<WorkerPool> testRowPool;
+    refreshVarianceTestFits(testRowPool);
     for (std::size_t i = 0; i < nTest; ++i)
       out[i] = varScale * vf.combinedVarianceTest[i];
     return true;
@@ -2255,8 +2252,7 @@ public:
       forest.trees[t].countVariableUses(out);
   }
 
-  /// Between-run reconfiguration; the test-fit pool is rebuilt lazily to
-  /// the new share of the budget on the next routing.
+  /// Between-run reconfiguration.
   void setNumThreads(size_t numThreads) { options_.numThreads = numThreads; }
 
   /// Called after the shared store's test data changes. Allocates nothing
@@ -2871,6 +2867,10 @@ public:
     const bool weightsStand = onSweep == nullptr && !combiner_ &&
                               !varianceForest_ && !workingWeightsVaryPerSweep();
 
+    // ends with the run however the run ends: a process forked later would have
+    // the pool and none of its threads
+    std::optional<WorkerPool> testRowPool;
+
     size_t totalIterations = (numBurnIn + numSamples) * numThin;
     for (size_t iteration = 0; iteration < totalIterations; ++iteration) {
       // cooperative cancellation: stop between sweeps so no draw is left
@@ -3172,7 +3172,7 @@ public:
           for (size_t t = 0; t < forest.numTrees; ++t)
             storeSavedTreeRecord(forest, t, slot);
         }
-        if (predictTest) addTestFits(forest);
+        if (predictTest) addTestFits(forest, testRowPool);
       }
 
       // a single forest reports its own fits; BCF the a mu + b_z tau blend,
@@ -3196,7 +3196,7 @@ public:
       // combined s^2(x) that next sweep's mean weights divide by.
       if (varianceForest_) {
         sweepVarianceForest(y, combined);
-        if (predictVarianceTest) refreshVarianceTestFits();
+        if (predictVarianceTest) refreshVarianceTestFits(testRowPool);
         if (record && varianceForest_->savedTreeCapacity > 0)
           storeVarianceSavedTrees(sampleNum);
       }
@@ -7561,59 +7561,40 @@ private:
     }
   }
 
-  template <typename F> struct TestRowRange { size_t begin, end; const F* fn; };
-  template <typename F> static void runTestRowRange(void* data) {
-    const TestRowRange<F>& range = *static_cast<TestRowRange<F>*>(data);
-    (*range.fn)(range.begin, range.end);
-  }
-
   /// Calls fn(begin, end) for ranges that cover the test rows once. Each row
   /// writes its own output slot and nothing here draws, so splitting the rows
   /// across this chain's share of the thread budget yields byte-identical
   /// results at any thread count. One range below the cutoff, where dispatch
-  /// outweighs the work it saves.
+  /// outweighs the work it saves. The first split starts \p pool; fn must not
+  /// throw.
   template <typename F>
-  void splitTestRows(const F& fn) {
+  void splitTestRows(std::optional<WorkerPool>& pool, const F& fn) {
     const size_t numTest = data_.numTestObservations;
-    size_t chains = options_.numChains > 0 ? options_.numChains : 1;
-    size_t budget = options_.numThreads / chains;
-    size_t cutoff = options_.testFitParallelCutoff;
+    const size_t cutoff = options_.testFitParallelCutoff;
+    const size_t budget =
+      options_.numThreads / std::max(options_.numChains, size_t(1));
+    size_t numRanges = 1;
+    if (budget >= 2 && numTest >= cutoff)
+      numRanges = std::min(budget, numTest / std::max(cutoff / 2, size_t(1)));
     testFitPartition.numRows.store(numTest, std::memory_order_relaxed);
-    testFitPartition.numWorkers.store(1, std::memory_order_relaxed);
-    if (budget >= 2 && numTest >= cutoff) {
-      if (testFitPool_ == nullptr ||
-          misc_mt_getNumThreads(testFitPool_) != budget) {
-        if (testFitPool_ != nullptr) misc_mt_destroy(testFitPool_);
-        misc_mt_create(&testFitPool_, budget);
-      }
-      size_t numThreads, perThread, offByOne;
-      misc_mt_getNumThreadsForJob(testFitPool_, numTest, cutoff / 2,
-                                  &numThreads, &perThread, &offByOne);
-      testFitPartition.numWorkers.store(numThreads,
-                                        std::memory_order_relaxed);
-      if (numThreads > 1) {
-        std::vector<TestRowRange<F>> ranges(numThreads);
-        std::vector<void*> ptrs(numThreads);
-        for (size_t w = 0, start = 0; w < numThreads; ++w) {
-          size_t count = perThread - (w < offByOne ? 0 : 1);
-          ranges[w] = TestRowRange<F>{start, start + count, &fn};
-          ptrs[w] = &ranges[w];
-          start += count;
-        }
-        misc_mt_runTasks(testFitPool_, &runTestRowRange<F>, ptrs.data(),
-                         numThreads);
-        return;
-      }
+    testFitPartition.numWorkers.store(numRanges, std::memory_order_relaxed);
+    if (numRanges == 1) {
+      fn(0, numTest);
+      return;
     }
-    fn(0, numTest);
+    if (!pool) pool.emplace(numRanges - 1);
+    pool->run(numRanges, [&](size_t k) {
+      fn(k * numTest / numRanges, (k + 1) * numTest / numRanges);
+    });
   }
 
   /// Adds the fits at the test rows of forest's trees into its test total, in
   /// tree order, once the rows of those marked are routed again.
-  void addTestFits(Forest<L, ResidT>& forest) {
+  void addTestFits(Forest<L, ResidT>& forest,
+                   std::optional<WorkerPool>& pool) {
     BARTCORE_COUNT_PATH(L, Path::testFitsGathered);
     foldOverTestRows(
-      forest.testLeaves, forest.trees,
+      pool, forest.testLeaves, forest.trees,
       [&](const auto& rowsOf, size_t begin, size_t end) {
         // fitOf(t) is tree t's fit by test row, counted from row begin
         const auto addFits = [&](const auto& fitOf) {
@@ -7638,13 +7619,14 @@ private:
 
   /// Routes the test rows of the marked trees of \p trees, those \p map is for,
   /// and calls fold(rowsOf, begin, end) for ranges that cover the test rows
-  /// once, rowsOf(t) being tree t's leaf by test row (LeafMap::withRows).
-  /// Leaves no tree marked.
+  /// once, rowsOf(t) being tree t's leaf by test row (LeafMap::withRows). The
+  /// ranges are \p pool's to run (splitTestRows), so fold must not throw. Leaves
+  /// no tree marked.
   template <typename Fold>
-  void foldOverTestRows(TestLeafMap& map, const std::vector<Tree>& trees,
-                        const Fold& fold) {
+  void foldOverTestRows(std::optional<WorkerPool>& pool, TestLeafMap& map,
+                        const std::vector<Tree>& trees, const Fold& fold) {
     map.provideFor(data_.numTestObservations, trees);
-    splitTestRows([&](size_t begin, size_t end) {
+    splitTestRows(pool, [&](size_t begin, size_t end) {
       map.route(data_, trees, begin, end);
       map.leafOf().withRows(
         [&](const auto& rowsOf) { fold(rowsOf, begin, end); });
@@ -8029,11 +8011,11 @@ private:
   /// Forms s^2(x_test), the product of the variance trees' leaf factors at each
   /// test row: the test analog of the maintained combined variance. Called only
   /// when a recorded sweep needs the test channel, or a caller reads it.
-  void refreshVarianceTestFits() {
+  void refreshVarianceTestFits(std::optional<WorkerPool>& pool) {
     BARTCORE_COUNT_PATH(ConstantVarianceLeaf, Path::testFitsGathered);
     VarianceForest& vf = *varianceForest_;
     foldOverTestRows(
-      vf.testLeaves, vf.trees,
+      pool, vf.testLeaves, vf.trees,
       [&](const auto& rowsOf, std::size_t begin, std::size_t end) {
         double* fits = vf.combinedVarianceTest.data() + begin;
         std::fill(fits, fits + (end - begin), 1.0);
@@ -10024,11 +10006,6 @@ private:
 
   // Lent to every tree of the chain, one at a time
   RowScratch rowScratch_{data_.numObservations};
-
-  // Persistent pool for parallel test-fit routing, sized to this chain's
-  // share of the thread budget; created lazily, never below the cutoff. The
-  // forests borrow it through splitTestRows.
-  misc_mt_manager_t testFitPool_ = nullptr;
 
   // The fused roll's sums by node, one set a kind of sum. They grow to the
   // largest tree this chain has swept and then stop allocating. Chain-owned

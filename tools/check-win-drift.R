@@ -40,7 +40,6 @@ absentRaw <- c(
   "src/external/config.h.win|HAVE_CLOCK_GETTIME|no POSIX clock_gettime; falls back to HAVE_GETTIMEOFDAY (src/external/randomBase.c)",
   "src/external/config.h.win|HAVE_ALLOCA_H|no alloca.h on Windows; falls back to _alloca/malloc.h or __builtin_alloca",
   "src/misc/config.h.win|HAVE_UNISTD_H|no unistd.h on Windows (POSIX-only header)",
-  "src/misc/config.h.win|HAVE_CLOCK_GETTIME|no POSIX clock_gettime; falls back to HAVE_GETTIMEOFDAY (src/misc/thread.c)",
   "src/misc/config.h.win|HAVE_ALLOCA_H|no alloca.h on Windows; src/include/misc/alloca.h falls back to _alloca/malloc.h or __builtin_alloca",
   "standalone/config/config.hpp|C_ALLOCA,STACK_DIRECTION|configure leaves both undefined on every POSIX system with a working alloca",
   "standalone/config/config.hpp|PTHREAD_CREATE_JOINABLE,size_t|configure defines these only where the system lacks them, which no 64-bit POSIX system does"

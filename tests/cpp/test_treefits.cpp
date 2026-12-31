@@ -1,14 +1,17 @@
 // A tree's fits by row, over every leaf model: what the engine adds to a
 // forest's total, takes from it and sums it from off the sweep; and the fits at
 // the test rows, gathered through each tree's map of the leaves they reach, at
-// every door that can leave a map behind its tree or its rows.
+// every door that can leave a map behind its tree or its rows, and on every
+// number of threads.
 
 #include "common.hpp"
 
+#include <chrono>
 #include <functional>
 #include <initializer_list>
 #include <map>
 #include <memory>
+#include <thread>
 #include <type_traits>
 
 namespace {
@@ -161,10 +164,11 @@ TestDraws recordTestDraws(S& sampler, std::size_t numBurnIn,
   Results results;
   results.numReportedLocations = sampler.chain(0).numReportedLocations();
   TestDraws draws;
-  draws.fits.assign(m * results.numReportedLocations * numSamples, 0.0);
+  const std::size_t numDraws = numSamples * sampler.numChains();
+  draws.fits.assign(m * results.numReportedLocations * numDraws, 0.0);
   if (m > 0) results.testFits = draws.fits.data();
   if (sampler.chain(0).hasVarianceForest()) {
-    draws.variances.assign(m * numSamples, 0.0);
+    draws.variances.assign(m * numDraws, 0.0);
     if (m > 0) results.varianceTestFits = draws.variances.data();
   }
   draws.stopped = sampler.run(numBurnIn, numSamples, results, {}, hook,
@@ -610,6 +614,117 @@ void testRowsTakeRoomOnceRecorded() {
   ext_rng_destroy(rng);
 }
 
+// ---- the threads the test rows are split over ------------------------------
+
+/// Jobs one after another, of no piece up to more than there are threads, call
+/// each piece of the job at hand once and no other.
+void testPoolRunsEachPieceOnce() {
+  constexpr std::size_t most = 8;
+  for (std::size_t numHelpers : {0, 1, 3}) {
+    WorkerPool pool(numHelpers);
+    std::vector<std::size_t> taken(most, 0);
+    bool once = true;
+    for (std::size_t job = 1; job <= 10000; ++job) {
+      const std::size_t numPieces = job % (most + 1);
+      pool.run(numPieces, [&](std::size_t k) { taken[k] += job; });
+      for (std::size_t k = 0; k < most; ++k) {
+        once = once && taken[k] == (k < numPieces ? job : 0);
+        taken[k] = 0;
+      }
+    }
+    check(once, ("worker pool, " + std::to_string(numHelpers) +
+                 " helpers: 10000 jobs run each of their pieces once")
+                  .c_str());
+  }
+}
+
+/// A job of two pieces, each waiting for the other to begin, is run by two
+/// threads, and is over once the slower of them is.
+void testPoolWaitsForItsHelper() {
+  WorkerPool pool(1);
+  const auto caller = std::this_thread::get_id();
+  std::atomic<int> numBegun(0);
+  int ended[2] = {0, 0};
+  pool.run(2, [&](std::size_t k) {
+    ++numBegun;
+    const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (numBegun.load() < 2 && std::chrono::steady_clock::now() < deadline)
+      std::this_thread::yield();
+    if (std::this_thread::get_id() != caller)
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    ended[k] = 1;
+  });
+  check(numBegun.load() == 2 && ended[0] == 1 && ended[1] == 1,
+        "worker pool: a job ends with the helper that is still at it");
+}
+
+/// More helpers than can be asked for leave none, and the caller does it all.
+void testPoolWithoutHelpers() {
+  WorkerPool pool(std::vector<std::thread>().max_size() + 1);
+  const auto caller = std::this_thread::get_id();
+  int numByCaller = 0;
+  pool.run(5, [&](std::size_t) {
+    numByCaller += std::this_thread::get_id() == caller;
+  });
+  check(numByCaller == 5,
+        "worker pool: refused its helpers, the caller runs every piece");
+}
+
+/// The fits at a number of test rows that 2, 3 and 4 threads do not divide are
+/// those of one thread to the bit, for a chain and for two at once, each with
+/// threads of its own.
+template <typename L>
+void testThreadsMoveNoBit(const DoorData& data, SamplerOptions options,
+                          const std::string& model) {
+  options.testFitParallelCutoff = data.numTest / 2;
+  for (std::size_t numChains : {1, 2}) {
+    options.numChains = numChains;
+    TestDraws alone;
+    for (std::size_t numThreads = 1; numThreads <= 4; ++numThreads) {
+      options.numThreads = numThreads * numChains;
+      std::vector<ext_rng*> rngs;
+      for (std::size_t c = 0; c < numChains; ++c) {
+        rngs.push_back(
+          ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL));
+        ext_rng_setSeed(rngs.back(), 20261231u + static_cast<unsigned>(c));
+      }
+      Sampler<L> sampler(data.x.data(), data.y.data(), DoorData::n, DoorData::p,
+                         nullptr, nullptr, ResponseFamily::gaussian, 1.0, 3.0,
+                         0.1, options, rngs.data());
+      sampler.setTestPredictors(data.xTest.data(), data.numTest);
+      const TestDraws draws = recordTestDraws(sampler, 2, 5);
+      if (numThreads == 1) alone = draws;
+      check(draws.numWorkers == numThreads && draws == alone,
+            ("test rows, " + model + ", " + std::to_string(numChains) +
+             " chains: " + std::to_string(numThreads) +
+             " threads each give the fits of one")
+              .c_str());
+      for (ext_rng* rng : rngs) ext_rng_destroy(rng);
+    }
+  }
+}
+
+void testTestRowThreads() {
+  testPoolRunsEachPieceOnce();
+  testPoolWaitsForItsHelper();
+  testPoolWithoutHelpers();
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 13);
+  const DoorData data(1001, rng);
+  ext_rng_destroy(rng);
+  const std::size_t covariates[] = {1};
+  SamplerOptions options;
+  options.numTrees = 6;
+  testThreadsMoveNoBit<ConstantGaussianLeaf>(data, options, "constant");
+  SamplerOptions linear = options;
+  linear.leafCovariateColumns = covariates;
+  linear.numLeafCovariates = 1;
+  testThreadsMoveNoBit<LinearGaussianLeaf>(data, linear, "linear");
+  options.numVarianceTrees = 5;
+  testThreadsMoveNoBit<ConstantGaussianLeaf>(data, options, "variance forest");
+}
+
 // ---- the sum of the trees every totalFitsSumInterval sweeps ----------------
 
 /// How far forest f's total is from its trees' fits summed in tree order, the
@@ -1018,6 +1133,8 @@ void runTreeFitsTests() {
   testNewRowsKeepTheRoom();
   testRowsTakeRoomOnceRecorded();
   printf("ok: the test rows' maps, at every door that can change them\n");
+  testTestRowThreads();
+  printf("ok: the test rows split over threads\n");
   testSchedules();
   testCountIsTheChains();
   testGrowingSweepsSum();

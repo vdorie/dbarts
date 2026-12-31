@@ -192,7 +192,8 @@ jobs:
 
   # The suites that run sweep hooks and draw callbacks on worker threads,
   # built with ThreadSanitizer: a hook's chain view, the relay's stop flag
-  # and the shipped hook's buffers are shared across threads, and a later
+  # and the shipped hook's buffers are shared across threads, as the test rows
+  # are between the threads of one chain (treefits), and a later
   # engine change that races on them fails here rather than only in a local
   # run. Linux, where gcc and clang both carry it; R's own libraries stay
   # uninstrumented, which the suites never call into at runtime.
@@ -250,5 +251,6 @@ jobs:
           MAKEFLAGS="-j$(nproc)" ./test_bartcore sampler
           ./test_bartcore capi
           ./test_bartcore fit_draws
+          ./test_bartcore treefits
           # here too, for Linux and GNU make 4; it recompiles without the sanitizer
           make launcher-check

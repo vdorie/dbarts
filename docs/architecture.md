@@ -687,10 +687,12 @@ called from one. The two paths of a run:
   reaches only the main thread, whose poll turns it into a cooperative cancel
   rather than an R longjmp across threads.
 - **splitTestRows** (`chain.hpp`): the one pool that runs inside a chain
-  during sampling rather than across chains - a `misc_mt` pool
-  (`testFitPool_`) fanning the test rows across this chain's share of the
-  thread budget, serial below `testFitParallelCutoff` test rows. Each worker
-  takes a range of the rows through every tree that changed since the last
+  during sampling rather than across chains - a
+  [`WorkerPool`](../src/bartcore/workers.hpp) fanning the test rows across this
+  chain's share of the thread budget, serial below `testFitParallelCutoff` test
+  rows. The run's first split starts it and the run ends it, so that a process
+  forked between runs never holds a pool without its threads; where the system
+  refuses a thread, the chain's own does all the rows. Each worker takes a range of the rows through every tree that changed since the last
   recorded sweep, noting the leaf each reaches (`TestLeafMap`,
   `test_leaf_map.hpp`; the map itself, a byte a row a tree as the training
   rows' is, `leaf_map.hpp`), then sums the range's fits.
