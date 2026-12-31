@@ -934,6 +934,36 @@ expect_equal(
   d$y[1:5] - mean(d$y[1:5])
 )
 
+# a response that carries values of the fit's, as scale() does, is worked out
+# on other rows with those, as lm's is
+for (form in list(
+  scale(y) ~ a,
+  scale(y, center = FALSE) ~ scale(a),
+  scale(y) ~ poly(a, 2)
+)) {
+  lmFit <- lm(form, d)
+  for (keep in c(FALSE, TRUE)) {
+    fit <- fitOf(call("bart", form, quote(d)), keep)
+    expect_equal(
+      as.vector(model.frame(fit, data = d[1:5, ])[[1L]]),
+      as.vector(model.frame(lmFit, data = d[1:5, ])[[1L]]),
+      info = deparse1(form)
+    )
+    # and its terms keep them, read by themselves
+    expect_equal(
+      as.vector(model.frame(terms(fit), d[1:5, ])[[1L]]),
+      as.vector(model.frame(lmFit, data = d[1:5, ])[[1L]]),
+      info = deparse1(form)
+    )
+  }
+}
+# positions given to scale() are the fit's too, where lm's own reading stops
+fit <- fitOf(quote(bart(scale(y, 2, 3) ~ a, d)), TRUE)
+expect_equal(
+  as.vector(model.frame(fit, data = d[1:5, ])[[1L]]),
+  (d$y[1:5] - 2) / 3
+)
+
 # --- the contrasts of other rows are the fit's -------------------------------
 coded <- data.frame(y = rnorm(40L), x = rnorm(40L), l = rep_len(0:1, 40L) > 0)
 coded$g <- factor(rep_len(c("u", "v", "w"), 40L))

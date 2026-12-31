@@ -238,7 +238,11 @@ fitFrame <- function(object, env, dots = list(), generic = NULL) {
     # the rows are the fit's
     place <- storedValues(attr(terms, "needs"), env, outsideValues(data))
   }
-  call$formula <- termsWithResponse(terms, attr(terms, "response.variable"))
+  call$formula <- termsWithResponse(
+    terms,
+    attr(terms, "response.variable"),
+    attr(terms, "response.predvar")
+  )
   attr(call$formula, "offset") <- if (!is.null(offsets)) offsets + 1L
   environment(call$formula) <- place
   if (!"na.action" %in% names(call)) {

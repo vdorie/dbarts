@@ -673,7 +673,8 @@ decodeBlockFrame <- function(object, hazard = FALSE, as.given = FALSE) {
     # a hazard fit's response is its events column, not the Surv() call
     kept <- termsWithResponse(
       terms,
-      if (hazard) as.name(label) else attr(terms, "response.variable")
+      if (hazard) as.name(label) else attr(terms, "response.variable"),
+      if (!hazard) attr(terms, "response.predvar")
     )
     if (length(extra) > 0L) {
       attr(kept, "dataClasses") <- c(
@@ -988,16 +989,20 @@ joinedTermColumns <- function(x, predictors, parts, term, template) {
 
 ## A one-sided terms record with `response` put back in front of its variables,
 ## as the record of the two-sided formula, which R evaluates by itself.
-termsWithResponse <- function(terms, response) {
+## `predvar` is the response as other rows are read, where that differs.
+termsWithResponse <- function(terms, response, predvar = NULL) {
+  if (is.null(predvar)) {
+    predvar <- response
+  }
   terms <- evaluableTerms(terms)
   result <- call("~", response, terms[[2L]])
   attributes(result) <- attributes(terms)
-  prepend <- function(variables) {
-    as.call(c(as.list(variables)[1L], list(response), as.list(variables)[-1L]))
+  prepend <- function(variables, first) {
+    as.call(c(as.list(variables)[1L], list(first), as.list(variables)[-1L]))
   }
-  attr(result, "variables") <- prepend(attr(terms, "variables"))
+  attr(result, "variables") <- prepend(attr(terms, "variables"), response)
   if (!is.null(attr(terms, "predvars"))) {
-    attr(result, "predvars") <- prepend(attr(terms, "predvars"))
+    attr(result, "predvars") <- prepend(attr(terms, "predvars"), predvar)
   }
   factors <- attr(terms, "factors")
   if (length(factors) > 0L) {
@@ -1010,6 +1015,7 @@ termsWithResponse <- function(terms, response) {
   attr(result, "offset") <- NULL
   attr(result, "response") <- 1L
   attr(result, "response.variable") <- NULL
+  attr(result, "response.predvar") <- NULL
   result
 }
 

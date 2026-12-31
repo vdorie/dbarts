@@ -1873,8 +1873,14 @@ predictorTerms <- function(modelTerms, data) {
   # the response as written, which names its column again in a record of both
   # sides (termsWithResponse)
   if (attr(modelTerms, "response") > 0L) {
-    attr(terms, "response.variable") <-
-      attr(modelTerms, "variables")[[attr(modelTerms, "response") + 1L]]
+    i <- attr(modelTerms, "response") + 1L
+    written <- attr(modelTerms, "variables")[[i]]
+    attr(terms, "response.variable") <- written
+    # scale(y) reads other rows with the fit's center and scale, as lm's does
+    read <- attr(withScaleByName(modelTerms), "predvars")[[i]]
+    if (!is.null(read) && !identical(read, written)) {
+      attr(terms, "response.predvar") <- read
+    }
   }
   # the data classes keep the response's entry first, as lm's record has it;
   # R from 4.7.0 drops it in delete.response()
