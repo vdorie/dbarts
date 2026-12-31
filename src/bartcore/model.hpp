@@ -5294,8 +5294,7 @@ public:
 
   /// Whole-data replacement, possibly changing the number of observations;
   /// the latents start as creation starts them, since rows may differ in
-  /// number, except that a Polya-Gamma family keeps each row's latent, by
-  /// position, where the number is unchanged.
+  /// number.
   /// A drawn family parameter (the ordinal cutpoints, the Student-t df, the
   /// negative-binomial shape) is kept. Models that rescale
   /// keep sigmaInOut fixed on the original scale. \p trials, borrowed and one
