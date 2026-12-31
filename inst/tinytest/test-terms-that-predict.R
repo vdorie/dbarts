@@ -230,7 +230,11 @@ for (name in names(fits)) {
     info = name
   )
 }
-expect_warning(dbarts:::warnHeld("v"), class = "dbartsHeldTermsWarning")
+expect_warning(
+  dbarts:::warnHeld("v"),
+  "'v' depends on the training rows",
+  class = "dbartsHeldTermsWarning"
+)
 # one that keeps none has nothing to say, nor one of an 'offset', which predict()
 # takes again
 result <- saidBy(fits$gaussian, keepTrees = FALSE)
