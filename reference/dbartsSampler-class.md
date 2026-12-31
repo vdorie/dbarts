@@ -1982,6 +1982,12 @@ weight and offset are in `y`, `w` and `offset`.
 If a row that is out has a likelihood of its own, subtract its log from
 `logOdds`.
 
+**Running out of memory.** A change that runs out of memory stops with
+an error. The sampler then holds the old value or the new one, or was
+released, as the error then says: its next use makes it again from the
+last state stored, and the sweeps since are lost. With no stored state,
+make a new sampler.
+
 ### Saving
 
 [`save`](https://rdrr.io/r/base/save.html)-ing and
