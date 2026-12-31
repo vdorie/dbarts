@@ -1116,6 +1116,19 @@ testColumnLabels <- function(columns, x.train) {
   )
 }
 
+## How a predict() method takes the rows that a test set cannot, on the end of
+## the refusal.
+predictNaAdvice <-
+  ", or use na.action = na.pass to give NA for them, or na.omit to drop them"
+
+## 'expr', a prediction, where a refusal of a missing value ends with that;
+## stan4bart predicts under it.
+withPredictAdvice <- function(expr) {
+  withCallingHandlers(expr, dbartsTestMissingError = function(e) {
+    stop(conditionMessage(e), predictNaAdvice, call. = FALSE)
+  })
+}
+
 ## Test rows take no na.action, so those of a sampler or a data object have only
 ## to be left out; a fitting function adds the way on (withTestMissingAdvice).
 ## 'inPredict' is a caller that takes one.
@@ -1136,9 +1149,7 @@ refuseTestMissingness <- function(
     testColumnLabels(offending, x.train),
     ", which had none in training, so these rows cannot be predicted. Leave ",
     "them out",
-    if (inPredict) {
-      ", or use na.action = na.pass to give NA for them, or na.omit to drop them"
-    }
+    if (inPredict) predictNaAdvice
   )
 }
 
