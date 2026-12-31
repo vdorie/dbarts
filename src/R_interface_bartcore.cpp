@@ -223,8 +223,6 @@ struct ParsedControl {
   // (control@rescaleTrees); bartcore_setControl pushes a change
   bool rescaleTrees = true;
   bool keepTrees = false;
-  // SamplerOptions::freshLatentsAfterChange; bartcore_setControl pushes it
-  bool freshLatentsAfterChange = true;
   // opt-in fp32 running residual (control@storage == "single"); the
   // createSampler gate refuses it for anything but a gaussian constant-leaf
   // model
@@ -586,10 +584,6 @@ void parseControl(ParsedControl& control, SEXP controlExpr) {
   control.rescaleTrees = rc_getBool(slotExpr, "rescale trees",
                                     RC_LENGTH | RC_EQ, rc_asRLength(1),
                                     RC_END);
-  REPROTECT_SLOT(slotExpr, controlExpr, "freshLatentsAfterChange", slotIndex);
-  control.freshLatentsAfterChange =
-    rc_getBool(slotExpr, "fresh latents after change", RC_LENGTH | RC_EQ,
-               rc_asRLength(1), RC_NA | RC_NO, RC_END);
 
   REPROTECT_SLOT(slotExpr, controlExpr, "categoricalExhaustiveCap", slotIndex);
   control.categoricalExhaustiveCap = static_cast<size_t>(
@@ -2792,7 +2786,6 @@ void fillSpecification(CreationSpec& creation, const ParsedControl& control,
   spec.testFitParallelCutoff = control.testFitParallelCutoff;
   spec.predictParallelCutoff = control.predictParallelCutoff;
   creation.extension.skipsRescale = !control.rescaleTrees;
-  creation.extension.skipsFreshLatents = !control.freshLatentsAfterChange;
 
   spec.hasSeed = control.haveRngSeed;
   spec.seed = static_cast<uint32_t>(control.rngSeed);
@@ -5237,7 +5230,6 @@ SEXP bartcore_getForestVariableCounts(SEXP ptrExpr, SEXP forestExpr) {
 using bartcore_bridge::attachKDivergence;
 using bartcore_bridge::attachCloseCalls;
 using bartcore_bridge::attachSlowCountTally;
-using bartcore_bridge::totalCloseCalls;
 using bartcore_bridge::nonFiniteSweepCarrier;
 
 // Test hook, unexported: sets the process-wide slow-count threshold in
@@ -5372,7 +5364,7 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
                   SEXP layoutExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   bartcore::SamplerBase& sampler(*holder.sampler);
-  const std::uint64_t closeCallsBefore = totalCloseCalls(sampler);
+  const std::uint64_t closeCallsBefore = sampler.closeCalls();
 
   size_t numBurnIn, numSamples;
   readRunCounts(numBurnInExpr, numSamplesExpr, numBurnIn, numSamples);
@@ -5489,7 +5481,7 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
     attachSlowCountTally(carrier, sampler.slowCountTally());
     bool diverged = attachKDivergence(carrier, holder);
     const std::uint64_t closeCalls =
-      totalCloseCalls(sampler) - closeCallsBefore;
+      sampler.closeCalls() - closeCallsBefore;
     attachCloseCalls(carrier, closeCalls);
     UNPROTECT(1);
     if (sampler.slowCountTally().slowCounts == 0 && !diverged &&
@@ -5759,7 +5751,7 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
 
   attachSlowCountTally(resultExpr, sampler.slowCountTally());
   attachKDivergence(resultExpr, holder);
-  attachCloseCalls(resultExpr, totalCloseCalls(sampler) - closeCallsBefore);
+  attachCloseCalls(resultExpr, sampler.closeCalls() - closeCallsBefore);
 
   UNPROTECT(1);
   return resultExpr;
@@ -6732,7 +6724,6 @@ SEXP bartcore_setControl(SEXP ptrExpr, SEXP controlExpr) {
   sampler.setNumThin(control.treeThinningRate);
   sampler.setVerbose(control.verbose, control.printEvery);
   sampler.setRescaleTrees(control.rescaleTrees);
-  sampler.setFreshLatentsAfterChange(control.freshLatentsAfterChange);
 
   return R_NilValue;
 }
@@ -7208,42 +7199,8 @@ SEXP bartcore_getSigmas(SEXP ptrExpr) {
   return result;
 }
 
-// How each chain's Polya-Gamma latents were drawn since it started: a
-// chains-by-four matrix of the rows stepped, drawn by rejection draws of the
-// shape's pieces, split with a fraction, and left undecided; NULL for a family
-// that draws no such latents.
-SEXP bartcore_getLatentStepCounts(SEXP ptrExpr) {
-  BartcoreHolder& holder(holderFromExpression(ptrExpr));
-  bartcore::SamplerShape shape = holder.sampler->shape();
-  if (
-    shape.facts().latent != bartcore::Augmentation::polyaGamma &&
-    shape.facts().kind != bartcore::ResponseKind::multinomial
-  )
-    return R_NilValue;
-  size_t numChains = shape.numChains;
-  SEXP result = PROTECT(Rf_allocMatrix(REALSXP, static_cast<int>(numChains), 4));
-  double* counts = REAL(result);
-  for (size_t c = 0; c < numChains; ++c) {
-    bartcore::LatentStepCounts chain = holder.sampler->latentStepCounts(c);
-    counts[c] = static_cast<double>(chain.steps);
-    counts[c + numChains] = static_cast<double>(chain.rejections);
-    counts[c + 2 * numChains] = static_cast<double>(chain.rejectionSplits);
-    counts[c + 3 * numChains] = static_cast<double>(chain.closeCalls);
-  }
-  SEXP columnNames = PROTECT(Rf_allocVector(STRSXP, 4));
-  SET_STRING_ELT(columnNames, 0, Rf_mkChar("steps"));
-  SET_STRING_ELT(columnNames, 1, Rf_mkChar("rejections"));
-  SET_STRING_ELT(columnNames, 2, Rf_mkChar("rejection.splits"));
-  SET_STRING_ELT(columnNames, 3, Rf_mkChar("close.calls"));
-  SEXP dimNames = PROTECT(Rf_allocVector(VECSXP, 2));
-  SET_VECTOR_ELT(dimNames, 1, columnNames);
-  Rf_setAttrib(result, R_DimNamesSymbol, dimNames);
-  UNPROTECT(3);
-  return result;
-}
-
 // Forces the method the Polya-Gamma latents are drawn by, an index into
-// bartcore::LatentMethod (rule, step, rejection, split) the R side checks.
+// bartcore::LatentMethod (rule, rejection, split) the R side checks.
 SEXP bartcore_setLatentMethod(SEXP ptrExpr, SEXP methodExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   holder.sampler->setLatentMethod(
@@ -7251,17 +7208,12 @@ SEXP bartcore_setLatentMethod(SEXP ptrExpr, SEXP methodExpr) {
   return R_NilValue;
 }
 
-// The Polya-Gamma draws' test-only settings: the widening of every enclosure
-// they decide on, the scale on the shape the rule's step region reads and the
-// chance a step keeps its row without proposing.
-SEXP bartcore_setLatentTestSettings(SEXP ptrExpr, SEXP widenExpr,
-                                    SEXP regionScaleExpr, SEXP stepKeepExpr) {
+// The Polya-Gamma draws' test-only setting: the widening of every enclosure they
+// decide on.
+SEXP bartcore_setLatentTestSettings(SEXP ptrExpr, SEXP widenExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
-  bartcore::LatentTestSettings settings;
-  settings.widen = Rf_asReal(widenExpr);
-  settings.regionScale = Rf_asReal(regionScaleExpr);
-  settings.stepKeep = Rf_asReal(stepKeepExpr);
-  holder.sampler->setLatentTestSettings(settings);
+  holder.sampler->setLatentTestSettings(
+    bartcore::LatentTestSettings{.widen = Rf_asReal(widenExpr)});
   return R_NilValue;
 }
 
@@ -9057,8 +9009,7 @@ static bool drawAugmentationDistributions(ext_rng* rng,
       break;
     }
     case AL::logistic: // at weight 0, PG(0, psi) is the empty sum, 0
-      if (!rows.drawFresh(
-            i,
+      if (!rows.draw(
             in.weights != NULL ? in.weights[i] : 1.0,
             psi,
             rng,
@@ -9068,8 +9019,7 @@ static bool drawAugmentationDistributions(ext_rng* rng,
         return false;
       break;
     case AL::nbinom: // fit + offset is the log mean; the draw reads log-odds
-      if (!rows.drawFresh(
-            i,
+      if (!rows.draw(
             in.y[i] + in.shape,
             psi - std::log(in.shape),
             rng,
@@ -9118,7 +9068,7 @@ std::uint64_t drawAugmentation(AugmentationDistribution distribution,
       rows.setTestSettings(bartcore::LatentTestSettings{.widen = widen});
       finished = drawAugmentationDistributions(rng.get(), rows, distribution,
                                                in, result);
-      closeCalls = rows.counts().closeCalls;
+      closeCalls = rows.closeCalls();
     }
     if (!ownStream) PutRNGstate();
     if (!finished) raiseInterrupt();
@@ -9250,7 +9200,6 @@ SEXP storeState(bartcore::SamplerBase& sampler) {
     SLOT_VARIANCE_SAVED_VARS, SLOT_VARIANCE_SAVED_VALUES,
     SLOT_VARIANCE_SAVED_SIZES, SLOT_VARIANCE_SAVED_FLAGS,
     SLOT_VARIANCE_SAVED_MASKS,
-    SLOT_LATENTS_CHANGED, SLOT_MARKED_ROWS,
     SLOT_COUNT
   };
   static const char* slotNames[SLOT_COUNT] = {
@@ -9261,8 +9210,7 @@ SEXP storeState(bartcore::SamplerBase& sampler) {
     "variance.vars", "variance.values", "variance.sizes", "variance.flags",
     "variance.masks",
     "variance.saved.vars", "variance.saved.values", "variance.saved.sizes",
-    "variance.saved.flags", "variance.saved.masks",
-    "latents.changed", "marked.rows"
+    "variance.saved.flags", "variance.saved.masks"
   };
 
   SEXP resultExpr =
@@ -9369,20 +9317,6 @@ SEXP storeState(bartcore::SamplerBase& sampler) {
       std::memcpy(REAL(VECTOR_ELT(chainExpr, SLOT_LATENTS)),
                   chainState.latents.data(),
                   numObservations * sizeof(double));
-    }
-    // a logistic or nbinom chain's alone, once it has drawn its latents
-    if (chainState.latentHistory != bartcore::LatentHistory::undrawn)
-      SET_VECTOR_ELT(chainExpr, SLOT_LATENTS_CHANGED,
-                     Rf_ScalarLogical(chainState.latentHistory ==
-                                      bartcore::LatentHistory::changed));
-    // 1-based, and absent where no row is marked
-    if (!chainState.markedRows.empty()) {
-      SET_VECTOR_ELT(chainExpr, SLOT_MARKED_ROWS,
-                     Rf_allocVector(INTSXP, static_cast<R_xlen_t>(
-                                      chainState.markedRows.size())));
-      int* markedRows = INTEGER(VECTOR_ELT(chainExpr, SLOT_MARKED_ROWS));
-      for (size_t i = 0; i < chainState.markedRows.size(); ++i)
-        markedRows[i] = static_cast<int>(chainState.markedRows[i] + 1);
     }
 
     if (!chainState.dartLogWeights.empty()) {
@@ -9648,21 +9582,6 @@ static void readMissingColumns(SEXP recordExpr, const char* source,
   missingColumns.assign(record, record + length);
 }
 
-/// Reads a chain's "marked.rows" block, 1-based row numbers, into \p rows.
-/// False for one that is not an integer vector of rows 1 to \p numRows.
-static bool readMarkedRows(SEXP rowsExpr, size_t numRows,
-                           std::vector<size_t>& rows) {
-  if (!Rf_isInteger(rowsExpr)) return false;
-  size_t length = static_cast<size_t>(Rf_xlength(rowsExpr));
-  rows.resize(length);
-  for (size_t i = 0; i < length; ++i) {
-    int row = INTEGER(rowsExpr)[i];
-    if (row < 1 || static_cast<size_t>(row) > numRows) return false;
-    rows[i] = static_cast<size_t>(row) - 1;
-  }
-  return true;
-}
-
 /// Whether \p countExpr is one integer, not negative.
 static bool isCount(SEXP countExpr) {
   return Rf_isInteger(countExpr) && Rf_xlength(countExpr) == 1 &&
@@ -9862,19 +9781,9 @@ static void readDart(const StateBlocks& blocks,
 
 /// Reads what only a restore takes (StateReading::continues), each block
 /// optional: the engine refuses a chain that lacks one its family needs.
-static void readContinuation(const StateBlocks& blocks, size_t numRows,
+static void readContinuation(const StateBlocks& blocks,
                              bartcore::ChainStateData& chain) {
   blocks.readNumbers("latents", chain.latents);
-  // absent where the chain had drawn no Polya-Gamma latents: every row is then
-  // drawn fresh first
-  bool changed;
-  if (blocks.readFlag("latents.changed", changed))
-    chain.latentHistory = changed ? bartcore::LatentHistory::changed
-                                  : bartcore::LatentHistory::unchanged;
-  SEXP markedRowsExpr = blocks.find("marked.rows");
-  if (!Rf_isNull(markedRowsExpr) &&
-      !readMarkedRows(markedRowsExpr, numRows, chain.markedRows))
-    blocks.refuseMalformed("marked.rows");
   SEXP rngStateExpr = blocks.find("rng.state");
   if (!Rf_isNull(rngStateExpr)) {
     if (!Rf_isInteger(rngStateExpr) || Rf_xlength(rngStateExpr) == 0)
@@ -9889,7 +9798,7 @@ static void readContinuation(const StateBlocks& blocks, size_t numRows,
   blocks.readNumber("shape", chain.shape);
 }
 
-static void readChain(SEXP chainExpr, size_t numRows, StateReading& reading,
+static void readChain(SEXP chainExpr, StateReading& reading,
                       bartcore::ChainStateData& chain) {
   StateBlocks blocks(chainExpr, reading.source);
   SEXP forestsExpr = blocks.require("forests");
@@ -9921,15 +9830,15 @@ static void readChain(SEXP chainExpr, size_t numRows, StateReading& reading,
   SEXP glueExpr = blocks.find("glue");
   if (!Rf_isNull(glueExpr) && !readAmplitudeGlue(glueExpr, chain))
     blocks.refuseMalformed("glue");
-  if (reading.continues) readContinuation(blocks, numRows, chain);
+  if (reading.continues) readContinuation(blocks, chain);
 }
 
 /// Reads every chain of \p stateExpr into \p state.
-static void readChains(SEXP stateExpr, size_t numRows, StateReading& reading,
+static void readChains(SEXP stateExpr, StateReading& reading,
                        bartcore::SamplerStateData& state) {
   state.chains.resize(static_cast<size_t>(Rf_xlength(stateExpr)));
   for (size_t c = 0; c < state.chains.size(); ++c)
-    readChain(VECTOR_ELT(stateExpr, static_cast<R_xlen_t>(c)), numRows, reading,
+    readChain(VECTOR_ELT(stateExpr, static_cast<R_xlen_t>(c)), reading,
               state.chains[c]);
 }
 
@@ -9950,7 +9859,7 @@ bool setState(bartcore::SamplerBase& sampler, SEXP stateExpr,
     readStateCutMass(attributes.cutMass, source, state);
   StateReading reading{source, true, pooledMaskWords(sampler.data()),
                        shape.numLeafCovariates};
-  readChains(stateExpr, shape.numObservations, reading, state);
+  readChains(stateExpr, reading, state);
   for (bartcore::ChainStateData& chain : state.chains)
     if (!reorderAmplitudes(levelOrderExpr, chain))
       refuse(DBARTS_INVALID_ARGUMENT,
@@ -10358,7 +10267,7 @@ static void readWarmStartState(SEXP stateExpr,
   StateReading reading{donorSource, false,
                        matchDonorColumns(donor.cutPoints, maps, store),
                        std::nullopt};
-  readChains(stateExpr, store.numObservations, reading, donor);
+  readChains(stateExpr, reading, donor);
   leaves.numCovariates = *reading.numSlopes;
   leaves.kind = leaves.numCovariates > 0
     ? bartcore::DonorLeafShape::Kind::linear

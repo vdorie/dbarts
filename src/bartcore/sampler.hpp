@@ -337,7 +337,7 @@ public:
     options_.numTrees = expandForestSpecs(spec)[0].forest.numTrees;
 
     sharedOffset_ = offset;
-    initializeChains(weights, [&](size_t c) {
+    initializeChains([&](size_t c) {
       return std::make_unique<Chain<L, ResidT>>(
         data_, y, weights, offset, sigmaEstimate, sigmaDf, sigmaRawScale,
         options_, spec, rngs[c]);
@@ -357,7 +357,7 @@ public:
     // single-forest queries (numTrees, savedTree, printTrees) address forest 0
     options_.numTrees = spec.forest.numTrees;
 
-    initializeChains(spec.weights, [&](size_t c) {
+    initializeChains([&](size_t c) {
       return std::make_unique<Chain<L, ResidT>>(data_, options_, spec,
                                                 rngs[c]);
     });
@@ -381,20 +381,16 @@ public:
     return total;
   }
 
-  /// How chain \p chainNum's Polya-Gamma rows were drawn since it started.
-  LatentStepCounts latentStepCounts(size_t chainNum) const noexcept override {
-    return chains_[chainNum]->latentStepCounts();
+  /// Chain::closeCalls, over every chain.
+  std::uint64_t closeCalls() const noexcept override {
+    std::uint64_t total = 0;
+    for (const auto& chain : chains_) total += chain->closeCalls();
+    return total;
   }
 
   /// Chain::setLatentMethod on every chain.
   void setLatentMethod(LatentMethod method) override {
     for (auto& chain : chains_) chain->setLatentMethod(method);
-  }
-
-  /// SamplerOptions::freshLatentsAfterChange, on every chain.
-  void setFreshLatentsAfterChange(bool fresh) override {
-    options_.freshLatentsAfterChange = fresh;
-    for (auto& chain : chains_) chain->setFreshLatentsAfterChange(fresh);
   }
 
   /// Chain::setLatentTestSettings on every chain.
@@ -2165,17 +2161,12 @@ public:
   }
   /// Case weights: a pointer swap entering the next iteration's node
   /// statistics and sigma draw with nothing rescaled and nothing drawn. The
-  /// host rejects the families that carry no weights. Each chain marks the
-  /// rows whose weight differs from the sampler's copy of the weights in
-  /// force, which a host may have overwritten in place. An allocation that
-  /// fails does so with no chain written.
+  /// host rejects the families that carry no weights. An allocation that fails
+  /// does so with no chain written.
   void setWeights(const double* weights) override {
-    if (weights != nullptr) weights_.reserve(data_.numObservations);
     if (leavesRowOut(weights))
       for (auto& chain : chains_) chain->reserveRowsOut();
-    const double* previous = weights_.empty() ? nullptr : weights_.data();
-    for (auto& chain : chains_) chain->setWeights(weights, previous);
-    keepWeights(weights);
+    for (auto& chain : chains_) chain->setWeights(weights);
   }
   /// A new per-observation censoring status, fanned to every chain: each
   /// rebuilds its own censoring structure against its own observed times.
@@ -2651,7 +2642,6 @@ public:
     // the replacement drops every chain's mask, so the sampler's copy goes
     // with them; the host installs the new rows' mask afterward
     activeRows_.clear();
-    keepWeights(weights);
     SavedDrawSlots kept = savedDrawSlots();
     sharedOffset_ = offset;
     // a chain that throws settles itself (Chain::applyNewData)
@@ -3815,11 +3805,6 @@ private:
     return any;
   }
 
-  /// The sampler's copy of the weights every chain holds, empty for none.
-  void keepWeights(const double* weights) {
-    copyOrClear(weights_, weights, data_.numObservations);
-  }
-
   /// The sampler's copy of the mask every chain holds, taken once all have
   /// accepted \p active and normalized as they normalize it: null or all
   /// ones is no mask.
@@ -3862,8 +3847,7 @@ private:
   /// chains read their scales over the mask's rows as they are made, and the
   /// install that follows moves none of them.
   template <typename MakeChain>
-  void initializeChains(const double* weights, MakeChain&& makeChain) {
-    keepWeights(weights);
+  void initializeChains(MakeChain&& makeChain) {
     chains_.reserve(options_.numChains);
     for (size_t c = 0; c < options_.numChains; ++c)
       chains_.push_back(makeChain(c));
@@ -3913,7 +3897,7 @@ private:
         weights, rowCounts, data_.numObservations, fallbackCountStorage);
     }
     sharedOffset_ = offset;
-    initializeChains(weights, [&](size_t c) {
+    initializeChains([&](size_t c) {
       return std::make_unique<Chain<L, ResidT>>(
         data_, y, weights, offset, family, sigmaEstimate, sigmaDf,
         sigmaRawScale, options_, rngs[c], leafRows);
@@ -4608,10 +4592,6 @@ private:
   // rows a leaf re-derivation and a basis rescale read beside the weights;
   // cleared by a whole-data replacement
   std::vector<double> activeRows_;
-  // the weights every chain holds, by value, empty for none (keepWeights):
-  // what setWeights tells the changed rows by, a host overwriting its buffer
-  // in place
-  std::vector<double> weights_;
   size_t recordedDraws_ = 0;     // slots written since the last reset, capped
                                  // at capacity; the extent of every read
   // the offset the last sampler-wide install handed every chain (borrowed),

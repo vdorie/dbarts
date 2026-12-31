@@ -137,9 +137,6 @@ struct SpecExtension {
   const ForestMoves* moves; ///< every forest's that states none of its own
   const ForestMoves* forestMoves; ///< THE forest's own, or every category's
   int skipsRescale; ///< never rescale the trees and a drawn k together
-  /// Once changed between sweeps, a chain draws fresh only the Polya-Gamma
-  /// latents of the rows the change marked, not every row's from then on.
-  int skipsFreshLatents;
   VarianceRecord variance;
   std::size_t numForests; ///< 0 for the one the spec's fields describe
   const ForestRecord* forests;

@@ -25,7 +25,7 @@ dbartsControl(
         birth_death = 0.6, swap = 0, change = 0.4, perturb = 0,
         rule_gibbs = 0, birth = 0.5),
     n.perturb.cuts = 1L,
-    seed = NULL, updateState = TRUE, freshLatentsAfterChange = TRUE, \dots)
+    seed = NULL, updateState = TRUE, \dots)
 }
 \arguments{
   \item{\dots}{
@@ -108,9 +108,6 @@ dbartsControl(
    }
    \item{updateState}{
      Logical setting the default behavior for many \link[=dbartsSampler-class]{sampler} methods with regards to the immediate updating of the cached state of the object. A current, cached state is what \link[=save]{saving}/\link[=load]{loading} the sampler needs, and it is also the state a \code{setState} restores to undo a \code{setWeights} or other mutation (see \link{dbarts-embedding}).
-   }
-   \item{freshLatentsAfterChange}{
-     Logical, for a \code{logistic}, \code{binomial} or \code{nbinom} \link[=dbartsSampler-class]{sampler} that your own code changes between sweeps. With \code{TRUE}, once such a change reaches any row, every later sweep draws all the latents fresh. With \code{FALSE}, only the rows a change reached are drawn fresh. The other rows are drawn by a step from their last latents, which is faster at large shapes. \sQuote{Changing data between sweeps} in \code{\link[=dbartsSampler-class]{dbartsSampler}} says when you can safely turn this off, what the fresh draws cost and the order your updates must come in. A fit that nothing changes between sweeps, such as one from \code{\link{bart}}, draws the same either way.
    }
 }
 \section{Engine limits}{

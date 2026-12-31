@@ -60,7 +60,7 @@ The trees' step leaves p(f | omega', r', y) invariant. So the sweep keeps pi. Th
 omega; every row's omega is drawn fresh and exactly after r moves (the accept-or-keep step is not valid then, since
 it is invariant for the old r); nothing that conditions on omega runs between (1) and (2). Main meets the first and
 third. It meets the second but for close calls: a fresh draw that rounding cannot settle keeps the row's old omega
-([`PolyaGammaRows::settle`](../../src/bartcore/pgrows.hpp)), which was drawn at the old r. The chance is under 1e-13 a draw at small
+(retired: [`PolyaGammaRows::settle`](../../src/bartcore/pgrows.hpp)), which was drawn at the old r. The chance is under 1e-13 a draw at small
 shapes and near 1e-8 at a shape of 1e6. S1 draws such a row again, as the multinomial does (`drawFresh`).
 
 **Nothing here is our own construction**, so no dec-B591 proof is owed. Drawing r with omega summed out and then

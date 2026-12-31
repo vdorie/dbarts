@@ -828,11 +828,10 @@ warnOnSlowCount <- function(result) {
   invisible(NULL)
 }
 
-# A Polya-Gamma latent whose draw rounding left undecided keeps its previous
-# value, or is drawn again where it has none that may stand (a multinomial fit,
-# dbartsDrawLatents); either is counted and never silent. The engine attaches a
-# run's count of them; this warns once per run, and a caller of several runs
-# holds these (withWarningsHeld). The count rides the condition.
+# A Polya-Gamma latent whose draw rounding left undecided is drawn again, which
+# is counted and never silent. The engine attaches a run's count of them; this
+# warns once per run, and a caller of several runs holds these
+# (withWarningsHeld). The count rides the condition.
 warnOnCloseCalls <- function(result) {
   count <- attr(result, "close.calls")
   if (is.null(count) || count <= 0) {
@@ -857,61 +856,30 @@ warnOnCloseCalls <- function(result) {
 # Forces the method a sampler's Polya-Gamma latents are drawn by, on every
 # chain, or restores the rule; for gates that compare the methods. Not carried
 # by a copy.
-setLatentMethod <- function(
-  sampler,
-  method = c("rule", "step", "rejection", "split")
-) {
+setLatentMethod <- function(sampler, method = c("rule", "rejection", "split")) {
   method <- match.arg(method)
   .Call(
     C_dbarts_bartcore_setLatentMethod,
     sampler$getPointer(),
-    match(method, c("rule", "step", "rejection", "split")) - 1L
+    match(method, c("rule", "rejection", "split")) - 1L
   )
   invisible(NULL)
 }
 
-# The Polya-Gamma draws' test-only settings, so tests can reach what fits
-# make too rare to see: 'widen' widens every enclosure the draws decide on by
-# that much on each side, provoking close calls; 'regionScale' scales the shape
-# the rule reads its step region at, moving the region's edges into a fixture's
-# shapes (the least shape that steps from 1,000 to 1,000 over regionScale);
-# 'stepKeep' is the chance a step keeps its row without proposing, a lazy step
-# that keeps every distribution the step keeps, so a row stepped from a value
-# that is not a draw of its conditional stays there where a joint check sees
-# it. The defaults restore the draws every fit uses. Not carried by a copy.
-setLatentTestSettings <- function(
-  sampler,
-  widen = 0,
-  regionScale = 1,
-  stepKeep = 0
-) {
+# The Polya-Gamma draws' test-only setting, so tests can reach what fits make
+# too rare to see: 'widen' widens every enclosure the draws decide on by that
+# much on each side, provoking draws that are left undecided and made again. The
+# default restores the draws every fit uses. Not carried by a copy.
+setLatentTestSettings <- function(sampler, widen = 0) {
   if (
     !is.numeric(widen) || length(widen) != 1L || is.na(widen) || !(widen >= 0)
   ) {
     stop("'widen' must be a single non-negative number")
   }
-  if (
-    !is.numeric(regionScale) ||
-      length(regionScale) != 1L ||
-      !is.finite(regionScale) ||
-      !(regionScale > 0)
-  ) {
-    stop("'regionScale' must be a single positive finite number")
-  }
-  if (
-    !is.numeric(stepKeep) ||
-      length(stepKeep) != 1L ||
-      is.na(stepKeep) ||
-      !(stepKeep >= 0 && stepKeep <= 1)
-  ) {
-    stop("'stepKeep' must be a single number from 0 to 1")
-  }
   .Call(
     C_dbarts_bartcore_setLatentTestSettings,
     sampler$getPointer(),
-    as.double(widen),
-    as.double(regionScale),
-    as.double(stepKeep)
+    as.double(widen)
   )
   invisible(NULL)
 }

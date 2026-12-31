@@ -84,8 +84,8 @@ expect_true(startsWith(
 
 # ---- xbart: one warning for its fits' close calls ----
 
-# rows this far in the tails take one exact draw each, and under the widening
-# every exact draw is a close call
+# rows this far in the tails take exact draws, and under the widening some are
+# close calls
 tails <- rep(c(-12, 12), length.out = n)
 binary <- as.numeric(runif(n) < plogis(tails))
 trials <- rep(c(8, 20, 50), length.out = n)
@@ -93,9 +93,7 @@ widen <- function(sampler) {
   invisible(.Call(
     dbarts:::C_dbarts_bartcore_setLatentTestSettings,
     sampler$ptr,
-    1e300,
-    1,
-    0
+    0.05
   ))
 }
 perFit <- numeric()

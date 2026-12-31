@@ -1,8 +1,8 @@
 #ifndef BARTCORE_PGDRAW_HPP
 #define BARTCORE_PGDRAW_HPP
 
-// Draws of a Polya-Gamma latent PG(b, psi) that keep no state, and the rule
-// that chooses among them and the accept-or-keep step.
+// Draws of a Polya-Gamma latent PG(b, psi), each independent of every other, and
+// the rule that chooses among them.
 //
 // The rejection draw rests on the identity
 //
@@ -11,13 +11,12 @@
 // g = f_0 / a_0 in (0, 1] (pgbounds.hpp): a proposal Y from the inverse
 // Gaussian is taken when a uniform U <= g(Y), so a try stops with
 // probability exactly (1 + e^-|psi|)^-b and the value it stops at is
-// PG(b, psi), independent of the row's old value. Where fl(b |psi|) < 2^-20
-// the proposal is the Levy density b / (2 sqrt(2 pi y^3)) exp(-b^2 / (8y))
-// and the tilt exp(-psi^2 y / 2) moves into the test. U <= g(Y) is decided
-// on enclosures of log g(Y) against the thresholds of a 53-bit interval
-// uniform; a try no enclosure decides is a close call, which keeps the row's
-// old value and is counted. A test in plain doubles settles most tries first,
-// each as the enclosures would.
+// PG(b, psi). Where fl(b |psi|) < 2^-20 the proposal is the Levy density
+// b / (2 sqrt(2 pi y^3)) exp(-b^2 / (8y)) and the tilt exp(-psi^2 y / 2) moves
+// into the test. U <= g(Y) is decided on enclosures of log g(Y) against the
+// thresholds of a 53-bit interval uniform; a try no enclosure decides is a
+// close call, which ends the draw without a value. A test in plain doubles
+// settles most tries first, each as the enclosures would.
 //
 // The distributions are closed under convolution in the shape, so a row is also
 // the sum of independent draws whose shapes add up to b: by rejection, in
@@ -91,27 +90,19 @@ inline bool rejectionCostsLess(double b, double absPsi) {
 enum class LatentDraw {
   nonFinite, ///< b or psi is not finite: no draw
   mean,      ///< the mean draw
-  step,      ///< the accept-or-keep step from the row's current value
   rejection, ///< the sum of rejection draws of the shape's pieces
   split      ///< floor(b) units plus a rejection draw of the fraction
 };
 
 /// The one rule for a row of shape b > 0 at log-odds psi, tested in order: a b
-/// or a psi that is not finite; the mean draw; the step where takesStep(b,
-/// |psi|) says it costs less than the fresh draws, at an unmarked row only (a
-/// marked row is owed a fresh draw); the rejection draws where
-/// rejectionCostsLess; otherwise the split. It reads b, psi and the mark, never
-/// the row's value, so each row's update keeps its conditional distribution.
-template <class StepRegion>
-LatentDraw
-selectLatentDraw(double b, double psi, bool marked, StepRegion&& takesStep) {
+/// or a psi that is not finite; the mean draw; the rejection draws where
+/// rejectionCostsLess; otherwise the split.
+inline LatentDraw selectLatentDraw(double b, double psi) {
   if (!std::isfinite(b) || !std::isfinite(psi))
     return LatentDraw::nonFinite;
   const double absPsi = std::fabs(psi);
   if (inMeanRegion(b, absPsi))
     return LatentDraw::mean;
-  if (!marked && takesStep(b, absPsi))
-    return LatentDraw::step;
   if (rejectionCostsLess(b, absPsi))
     return LatentDraw::rejection;
   return LatentDraw::split;
@@ -142,8 +133,7 @@ inline double levyDraw(double b, double z) {
   return h * h;
 }
 
-/// One try's verdict, an undecided try kept by the draw as a close call, and
-/// the work it took.
+/// One try's verdict, undecided at a close call, and the work it took.
 struct TryDecision {
   Verdict verdict = Verdict::undecided;
   int terms = 0;          ///< left-series terms formed
@@ -301,17 +291,16 @@ inline Verdict decideQuickly(
   return Verdict::undecided;
 }
 
-/// A latent drawn without state: the value, whether a close call kept the
-/// row's old value, and the rejection draw's tries.
+/// A latent drawn: its value, whether a close call ended the draw without one,
+/// and the rejection draw's tries.
 struct FreshDraw {
-  double omega = 0.0;
+  double omega = 0.0; ///< no draw where closeCall is true
   bool closeCall = false;
   long tries = 0;
 };
 
 /// The exact rejection draw of PG(b, psi) for b < 2^52 and
-/// fl(b |psi|) < 2^222, from oldOmega, the row's current value, which a
-/// close call keeps. Each try takes a normal, under the inverse Gaussian a
+/// fl(b |psi|) < 2^222. Each try takes a normal, under the inverse Gaussian a
 /// uniform for the root, then a 53-bit interval uniform from two words. A try
 /// ends the draw with probability (1 + e^-|psi|)^-b, times e^(-b |psi| / 2),
 /// above 1 - 2^-21, under the Levy form, its smallest values included, which
@@ -320,7 +309,6 @@ template <class WordSource>
 FreshDraw drawRejection(
   double b,
   double absPsi,
-  double oldOmega,
   ext_rng* rng,
   WordSource& words,
   double testWiden
@@ -328,7 +316,6 @@ FreshDraw drawRejection(
   const double p = b * absPsi;
   const bool levy = p < kLevyEdge;
   FreshDraw r;
-  r.omega = oldOmega;
   for (;;) {
     ++r.tries;
     const double z = ext_rng_simulateStandardNormal(rng);
@@ -373,13 +360,12 @@ FreshDraw drawRejection(
 /// below that, and as many equal parts are drawn. The shapes of a part add up to
 /// it exactly, and its loop ends, because a piece is whole and the part below
 /// 2^53. Each piece charges \p poll its tries, a try costing about
-/// a unit draw. A close call in any piece ends the draw and keeps \p oldOmega
-/// for the whole row. False, with \p out unset, once \p poll asks to stop.
+/// a unit draw. A close call in any piece ends the draw. False, with \p out
+/// unset, once \p poll asks to stop.
 template <class WordSource, class Poll>
 bool drawPieces(
   double b,
   double absPsi,
-  double oldOmega,
   ext_rng* rng,
   WordSource& words,
   Poll& poll,
@@ -393,13 +379,11 @@ bool drawPieces(
   FreshDraw sum;
   for (double left = part; left > 0.0;) {
     const double shape = std::min(piece, left);
-    const FreshDraw d =
-      drawRejection(shape, absPsi, oldOmega, rng, words, testWiden);
+    const FreshDraw d = drawRejection(shape, absPsi, rng, words, testWiden);
     if (poll.charge(d.tries))
       return false;
     sum.tries += d.tries;
     if (d.closeCall) {
-      sum.omega = oldOmega;
       sum.closeCall = true;
       break;
     }
@@ -431,13 +415,12 @@ drawUnits(std::uint64_t n, double psi, ext_rng* rng, Poll& poll, double& sum) {
 /// psi), then where phi = b - n > 0 the rejection draw of PG(phi, psi), the two
 /// added. No unit is drawn at n = 0, and a whole shape draws the units alone,
 /// as the package's sum does. Each unit and each try charges \p poll one. A
-/// close call in the fraction keeps oldOmega for the whole row. False, with out
-/// unset, once \p poll asks to stop.
+/// close call in the fraction ends the draw. False, with out unset, once \p poll
+/// asks to stop.
 template <class WordSource, class Poll>
 bool drawSplit(
   double b,
   double psi,
-  double oldOmega,
   ext_rng* rng,
   WordSource& words,
   Poll& poll,
@@ -455,14 +438,12 @@ bool drawSplit(
     return false;
   FreshDraw fraction;
   if (phi > 0.0) {
-    fraction =
-      drawRejection(phi, std::fabs(psi), oldOmega, rng, words, testWiden);
+    fraction = drawRejection(phi, std::fabs(psi), rng, words, testWiden);
     if (poll.charge(fraction.tries))
       return false;
   }
   out = fraction;
-  if (!fraction.closeCall)
-    out.omega += sum;
+  out.omega += sum;
   return true;
 }
 

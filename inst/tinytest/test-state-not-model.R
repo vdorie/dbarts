@@ -60,12 +60,10 @@ stored <- function(sampler) {
 sweeps <- function(sampler) sampler$run(0L, 3L)
 # the units a sampler's numbers are in, the sampler's transform
 units <- function(sampler) stored(sampler)[[1L]]$fit.scale
-# a state's numbers, less its record of the mapping it was read under and of
-# whether an nbinom sampler was changed, as an install changes one
+# a state's numbers, less its record of the mapping it was read under
 unlabeled <- function(state) {
   for (chain in seq_along(state)) {
     state[[chain]]$fit.scale <- NULL
-    state[[chain]]$latents.changed <- NULL
   }
   state
 }

@@ -113,7 +113,7 @@ matrixPath <- file.path(
 # Deliberate: update these when the matrix, or the set of checks, changes on
 # purpose. nonDash counts the non-"-" alternatives parsed per table.
 pinNonDash <- c(table1 = 50L, table2 = 24L)
-pinChecks <- c(table1 = 61L, table2 = 27L, prose = 285L)
+pinChecks <- c(table1 = 61L, table2 = 27L, prose = 276L)
 
 pinStop <- function(what, got, pinned) {
   stop(
@@ -2727,95 +2727,6 @@ for (v in c("logistic", "bcf.logistic", "nbinom", "multinom")) {
       setup = function(seed) buildBase(v, seed),
       anchor = fractionAnchor,
       msg = if (!logistic) "must be non-negative whole numbers"
-    )
-  })
-}
-stepAnchor <- "`$getLatentStepCounts` reports on logistic samplers"
-for (v in c(
-  "logistic",
-  "bcf.logistic",
-  "nbinom",
-  "gaussian",
-  "probit",
-  "multinom"
-)) {
-  local({
-    v <- v
-    reports <- grepl("logistic|nbinom|multinom", v)
-    addCheck(
-      "prose",
-      sprintf("latent step counts %s", v),
-      if (reports) "S" else "R",
-      function(s, seed) {
-        counts <- s$getLatentStepCounts()
-        if (is.null(counts)) {
-          stop("$getLatentStepCounts reports NULL", call. = FALSE)
-        }
-        effect(identical(dim(counts), c(1L, 4L)), "one row of four counts")
-        if (v == "multinom") {
-          effect(counts[1L, "steps"] == 0, "no step on a multinomial sampler")
-        }
-      },
-      setup = function(seed) buildBase(v, seed),
-      anchor = stepAnchor,
-      msg = if (!reports) "reports NULL"
-    )
-  })
-}
-for (v in c("logistic", "bcf.logistic", "nbinom")) {
-  local({
-    v <- v
-    addCheck(
-      "prose",
-      sprintf("fresh latents after a change %s", v),
-      "S",
-      function(s, seed) {
-        # rows this heavy take the accept-or-keep step wherever the log-odds
-        # is under 4.5 in size, and leaves this small keep it there
-        small <- 1e-3
-        leaves <- if (v == "bcf.logistic") {
-          list(
-            forests = list(
-              dbartsForests$forest(sd = small),
-              dbartsForests$forest(basis = ~ factor(mkXY(seed)$z), sd = small)
-            )
-          )
-        } else {
-          list(leaf.prior = dbarts:::normal(sd = small))
-        }
-        stepsAfterChange <- function(fresh) {
-          s <- buildBase(
-            v,
-            seed,
-            c(
-              leaves,
-              list(
-                weights = rep(1000, n),
-                control = ctl(seed, freshLatentsAfterChange = fresh)
-              )
-            )
-          )
-          # at their shipped settings such rows take no Polya-Gamma latent
-          dbarts:::setGammaRowTestSettings(s, leastTotal = Inf)
-          s$run(0L, 2L)
-          s$setWeights(c(1001, rep(1000, n - 1L)))
-          before <- s$getLatentStepCounts()[1L, "steps"]
-          latents <- s$getLatents()
-          s$run(0L, 1L)
-          effect(
-            !fresh || !any(s$getLatents() == latents),
-            "every row's latent drawn afresh"
-          )
-          s$run(0L, 3L)
-          s$getLatentStepCounts()[1L, "steps"] - before
-        }
-        effect(stepsAfterChange(TRUE) == 0, "no step after a change")
-        effect(
-          stepsAfterChange(FALSE) == 4L * n - 1L,
-          "a step at every row but the changed one, and at it from the next sweep"
-        )
-      },
-      anchor = "unchanged rows of large count step again"
     )
   })
 }

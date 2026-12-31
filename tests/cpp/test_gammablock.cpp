@@ -536,46 +536,38 @@ void testRowsOut() {
   printf("ok: gamma block, rows out of the likelihood\n");
 }
 
-/// A row whose total falls under the least takes a Polya-Gamma latent, and
-/// its first is drawn afresh: the number it held is no latent to step from.
+/// A row whose total falls under the least takes a Polya-Gamma latent at the
+/// next sweep, whether its shape or the least total moved.
 void testRowsBelow() {
   const Data data;
   Setting setting;
   setting.shape = 500.0;
   setting.rows = {.leastTotal = 1000.0, .excess = 0.0};
-  Built<ConstantGaussianLeaf> built(data, setting, 311u);
-  built.sampler->setLatentMethod(LatentMethod::step);
-  built.sampler->setFreshLatentsAfterChange(false);
-  built.sweep(5);
-  std::size_t numLarge = 0;
-  for (double y : data.counts) numLarge += y + 500.0 >= 1000.0 ? 1 : 0;
-  auto steps = [&] { return built.sampler->latentStepCounts(0).steps; };
-  const std::uint64_t mixed = steps();
-  const std::uint64_t blocks = built.sampler->gammaBlockCounts(0).blocks;
-  check(built.sampler->setNegativeBinomialShape(100.0),
-        "gamma block: the shape goes in");
-  built.sweep();
-  const std::uint64_t atOnce = steps() - mixed;
-  built.sweep();
-  const std::uint64_t after = steps() - mixed - atOnce;
-  std::size_t stillLarge = 0;
-  for (double y : data.counts) stillLarge += y + 100.0 >= 1000.0 ? 1 : 0;
-  check(numLarge > 10 && numLarge < n - 10 && stillLarge == 0 && blocks == 5 &&
-          built.sampler->gammaBlockCounts(0).blocks == blocks,
-        "gamma block: some rows are large, then none is and no sweep is a "
-        "block");
-  check(mixed > 0 && atOnce == 0 && after == n,
-        "gamma block: a row back under the least total is drawn afresh");
-  // the same where nothing marked the rows, only the least total having moved
-  Built<ConstantGaussianLeaf> unmarked(data, setting, 312u);
-  unmarked.sampler->setLatentMethod(LatentMethod::step);
-  unmarked.sweep(5);
-  unmarked.sampler->setGammaRowTestSettings({.leastTotal = HUGE_VAL});
-  unmarked.sweep();
-  const double* latents = unmarked.sampler->latents(0);
-  check(std::all_of(latents, latents + n,
-                    [](double omega) { return omega > 0.0; }),
-        "gamma block: a row that holds no latent has one drawn, marked or not");
+  auto numLarge = [&](double shape) {
+    return std::count_if(data.counts.begin(), data.counts.end(),
+                         [shape](double y) { return y + shape >= 1000.0; });
+  };
+  check(numLarge(500.0) > 10 &&
+          numLarge(500.0) < static_cast<std::ptrdiff_t>(n) - 10 &&
+          numLarge(100.0) == 0,
+        "gamma block: some rows are large at one shape and none at another");
+  for (const bool byShape : {true, false}) {
+    Built<ConstantGaussianLeaf> built(data, setting, 311u);
+    built.sweep(5);
+    const std::uint64_t blocks = built.sampler->gammaBlockCounts(0).blocks;
+    if (byShape)
+      check(built.sampler->setNegativeBinomialShape(100.0),
+            "gamma block: the shape goes in");
+    else
+      built.sampler->setGammaRowTestSettings({.leastTotal = HUGE_VAL});
+    built.sweep();
+    const double* latents = TestPeer::latents(built.chain());
+    check(blocks == 5 && built.sampler->gammaBlockCounts(0).blocks == blocks &&
+            std::all_of(latents, latents + n,
+                        [](double omega) { return omega > 0.0; }),
+          "gamma block: with no row large, every row holds a latent and no "
+          "sweep is a block");
+  }
   printf("ok: gamma block, rows back under the least total\n");
 }
 
@@ -645,7 +637,7 @@ void testRead(ResponseFamily family, std::uint32_t seed) {
       sum += z;
       sumOfSquares += z * z;
       double other;
-      rule.drawFresh(i, b, psi, next, poll, other);
+      rule.draw(b, psi, next, poll, other);
       apart = apart && other != first[i];
       const double residual = rows.kappa[i] / first[i] - psi;
       residualSquares += residual * residual;
@@ -970,10 +962,8 @@ void testForestWeights() {
     Several built(data, Coupling::amplitudes, large, 441u);
     Several twin(data, Coupling::amplitudes, none, 441u);
     bool areFresh = true, areSame = true;
-    for (Several* each : {&built, &twin}) {
-      each->sampler->setLatentMethod(LatentMethod::step);
+    for (Several* each : {&built, &twin})
       areFresh = areFresh && each->sampler->setForestWeights(1, weights.data());
-    }
     for (int s = 0; s < 20; ++s) {
       built.sweep();
       twin.sweep();
@@ -986,8 +976,7 @@ void testForestWeights() {
                   sameBits(TestPeer::amplitudeBlock(built.chain(), f),
                            TestPeer::amplitudeBlock(twin.chain(), f));
     }
-    check(areFresh && built.blocks().blocks == 0 &&
-            built.sampler->latentStepCounts(0).steps == 0,
+    check(areFresh && built.blocks().blocks == 0,
           "gamma block: while a forest weighs a row by 0 every row has a new "
           "Polya-Gamma latent every sweep");
     check(areSame && rngStreamsAgree(built.rng, twin.rng, 2),

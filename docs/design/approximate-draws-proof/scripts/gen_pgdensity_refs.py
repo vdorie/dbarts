@@ -12,13 +12,6 @@ doubles, included by tests/cpp/test_pgdensity.cpp after it declares the row type
 - kFloorPins: the same at the large shapes where the second-order forms set the floor, b in {1e5, 5e5, 1e6} by
   |psi| in {0, 0.25, 0.5, 1, 1.5, 1.9, 1.99, 2.01, 2.5, 4, 8} by z in {-3, 0, 3, 8} (|psi| 2 puts w0 at 1, the
   boundary of the lean form).
-- kQPins: log q at the rule's K from the sampler's own rates (proposal.py) at b in {0.2, 2.5, 64, 1e3, 1e4, 2e5,
-  1e6},
-  |psi| in {8, 150}, z in {-4, 0.5, 12}: K, r_1, r_K, alpha, beta, the reference independent of the parabolic
-  contour (Moschopoulos's series where it converges, else the vertical line through the saddle), and arbpg's
-  enclosure. Two parabolic contours other than arbpg's check the reference; their disagreement is printed.
-- kKTable: the K rule's K (kd.K_rule, D in 40 digits) at |psi| in {0, 8, 50, 64, 100, 150} by b in {0.2, 1, 16,
-  100, 1e3, 1e4, 1e5, 2e5, 5e5, 1e6}, with b D at K - 1 and at K.
 - kDd*: arguments for the double-double gate (ddouble.hpp's exp, log1p, log, sin, sqrt) and their values at 200
   digits rounded to double-doubles, over each function's range (below; each covers the reach the lead's formula
   gives at the pins, printed and written as comments).
@@ -30,9 +23,7 @@ import math, os, random, sys, time
 from multiprocessing import Pool
 import mpmath as mp
 from pgref import pg1_mean, pg1_var
-from kd import K_rule, D_closed
-from arbpg import PGFam, GamFam, logdensity, choose_contour
-from proposal import proposal
+from arbpg import PGFam, logdensity, choose_contour
 import refs
 
 F_B = [0.2, 0.5, 1, 2.5, 8, 16, 64, 1e3, 1e4, 1e5, 2e5, 5e5, 1e6]
@@ -41,11 +32,6 @@ F_Z = [-4, -2, -1, 0, 0.5, 1.5, 3, 5, 8, 12]
 FLOOR_B = [1e5, 5e5, 1e6]
 FLOOR_PSI = [0, 0.25, 0.5, 1, 1.5, 1.9, 1.99, 2.01, 2.5, 4, 8]
 FLOOR_Z = [-3, 0, 3, 8]
-Q_B = [0.2, 2.5, 64, 1e3, 1e4, 2e5, 1e6]
-Q_PSI = [8, 150]
-Q_Z = [-4, 0.5, 12]
-K_PSI = [0, 8, 50, 64, 100, 150]
-K_B = [0.2, 1, 16, 100, 1e3, 1e4, 1e5, 2e5, 5e5, 1e6]
 N_DD = 512
 LEAD = 106
 
@@ -82,53 +68,7 @@ def f_pin(args):
                 t0=t0, secs=time.time() - t)
 
 
-def q_pin(args):
-    b, psi, z = args
-    t = time.time()
-    x = pin_x(b, psi, z)
-    K = K_rule(b, psi)
-    a, lam = proposal(b, psi, K)
-    fam = GamFam(a, lam)
-    r = logdensity(fam, x, lead_prec=LEAD)
-    rm = refs.logq_mosch(a, lam, x)
-    kind = 'mosch' if rm is not None else 'brom'
-    ref = rm if rm is not None else refs.logq_bromwich(a, lam, x, dps=30)
-    t0, _ = choose_contour(fam, x, 0.5)
-    T1 = (t0 + fam.lam1_d()) / 2
-    chk = []
-    for rho2 in (max(T1 - math.pi ** 2 / 8, 0.75 * T1), 0.3 * T1):
-        rho = math.sqrt(rho2)
-        chk.append(refs.logq_contour(a, lam, x, rho, rho * rho - t0 / 2, dps=34))
-    dis = max(float(abs(v - ref)) for v in chk)
-    # the engine's lead takes log of products of (r + t0) / r over each run of equal shapes, rescaled by
-    # powers of two whenever the exponent leaves [-256, 256]; record the products it would see
-    prods = []
-    runs = [(0, K), (K, K + 1)] if a[K] != b else [(0, K + 1)]
-    for lo, hi in runs:
-        p = 1.0
-        for j in range(lo, hi):
-            p *= (lam[j] + t0) / lam[j]
-            m, e = math.frexp(p)
-            if e > 256 or e < -256:
-                p = m
-        prods.append(p)
-    return dict(b=b, psi=psi, z=z, x=x, K=K, r1=lam[0], rK=lam[K - 1], alpha=a[K], beta=lam[K],
-                ref=dd_of(ref), kind=kind, mid=r['mid'], rad=r['rad'], dis=dis, prods=prods,
-                secs=time.time() - t)
-
-
-def k_cell(args):
-    psi, b = args
-    K = K_rule(b, psi)
-    with mp.workdps(40):
-        at = float(b * D_closed(psi, K))
-        below = float(b * D_closed(psi, K - 1)) if K > 1 else float('inf')
-    return dict(b=b, psi=psi, K=K, at=at, below=below)
-
-
 def hx(v):
-    if v == float('inf'):
-        return 'kInf'
     return float(v).hex()
 
 
@@ -169,13 +109,7 @@ def main(out, nproc):
     t = time.time()
     fargs = [(b, psi, z) for b in F_B for psi in F_PSI for z in F_Z]
     floorargs = [(b, psi, z) for b in FLOOR_B for psi in FLOOR_PSI for z in FLOOR_Z]
-    qargs = [(b, psi, z) for b in Q_B for psi in Q_PSI for z in Q_Z]
-    kargs = [(psi, b) for psi in K_PSI for b in K_B]
     with Pool(nproc) as pool:
-        qp = pool.map(q_pin, qargs, chunksize=1)
-        print(f'q pins done, {time.time() - t:.0f} s', flush=True)
-        kt = pool.map(k_cell, kargs, chunksize=1)
-        print(f'K table done, {time.time() - t:.0f} s', flush=True)
         fp = pool.map(f_pin, fargs, chunksize=4)
         print(f'f pins done, {time.time() - t:.0f} s', flush=True)
         flp = pool.map(f_pin, floorargs, chunksize=4)
@@ -192,13 +126,11 @@ def main(out, nproc):
         else:
             s = math.pi / 2 - math.sqrt(-W0); sinArgs.append(s); logArgs.append(math.sin(s))
         expArgs += [-2 * w for w in ws if w <= 325]
-    for p in qp:
-        logArgs += p['prods']
     reach = dict(exp=(min(expArgs), max(expArgs)), sin=(min(sinArgs), max(sinArgs)),
                  sqrt=(min(sqrtArgs), max(sqrtArgs)), log=(min(logArgs), max(logArgs)))
     # the ranges tested: the hard bounds of each call (exp's argument is -2 w with w <= 325, so log1p's
-    # is in [e^-650, 1]; sin's is pi/2 - v, v in (0, pi/2); log's is sin's value or a product rescaled into
-    # [2^-257, 2^257]); sin's and sqrt's lower ends and sqrt's upper end widened from the reach
+    # is in [e^-650, 1]; sin's is pi/2 - v, v in (0, pi/2)); log's, whose argument is sin's value, wider still;
+    # sin's and sqrt's lower ends and sqrt's upper end widened from the reach
     ranges = dict(exp=(-650.0, 0.0), log1p=(math.exp(-650.0), 1.0),
                   sin=(min(2.0 ** -40, reach['sin'][0] / 16), math.pi / 2),
                   log=(min(2.0 ** -257, reach['log'][0] / 16), 2.0 ** 257),
@@ -211,12 +143,12 @@ def main(out, nproc):
         sin=dd_cases(mp.sin, *ranges['sin'], rng, logscale=True),
         sqrt=dd_cases(mp.sqrt, *ranges['sqrt'], rng, logscale=True))
 
-    fdis = max(p['dis'] for p in fp + flp); qdis = max(p['dis'] for p in qp)
+    fdis = max(p['dis'] for p in fp + flp)
     with open(out, 'w') as o:
         w = o.write
         w('// Generated by docs/design/approximate-draws-proof/scripts/gen_pgdensity_refs.py; do not edit.\n')
         w('// Regenerate from that folder: python3 -B gen_pgdensity_refs.py ../../../../tests/cpp/pgdensity_refs.inc\n')
-        w(f'// mpmath {mp.__version__}. Largest reference disagreement: f {fdis:.1e}, q {qdis:.1e}.\n')
+        w(f'// mpmath {mp.__version__}. Largest reference disagreement: {fdis:.1e}.\n')
         w('// Reach at the pins: ' + ', '.join(f'{k} [{v[0]:.3e}, {v[1]:.3e}]' for k, v in reach.items()) + '.\n\n')
         w('// {b, psi, z, x, ref.hi, ref.lo, arbMid, arbRad}\n')
         w('static const FPin kFPins[] = {\n')
@@ -228,18 +160,6 @@ def main(out, nproc):
         for p in flp:
             w('  {' + ', '.join(hx(v) for v in (p['b'], p['psi'], p['z'], p['x'], *p['ref'], p['mid'], p['rad'])) + '},\n')
         w('};\n\n')
-        w('// {b, psi, z, K, x, r1, rK, alpha, beta, ref.hi, ref.lo, arbMid, arbRad, moschopoulos}\n')
-        w('static const QPin kQPins[] = {\n')
-        for p in qp:
-            w('  {' + ', '.join(hx(v) for v in (p['b'], p['psi'], p['z'])) + f", {p['K']}, " +
-              ', '.join(hx(v) for v in (p['x'], p['r1'], p['rK'], p['alpha'], p['beta'], *p['ref'], p['mid'], p['rad'])) +
-              f", {'true' if p['kind'] == 'mosch' else 'false'}" + '},\n')
-        w('};\n\n')
-        w('// {b, psi, K, b D(psi, K - 1), b D(psi, K)}, D in 40 digits\n')
-        w('static const KCell kKTable[] = {\n')
-        for c in kt:
-            w(f"  {{{hx(c['b'])}, {hx(c['psi'])}, {c['K']}, {hx(c['below'])}, {hx(c['at'])}}},\n")
-        w('};\n\n')
         for name, key in (('Exp', 'exp'), ('Log1p', 'log1p'), ('Log', 'log'), ('Sin', 'sin'), ('Sqrt', 'sqrt')):
             lo, hi = ranges[key]
             w(f'// {key} over [{hx(lo)}, {hx(hi)}]: {{x.hi, x.lo, y.hi, y.lo}}\n')
@@ -248,9 +168,9 @@ def main(out, nproc):
             for c in cases[key]:
                 w('  {' + ', '.join(hx(v) for v in c) + '},\n')
             w('};\n\n')
-    worst = sorted(fp + flp + qp, key=lambda p: -p['secs'])[:3]
-    print(f'wrote {out}: {len(fp)} f pins, {len(flp)} floor pins, {len(qp)} q pins, {len(kt)} K cells, {N_DD} dd cases each; '
-          f'reference disagreement f {fdis:.1e}, q {qdis:.1e}; reach {reach}; slowest '
+    worst = sorted(fp + flp, key=lambda p: -p['secs'])[:3]
+    print(f'wrote {out}: {len(fp)} f pins, {len(flp)} floor pins, {N_DD} dd cases each; '
+          f'reference disagreement {fdis:.1e}; reach {reach}; slowest '
           + ', '.join(f"(b={p['b']:g}, psi={p['psi']:g}, z={p['z']:g}) {p['secs']:.0f} s" for p in worst)
           + f'; {time.time() - t:.0f} s', flush=True)
 

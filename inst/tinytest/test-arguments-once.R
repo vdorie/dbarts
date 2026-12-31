@@ -329,8 +329,7 @@ checkTable(
       testFitParallelCutoff = 65536L,
       predictParallelCutoff = 50000L,
       sparseDensityThreshold = 0.2,
-      n.perturb.cuts = 1L,
-      freshLatentsAfterChange = TRUE
+      n.perturb.cuts = 1L
     )
   ))
 )

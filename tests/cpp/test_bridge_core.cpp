@@ -778,7 +778,6 @@ void testSpecCoverage(const Samplers& samplers, int kDraw) {
           empty.birthProbability == plain.birthProbability &&
           empty.levelGibbs == plain.levelGibbs &&
           empty.rescaleTrees == plain.rescaleTrees &&
-          empty.freshLatentsAfterChange == plain.freshLatentsAfterChange &&
           empty.numVarianceTrees == 0 && empty.numBlocks == 0 &&
           empty.interactionMaxOrder == 0 && empty.activeRows == nullptr &&
           !empty.tooFewUnitsIn && !empty.fp32Residual,
@@ -833,7 +832,7 @@ void testExtensionCoverage(const Samplers& samplers) {
   extension.interactions = { 3, pairs, 1 };
   extension.blocks = { 2, blockOf, trees };
   extension.moves = &moves;
-  extension.skipsRescale = extension.skipsFreshLatents = 1;
+  extension.skipsRescale = 1;
   extension.variance = { 5, 0.8, 1.3, columns, 1, &ownMoves };
   extension.recreation.missingSeen = missingSeen;
   extension.recreation.varied = varied;
@@ -854,8 +853,6 @@ void testExtensionCoverage(const Samplers& samplers) {
           options.levelGibbs == bartcore::LevelGibbsMode::on &&
           !options.rescaleTrees,
         "extension coverage: the moves");
-  check(!options.freshLatentsAfterChange,
-        "extension coverage: the latents a change leaves");
   check(build.forestMoves().size() == 1 &&
           build.forestMoves()[0].perturbWidth == 8 &&
           build.varianceMoves().birthOrDeathProbability == 0.9 &&

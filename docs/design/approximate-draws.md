@@ -8,6 +8,10 @@ The proof and the S1 note beside it: [The accept-or-keep Polya-Gamma step: proof
 The unit draw the sums are made of has a proof of its own there: [The unit draw](approximate-draws-proof/README.md#the-unit-draw)
 (dec-A665).
 
+Removed 2026-12-30: the accept-or-keep step, with its proposal, the marks on the rows, `freshLatentsAfterChange` and
+`$getLatentStepCounts()`. Rows of large totals take gamma latents instead, so no fit reached the step any more. What
+is said of them below is a record.
+
 The class: S1 neutral (no draw of any existing call moves); S2 shifting (seeded draws move where a row reaches the
 mean draw, the rejection draw or the step); real shapes a new capability; the approximate settings posterior-changing where
 a user selects them.
@@ -32,8 +36,8 @@ then leaves the joint posterior invariant. That is the proof's result ("The row 
 package's own construction, so it was proven by independent agents before the build.
 
 K comes from a rule on D, the proposal's distance from f in closed form: the smallest K with b D(psi, K) below a
-fixed tolerance ([`ruleK`](../../src/bartcore/pgdensity.hpp)). The proposal is
-[`Proposal`](../../src/bartcore/pgdensity.hpp).
+fixed tolerance (retired: [`ruleK`](../../src/bartcore/pgdensity.hpp)). The proposal is
+retired: [`Proposal`](../../src/bartcore/pgdensity.hpp).
 
 ## The density, certified
 
@@ -45,13 +49,13 @@ lines on either side bound the discretization error; each dropped node's majoran
 truncation). The node exponents are formed in a cancellation-free form relative to the saddle, and the lead term
 x t_0 + log L(t_0) in double-double, so the radius stays near 1e-14 of the log density's scale at large shapes.
 
-[`TargetDensity`](../../src/bartcore/pgdensity.hpp) is f, [`GammaSumDensity`](../../src/bartcore/pgdensity.hpp)
+[`TargetDensity`](../../src/bartcore/pgdensity.hpp) is f, retired: [`GammaSumDensity`](../../src/bartcore/pgdensity.hpp)
 is q (any sum of gammas); [`logDensity`](../../src/bartcore/pgdensity.hpp) evaluates either at a refinement level.
 Double-double, with five functions whose relative errors are stated and tested against 200-digit references, is
 [ddouble.hpp](../../src/bartcore/ddouble.hpp).
 
-The certificate comes in three levels fixed in the code ([`kLevelsF`](../../src/bartcore/pgdensity.hpp),
-[`kLevelsQ`](../../src/bartcore/pgdensity.hpp)): a cheap one (one edge line a side, at most 40 cells a line), a
+The certificate comes in three levels fixed in the code (retired: [`kLevelsF`](../../src/bartcore/pgdensity.hpp),
+retired: [`kLevelsQ`](../../src/bartcore/pgdensity.hpp)): a cheap one (one edge line a side, at most 40 cells a line), a
 middle one and the full default. Each is a complete bound; the step evaluates the cheap one and refines only when
 the decision is not yet taken, and intersects the enclosures it has.
 
@@ -63,11 +67,11 @@ end, and otherwise refines. A decision taken is the one the exact uniform and ex
 step still undecided is a close call: the row keeps its value, and the call is counted (S2 reports the count and
 warns). The chance of a close call at a step is at most the floor, twice the enclosure's half-width (the four
 densities' radii and the sum's rounding) plus the thresholds' slack and the uniform's grain
-([`stepFloor`](../../src/bartcore/pgstep.hpp)); measured at the pins up to shape 1e6 it is at most 4.86e-12,
+(retired: `stepFloor`); measured at the pins up to shape 1e6 it is at most 4.86e-12,
 and over shapes and psi between the pins at most 9.48e-12, just below shape 1e5 at psi 0, where the older forms of
-the density's nodes still serve; both are under the gate's 2.3e-11. [`stepRow`](../../src/bartcore/pgstep.hpp) is the one-row step and
-[`decideStep`](../../src/bartcore/pgstep.hpp) its decision. Where the K rule finds no K up to 2^20, as at |psi|
-1e6, the proposal takes [`kCappedTerms`](../../src/bartcore/pgdensity.hpp), 1,024 terms; a row whose psi^2 / 2 is
+the density's nodes still serve; both are under the gate's 2.3e-11. retired: `stepRow` is the one-row step and
+retired: `decideStep` its decision. Where the K rule finds no K up to 2^20, as at |psi|
+1e6, the proposal takes retired: [`kCappedTerms`](../../src/bartcore/pgdensity.hpp), 1,024 terms; a row whose psi^2 / 2 is
 not finite has no proposal, and its step is a close call.
 
 ## The per-row rule
@@ -116,7 +120,7 @@ a row that is not marked takes at most 50,000 pieces, past which it steps, of sh
 lies on a grid of 2^-32; a row has at most about half as many pieces as units.
 
 Cases 3 and 4 take a row where they cost less than the other draws open to it, to within round edges
-([`stepCostsLess`](../../src/bartcore/pgstep.hpp), [`rejectionCostsLess`](../../src/bartcore/pgdraw.hpp)), read off times
+(retired: `stepCostsLess`, [`rejectionCostsLess`](../../src/bartcore/pgdraw.hpp)), read off times
 ([kernels/pg_region - what each way to draw a row
 costs](../../benchmarks/README.md#kernelspg_region---what-each-way-to-draw-a-row-costs)). A piece costs about one or two
 units, so a row in pieces costs in proportion to b e^-|psi|, where the units cost in proportion to b at any psi. The step's
@@ -135,14 +139,14 @@ drawn again
 ([How omega is drawn](multinomial.md#how-omega-is-drawn)).
 
 A sampler changed between sweeps draws every row fresh at every sweep from then on
-([`SamplerOptions::freshLatentsAfterChange`](../../src/bartcore/sampler.hpp)). A state records that it was changed and,
+(retired: [`SamplerOptions::freshLatentsAfterChange`](../../src/bartcore/sampler.hpp)). A state records that it was changed and,
 where a row's shape can reach the step, which rows are marked, so a copy, a reload and a new sampler given the state go
-on as the stored sampler does ([`LatentHistory`](../../src/bartcore/combiner.hpp)). A state goes in as stored, its history
+on as the stored sampler does (retired: [`LatentHistory`](../../src/bartcore/combiner.hpp)). A state goes in as stored, its history
 and marks with it: nothing checks that it was stored over the sampler's data, and a state from another sampler, which
 `setState` takes, goes on from that sampler's latents.
 
 Each chain counts its steps, its rows drawn in pieces, its fractions' rejection draws and its close calls
-([`getLatentStepCounts`](../../R/dbarts.R)); a run with a close call warns once.
+(retired: [`getLatentStepCounts`](../../R/dbarts.R)); a run with a close call warns once.
 
 ## What each slice builds
 

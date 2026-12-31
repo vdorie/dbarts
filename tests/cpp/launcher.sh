@@ -7,16 +7,16 @@
 here=$(dirname "$0")
 
 # main.cpp takes a suite by the start of its name, and a suite's file is named
-# after it. No name, one that several files share or a slow suite's, which is no
-# file's, takes the program of every suite, as several names do. A name no suite
-# has needs only main()'s refusal, so it takes a program that is quick to compile.
+# after it. No name or one that several files share takes the program of every
+# suite, as several names do. A name no suite has needs only main()'s refusal, so
+# it takes a program that is quick to compile.
 suite=
 for argument; do
-  case $argument in "" | *[!0-9]*) suite=${suite:+slow-}${argument:-none} ;; esac
+  case $argument in "" | *[!0-9]*) suite=${suite:+several-}${argument:-none} ;; esac
 done
 file=$(cd "$here" && ls test_"$suite"*.cpp 2>/dev/null)
 case $suite:$file in
-  slow-* | *.cpp*.cpp) program=suite-all ;;
+  several-* | *.cpp*.cpp) program=suite-all ;;
   *.cpp) program=${file#test_} program=suite-${program%.cpp} ;;
   *) program=suite-nmath ;;
 esac

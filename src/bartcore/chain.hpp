@@ -138,16 +138,6 @@ struct SamplerOptions {
   // with this off, draws byte-for-byte as with the step absent. Either value
   // keeps the posterior; Sampler::setRescaleTrees changes it between runs.
   bool rescaleTrees = true;
-  // Once a chain has been changed between sweeps (a row marked after its
-  // first sweep by anything but the sweep's own moves), every Polya-Gamma
-  // latent of the rows in its fit is drawn fresh at every sweep from then on,
-  // never by the accept-or-keep step. The step is exact only where the
-  // choice between it and a fresh draw does not depend on the row's latent
-  // given the state the sweep starts from; a larger sampler whose own update
-  // reads the latents and so decides which rows it changes breaks that, and
-  // the marks of a change cannot tell. Off, only the rows a change marked are
-  // drawn fresh. A chain nothing changes between sweeps draws as with it off.
-  bool freshLatentsAfterChange = true;
   std::uint32_t maxNumCuts = 100;
   // borrowed per-column override of maxNumCuts; copied during construction
   const std::uint32_t* maxNumCutsPerVariable = nullptr;
@@ -1677,14 +1667,12 @@ public:
     carried.ordinalThresholds = facts_->carriesOrdinalThresholds;
     return carried;
   }
-  /// ResponseModel::installResidualDf, every row marked.
+  /// ResponseModel::installResidualDf.
   void setResidualDf(double residualDf) {
-    response_->markEveryRow();
     response_->installResidualDf(residualDf);
   }
-  /// ResponseModel::installShape, every row marked.
+  /// ResponseModel::installShape.
   void setNegativeBinomialShape(double shape) {
-    response_->markEveryRow();
     response_->installShape(shape);
   }
   /// The sweep's draw of a forest's DART weights and concentration given its
@@ -1720,7 +1708,7 @@ public:
   /// coefficient, no tree and never the kind (dec-B452), so a numeric forest
   /// keeps the prior its column's scale gave it at creation. False, installing
   /// nothing, on a numeric forest handed other than one column, whose kind
-  /// has no rule there. An installed basis marks every row.
+  /// has no rule there.
   bool setForestBasis(std::size_t f, const double* values,
                       std::size_t numColumns) {
     if (!combiner_ ||
@@ -1728,7 +1716,6 @@ public:
          numColumns != 1))
       return false;
     if (!combiner_->setForestBasis(f, values, numColumns)) return false;
-    response_->markEveryRow();
     return true;
   }
   /// The size the options' leaf prior gives one forest, as a multiple of the
@@ -1809,11 +1796,9 @@ public:
   /// by them - so the host validates the shape and this swaps two pointers
   /// and recomposes the coupling's zero-trial rows into its effective mask,
   /// an O(n) pass. The trees carry over, fitted to the previous counts; the
-  /// next sweep forms every per-forest response against the new ones. Every
-  /// row is marked.
+  /// next sweep forms every per-forest response against the new ones.
   bool setCounts(const int* counts, const double* trials) {
     if (!supportsCountsMutation()) return false;
-    response_->markEveryRow();
     combiner_->setCounts(counts, trials);
     return true;
   }
@@ -1831,10 +1816,9 @@ public:
   /// Nothing is drawn: the response rebuilds its working response from the
   /// latents in force, and the next sweep draws them under the new trials
   /// first. The read-offs' counts follow; a linear leaf's statistics, which
-  /// read the working weights, are rebuilt on next use. Every row is marked.
+  /// read the working weights, are rebuilt on next use.
   bool setBinomialCounts(const double* successes, const double* trials) {
     if (!response_->setBinomialCounts(successes, trials)) return false;
-    response_->markEveryRow();
     composeTrialCounts(trials, weights_, data_.numObservations, trialCounts_);
     if constexpr (L::hasVectorParams)
       forests_[0].leaf.invalidateStatistics();
@@ -1856,10 +1840,9 @@ public:
   /// This is NOT setOffset: that one goes to the response model, which adds it
   /// to every reported channel after the forests are combined. On a softmax
   /// coupling an offset only means anything before the blend, which is where
-  /// this one lands. Every row is marked.
+  /// this one lands.
   bool setCategoryOffset(const double* offset) {
     if (!supportsCountsMutation()) return false;
-    response_->markEveryRow();
     combiner_->setCategoryOffset(offset);
     return true;
   }
@@ -1907,11 +1890,9 @@ public:
   /// own weights - so m_f and f_f, the two factors of one product, are drawn
   /// under two precision vectors.
   ///
-  /// The call marks every row, being a change between sweeps, and so does each
-  /// sweep that meets a weight other than 1 (composeForestWeights). While some
-  /// weight of some forest is not 1, no row is drawn as one of a large total
-  /// (GammaRowSet). That is settled here: a caller that writes into s says so by
-  /// calling again.
+  /// While some weight of some forest is not 1, no row is drawn as one of a
+  /// large total (GammaRowSet). That is settled here: a caller that writes into
+  /// s says so by calling again.
   ///
   /// Two edges a consumer is misled without: at s_i = 0 with a nonzero
   /// multiplier only the WEIGHT is zeroed - the response stays the
@@ -1925,7 +1906,6 @@ public:
     forestWeights_[f] = s;
     if (GammaRowSet* rows = response_->gammaRows())
       rows->setIsOn(everyForestWeightIsOne());
-    response_->markEveryRow();
     return true;
   }
 
@@ -2102,8 +2082,6 @@ public:
   bool setForestCoefficientPrior(std::size_t f, bool held, double df,
                                  double sd) {
     if (!takesForestCoefficientPrior(f, held, df, sd)) return false;
-    // a hold moves the coefficient, and with it every row's fit
-    response_->markEveryRow();
     MapForest& mapped = forestMap_[f];
     const CoefficientRoute route =
       coefficientRoute(f, held, df, !std::isnan(sd));
@@ -2439,9 +2417,8 @@ public:
   /// back to a single leaf too: after a mean tree, the rest of its forest,
   /// every later forest and every variance tree; after a variance tree, the
   /// later variance trees. Every forest's totalFits is then re-summed from
-  /// its trees, and every row marked.
+  /// its trees.
   void settleAfterAllocationFailure() noexcept {
-    response_->markEveryRow();
     if (treeInFlight_ != noTree) {
       size_t f = forestInFlight_;
       settleMeanTree(f, treeInFlight_, treeInFlightRegrown_);
@@ -2799,9 +2776,7 @@ public:
   /// leaf's U'WU cache dropped where the draw moves the weights it is stated
   /// against. The fits are formed only for a family that holds latents; one
   /// that holds none draws nothing here (the multinomial draws its own inside
-  /// the tree loop). The call's cancel is armed for the draw alone. A completed
-  /// draw clears the response's marksSet(), so what the sweep itself marked does
-  /// not read as a change at the next sweep's start.
+  /// the tree loop). The call's cancel is armed for the draw alone.
   void drawAugmentation() {
     if (response_->latents() != nullptr) {
       const double* fits = combinedFits();
@@ -2813,9 +2788,6 @@ public:
       if (workingWeightsVaryPerSweep())
         for (Forest<L, ResidT>& forest : forests_)
           forest.leaf.invalidateStatistics();
-    response_->clearMarksSet();
-    if (latentHistory_ == LatentHistory::undrawn)
-      latentHistory_ = LatentHistory::unchanged;
   }
 
   /// latents(), under the cancel in force.
@@ -2826,33 +2798,6 @@ public:
     const double* latents = response_->readLatents(rng_, fits);
     armRefreshCancel(false);
     return latents;
-  }
-
-  /// latentHistory_ with a change made since the last sweep counted: what the
-  /// next sweep acts on, and what a state records.
-  LatentHistory latentHistoryNow() const {
-    return latentHistory_ == LatentHistory::unchanged &&
-        response_->marksSet() ? LatentHistory::changed : latentHistory_;
-  }
-
-  /// SamplerOptions::freshLatentsAfterChange, at a sweep's start: a row
-  /// marked since the last augmentation draw, once there has been one, is a
-  /// change between sweeps, and from the first such change on every row is
-  /// marked ahead of every sweep while the setting is on. Called before
-  /// anything the sweep marks itself (the collapsed rescaling move); a family
-  /// without Polya-Gamma latents has no step to turn off.
-  void markRowsAfterChange() {
-    if (!holdsPolyaGammaLatents()) return;
-    latentHistory_ = latentHistoryNow();
-    if (latentHistory_ == LatentHistory::changed &&
-        options_.freshLatentsAfterChange)
-      response_->markEveryRow();
-  }
-
-  /// Turns SamplerOptions::freshLatentsAfterChange on or off for the sweeps
-  /// to come; a change already made counts once it is on again.
-  void setFreshLatentsAfterChange(bool fresh) {
-    options_.freshLatentsAfterChange = fresh;
   }
 
   /// Whether the response holds Polya-Gamma latents (logistic and nbinom).
@@ -2877,11 +2822,11 @@ public:
     return response_->polyaGammaRows();
   }
 
-  /// How this chain's Polya-Gamma rows were drawn since it started; zeros for
-  /// a family without such latents.
-  LatentStepCounts latentStepCounts() const {
+  /// How many draws of a Polya-Gamma row rounding left undecided since this
+  /// chain started; 0 for a family without such latents.
+  std::uint64_t closeCalls() const {
     const PolyaGammaRows* rows = polyaGammaRows();
-    return rows != nullptr ? rows->counts() : LatentStepCounts{};
+    return rows != nullptr ? rows->closeCalls() : 0;
   }
 
   /// Forces the method every Polya-Gamma row of this chain is drawn by, or
@@ -3035,14 +2980,11 @@ public:
       // augmentation draw: it reads the fits, the response, the offset, the
       // counts and the mask in force and never a latent, and the draw below,
       // at the scaled fits, draws the latents from their conditional, which
-      // completes it: the move marks every row, so none is stepped from a
-      // latent it drew with the latents integrated out. A cancel inside that
-      // draw puts the move back with it, so a stopped run never leaves the
-      // leaves scaled against latents drawn at the fits before it. It declines
-      // before any generator call wherever it does not apply.
-      markRowsAfterChange();
+      // completes it. A cancel inside that draw puts the move back with it, so a
+      // stopped run never leaves the leaves scaled against latents drawn at the
+      // fits before it. It declines before any generator call wherever it does
+      // not apply.
       const bool rescaled = maybeDrawCollapsedRescale();
-      if (rescaled) response_->markEveryRow();
       // the augmentation draw follows, after the hook and before anything
       // reads a latent, so a change made between sweeps or inside the hook
       // reaches the trees this sweep fits: drawn after the trees, they would
@@ -3052,8 +2994,6 @@ public:
         drawAugmentation();
       } catch (...) {
         if (rescaled) undoCollapsedRescale();
-        // what this sweep marked is no change between sweeps
-        response_->clearMarksSet();
         throw;
       }
       // the working pointers are read after it every sweep, since a setter in
@@ -3343,9 +3283,6 @@ public:
   }
 
   // Between-sample mutation; new-vector lifetimes are the caller's problem.
-  // Each setter marks the rows whose conditional it may move; a borrowed
-  // vector may arrive in the buffer its predecessor was read from, so a
-  // setter that cannot tell which rows changed marks every one.
   /// kept names the saved draws a re-anchor restates (restateSavedDraws).
   void setOffset(const double* offset, bool updateScale,
                  SavedDrawSlots kept = SavedDrawSlots()) {
@@ -3435,13 +3372,7 @@ public:
   /// 0 and draws its value from the prior. No check here refuses it. Nothing
   /// is drawn: a family that states its latents against the weights rebuilds
   /// what it derives from them, and the next sweep draws the latents first.
-  /// \p previous holds the values of the weights in force, null for none; a
-  /// row whose weight differs from it is marked.
-  void setWeights(const double* weights, const double* previous) {
-    for (size_t i = 0; i < data_.numObservations; ++i)
-      if ((weights != nullptr ? weights[i] : 1.0) !=
-          (previous != nullptr ? previous[i] : 1.0))
-        response_->markRow(i);
+  void setWeights(const double* weights) {
     weights_ = weights;
     response_->setWeights(weights);
     if (!trialCounts_.empty())
@@ -3457,10 +3388,8 @@ public:
   /// Installs a new per-observation censoring status. Nothing is drawn and
   /// the working response does not move: the setResponse the host issues next
   /// rebuilds it once for both changes, which is why the status goes first.
-  /// Families that carry no censoring take the base class's no-op. Every row
-  /// is marked.
+  /// Families that carry no censoring take the base class's no-op.
   void setSurvivalStatus(const double* status) {
-    response_->markEveryRow();
     response_->setSurvivalStatus(status);
   }
   /// Each makes the room its setter needs, so that a sampler can make every
@@ -3501,10 +3430,6 @@ public:
   /// The scan lives here rather than in a host because the engine is the only
   /// site under every surface; a flat caller inherits it.
   ///
-  /// The rows the mask leaves out are marked. A row it brings back in is
-  /// marked already: it was marked when it went out, at creation or by the
-  /// mask that left it out, and no sweep draws a row out of the likelihood.
-  ///
   /// Allocates nothing after reserveRowsOut, as setWeights does not.
   bool setActiveRows(const double* active) {
     size_t n = data_.numObservations;
@@ -3517,9 +3442,6 @@ public:
       if (numInactive == 0) active = nullptr;  // all ones is no mask
     }
     response_->setActiveRows(active);
-    if (active != nullptr)
-      for (size_t i = 0; i < n; ++i)
-        if (active[i] == 0.0) response_->markRow(i);
     // a coupling that owns its own per-observation precisions takes the mask
     // here, since the response has none to compose it into (the multinomial
     // softmax); inert for an additive coupling, whose per-forest precisions are
@@ -3543,11 +3465,9 @@ public:
   /// Dropped where sigma is not a parameter: a kind of response with no
   /// residual scale holds it at its definition, and under a variance forest
   /// buildVarianceForest pins it at 1 on the working scale, the variance
-  /// surface carrying the residual scale from there. A write taken marks every
-  /// row.
+  /// surface carrying the residual scale from there.
   void setSigma(double sigmaOriginalScale) override {
     if (!facts_->hasResidualScale || varianceForest_) return;
-    response_->markEveryRow();
     sigma_ = sigmaOriginalScale / response_->sigmaScale();
   }
   /// The family's latents, one a row, null where it has none: those of the last
@@ -3611,8 +3531,7 @@ public:
   /// leaf-prior sd keep their original-scale values, the live trees their
   /// internal ones, and the saved draws \p kept names are restated
   /// (restateSavedDraws). A pair equal to the one in force is the caller's to
-  /// skip. Every row is marked, a negative-binomial row's location moving with
-  /// the transform.
+  /// skip.
   void moveScale(double min, double max, SavedDrawSlots kept) {
     changeTransform(true, kept, [&] {
       double sigmaOriginal = sigma();
@@ -3886,7 +3805,6 @@ public:
   void sampleTreesFromPrior(
       const std::function<bool()>* shouldCancel = nullptr) {
     const CancelScope scope(*this, shouldCancel);
-    response_->markEveryRow();
     try {
       drawTreesFromPrior();
     } catch (...) {
@@ -4053,9 +3971,6 @@ public:
       if (forest.updateK && !(std::fabs(forest.kHyperprior.scale) <= DBL_MAX))
         throw std::invalid_argument(
           "a k prior with an infinite scale has no prior draws");
-    // a drawn negative-binomial shape or DART's trees move the rows'
-    // conditionals
-    response_->markEveryRow();
 
     PriorHyperparameterDraw result;
     const bool drawsForests =
@@ -4211,7 +4126,6 @@ public:
       for (size_t sweep = 0; sweep < numSweeps; ++sweep) {
         // the sweep's own order: the latents first, against the fits the
         // grown trees start from, then the working pointers
-        markRowsAfterChange();
         drawAugmentation();
         double* y = response_->workingResponse();
         const double* weights = response_->workingWeights();
@@ -4341,12 +4255,11 @@ public:
   ///
   /// An exception part way, shouldCancel's answer of true among them
   /// (sampleTreesFromPrior), leaves the tree being drawn a single factor of 1
-  /// (settleAfterAllocationFailure). Every row is marked.
+  /// (settleAfterAllocationFailure).
   void sampleVarianceForestFromPrior(
       const std::function<bool()>* shouldCancel = nullptr) {
     if (!varianceForest_) return;
     const CancelScope scope(*this, shouldCancel);
-    response_->markEveryRow();
     try {
       drawVarianceForestFromPrior();
     } catch (...) {
@@ -4404,7 +4317,6 @@ public:
   void sampleNodeParametersFromPrior(
       const std::function<bool()>* shouldCancel = nullptr) {
     const CancelScope scope(*this, shouldCancel);
-    response_->markEveryRow();
     try {
       drawNodeParametersFromPrior();
     } catch (...) {
@@ -4489,8 +4401,6 @@ public:
     // every split position phase one moved, mean and variance, in the order
     // moved; a failed transaction puts them back (undoSplitMoves)
     std::vector<Tree::SplitUndo> splitUndo;
-    // room for every forest's totals, which the rebuild marks moved rows by
-    std::vector<double> previousTotals;
     // room to count a tree's rows by node, the counts it holds left alone
     std::vector<std::size_t> rowsByNode;
     MonotoneNeighborScratch orderScratch;
@@ -4627,7 +4537,6 @@ public:
     state.params.resize(forests_.size());
     state.survivors.resize(forests_.size());
     std::vector<std::uint32_t> census;
-    std::size_t numTotals = 0;
     for (size_t f = 0; f < forests_.size(); ++f) {
       Forest<L, ResidT>& forest = forests_[f];
       collectSurvivors(forest, touched, numTouched, census,
@@ -4639,9 +4548,7 @@ public:
         if (rowsMayMove)
           reserveAtLeast(state.rowsByNode, forest.trees[t].nodes.size());
       }
-      numTotals += forest.totalFits.size();
     }
-    state.previousTotals.reserve(numTotals);
     reserveOrderChecks(state);
     if (varianceForest_ == nullptr) return;
     VarianceForest& vf = *varianceForest_;
@@ -4757,13 +4664,7 @@ public:
   /// it writes within the room prepareRevalidation made and cannot throw.
   /// Node averages are left stale; run() recomputes them from current
   /// residuals before any use.
-  /// The rows whose total the rebuild moves in any forest, by rounding
-  /// included, are marked.
   void rebuildFitsFromParameters(ForestRevalidation& state) noexcept {
-    std::vector<double>& previousTotals = state.previousTotals;
-    for (const Forest<L, ResidT>& forest : forests_)
-      previousTotals.insert(previousTotals.end(), forest.totalFits.begin(),
-                            forest.totalFits.end());
     for (size_t f = 0; f < forests_.size(); ++f) {
       Forest<L, ResidT>& forest = forests_[f];
       // covariate leaves read raw values: pick up the installed ones
@@ -4782,12 +4683,6 @@ public:
         addTreeFitsToTotal(forest, t);
       }
     }
-    const double* previous = previousTotals.data();
-    for (const Forest<L, ResidT>& forest : forests_) {
-      for (size_t i = 0; i < forest.totalFits.size(); ++i)
-        if (forest.totalFits[i] != previous[i]) response_->markRow(i);
-      previous += forest.totalFits.size();
-    }
     if (varianceForest_) rebuildVarianceFactors(state);
   }
 
@@ -4795,8 +4690,7 @@ public:
   /// give them its recovered factors, and recompute s^2(x) as the fresh
   /// product. A pruned tree keeps its slab
   /// entries, which its unchanged rows still describe, so the product is
-  /// the same one it would have been round tripped to. A row whose product
-  /// moves is marked.
+  /// the same one it would have been round tripped to.
   void rebuildVarianceFactors(const ForestRevalidation& state) noexcept {
     VarianceForest& vf = *varianceForest_;
     std::size_t n = data_.numObservations;
@@ -4810,7 +4704,6 @@ public:
       double product = 1.0;
       for (std::size_t j = 0; j < vf.numTrees; ++j)
         product *= vf.factorByTree[j * n + i];
-      if (product != vf.combinedVariance[i]) response_->markRow(i);
       vf.combinedVariance[i] = product;
     }
   }
@@ -5140,13 +5033,11 @@ public:
   /// leaf holds and every coefficient, live and saved, as it was, on the old
   /// basis where the constants had moved. Every tree's fits are then rewritten
   /// from its blocks, so each tree is the function its blocks give there.
-  /// Every row is marked, the fits moving by rounding.
   void rederiveStandardization(SavedDrawSlots kept,
                                const std::uint8_t* replaced,
                                const LeafRows& rows)
     requires VectorLeafModel<L>
   {
-    response_->markEveryRow();
     try {
       rederiveEveryStandardization(kept, replaced, rows);
     } catch (...) {
@@ -5487,7 +5378,6 @@ public:
   /// empty leaf leaves behind, merging leaf parameters into the collapsed node.
   /// Any other tree keeps its rows and its leaf values, and its part of the
   /// totals but where its linear leaves read a column (collectSurvivors).
-  /// Every row is marked.
   ///
   /// movedCutPoints, when non-null, is the old grid of each column whose
   /// splits move onto the grid the store now holds, empty for every other
@@ -5503,7 +5393,6 @@ public:
       const std::size_t* touched, std::size_t numTouched,
       const std::vector<std::vector<double>>* movedCutPoints,
       SplitPlacement placement) {
-    response_->markEveryRow();
     try {
       refreshTouchedTrees(touched, numTouched, movedCutPoints, placement);
     } catch (...) {
@@ -5983,14 +5872,6 @@ public:
     } else {
       state.latents.clear();
     }
-    state.latentHistory = LatentHistory::undrawn;
-    state.markedRows.clear();
-    if (holdsPolyaGammaLatents()) {
-      state.latentHistory = latentHistoryNow();
-      if (state.latentHistory != LatentHistory::undrawn &&
-          response_->latentsCanStep())
-        state.markedRows = response_->markedRows();
-    }
     // a t response's lambda rides latents above; its nu, where drawn, is the
     // companion scalar block
     state.residualDf =
@@ -6409,8 +6290,6 @@ public:
     if (!state.latents.empty() &&
         !response_->canHoldLatents(state.latents.data(), n))
       return false;
-    for (size_t row : state.markedRows)
-      if (row >= n) return false;
     // a t sampler needs its mixing precisions (lambda, in latents); a state
     // from a gaussian sampler carries none and cannot continue the mixture.
     // The df is judged only where this sampler draws it and the state holds
@@ -6658,12 +6537,10 @@ public:
   /// model value. The trees are built against the store's cut points as they
   /// stand, by the routine a state's install builds them by
   /// (rebuildLiveForest), whose \p altered this is, a monotone tree out of
-  /// order merged where the order breaks, and every row is marked. Callers
-  /// guarantee shape compatibility; false signals only a flat tree that
-  /// failed to rebuild.
+  /// order merged where the order breaks. Callers guarantee shape
+  /// compatibility; false signals only a flat tree that failed to rebuild.
   bool installForest(const ChainStateData& state, bool* altered = nullptr) {
     if (state.forests.size() != forests_.size()) return false;
-    response_->markEveryRow();
     std::vector<double> params;
     for (size_t f = 0; f < forests_.size(); ++f) {
       const ForestStateData& fs = state.forests[f];
@@ -7045,11 +6922,7 @@ public:
   /// as stored, a number on the internal scale read against this chain's
   /// transform and standardization; neither the transform nor the
   /// standardization the state records is read, so a state from another one
-  /// is not converted: a linear leaf's slopes go in as stored. A chain whose
-  /// latents have no history, neither drawn nor installed with one, goes on
-  /// from the state's (continueLatents); any other marks every row, the
-  /// install a change like a setter's, as a second install into a new chain
-  /// is.
+  /// is not converted: a linear leaf's slopes go in as stored.
   ///
   /// altered, when non-null, is set if a live tree, mean or variance, was
   /// installed other than as stored (rebuildLiveForest,
@@ -7060,7 +6933,6 @@ public:
   /// (prepareSavedTrees, installSavedTrees).
   bool setState(const ChainStateData& state, bool* altered = nullptr) {
     if (state.forests.size() != forests_.size()) return false;
-    response_->markEveryRow();
     // RESTORE CONTRACT: the response's own state goes in BEFORE the trees, so
     // a merge of a leaf no row reaches weighs its subtree under the state's
     // working weights (omega, lambda) rather than the destination's. Each
@@ -7112,8 +6984,6 @@ public:
     if (!state.rngState.empty() &&
         state.rngState.size() == ext_rng_getSerializedStateLength(rng_))
       ext_rng_readSerializedState(rng_, state.rngState.data());
-    if (latentHistory_ == LatentHistory::undrawn)
-      continueLatents(state, moved);
     if (altered != nullptr && moved) *altered = true;
     sweepCount_ = 0;
     return true;
@@ -7165,18 +7035,6 @@ public:
 
 private:
   friend struct TestPeer;
-
-  /// Takes over the history of the latents \p state installed in a chain whose
-  /// own are undrawn, and with it the state's own marks in place of every
-  /// row's, so the chain goes on as the stored one does. Where the install
-  /// \p moved a tree, the latents were drawn at other fits: every row stays
-  /// marked, which the next sweep counts as a change. A state whose history
-  /// is undrawn, as one stored without it is, leaves every row marked.
-  void continueLatents(const ChainStateData& state, bool moved) {
-    latentHistory_ = state.latentHistory;
-    if (latentHistory_ == LatentHistory::undrawn || moved) return;
-    response_->restoreMarkedRows(state.markedRows);
-  }
 
   /// Forest f's per-tree fit slabs, tree-major (numObservations x numTrees); a
   /// consistency read of the cached fits for tests.
@@ -7346,15 +7204,14 @@ private:
     for (Forest<L, ResidT>& forest : forests_) translateNamedSd(forest);
   }
 
-  /// Marks every row and runs \p change, a write to the response that may move
-  /// its transform and that keeps sigma's original-scale value, then restates
-  /// what else the chain holds against the transform: the variance forest's
-  /// prior and surface, a named leaf-prior sd and the saved draws \p kept
-  /// names. \p rederives is false for a change that holds the transform, which
-  /// leaves the k in force as it is.
+  /// Runs \p change, a write to the response that may move its transform and
+  /// that keeps sigma's original-scale value, then restates what else the chain
+  /// holds against the transform: the variance forest's prior and surface, a
+  /// named leaf-prior sd and the saved draws \p kept names. \p rederives is
+  /// false for a change that holds the transform, which leaves the k in force
+  /// as it is.
   template <typename Change>
   void changeTransform(bool rederives, SavedDrawSlots kept, Change&& change) {
-    response_->markEveryRow();
     double previousSigmaScale = varianceScaleAnchor();
     double previousScale = response_->fitScale();
     double previousShift = response_->fitShift();
@@ -7728,30 +7585,13 @@ private:
   /// formForestResponse returns, before the tree loop reads the precisions -
   /// grow-from-root consumes them immediately, in setNodeAverages. The
   /// combiner's weights are never null, so neither is the composed vector.
-  ///
-  /// Where some s_i is not 1 it marks every row for the next sweep. The
-  /// accept-or-keep step has to start from a draw from the latent's conditional
-  /// given the fits, and the trees leave a latent one only if every forest
-  /// reads every latent at the precision it was drawn as. A single row read
-  /// otherwise in one forest loses that at all rows, those of weight 1
-  /// included: the forests' updates are then conditionals of different joint
-  /// distributions, and the chain settles at neither. The marks are no change
-  /// made between sweeps, so marksSet() stays down.
   const double* composeForestWeights(std::size_t f, const double* weights) {
     if (forestWeights_.empty() || forestWeights_[f] == nullptr) return weights;
     std::size_t n = data_.numObservations;
     forestWeightScratch_.resize(n);
     const double* s = forestWeights_[f];
-    bool readAsDrawn = true;
-    for (std::size_t i = 0; i < n; ++i) {
+    for (std::size_t i = 0; i < n; ++i)
       forestWeightScratch_[i] = weights[i] * s[i];
-      if (s[i] != 1.0)
-        readAsDrawn = false;
-    }
-    if (!readAsDrawn) {
-      response_->markEveryRow();
-      response_->clearMarksSet();
-    }
     return forestWeightScratch_.data();
   }
 
@@ -9200,12 +9040,11 @@ private:
     }
     const double* latents = response_->latents();
     undo.latents.assign(latents, latents + data_.numObservations);
-    undo.rowMarks = response_->rowMarks();
   }
 
   /// Puts back, bit for bit, what keepCollapsedUndo kept: the orbit
   /// forests' leaves, totalFits and k, and the latents, the working response
-  /// rebuilt from them, with their row marks. Called only on a sweep the move
+  /// rebuilt from them. Called only on a sweep the move
   /// took; between the two, only the move and the augmentation draw may run,
   /// so every tree keeps its nodes.
   void undoCollapsedRescale() {
@@ -9233,7 +9072,6 @@ private:
     }
     assert(leaves == undo.leaves.data() + undo.leaves.size());
     response_->restoreLatents(undo.latents.data());
-    response_->restoreRowMarks(undo.rowMarks);
   }
 
   /// Adds tree t's leaves to the k statistic where k is drawn: each occupied
@@ -10121,9 +9959,6 @@ private:
   // keptDrawsThisRun's count, which Sampler::run reads to drop the slots a
   // stopped run overwrote
   size_t keptDrawsThisRun_ = 0;
-  // moved on from undrawn by the first augmentation draw and to changed by a
-  // row marked since the last one; state, installed by continueLatents
-  LatentHistory latentHistory_ = LatentHistory::undrawn;
   // the sampling sweeps this chain has finished since it was built or its
   // state set, over any number of runs: the sweep check's report counts by it
   // and the sums of the trees fall on it (totalFitsSumInterval). No state
@@ -10175,12 +10010,10 @@ private:
   std::vector<double> orbitFits_, orbitOthers_;
   // what the collapsed move and the augmentation draw that completes it
   // change, as keepCollapsedUndo found them: per orbit forest, in
-  // orbitForests order, every tree's leaves, totalFits and k; and the latents
-  // with their row marks. Written by every collapsed move; read only by
-  // undoCollapsedRescale
+  // orbitForests order, every tree's leaves, totalFits and k; and the latents.
+  // Written by every collapsed move; read only by undoCollapsedRescale
   struct CollapsedUndo {
     std::vector<double> leaves, totalFits, ks, latents;
-    std::vector<std::uint8_t> rowMarks;
   } collapsedUndo_;
   // lent to the sweep's TreeBlock; empty in a chain that never makes one
   BlockStart blockStart_;

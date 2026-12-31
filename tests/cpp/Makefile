@@ -80,10 +80,10 @@ SOURCES := main.cpp assert.cpp common.cpp engine.cpp test_data.cpp test_tree.cpp
            test_state.cpp test_capi.cpp test_capabilities.cpp \
            test_ensemble.cpp test_monotone.cpp test_level_shift.cpp \
            test_alloc.cpp test_fuzz.cpp \
-           test_nmath.cpp test_frequency.cpp test_pgdensity.cpp test_pgdraw.cpp test_pgstep.cpp \
-           test_pgfreed.cpp test_pgrows.cpp test_pgunit.cpp test_exponential.cpp \
+           test_nmath.cpp test_frequency.cpp test_pgdensity.cpp test_pgdraw.cpp \
+           test_pgrows.cpp test_pgunit.cpp test_exponential.cpp \
            test_normal.cpp test_gammarows.cpp test_gammablock.cpp \
-           test_sweep_check.cpp test_marks.cpp test_rowpass.cpp test_treefits.cpp \
+           test_sweep_check.cpp test_rowpass.cpp test_treefits.cpp \
            test_leafmap.cpp \
            test_rowtest.cpp test_bridge_core.cpp test_fit_draws.cpp \
            test_response_facts.cpp test_byte_scan.cpp test_tree_rows.cpp
@@ -241,10 +241,6 @@ absent.o: CXXFLAGS += -Wno-unused-parameter
 # its double-double gate fails if the error-free transformations lose their
 # barrier.
 test_pgdensity.o: CXXFLAGS += -ffp-contract=fast
-
-# The marks' inventory reads the bridge's registration table from the source
-# tree.
-test_marks.o: CPPFLAGS += -DDBARTS_SOURCE_ROOT='"$(abspath ../..)"'
 
 # An object is dated the second before its compile starts, so an edit made any
 # time after that is newer than it, even after a parallel build that failed and
@@ -567,8 +563,8 @@ clean:
 	rm -f suite-interaction suite-model suite-sampler suite-shape suite-capabilities
 	rm -f suite-state suite-capi suite-ensemble suite-monotone suite-level_shift
 	rm -f suite-alloc suite-fuzz suite-nmath suite-frequency suite-pgdensity
-	rm -f suite-pgdraw suite-pgstep suite-pgfreed suite-pgrows suite-sweep_check
-	rm -f suite-marks suite-rowpass suite-treefits suite-rowtest suite-bridge_core
+	rm -f suite-pgdraw suite-pgrows suite-sweep_check
+	rm -f suite-rowpass suite-treefits suite-rowtest suite-bridge_core
 	rm -f suite-leafmap suite-cells
 	rm -f assert.counted.o common.counted.o engine.counted.o test_cells.counted.o
 	rm -f assert.counted.d common.counted.d engine.counted.d test_cells.counted.d
@@ -580,10 +576,10 @@ clean:
 	rm -f test_state.o test_capi.o test_ensemble.o test_monotone.o
 	rm -f test_level_shift.o test_capabilities.o
 	rm -f test_alloc.o test_fuzz.o test_nmath.o test_frequency.o test_pgdensity.o
-	rm -f test_pgdraw.o test_pgstep.o test_pgfreed.o test_pgrows.o test_pgunit.o
+	rm -f test_pgdraw.o test_pgrows.o test_pgunit.o
 	rm -f test_exponential.o test_normal.o test_gammarows.o
 	rm -f test_gammablock.o
-	rm -f test_sweep_check.o test_marks.o test_rowpass.o test_treefits.o
+	rm -f test_sweep_check.o test_rowpass.o test_treefits.o
 	rm -f test_rowtest.o test_fit_draws.o test_leafmap.o
 	rm -f test_response_facts.o test_byte_scan.o test_tree_rows.o
 	rm -f test_bridge_core.o bridge_core.o refusal.o captured_error.o
@@ -593,10 +589,10 @@ clean:
 	rm -f test_state.d test_capi.d test_ensemble.d test_monotone.d
 	rm -f test_level_shift.d test_capabilities.d
 	rm -f test_alloc.d test_fuzz.d test_nmath.d test_frequency.d test_pgdensity.d
-	rm -f test_pgdraw.d test_pgstep.d test_pgfreed.d test_pgrows.d test_pgunit.d
+	rm -f test_pgdraw.d test_pgrows.d test_pgunit.d
 	rm -f test_exponential.d test_normal.d test_gammarows.d
 	rm -f test_gammablock.d
-	rm -f test_sweep_check.d test_marks.d test_rowpass.d test_treefits.d
+	rm -f test_sweep_check.d test_rowpass.d test_treefits.d
 	rm -f test_rowtest.d test_fit_draws.d test_leafmap.d
 	rm -f test_response_facts.d test_byte_scan.d test_tree_rows.d
 	rm -f test_bridge_core.d bridge_core.d refusal.d captured_error.d

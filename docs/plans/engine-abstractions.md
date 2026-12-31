@@ -399,7 +399,7 @@ alternative.
 - Engine code stays R-agnostic, Doxygen in the LLVM house style; no intrinsics in src/bartcore; no development-build
   state objects are owed (compatibility is owed to 0.9-34 only).
 - A row whose fit, total or variance moves outside a sweep is marked for the latent draw
-  ([`markRow`](../../src/bartcore/model.hpp), `markEveryRow`); a slice that rewrites such a site keeps its marks, and
+  (retired: [`markRow`](../../src/bartcore/model.hpp), `markEveryRow`); a slice that rewrites such a site keeps its marks, and
   marks no row whose value is bitwise unchanged.
 - Out of scope: what [Engine work not in this plan](#engine-work-not-in-this-plan) lists, with who placed each.
 - Every user-visible message follows dec-B920 (plain words, base R's messages as the model).

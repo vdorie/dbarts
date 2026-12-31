@@ -1477,7 +1477,7 @@ dbarts_status dbarts_sampler_destroy(dbarts_sampler* sampler);
 ///
 /// dbartsCloseCallWarning: rounding left a Polya-Gamma latent draw of a
 /// logistic or negative binomial sampler undecided, a close call, and that
-/// latent kept its previous value. It gives the sampler's close calls so far.
+/// latent was drawn again. It gives the sampler's close calls so far.
 /// At most once per sampler.
 dbarts_status dbarts_sampler_run(dbarts_sampler* sampler, size_t numBurnIn,
                                  size_t numSamples, dbarts_results* results);

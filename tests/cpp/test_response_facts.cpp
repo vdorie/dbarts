@@ -225,11 +225,16 @@ void checkRowInputs(const FactsData& data, const ResponseFacts& facts,
            built->caseWeight(0) == 1.0,
          "weights are read exactly where the row gives them a meaning");
   if (classReadsWeights && facts.weights != WeightsMeaning::membership) {
-    double shape = built->polyaGammaShape(0);
+    const auto* polyaGamma =
+      dynamic_cast<const PolyaGammaResponse*>(built.get());
+    auto shapeOfFirst = [polyaGamma] {
+      return polyaGamma != nullptr ? polyaGamma->polyaGammaShape(0) : 0.0;
+    };
+    const double shape = shapeOfFirst();
     weights[0] = 2.0;
     built->setWeights(weights.data());
     expect(built->caseWeight(0) == 2.0 &&
-             (built->polyaGammaShape(0) == 2.0 * shape && shape > 0.0) ==
+             (shapeOfFirst() == 2.0 * shape && shape > 0.0) ==
                (facts.weights == WeightsMeaning::counts),
            "a count weight is that many rows of the augmentation");
   }

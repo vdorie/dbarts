@@ -2,29 +2,24 @@
 // functions (ddouble.hpp) against reference tables generated in mpmath and
 // Arb (pgdensity_refs.inc):
 //
-// - the pins: at every pin and every level the enclosure of log f, or of
-//   log q at the rule's K from the sampler's own rates, contains a reference
-//   independent of the evaluator, and the engine's radius is reported next to
-//   Arb's;
-// - the floor: per (b, psi) of the f pins, the step floor the engine's
-//   largest radii over z imply, at most 2.3e-11 to shape 1e6; and at the
-//   floor pins (b 1e5 to 1e6, |psi| 0 to 8, w0 on both sides of 1), at most
-//   3e-12, each pin's enclosure containing its reference;
+// - the pins: at every pin and every level the enclosure of log f contains a
+//   reference independent of the evaluator, and the engine's radius is
+//   reported next to Arb's and bounded, at the f pins to shape 1e6 and at the
+//   floor pins (b 1e5 to 1e6, |psi| 0 to 8, w0 on both sides of 1);
 // - the second-order forms (pgsecond_refs.inc): the node exponent at nodes
 //   up to and past both gates, each formed by the form its gate selects; the
 //   coefficients c, ct and S_n / n; expm1(z) - z; the two truncation bounds;
 //   and that logDensity takes both forms at the large-shape pins;
-// - the K rule's K at every cell of the K table, and r_1 below d_1;
 // - the double-double gate: each of the five functions within its stated
 //   relative error bound (all at most 2^-100) over its range;
 // - level 0's node count at an ordinary point, ahead of the pins it would slow;
-// - the reach: log f and log q decided far into both tails past the pins;
+// - the reach: log f decided far into both tails past the pins;
 // - the uniform's thresholds under the worst library, the non-finite rules,
 //   and the pieces' bounds where the pins cannot reach (small operands, point
 //   balls, the boundary images, the far tail, the words, sumsT near its
 //   guard).
 //
-// The step on these densities is test_pgstep.cpp's.
+// The draws made with these densities are test_pgdraw.cpp's.
 //
 // Draws come from the suite's own generator, so it neither shifts nor is
 // shifted by any other suite's.
@@ -44,8 +39,8 @@
 
 #include <external/random.h>
 
+#include <bartcore/pgbounds.hpp>
 #include <bartcore/pgdensity.hpp>
-#include <bartcore/pgstep.hpp>
 
 namespace {
 
@@ -57,17 +52,6 @@ constexpr double kInf = std::numeric_limits<double>::infinity();
 
 struct FPin {
   double b, psi, z, x, refHi, refLo, arbMid, arbRad;
-};
-struct QPin {
-  double b, psi, z;
-  int K;
-  double x, r1, rK, alpha, beta, refHi, refLo, arbMid, arbRad;
-  bool moschopoulos;
-};
-struct KCell {
-  double b, psi;
-  int K;
-  double bDBelow, bDAt;
 };
 struct DdCase {
   double xHi, xLo, yHi, yLo;
@@ -111,14 +95,24 @@ double distance(double refHi, double refLo, double mid) {
   return std::fabs((refHi - mid) + refLo);
 }
 
-/// Checks every level's enclosure (and their intersection) against the
-/// reference; returns the intersection through the last level.
-template <class F>
-pg::Enclosure checkLevels(const F& fam, double refHi, double refLo, const char* tag, int& failed,
+/// The narrowest enclosure of log f(x) of the levels through \p last, not
+/// finite where none decides it.
+pg::Enclosure narrowest(const pg::TargetDensity& f, int last = pg::kNumLevels - 1) {
+  pg::Enclosure e;
+  for (int level = 0; level <= last; ++level) {
+    const pg::Enclosure el = pg::logDensity(f, level);
+    if (el.finite() && !(e.rad <= el.rad)) e = el;
+  }
+  return e;
+}
+
+/// Checks every level's enclosure against the reference; returns the
+/// narrowest.
+pg::Enclosure checkLevels(const pg::TargetDensity& f, double refHi, double refLo, const char* tag, int& failed,
                           int& undecided, double& worstRatio) {
   pg::Enclosure e;
   for (int level = 0; level < pg::kNumLevels; ++level) {
-    pg::Enclosure el = pg::logDensity(fam, level);
+    pg::Enclosure el = pg::logDensity(f, level);
     if (!el.finite()) continue;
     double d = distance(refHi, refLo, el.mid);
     worstRatio = std::max(worstRatio, d / el.rad);
@@ -126,21 +120,19 @@ pg::Enclosure checkLevels(const F& fam, double refHi, double refLo, const char* 
       if (failed++ < 10)
         printf("FAIL: pgdensity %s level %d: |ref - mid| %.3g > rad %.3g\n", tag, level, d, el.rad);
     }
-    e = pg::intersect(e, el);
+    if (!(e.rad <= el.rad)) e = el;
   }
   if (!e.finite()) ++undecided;
   return e;
 }
 
-/// Checks the enclosures of log f at pins[0, n) against their references
-/// and Arb's; stores each pin's radius and |midpoint| through the last level.
-void checkFPins(const FPin* pins, std::size_t n, const char* name, std::vector<double>& radF,
-                std::vector<double>& midF) {
+/// Checks the enclosures of log f at pins[0, n) against their references and
+/// Arb's, and the largest radius, of each pin's narrowest level, against
+/// \p maxRadius.
+void checkFPins(const FPin* pins, std::size_t n, const char* name, double maxRadius) {
   int failed = 0, undecided = 0;
   double worstRatio = 0.0, worstVsArb = 0.0, maxRad = 0.0;
   const FPin* worstPin = nullptr;
-  radF.assign(n, kInf);
-  midF.assign(n, kInf);
   for (std::size_t i = 0; i < n; ++i) {
     const FPin& p = pins[i];
     pg::TargetDensity f(p.b, p.psi);
@@ -152,8 +144,6 @@ void checkFPins(const FPin* pins, std::size_t n, const char* name, std::vector<d
     if (e.finite() && !(std::fabs(e.mid - p.arbMid) <= e.rad + p.arbRad)) {
       if (failed++ < 10) printf("FAIL: pgdensity %s: disjoint from Arb's enclosure\n", tag);
     }
-    radF[i] = e.rad;
-    midF[i] = std::fabs(e.mid);
     maxRad = std::max(maxRad, e.rad);
     if (e.finite() && e.rad / p.arbRad > worstVsArb) {
       worstVsArb = e.rad / p.arbRad;
@@ -170,194 +160,29 @@ void checkFPins(const FPin* pins, std::size_t n, const char* name, std::vector<d
   check(failed == 0, what);
   snprintf(what, sizeof what, "pgdensity: every one of the %s is decided by the last level", name);
   check(undecided == 0, what);
+  snprintf(what, sizeof what, "pgdensity: log f's radius is at most %g at every one of the %s", maxRadius, name);
+  check(maxRad <= maxRadius, what);
 }
 
-void testFPins(std::vector<double>& radF, std::vector<double>& midF) {
-  checkFPins(kFPins, countOf(kFPins), "f pins", radF, midF);
-}
+void testFPins() { checkFPins(kFPins, countOf(kFPins), "f pins", 1e-12); }
 
-/// The nodes level 0 takes for log q at an ordinary point: 16. A range or step
-/// gone wrong takes thousands, and would take testQPins and testFloor hours.
-/// Returns whether the count is ordinary.
-bool testQNodes() {
-  const double b = 64.0, psi = 150.0;
-  pg::Proposal prop(b, psi);
-  pg::GammaSumDensity q;
-  prop.density(q);
-  q.prepare(b * std::tanh(0.5 * psi) / (2.0 * psi));  // the mean
+/// At the large shapes the second-order forms keep the radius flat: without
+/// them it grows as sqrt(b).
+void testFloorPins() { checkFPins(kFloorPins, countOf(kFloorPins), "floor pins", 3e-14); }
+
+/// The nodes level 0 takes for log f at an ordinary point. A range or step
+/// gone wrong takes thousands, and would take testFPins hours. Returns whether
+/// the count is ordinary.
+bool testNodes() {
+  const double b = 64.0, psi = 8.0;
+  pg::TargetDensity f(b, psi);
+  f.prepare(b * std::tanh(0.5 * psi) / (2.0 * psi));  // the mean
   pg::EvalCounts counts;
-  const pg::Enclosure e = pg::logDensity(q, 0, &counts);
-  printf("pgdensity q nodes: %zu at b %g psi %g level 0\n", counts.nodes, b, psi);
+  const pg::Enclosure e = pg::logDensity(f, 0, &counts);
+  printf("pgdensity nodes: %zu at b %g psi %g level 0\n", counts.nodes, b, psi);
   const bool ordinary = e.finite() && counts.nodes <= 64;
-  check(ordinary, "pgdensity: level 0 decides log q at an ordinary point in at most 64 nodes");
+  check(ordinary, "pgdensity: level 0 decides log f at an ordinary point in at most 64 nodes");
   return ordinary;
-}
-
-void testQPins() {
-  int failed = 0, undecided = 0, rates = 0;
-  double worstRatio = 0.0, worstVsArb = 0.0, maxRad = 0.0, worstAB = 0.0;
-  for (const QPin& p : kQPins) {
-    pg::Proposal prop(p.b, p.psi);
-    char tag[96];
-    snprintf(tag, sizeof tag, "q b=%g psi=%g z=%g K=%d", p.b, p.psi, p.z, p.K);
-    if (prop.numTerms() != p.K || prop.rate(0) != p.r1 || prop.rate(p.K - 1) != p.rK) {
-      if (rates++ < 10)
-        printf("FAIL: pgdensity %s: the proposal's K or rates differ from the table's (K %d, r1 %a, "
-               "rK %a)\n",
-               tag, prop.numTerms(), prop.rate(0), prop.rate(prop.numTerms() - 1));
-      continue;
-    }
-    worstAB = std::max({worstAB, std::fabs(prop.alpha() / p.alpha - 1.0),
-                        std::fabs(prop.beta() / p.beta - 1.0)});
-    // the reference is at the table's (alpha, beta), formed from 40-digit
-    // tail sums; the engine's own agree to about 1e-13
-    std::vector<double> shapes(prop.shapes(), prop.shapes() + p.K + 1);
-    std::vector<double> rs(prop.rates(), prop.rates() + p.K + 1);
-    shapes[p.K] = p.alpha;
-    rs[p.K] = p.beta;
-    pg::GammaSumDensity q;
-    q.setParameters(shapes.data(), rs.data(), shapes.size());
-    q.prepare(p.x);
-    pg::Enclosure e = checkLevels(q, p.refHi, p.refLo, tag, failed, undecided, worstRatio);
-    if (e.finite() && !(std::fabs(e.mid - p.arbMid) <= e.rad + p.arbRad)) {
-      if (failed++ < 10) printf("FAIL: pgdensity %s: disjoint from Arb's enclosure\n", tag);
-    }
-    maxRad = std::max(maxRad, e.rad);
-    if (e.finite()) worstVsArb = std::max(worstVsArb, e.rad / p.arbRad);
-  }
-  printf("pgdensity q pins: %zu, outside %d, undecided %d, max |ref - mid| / rad %.3f, max rad %.3g, "
-         "max rad / Arb's %.2f, alpha and beta within %.2g of the table's\n",
-         countOf(kQPins), failed, undecided, worstRatio, maxRad, worstVsArb, worstAB);
-  check(rates == 0, "pgdensity: the proposal's K and rates are the table's, bit for bit");
-  check(worstAB <= 1e-11, "pgdensity: the proposal's alpha and beta match the table's");
-  check(failed == 0, "pgdensity: every q pin's enclosure contains its reference at every level");
-  check(undecided == 0, "pgdensity: every q pin is decided by the last level");
-}
-
-/// Per (b, psi) of the f pins: the largest radius of log f and of log q
-/// (at the rule's K, the engine's own proposal) over z, and the step floor.
-// c0's radius charges (17 + 3n) u^2 (sum + x): the quotients and products,
-// one double-double addition a term and the final subtraction.
-void testResidual() {
-  int failed = 0;
-  std::size_t largestN = 0;
-  for (const QPin& p : kQPins) {
-    pg::Proposal prop(p.b, p.psi);
-    pg::GammaSumDensity q;
-    prop.density(q);
-    q.prepare(p.x);
-    const std::size_t n = q.numTerms();
-    double sigma = 0.0;
-    for (std::size_t j = 0; j < n; ++j) sigma += prop.shapes()[j] / (prop.rates()[j] + q.saddle());
-    const double need = (17.0 + 3.0 * n) * 0x1p-106 * (sigma + p.x) * (1.0 - 0x1p-40);
-    if (!(q.residual().r >= need)) {
-      if (failed++ < 5)
-        printf("FAIL: pgdensity c0 at b=%g psi=%g z=%g: radius %.3g below %.3g\n", p.b, p.psi, p.z,
-               q.residual().r, need);
-    }
-    largestN = std::max(largestN, n);
-  }
-  printf("pgdensity c0: %zu q pins, up to %zu terms, %d charged short\n", countOf(kQPins), largestN, failed);
-  check(failed == 0, "pgdensity: c0's radius is at least (17 + 3n) u^2 (sum + x) at every q pin");
-}
-
-/// The step floor per (b, psi) of pins[0, n), grouped by consecutive equal
-/// (b, psi), from the largest radii and midpoints of log f over the group (as
-/// checkFPins stored them) and of log q at the same points; prints each and
-/// returns the largest. Past 128 terms log q takes level 2 alone, whose radius is
-/// no smaller than the three levels' together: levels 0 and 1 cost up to 140
-/// times as much there, and testQPins holds them against references.
-double pinFloors(const FPin* pins, std::size_t n, const std::vector<double>& radF,
-                 const std::vector<double>& midF, int& undecided) {
-  double worst = 0.0;
-  printf("pgdensity floor: b psi K | max rad f (Arb's) | max rad q | floor\n");
-  for (std::size_t i = 0; i < n;) {
-    std::size_t j = i;
-    double rf = 0.0, arb = 0.0, rq = 0.0, mf = 0.0, mq = 0.0;
-    pg::Proposal prop(pins[i].b, pins[i].psi);
-    pg::GammaSumDensity q;
-    prop.density(q);
-    const bool lastAlone = prop.numTerms() > 128;
-    for (; j < n && pins[j].b == pins[i].b && pins[j].psi == pins[i].psi; ++j) {
-      rf = std::max(rf, radF[j]);
-      mf = std::max(mf, midF[j]);
-      arb = std::max(arb, pins[j].arbRad);
-      q.prepare(pins[j].x);
-      const pg::Enclosure e = lastAlone ? pg::logDensity(q, pg::kNumLevels - 1)
-                                        : pg::logDensityThrough(q, pg::kNumLevels - 1);
-      if (!e.finite()) ++undecided;
-      rq = std::max(rq, e.rad);
-      mq = std::max(mq, std::fabs(e.mid));
-    }
-    double fl = pg::stepFloor(rf, rq, mf, mq);
-    worst = std::max(worst, fl);
-    printf("  %g %g %d | %.3g (%.3g) | %.3g | %.3g\n", pins[i].b, pins[i].psi, prop.numTerms(), rf, arb, rq, fl);
-    i = j;
-  }
-  return worst;
-}
-
-void testFloor(const std::vector<double>& radF, const std::vector<double>& midF) {
-  int undecided = 0;
-  const double worst = pinFloors(kFPins, countOf(kFPins), radF, midF, undecided);
-  printf("pgdensity floor: max %.3g against 2.3e-11\n", worst);
-  check(undecided == 0, "pgdensity: log q decided at every f pin's point");
-  check(worst <= 2.3e-11, "pgdensity: the step floor is at most 2.3e-11 at every (b, psi) of the f pins, to shape 1e6");
-  // the floor's formula: the enclosure's width, the thresholds' widening and
-  // the uniform's grain
-  check(pg::stepFloor(0.0, 0.0, 0.0, 0.0) >= 0x1p-52 + 0x1p-50,
-        "pgdensity: the floor charges the uniform's grain and the thresholds' widening");
-  const double radii = 2.0 * 0x1p-40 + 2.0 * 0x1p-41;
-  const double width = 2.0 * radii + 18.0 * 0x1p-53 * (2.0 * (30.0 + 20.0) + radii);
-  check(pg::stepFloor(0x1p-40, 0x1p-41, 30.0, 20.0) >= width + 0x1p-52 + 0x1p-50 &&
-            pg::stepFloor(0x1p-40, 0x1p-41, 30.0, 20.0) <= (width + 0x1p-52 + 0x1p-50) * (1.0 + 0x1p-40),
-        "pgdensity: the floor is 2 (2 rad_f + 2 rad_q) + 18 u (2 |mid_f| + 2 |mid_q| + the radii) "
-        "+ 2 u_L + 2^(1 - beta)");
-}
-
-/// At the large shapes the second-order forms keep the floor flat: past them
-/// it grew as sqrt(b) (2.95e-11 at b 1e6, |psi| 0).
-void testFloorPins() {
-  std::vector<double> radF, midF;
-  checkFPins(kFloorPins, countOf(kFloorPins), "floor pins", radF, midF);
-  int undecided = 0;
-  const double worst = pinFloors(kFloorPins, countOf(kFloorPins), radF, midF, undecided);
-  printf("pgdensity floor pins: max floor %.3g against 3e-12\n", worst);
-  check(undecided == 0, "pgdensity: log q decided at every floor pin's point");
-  check(worst <= 3e-12, "pgdensity: the step floor is at most 3e-12 at every (b, psi) of the floor pins");
-}
-
-void testKTable() {
-  int failed = 0;
-  double worstD = 0.0;
-  for (const KCell& c : kKTable) {
-    int K = pg::ruleK(c.b, c.psi);
-    if (K != c.K) {
-      if (failed++ < 10)
-        printf("FAIL: pgdensity K rule at b=%g psi=%g: %d, the table's %d (b D at K-1 %.6g, at K %.6g)\n",
-               c.b, c.psi, K, c.K, c.bDBelow, c.bDAt);
-    }
-    worstD = std::max(worstD, std::fabs(c.b * pg::ruleD(c.psi, c.K) / c.bDAt - 1.0));
-  }
-  printf("pgdensity K table: %zu cells, %d differ, b D in double within %.2g of 40 digits\n",
-         countOf(kKTable), failed, worstD);
-  check(failed == 0, "pgdensity: the K rule's K at every cell of the K table");
-}
-
-/// r_1 below d_1 = pi^2 / 2 + psi^2 / 2, compared in double-double.
-void testFirstRate() {
-  const dd::DD pi{0x1.921fb54442d18p+1, 0x1.1a62633145c07p-53};
-  int failed = 0;
-  for (int i = 0; i <= 3000; ++i) {
-    double psi = i < 1500 ? i * 0.01 : 15.0 + (i - 1500) * 0.09;
-    pg::Proposal prop(1.0, psi, 1);
-    dd::DD d1 = dd::add(dd::mul(dd::mul(pi, pi), 0.5), dd::mul(dd::twoProd(psi, psi), 0.5));
-    dd::DD gap = dd::sub(d1, dd::fromDouble(prop.rate(0)));
-    if (!(gap.hi > 0.0)) {
-      if (failed++ < 5) printf("FAIL: pgdensity r_1 %a not below d_1 at psi=%g\n", prop.rate(0), psi);
-    }
-  }
-  check(failed == 0, "pgdensity: r_1 is below d_1 at every psi tested");
 }
 
 template <class Fn>
@@ -396,19 +221,15 @@ void testDoubleDouble() {
          dd::kSqrtRelErr);
 }
 
-/// Past the pins: log f and log q decided far into both tails, where the
-/// proposal's draws at small b reach (no reference; finite and decided). Every
-/// level runs, but at 1e-4 of the mean log f's level 2, which takes up to 15
-/// seconds a point there, runs at two (b, psi) only: one with the older forms
-/// and one with the second-order ones.
+/// Past the pins: log f decided far into both tails (no reference; finite and
+/// decided). Every level runs, but at 1e-4 of the mean level 2, which takes up
+/// to 15 seconds a point there, runs at two (b, psi) only: one with the older
+/// forms and one with the second-order ones.
 void testReach() {
   int undecided = 0, n = 0;
   for (double b : {0.2, 1.0, 16.0, 1e3, 1e5}) {
     for (double psi : {0.0, 8.0, 50.0, 150.0}) {
-      pg::Proposal prop(b, psi);
       pg::TargetDensity f(b, psi);
-      pg::GammaSumDensity q;
-      prop.density(q);
       const double mean = psi == 0.0 ? b / 4.0 : b * std::tanh(psi / 2.0) / (2.0 * psi);
       const double sd = psi == 0.0 ? std::sqrt(b / 24.0)
                                    : std::sqrt(b * (std::sinh(psi) - psi) /
@@ -417,21 +238,16 @@ void testReach() {
       const double slow = mean * 1e-4;
       for (double x : {mean * 1e-6, slow, mean * 1e-2, mean + 20.0 * sd, mean + 40.0 * sd}) {
         f.prepare(x);
-        q.prepare(x);
         const bool lastLevel = x != slow || (b == 1.0 && psi == 8.0) || (b == 1e5 && psi == 0.0);
-        pg::Enclosure ef = pg::logDensityThrough(f, pg::kNumLevels - (lastLevel ? 1 : 2));
-        pg::Enclosure eq = pg::logDensityThrough(q, pg::kNumLevels - 1);
-        n += 2;
-        if (!ef.finite() || !eq.finite()) {
-          if (undecided++ < 10)
-            printf("FAIL: pgdensity undecided at b=%g psi=%g x=%g: f %g +- %g, q %g +- %g\n", b, psi, x,
-                   ef.mid, ef.rad, eq.mid, eq.rad);
-        }
+        const pg::Enclosure e = narrowest(f, pg::kNumLevels - (lastLevel ? 1 : 2));
+        ++n;
+        if (!e.finite() && undecided++ < 10)
+          printf("FAIL: pgdensity undecided at b=%g psi=%g x=%g: %g +- %g\n", b, psi, x, e.mid, e.rad);
       }
     }
   }
   printf("pgdensity reach: %d evaluations, %d undecided\n", n, undecided);
-  check(undecided == 0, "pgdensity: log f and log q decided far into both tails");
+  check(undecided == 0, "pgdensity: log f decided far into both tails");
 }
 
 /// The uniform interval's 53 bits from two words.
@@ -687,7 +503,7 @@ void testFarRight() {
       for (double m : {400.0, 1000.0}) {
         f.prepare(m * b);
         ++n;
-        undecided += !pg::logDensityThrough(f, pg::kNumLevels - 1).finite();
+        undecided += !narrowest(f).finite();
       }
     }
   }
@@ -790,25 +606,23 @@ void testBoundary() {
   probe("div", [](pg::CBall z) { return pg::cdiv(pg::CBall{1.1, 0.4, 1e-7}, z); }, 0.5, 3.0);
 }
 
-/// q's dyadic far tail at least the explicit node sum sum_{k h >= y0} |G(k h)|.
+/// The dyadic far tail at least the explicit node sum sum_{k h >= y0} |G(k h)|.
 void testFarTail() {
   double worst = kInf;
   int n = 0, below = 0;
   for (double b : {0.2, 2.5, 1e3}) {
     for (double psi : {8.0, 50.0, 150.0}) {
       for (double zs : {-3.0, 0.5, 12.0}) {
-        pg::Proposal prop(b, psi);
-        pg::GammaSumDensity q;
-        prop.density(q);
+        pg::TargetDensity f(b, psi);
         const double A = 0.5 * psi, mean = b / (2.0 * psi) * std::tanh(A);
         const double sd = std::sqrt(b / (4.0 * psi * psi * psi) * (std::sinh(psi) - psi) /
                                     (std::cosh(A) * std::cosh(A)));
         double x = mean + zs * sd;
         if (!(x > 0.0)) x = mean / 20.0;
-        q.prepare(x);
+        f.prepare(x);
         pg::EvalCounts c;
-        pg::logDensity(q, 0, &c);
-        const double h = c.h, rho = q.rho();
+        pg::logDensity(f, 0, &c);
+        const double h = c.h, rho = f.rho();
         if (!(h > 0.0)) continue;
         const double yW = 0.5 * (-rho + std::sqrt(rho * rho + 1.0 / x));
         for (double m : {1.0, 2.0, 8.0}) {
@@ -817,14 +631,14 @@ void testFarTail() {
           double s = 0.0;
           for (long k = k0; k < k0 + 4000000; ++k) {
             const double y = k * h;
-            pg::CBall E = q.nodeExponent(y);
+            pg::CBall E = f.nodeExponent(y);
             double t = std::exp(E.re) * std::hypot(rho, y);
             s += t;
             if (t < 1e-30 * s && k > k0 + 100) break;
             if (!(s > 0.0) && E.re < -800.0) break;
           }
           if (!(s > 0.0)) continue;
-          const double ft = q.farTail(k0 * h, h);
+          const double ft = f.farTail(k0 * h, h);
           ++n;
           worst = std::min(worst, ft / s);
           below += !(ft >= s);
@@ -834,7 +648,7 @@ void testFarTail() {
   }
   printf("pgdensity far tail: %d cases, %d below the node sum, smallest far tail / node sum %.4g\n", n,
          below, worst);
-  check(n > 0 && below == 0, "pgdensity: q's far tail is at least the explicit node sum");
+  check(n > 0 && below == 0, "pgdensity: the far tail is at least the explicit node sum");
 }
 
 /// The word source against the Mersenne Twister's uniforms: each word w is
@@ -1136,44 +950,28 @@ void testSecondOrderShapeGate() {
   check(wrong == 0,
         "pgdensity: below shape 1e5 the older forms serve the saddle's nodes, from 1e5 the second-order forms");
 
-  // just below the gate the older forms' floor is at its largest; it must
-  // stay under the gate's 2.3e-11, read from the radii through every level
-  std::vector<FPin> pins;
-  std::vector<double> radF, midF;
+  // just below the gate the older forms' radius is at its largest
+  double maxRad = 0.0;
   for (double psi : {0.0, 2.01, 8.0})
     for (double z : {-8.0, -3.0, 0.0, 3.0, 8.0}) {
       const double mean = psi == 0.0 ? below / 4.0 : below * std::tanh(psi / 2.0) / (2.0 * psi);
       const double sd = psi == 0.0 ? std::sqrt(below / 24.0)
                                    : std::sqrt(below * (std::sinh(psi) - psi) /
                                                (4.0 * psi * psi * psi * std::cosh(psi / 2.0) * std::cosh(psi / 2.0)));
-      const double x = mean + z * sd;
-      pins.push_back(FPin{below, psi, z, x, 0.0, 0.0, 0.0, 0.0});
       pg::TargetDensity f(below, psi);
-      f.prepare(x);
-      pg::Enclosure e;
-      for (int level = 0; level < pg::kNumLevels; ++level) e = pg::intersect(e, pg::logDensity(f, level));
-      radF.push_back(e.finite() ? e.rad : kInf);
-      midF.push_back(e.finite() ? std::fabs(e.mid) : kInf);
+      f.prepare(mean + z * sd);
+      maxRad = std::max(maxRad, narrowest(f).rad);
     }
-  int undecided = 0;
-  const double worst = pinFloors(pins.data(), pins.size(), radF, midF, undecided);
-  printf("pgdensity floor just below shape 1e5, older forms: max %.3g against 2.3e-11\n", worst);
-  check(undecided == 0 && worst <= 2.3e-11,
-        "pgdensity: just below shape 1e5 the older forms hold the step floor under 2.3e-11");
+  printf("pgdensity radius just below shape 1e5, older forms: max %.3g\n", maxRad);
+  check(maxRad <= 4e-12, "pgdensity: just below shape 1e5 the older forms hold log f's radius under 4e-12");
 }
 
 }  // namespace
 
 void runPgdensityTests() {
-  std::vector<double> radF, midF;
   testDoubleDouble();
-  testKTable();
-  testFirstRate();
-  testFPins(radF, midF);
-  if (!testQNodes()) return;  // the rest would take hours
-  testQPins();
-  testResidual();
-  testFloor(radF, midF);
+  if (!testNodes()) return;  // the rest would take hours
+  testFPins();
   testFloorPins();
   testSecondOrderNodes();
   testSecondOrderCoefficients();

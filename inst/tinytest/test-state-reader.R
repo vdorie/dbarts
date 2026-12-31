@@ -58,7 +58,7 @@ ownBlocks <- list(
   ),
   student = c("latents", "resid.df"),
   probit = "latents",
-  logistic = c("latents", "latents.changed"),
+  logistic = "latents",
   ordinal = "thresholds",
   nbinom = "shape",
   variance = c("variance.vars", "variance.saved.vars"),
@@ -70,8 +70,6 @@ ownBlocks <- list(
 # what a warm start does not read
 restoreOnly <- c(
   "latents",
-  "latents.changed",
-  "marked.rows",
   "rng.state",
   "resid.df",
   "thresholds",

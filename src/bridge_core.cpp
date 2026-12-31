@@ -74,16 +74,9 @@ bool kDivergenceWarningDue(BartcoreHolder& holder,
 bool closeCallWarningDue(BartcoreHolder& holder,
                          std::uint64_t& closeCalls) noexcept {
   if (holder.closeCallsWarned) return false;
-  closeCalls = totalCloseCalls(*holder.sampler);
+  closeCalls = holder.sampler->closeCalls();
   holder.closeCallsWarned = closeCalls > 0;
   return holder.closeCallsWarned;
-}
-
-std::uint64_t totalCloseCalls(const bartcore::SamplerBase& sampler) noexcept {
-  std::uint64_t total = 0;
-  for (size_t c = 0; c < sampler.shape().numChains; ++c)
-    total += sampler.latentStepCounts(c).closeCalls;
-  return total;
 }
 
 const char* const categoricalTestMessage =

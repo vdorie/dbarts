@@ -409,8 +409,7 @@ controlFormalsAdded <- c(
   "predictParallelCutoff",
   "sparseDensityThreshold",
   "proposal.probs",
-  "n.perturb.cuts",
-  "freshLatentsAfterChange"
+  "n.perturb.cuts"
 )
 # '...' is the transition release's retired-spelling channel on this entry
 # point, not a control field
@@ -448,9 +447,6 @@ for (limit in c(
   expect_true(limit %in% names(formals(dbarts::dbartsControl)))
 }
 rm(limit)
-# freshLatentsAfterChange governs a sampler changed between sweeps, which no
-# fitting function does, so it too is the control's alone
-expect_false("freshLatentsAfterChange" %in% names(formals(dbarts::bart)))
 expect_identical(
   eval(formals(dbarts::dbartsControl)[["treeShift"]]),
   c("auto", "always", "never")

@@ -83,15 +83,6 @@ struct SavedTreesView {
   const std::vector<std::vector<std::uint64_t>>& masks;
 };
 
-/// What a chain's Polya-Gamma latents have been through since the chain, or
-/// the one whose state it continues, was built
-/// (SamplerOptions::freshLatentsAfterChange).
-enum class LatentHistory {
-  undrawn,   ///< no sweep has finished drawing them
-  unchanged, ///< drawn, with no change to a row between two sweeps since
-  changed    ///< a change has reached a row between two sweeps
-};
-
 /// Everything a chain's posterior state comprises, in host-exchangeable form:
 /// one-or-more forests' trees, plus the chain-shared sigma (internal scale),
 /// response latents, DART state, the serialized rng, and BCF's glue scalars.
@@ -135,12 +126,6 @@ struct ChainStateData {
   // the DART concentration where it is drawn; NaN marks absent
   double dartAlpha = std::numeric_limits<double>::quiet_NaN();
   size_t dartNumUpdatesSkipped = 0;
-  // logistic and nbinom responses only: what the latents had been through,
-  // undrawn on every other family; and, where a row's shape can reach the
-  // accept-or-keep step, the rows owed a fresh draw, in order. Read only
-  // under a history past undrawn, before which every row is owed one.
-  LatentHistory latentHistory = LatentHistory::undrawn;
-  std::vector<std::size_t> markedRows;
   std::vector<unsigned char> rngState;
   // The amplitude glue a combining response carries; false off a coupling
   // that carries none. RAGGED, because a total is not a
@@ -2015,12 +2000,6 @@ inline void softmaxLocationMajor(const double* raw, std::size_t n,
 /// categories (Held and Holmes 2006; Polson, Scott and Windle 2013 sec 4). A
 /// single post-loop all-K draw would be an invalid Jacobi-style update.
 ///
-/// For the same reason every draw is a FRESH one, as at a marked row, never the
-/// accept-or-keep step from the last sweep's omega_ik. The step keeps
-/// PG(n_i, eta_ik) only from a value that has that distribution given the
-/// fits, and the other forests' updates since moved eta_ik without reading
-/// omega_ik, so the last value has another one.
-///
 /// An optional n x K CATEGORY OFFSET makes the latent f_ik + o_ik. Everything
 /// above reads it through rawFits: the margins become C_ik = log sum_{j != k}
 /// exp(f_ij + o_ij), the working response gains a - o_if so forest f still
@@ -2214,8 +2193,8 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
   /// from the fits as they stand, and of the working response and precision
   /// they give, which formForestResponse(f) hands on. With counts w_i, 1 where
   /// there are none, a row's is omega_if ~ PG(w_i n_i, f_if - C_if), drawn by
-  /// PolyaGammaRows' rule for a row owed a fresh draw, and it asks the forest
-  /// for w_i (y_if - n_i/2)/omega_if + C_if under precision omega_if. A row of
+  /// PolyaGammaRows' rule, and it asks the forest for
+  /// w_i (y_if - n_i/2)/omega_if + C_if under precision omega_if. A row of
   /// large total is drawn normal in f_if by GammaRowSet, and the forest's trees
   /// are then a block, decided before the next category's rows replace these.
   ///
@@ -2269,8 +2248,8 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
         continue;
       }
       double omega;
-      if (!polyaGammaRows_.drawFresh(i, shape, offsetFits[i] - margins_[i], rng,
-                                     this->refreshPoll_, omega))
+      if (!polyaGammaRows_.draw(shape, offsetFits[i] - margins_[i], rng,
+                                this->refreshPoll_, omega))
         throw RefreshCanceled();
       const double count = static_cast<double>(counts_[f * n + i]);
       forestResponse_[i] =

@@ -182,7 +182,7 @@ bartcore::ResponseKind responseKindOf(AugmentationDistribution distribution);
 bool distributionDrawsPrecision(AugmentationDistribution distribution);
 
 /// True where the drawn latent is Polya-Gamma: the rows drawn by the rule a
-/// sampler draws a marked row by (PolyaGammaRows).
+/// sampler draws its rows by (PolyaGammaRows).
 bool distributionDrawsPolyaGamma(AugmentationDistribution distribution);
 
 /// One draw per observation into result, each the distribution its engine site

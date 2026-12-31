@@ -92,10 +92,6 @@ kCppSuite <- function(suite) {
     cwd = "tests/cpp"
   ))
 }
-# One latent family's quick joint-distribution check.
-kGeweke <- function(family) {
-  kScript("benchmarks/R/geweke-mc.R", c("quick", paste0("family=", family)))
-}
 kTinytest <- function(testFile) {
   expr <- sprintf(
     'suppressPackageStartupMessages(library(dbarts));res<-tinytest::run_test_file("%s",verbose=0);q(status=if(length(res)>0 && all(as.logical(res))) 0L else 1L)',
@@ -1132,77 +1128,8 @@ mutations <- c(
       kCpp(),
       "missing-value completion: a state's kept draws keep the directions they lack while its live trees draw theirs; killed by the mutation fuzzer's arrival check (its kept draws) and by testStateMissingRecord"
     ),
-    ## m93-m98 and m101-m104: the Polya-Gamma rule's broken builds: steps that
-    ## would not keep a row's conditional, sums of pieces that are not its draw,
-    ## and an edge out of place.
-    r3(
-      "m93",
-      "src/bartcore/model.hpp",
-      paste0(
-        "    if (!isFresh && !std::isnan(omega))\n",
-        "      drawn = polyaGammaRows_.draw(i, shape, psi, rowIsMarked(i), rng,"
-      ),
-      paste0(
-        "    if (!std::isnan(omega))\n",
-        "      drawn = polyaGammaRows_.draw(i, shape, psi, rowIsMarked(i) && !isFresh, rng,"
-      ),
-      c(kGeweke("nbinom-r"), kCppSuite("pgrows")),
-      "per-row rule: an nbinom refresh that drew the shape steps rows from omega drawn at the old shape"
-    ),
-    r3(
-      "m94",
-      "src/bartcore/pgstep.hpp",
-      "return level_ >= 0 && x == point_ && b == b_;",
-      "return level_ >= 0 && b == b_;",
-      c(kGeweke("logistic"), kCppSuite("pgstep")),
-      "per-row rule: the step's cache of log f matches on the shape alone, so f at another point stands for f at the row's"
-    ),
-    r3(
-      "m95",
-      "src/bartcore/pgstep.hpp",
-      "const double y = prop.draw(rng);",
-      "const double y = Proposal(prop.shape(), 0.0).draw(rng);",
-      c(kGeweke("nbinom"), kCppSuite("pgstep")),
-      "per-row rule: the step draws from the proposal at psi 0 while its ratio reads the proposal at psi"
-    ),
-    r3(
-      "m96",
-      "src/bartcore/pgrows.hpp",
-      "if (std::isfinite(psi) && !marked && !pg::inMeanRegion(b, absPsi))",
-      "if (std::isfinite(psi) && !pg::inMeanRegion(b, absPsi))",
-      c(kGeweke("nbinom"), kCppSuite("pgrows")),
-      "per-row rule: under the forced step a marked row steps from its old omega in place of a fresh draw"
-    ),
-    r3(
-      "m97",
-      "src/bartcore/pgdraw.hpp",
-      "  if (!marked && takesStep(b, absPsi))",
-      "  if (takesStep(b, absPsi))",
-      kCppSuite("pgrows"),
-      "per-row rule: the rule steps a marked row from its old omega in place of a fresh draw"
-    ),
-    r3(
-      "m98",
-      "src/bartcore/pgrows.hpp",
-      "switch (select(b, psi, marked)) {",
-      "switch (select(b, psi, marked || omega > 0.25 * b)) {",
-      c(kGeweke("binomial-rule"), kCppSuite("pgrows")),
-      "per-row rule: the choice between the step and a fresh draw reads the row's omega"
-    ),
-    r3(
-      "m101",
-      "src/bartcore/chain.hpp",
-      "      if (rescaled) response_->markEveryRow();",
-      "      if (false && rescaled) response_->markEveryRow();",
-      c(
-        kScript(
-          "benchmarks/R/probit-k-scale-exact.R",
-          c("quick", "logistic", "route", "pure")
-        ),
-        kCppSuite("pgrows")
-      ),
-      "per-row rule: the collapsed scale move's sweeps step rows from latents drawn before it scaled the leaves"
-    ),
+    ## m102 and m103: the Polya-Gamma rule's broken builds: sums of pieces that
+    ## are not a row's draw.
     r3(
       "m102",
       "src/bartcore/pgdraw.hpp",
@@ -1218,14 +1145,6 @@ mutations <- c(
       "const double shape = b > 1.0 && std::isfinite(piece) ? piece : left;",
       kCppSuite("pgdraw"),
       "per-row rule: the last piece of a row is a whole one where less is left"
-    ),
-    r3(
-      "m104",
-      "src/bartcore/pgstep.hpp",
-      "return 400.0 + b / 20.0;",
-      "return 400.0;",
-      c(kCppSuite("pgstep"), kCppSuite("pgrows")),
-      "per-row rule: the step's limit on the pieces does not grow with the shape"
     ),
     r3(
       "m105",
@@ -1489,8 +1408,8 @@ mutations <- c(
     r3(
       "m126",
       "src/bartcore/model.hpp",
-      "beside.get(), refreshPoll_, drawn[i]))",
-      "const_cast<ext_rng*>(rng), refreshPoll_, drawn[i]))",
+      "totalFits[i] + anchor(i), beside.get(),",
+      "totalFits[i] + anchor(i), const_cast<ext_rng*>(rng),",
       kCppSuite("gammablock"),
       "rows of large totals: a read of the latents draws them by the chain's own next numbers"
     ),

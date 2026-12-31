@@ -528,8 +528,8 @@ struct dbarts_sampler_t {
   // they say once per holder. Only the R entries read or set
   // it: a flat entry returns its status and spends nothing.
   bool scaleKeptWarned = false;
-  // whether the flat run has warned that a Polya-Gamma draw kept its value
-  // on a close call, which it does once per holder
+  // whether the flat run has warned of close calls, the Polya-Gamma draws
+  // rounding left undecided, which it does once per holder
   bool closeCallsWarned = false;
   // whether a run returns each forest's own fits (the control's switch)
   bool keepForestFits = true;
@@ -570,9 +570,6 @@ bool kDivergenceWarningDue(BartcoreHolder& holder,
 /// are written to \p closeCalls.
 bool closeCallWarningDue(BartcoreHolder& holder,
                          std::uint64_t& closeCalls) noexcept;
-
-/// The close calls of every chain of \p sampler since it started, summed.
-std::uint64_t totalCloseCalls(const bartcore::SamplerBase& sampler) noexcept;
 
 /// Copies \p count values into \p owned and returns the pointer the engine
 /// borrows, resizing only where the buffer is not already that wide: a creation

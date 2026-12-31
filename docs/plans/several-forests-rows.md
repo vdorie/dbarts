@@ -255,7 +255,7 @@ Gates: `tests/cpp`, the whole R suite, the equivalence trio with every scenario 
 2. `$predict` for several forests, with `bases`, and with at() rows; `current` on `$predict` and `$predictForests`.
 3. The formula read in the sampler's data; the term in force.
 4. `basisChanged` and its message at every caller; the record removed in R, bridge and tests/cpp
-   ([test_marks.cpp](../../tests/cpp/test_marks.cpp)'s entry).
+   (retired: `test_marks.cpp`'s entry).
 5. test-replaced-basis.R rewritten, shorter; dbartsSampler-class.Rd, forest.Rd and bart.Rd, with the loop as an example.
 
 **Slice 3, test rows, the bases by formula (R surface). 155 / 150 / 75; about 7 hours, review 2 with slice 4.**

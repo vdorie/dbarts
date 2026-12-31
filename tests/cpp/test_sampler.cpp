@@ -19711,20 +19711,6 @@ static void testReadsAnswerForTheNamed() {
   check(logistic->latents(0) != logistic->latents(1) &&
           logistic->latents(1) == logistic->chain(1).latents(),
         "named reads: the latents are the named chain's");
-  auto rejections = [&](std::size_t c) {
-    return logistic->latentStepCounts(c).rejections;
-  };
-  check(recordUntil(*logistic,
-                    [&] {
-                      return rejections(0) > 0 &&
-                             rejections(0) != rejections(1);
-                    }) &&
-          answersPerChain(
-            rejections,
-            [&](std::size_t c) {
-              return logistic->chain(c).latentStepCounts().rejections;
-            }),
-        "named reads: the latent draws are counted for the named chain");
   rngState = savedRngState;
   printf("ok: a read answers for the chain, forest, slot and tree named\n");
 }
@@ -19826,38 +19812,25 @@ static void testInstallsReachBothChains() {
   check(kept.empty() && samplerStatesAgree(before, after),
         "installs: constant leaves have no standardization, and nothing moves");
 
-  // widened, every exact draw of the region is a close call; split, none is
-  // made at all
-  auto widened = data.edgeLogistic(51130u);
-  widened->setLatentTestSettings(LatentTestSettings{.widen = 1e300});
-  widened->run(0, 6, none);
-  auto split = data.edgeLogistic(51130u);
+  // widened, some decisions of either chain are close calls, which a fit's never
+  // are; split, no row takes the rejection draws the rule gives some of them
+  auto rule = data.edgeLogistic(51130u), widened = data.edgeLogistic(51130u),
+       split = data.edgeLogistic(51130u);
+  widened->setLatentTestSettings(LatentTestSettings{.widen = 0.05});
   split->setLatentMethod(LatentMethod::split);
-  split->run(0, 6, none);
-  bool everyClose = true, everySplit = true;
-  for (std::size_t c = 0; c < 2; ++c) {
-    LatentStepCounts counts = widened->latentStepCounts(c);
-    everyClose &=
-      counts.closeCalls > 0 && counts.closeCalls == counts.rejections;
-    everySplit &= split->latentStepCounts(c).rejections == 0;
-  }
-  check(everyClose, "installs: both chains' latent decisions widen");
-  check(everySplit, "installs: both chains draw their latents by the split");
-
-  // the step forced and an offset set between sweeps: with fresh draws after a
-  // change turned off, the sweeps after the one that redraws the changed rows
-  // step again
-  auto stepped = data.edgeLogistic(51130u);
-  stepped->setLatentMethod(LatentMethod::step);
-  stepped->setFreshLatentsAfterChange(false);
-  stepped->run(0, 2, none);
-  stepped->setOffset(data.edgeOffset.data(), false);
-  const std::uint64_t steps[2] = {stepped->latentStepCounts(0).steps,
-                                  stepped->latentStepCounts(1).steps};
-  stepped->run(0, 3, none);
-  check(stepped->latentStepCounts(0).steps > steps[0] &&
-          stepped->latentStepCounts(1).steps > steps[1],
-        "installs: both chains step again after a change, fresh draws off");
+  for (auto* logistic : {rule.get(), widened.get(), split.get()})
+    logistic->run(0, 6, none);
+  check(rule->closeCalls() == 0 && widened->chain(0).closeCalls() > 0 &&
+          widened->chain(1).closeCalls() > 0 &&
+          widened->closeCalls() == widened->chain(0).closeCalls() +
+                                     widened->chain(1).closeCalls(),
+        "installs: both chains' latent decisions widen, their close calls "
+        "added up");
+  bool bothSplit = true;
+  for (std::size_t c = 0; c < 2; ++c)
+    bothSplit &= !std::equal(rule->latents(c), rule->latents(c) + n,
+                             split->latents(c));
+  check(bothSplit, "installs: both chains draw their latents by the split");
   rngState = savedRngState;
   printf("ok: an install reaches both chains\n");
 }

@@ -641,9 +641,8 @@ public:
   virtual KDivergenceReport kDivergence() const noexcept = 0;
   /// Sampler::kDiverged.
   virtual bool kDiverged(std::size_t chainNum) const noexcept = 0;
-  /// Sampler::latentStepCounts.
-  virtual LatentStepCounts latentStepCounts(std::size_t chainNum) const
-    noexcept = 0;
+  /// Sampler::closeCalls.
+  virtual std::uint64_t closeCalls() const noexcept = 0;
   /// Sampler::setLatentMethod.
   virtual void setLatentMethod(LatentMethod method) = 0;
   /// Sampler::setLatentTestSettings.
@@ -654,8 +653,6 @@ public:
   /// Sampler::gammaBlockCounts.
   virtual GammaBlockCounts gammaBlockCounts(std::size_t chainNum) const
     noexcept = 0;
-  /// Sampler::setFreshLatentsAfterChange.
-  virtual void setFreshLatentsAfterChange(bool fresh) = 0;
   virtual void setTreeStorage(bool keepTrees, std::size_t numSamplesToStore) = 0;
   virtual void setModel(const ModelParameters& model) = 0;
   /// Sampler::setForestTreePrior.

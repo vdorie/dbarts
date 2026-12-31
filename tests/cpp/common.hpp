@@ -725,9 +725,6 @@ void runAllocTests();
 void runFrequencyTests();
 // the end-of-sweep check; its own generators, restores rngState
 void runSweepCheckTests();
-// the per-row marks and the inventory of the entries that write a sampler;
-// its own generators, draws nothing from rngState
-void runMarksTests();
 // The row passes against loops written out in the suite; restores the shared
 // runif01 stream.
 void runRowPassTests();
@@ -751,10 +748,6 @@ void runPgdensityTests();
 // The stateless Polya-Gamma draws and their bounds against reference tables;
 // own rngs.
 void runPgdrawTests();
-// The one-row Polya-Gamma step and the bounds it decides on; own rngs.
-void runPgstepTests();
-// The exact gate on the rows the step's bounds free; own rngs.
-void runPgfreedTests();
 // The per-row draw and the loops that call it; own rngs.
 void runPgrowsTests();
 // The Polya-Gamma unit draw against a written-out reference; own rngs.
@@ -772,10 +765,5 @@ void runGammarowsTests();
 // refused: its two directions, and what a refusal and a sweep cut short leave;
 // own rngs.
 void runGammablockTests();
-// The pgfreed suite's slow arms, run only when named: small shapes' cold
-// starts, the capped K and the band below the mean draw; own rngs.
-void runPgfreedSmallShapeTests();
-void runPgfreedCappedTests();
-void runPgfreedBandTests();
 
 #endif  // TESTS_CPP_COMMON_HPP

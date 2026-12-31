@@ -71,13 +71,9 @@
     draws latents, \code{probit} included. An update that reads the latents while targeting the
     conditional without them is not exact in any order.
 
-    A \code{logistic}, \code{binomial} or \code{nbinom} sampler draws its latents at large shapes
-    by a faster step from their last values. Once it has been changed between sweeps, every sweep
-    from then on draws the latent of every row afresh, at any weight, whole or fractional. So the
-    trees never fit a latent drawn before a change. The fresh draws take longer, and
-    \code{\link{dbartsControl}(freshLatentsAfterChange = FALSE)} turns them off. For their cost,
-    when it is safe to turn them off, and what happens to a row that leaves the likelihood and
-    comes back, see \sQuote{Changing data between sweeps} in
+    A sampler changed between sweeps needs nothing else from you: each sweep draws every latent
+    first, so the trees never fit one drawn before a change. For a row that leaves the likelihood
+    and comes back, see \sQuote{Changing data between sweeps} in
     \code{\link[=dbartsSampler-class]{dbartsSampler}}.
 
     That a sweep draws its latents first is also what makes a setter call and a restore undo each other exactly:

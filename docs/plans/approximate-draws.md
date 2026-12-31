@@ -18,6 +18,10 @@ which waits on k-move-pricing (dec-B623), S2 building the option that narrows no
 same day from a blind critique ([The blind critique of 2026-12-11](#the-blind-critique-of-2026-12-11)): the marks
 split off as S2a.
 
+Removed 2026-12-30: the accept-or-keep step and what served it alone (the marks on the rows, `freshLatentsAfterChange`,
+`$getLatentStepCounts()`, their tests and timing harness), once rows of large totals took gamma latents and no fit
+reached the step. What is said of them below is a record.
+
 agent: opus for each engine slice; one opus review that runs mutants per engine slice; sonnet for the R-surface
 slice and its review.
 rng: the density, neutral; the exact accept-or-keep route, shifting where it is selected; real-shape weights, a
@@ -177,7 +181,7 @@ new r. Since latents-first the setters draw nothing and every active row's laten
 no per-row mark exists (the latents-first plan's section on accept-or-keep latents: "Not built here"), so S2a builds
 the marks. [`dbartsDrawLatents`](../../R/augmentation.R) is a fresh draw; it refused fractional weights while none
 existed, and since dec-B568's draw was built takes them, each logistic and nbinom row drawn as a marked row is
-([`PolyaGammaRows::drawFresh`](../../src/bartcore/pgrows.hpp)).
+(retired: [`PolyaGammaRows::drawFresh`](../../src/bartcore/pgrows.hpp)).
 
 The proof (dec-B591): "The accept-or-keep Polya-Gamma step: where it keeps the posterior exact, and where it does
 not", 2026-11-06, checked by two independent referees, the second confirming every point of its last round. Its
@@ -1544,7 +1548,7 @@ Each item of the proof's "Changes the design needs", and where it is built:
 Built on the branch 2026-11-07. The independent referee of S1's own proofs (dec-B591) found them sound with
 fixes; the fixes are in (c0's charge, the double-double derivations, a weaker math-library assumption, the W < 0
 guard, underflow scaling, the floor's added terms, the note's wording), the gates below were rerun on the fixed
-tip, and the timing gate was read after them ([kernels/pg_step - the accept-or-keep Polya-Gamma step against the exact sum](../../benchmarks/README.md#kernelspg_step---the-accept-or-keep-polya-gamma-step-against-the-exact-sum)).
+tip, and the timing gate was read after them (retired: [kernels/pg_step - the accept-or-keep Polya-Gamma step against the exact sum](../../benchmarks/README.md#kernelspg_step---the-accept-or-keep-polya-gamma-step-against-the-exact-sum)).
 The RNG class is neutral: nothing is wired into a sampler, and no draw of any existing call moves (the trio
 bitwise, below).
 
@@ -1558,14 +1562,14 @@ What each piece does:
 - [pgdensity.hpp](../../src/bartcore/pgdensity.hpp), header-only and reached through bartcore.hpp: the enclosure
   ([`Enclosure`](../../src/bartcore/pgdensity.hpp)) and binary64 ball arithmetic; f
   ([`TargetDensity`](../../src/bartcore/pgdensity.hpp)) and q, any sum of gammas
-  ([`GammaSumDensity`](../../src/bartcore/pgdensity.hpp)), each prepared at x by its saddle solve and evaluated by
+  (retired: [`GammaSumDensity`](../../src/bartcore/pgdensity.hpp)), each prepared at x by its saddle solve and evaluated by
   [`logDensity`](../../src/bartcore/pgdensity.hpp) at one of three levels
-  ([`kLevelsF`](../../src/bartcore/pgdensity.hpp), [`kLevelsQ`](../../src/bartcore/pgdensity.hpp)); the proposal
-  ([`Proposal`](../../src/bartcore/pgdensity.hpp): rates with r_1 rounded down, tail sums, (alpha, beta), K from
-  [`ruleK`](../../src/bartcore/pgdensity.hpp) on [`ruleD`](../../src/bartcore/pgdensity.hpp), the K + 1 gammas);
+  (retired: [`kLevelsF`](../../src/bartcore/pgdensity.hpp), retired: [`kLevelsQ`](../../src/bartcore/pgdensity.hpp)); the proposal
+  (retired: [`Proposal`](../../src/bartcore/pgdensity.hpp): rates with r_1 rounded down, tail sums, (alpha, beta), K from
+  retired: [`ruleK`](../../src/bartcore/pgdensity.hpp) on retired: [`ruleD`](../../src/bartcore/pgdensity.hpp), the K + 1 gammas);
   the uniform as a 53-bit interval ([`drawUniformInterval`](../../src/bartcore/pgbounds.hpp)); the one-row step
-  ([`stepRow`](../../src/bartcore/pgstep.hpp)), proposal to decision through the levels, a close call keeping x;
-  and the floor ([`stepFloor`](../../src/bartcore/pgstep.hpp)).
+  (retired: `stepRow`), proposal to decision through the levels, a close call keeping x;
+  and the floor (retired: `stepFloor`).
 - The reference tables: docs/design/approximate-draws-proof/scripts/gen_pgdensity_refs.py writes
   tests/cpp/pgdensity_refs.inc (500 f pins, 30 q pins, the 42-cell K table, 512 double-double cases a function at
   200 digits). The f reference is mpmath quadrature on a parabolic contour other than Arb's and the engine's,
@@ -1578,7 +1582,7 @@ What each piece does:
   and up to 40 sd above it, all decided); the one-row step (5 cases of 4,000 steps, no close call, the mean within
   6 standard errors). The suite is built with products contracted across statements, so the double-double gate
   fails if the barrier goes.
-- The timing harness, [pg_step.cpp](../../benchmarks/kernels/pg_step.cpp) (`make pg_step`): c_R, the
+- The timing harness, retired: `pg_step.cpp` (`make pg_step`): c_R, the
   three-evaluation figure, the proposal's build and c_S on the plan's grid, then b* per |psi|.
 - The proof moved into docs/design/approximate-draws-proof/ with its README, requirements list, the dec-B607
   passages and the scope note; the S1 note beside it, s1-evaluator.tex, states and proves what the evaluator adds
@@ -1706,12 +1710,12 @@ gate's harness run on the x86 box only.
 
 The review of S1 at f25386e77 returned FIX FIRST; the fixes, on the branch rebased onto 980bc50f9:
 
-- The accept-or-keep decision moved out of [`stepRow`](../../src/bartcore/pgstep.hpp) into
+- The accept-or-keep decision moved out of retired: `stepRow` into
   `decideLevel` (one level's verdict from the four enclosures) and
-  [`decideStep`](../../src/bartcore/pgstep.hpp) (the draw's check, the thresholds, the levels, the close call),
+  retired: `decideStep` (the draw's check, the thresholds, the levels, the close call),
   tested on made-up bounds; logDensity's non-finite rule tested with a family whose truncation has no finite bound.
 - `LogSumExpUpper::add` tests NaN before -inf, so a NaN term makes the bound infinite.
-- [`ruleK`](../../src/bartcore/pgdensity.hpp) returns -1 at once for a b or psi that is not finite or a b that is not
+- retired: [`ruleK`](../../src/bartcore/pgdensity.hpp) returns -1 at once for a b or psi that is not finite or a b that is not
   positive; a proposal without a K (no K up to 2^20, as at psi 1e5 for b 1e5 and at psi 1e6) is invalid
   (its `valid()` false) and its step a close call before any draw.
 - The uniform's log bounds widen by (u_L + u + 2^-98) |l|, which rounds outward under (A2s)
@@ -1878,9 +1882,9 @@ Nothing reads them here, so no draw moves (the trio bitwise, below).
 
 What is built:
 
-- [`ResponseModel`](../../src/bartcore/model.hpp) holds a byte per row ([`rowMarks`](../../src/bartcore/model.hpp),
-  [`markRow`](../../src/bartcore/model.hpp), [`markEveryRow`](../../src/bartcore/model.hpp),
-  [`restoreRowMarks`](../../src/bartcore/model.hpp)), sized with every row marked wherever a family that holds
+- [`ResponseModel`](../../src/bartcore/model.hpp) holds a byte per row (retired: [`rowMarks`](../../src/bartcore/model.hpp),
+  retired: [`markRow`](../../src/bartcore/model.hpp), retired: [`markEveryRow`](../../src/bartcore/model.hpp),
+  retired: [`restoreRowMarks`](../../src/bartcore/model.hpp)), sized with every row marked wherever a family that holds
   latents starts them (creation, setData); the gaussian family holds none. A family clears a row's mark only after
   it draws the row from its conditional in its refresh; a row it does not so draw keeps its mark (an uncensored aft
   row, a row out of the likelihood, Student t's included, and a multinomial row).
@@ -1891,7 +1895,7 @@ What is built:
   hyperparameters and the variance forest, a standardization re-derivation, a forced refresh (setCutPoints and forced
   predictor updates), a warm start, a state install and any settle after a failure; the rows whose weight changes
   at setWeights, told from a copy of the weights the sampler keeps
-  ([`Sampler::keepWeights`](../../src/bartcore/sampler.hpp)), since both hosts write new weights into the buffer
+  (retired: [`Sampler::keepWeights`](../../src/bartcore/sampler.hpp)), since both hosts write new weights into the buffer
   the old ones were read from; the rows a mask leaves out at setActiveRows (a row it brings back in is marked
   already, never drawn while out); and, at an unforced predictor update, the rows whose total fit in some forest
   moves, bit for bit ([`rebuildFitsFromParameters`](../../src/bartcore/chain.hpp)), or whose variance factor moves
@@ -1908,7 +1912,7 @@ What is built:
   other than 1, which leaves none to step in the next, whatever `freshLatentsAfterChange` is, and
   [`setForestWeights`](../../src/bartcore/chain.hpp) marks every row as the other setters do. With every weight 1 all
   forests read each latent as drawn, and the step stands
-  ([`testForestWeightMarks`](../../tests/cpp/test_marks.cpp); fresh-latents-exact.R's second part).
+  (retired: `testForestWeightMarks`; fresh-latents-exact.R's second part).
 - The two all-row restores keep the marks beside the latents: NBResponse's estimated-r refresh
   (`previousMarks_` beside `previousOmega_`) and the collapsed scale move's undo (`CollapsedUndo::rowMarks`).
 - A copy is a new sampler with the original's state installed. As S2a built it an install marks every row, so a copy
@@ -1919,18 +1923,18 @@ What is built:
   themselves on a threaded run, and S2's scope above carries the test.
 
 Tests (tests/cpp, suite marks): each setter's marked set on two chains
-([`testSetterMarks`](../../tests/cpp/test_marks.cpp)); the families' (binomial counts, a shape, a basis,
-multinomial; [`testFamilyMarks`](../../tests/cpp/test_marks.cpp)); the sampler's copy of the weights at creation
-and setData ([`testKeptWeights`](../../tests/cpp/test_marks.cpp)); a scale move, the prior hyperparameter draw, a
+(retired: `testSetterMarks`); the families' (binomial counts, a shape, a basis,
+multinomial; retired: `testFamilyMarks`); the sampler's copy of the weights at creation
+and setData (retired: `testKeptWeights`); a scale move, the prior hyperparameter draw, a
 warm start, trees sent back to single leaves, a held coefficient prior, a re-derived standardization and an
-unforced update on two forests ([`testFitMarks`](../../tests/cpp/test_marks.cpp)); sigma on aft, the Student-t df
+unforced update on two forests (retired: `testFitMarks`); sigma on aft, the Student-t df
 and mask (counted rows too), the variance forest's prior draw, a scale move and an unforced update under a variance
-forest, and the survival status ([`testScaleMarks`](../../tests/cpp/test_marks.cpp)); inside the hook
-([`testHookMarks`](../../tests/cpp/test_marks.cpp)); the level move on a threaded probit run marking its own chain
-alone ([`testLevelMoveMarks`](../../tests/cpp/test_marks.cpp)); a copy
-([`testCopyMarks`](../../tests/cpp/test_marks.cpp)); a canceled refresh on logistic, fixed and drawn nbinom
-([`testCancelMarks`](../../tests/cpp/test_marks.cpp)); and the inventory
-([`testInventory`](../../tests/cpp/test_marks.cpp)), which reads the bridge's registration table and expands the
+forest, and the survival status (retired: `testScaleMarks`); inside the hook
+(retired: `testHookMarks`); the level move on a threaded probit run marking its own chain
+alone (retired: `testLevelMoveMarks`); a copy
+(retired: `testCopyMarks`); a canceled refresh on logistic, fixed and drawn nbinom
+(retired: `testCancelMarks`); and the inventory
+(retired: `testInventory`), which reads the bridge's registration table and expands the
 flat C API's and the chain view's lists, so an entry added later fails until it is classified. The collapsed
 move's cancel test ([`checkCancelPutsBack`](../../tests/cpp/test_ensemble.cpp)) marks every row first and compares
 the marks with the latents.
@@ -2058,7 +2062,7 @@ returned READY AFTER LISTED FIXES. Each finding and what changed:
 Built 2026-12-14 to 2026-12-17 on branch approximate-draws-s2, from S2a's tip, to the S2 row and the ruling of
 2026-12-15 (dec-B954) in three parts: the exact draws, uncalled ([pgdraw.hpp](../../src/bartcore/pgdraw.hpp),
 [pgbounds.hpp](../../src/bartcore/pgbounds.hpp)); the step completed and timed
-([pgstep.hpp](../../src/bartcore/pgstep.hpp), [pgdensity.hpp](../../src/bartcore/pgdensity.hpp)); and the rule
+(retired: `pgstep.hpp`, [pgdensity.hpp](../../src/bartcore/pgdensity.hpp)); and the rule
 wired into LogisticResponse and NBResponse through one per-row draw,
 [`PolyaGammaRows`](../../src/bartcore/pgrows.hpp), with the counts, the warning, the switch and the gates. Marked
 rows are drawn fresh by the rule's other cases (dec-A581 call 1, ratified 2026-12-16).
@@ -2180,11 +2184,11 @@ after three and a half hours, against 53 minutes clean.
 ### A changed sampler in the state
 
 dec-B980, with the choice it left open. Each Polya-Gamma chain holds one history in place of two booleans
-([`LatentHistory`](../../src/bartcore/combiner.hpp)): undrawn until its first sweep has drawn the latents, unchanged
+(retired: [`LatentHistory`](../../src/bartcore/combiner.hpp)): undrawn until its first sweep has drawn the latents, unchanged
 from then on, changed once a row is marked between two sweeps. The state records it as the chain block
 `latents.changed`, absent where undrawn and in a state stored before the block, and counts a change made since the last
 sweep. A chain whose history is undrawn, as a new sampler's is until its first sweep or the install of a state that
-has one, takes the state's history ([`Chain::continueLatents`](../../src/bartcore/chain.hpp)); in any other an install
+has one, takes the state's history (retired: [`Chain::continueLatents`](../../src/bartcore/chain.hpp)); in any other an install
 is a change, as before, and marks every row. So `setState` is a change on a live sampler and the same on its copy or
 reload, which hold a state of their own, and every re-creation of an engine (a copy, a reload, a rebuild) still
 continues, since it installs into a new one. An install that has to move a tree is a change too, the latents having
@@ -2193,7 +2197,7 @@ been drawn at other fits.
 The state also keeps the marks, so that a sampler's copy, its reload and a new sampler given its state go on as it does:
 before, the copy drew every row fresh at its first sweep where the original took the step. They are listed by row
 number in the block `marked.rows`, written only where some row's shape is past the step's floor
-(retired: [`kStepLeastShape`](../../src/bartcore/pgstep.hpp), 700) and a row is marked; a sweep
+(retired: `kStepLeastShape`, 700) and a row is marked; a sweep
 leaves none marked but the rows out of the likelihood and a close call's. Nothing is added to a sweep. The alternative
 was a byte a row on every such fit, whether or not a row is marked, and the sentence in the help instead of the marks.
 
@@ -2350,7 +2354,7 @@ multiply and add there, and none differ with -ffp-contract=off. Such a bit can c
 the draw, as every level's decision is certified; except that a draw no level settles, a close call, keeps the row's
 value, and such a bit could make or undo one, with a negligible chance. (The message of b7ff323f2 says no enclosure
 changed, which is wrong by those.) The enclosures do widen at shapes below about 1e-6, which no fit evaluates: the step
-takes shapes from 700 (retired: [`kStepLeastShape`](../../src/bartcore/pgstep.hpp)) and the rejection draw calls the evaluator
+takes shapes from 700 (retired: `kStepLeastShape`) and the rejection draw calls the evaluator
 above 1. The test's references for sin and cos end at the limit, 18 more of them in the last octave, where the x87 error
 is at most 2^-52.2, and a failure now names every row that fails. The windows-latest job is the check that they pass
 there.

@@ -4,10 +4,9 @@
 // Usage: test_bartcore [seed-count] [suite]...
 //   seed-count  an integer: the mutation fuzzer's seed count (default 3)
 //   suite       a suite's name, that of its file test_<suite>.cpp, or the start
-//               of one, selecting only the suites it fits; or a slow suite's
-//               full name, which runs only when named. Several names run their
-//               suites in main()'s order. A name no suite has exits 2 and lists
-//               them. The arguments come in any order.
+//               of one, selecting only the suites it fits. Several names run
+//               their suites in main()'s order. A name no suite has exits 2 and
+//               lists them. The arguments come in any order.
 //
 // test_cells.cpp is a program of its own: test_bartcore cells runs it.
 
@@ -39,15 +38,6 @@ bool suiteSelected(Filter& filter, const char* suite) {
     if (len > 0 && std::strncmp(name.text, suite, len) == 0)
       name.used = selected = true;
   }
-  return selected;
-}
-
-// A slow suite runs only when its full name is given.
-bool slowSuiteSelected(Filter& filter, const char* suite) {
-  suiteNames.append(" ").append(suite);
-  bool selected = false;
-  for (Name& name : filter)
-    if (std::strcmp(name.text, suite) == 0) name.used = selected = true;
   return selected;
 }
 
@@ -112,10 +102,6 @@ int main(int argc, char** argv) {
   // its own rngs; draws nothing from rngState
   if (suiteSelected(filter, "pgdraw")) runPgdrawTests();
   // its own rngs; draws nothing from rngState
-  if (suiteSelected(filter, "pgstep")) runPgstepTests();
-  // its own rngs; draws nothing from rngState
-  if (suiteSelected(filter, "pgfreed")) runPgfreedTests();
-  // its own rngs; draws nothing from rngState
   if (suiteSelected(filter, "pgrows")) runPgrowsTests();
   // its own rngs; draws nothing from rngState
   if (suiteSelected(filter, "pgunit")) runPgunitTests();
@@ -127,13 +113,8 @@ int main(int argc, char** argv) {
   if (suiteSelected(filter, "gammarows")) runGammarowsTests();
   // its own rngs; draws nothing from rngState
   if (suiteSelected(filter, "gammablock")) runGammablockTests();
-  if (slowSuiteSelected(filter, "slow-pgsmall")) runPgfreedSmallShapeTests();
-  if (slowSuiteSelected(filter, "slow-pgcapped")) runPgfreedCappedTests();
-  if (slowSuiteSelected(filter, "slow-pgband")) runPgfreedBandTests();
   // its own rngs, and it restores rngState
   if (suiteSelected(filter, "sweep_check")) runSweepCheckTests();
-  // its own rngs, and draws nothing from rngState
-  if (suiteSelected(filter, "marks")) runMarksTests();
   // it restores rngState
   if (suiteSelected(filter, "rowpass")) runRowPassTests();
   // its own rngs, and draws nothing from rngState

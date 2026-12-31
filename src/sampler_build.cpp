@@ -623,7 +623,6 @@ void SamplerBuild::fillOptions() {
   fillMixture(options_, moves_);
   options_.levelGibbs = moves_.levelGibbs;
   options_.rescaleTrees = extension_.skipsRescale == 0;
-  options_.freshLatentsAfterChange = extension_.skipsFreshLatents == 0;
 
   const LeafRecord& leaf = extension_.leaf;
   if (leaf.model == DBARTS_LEAF_LINEAR) {

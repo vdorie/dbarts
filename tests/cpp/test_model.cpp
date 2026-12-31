@@ -8394,8 +8394,7 @@ static void testOrdinalLatentsWithoutAMean() {
 // Every refresh reads the fits, cutpoints, offset, response, weights, mask and
 // data in force, whatever changed since the last one: after each change the
 // response's sweeps are OrdinalRowForm's, latent for latent, with proposals
-// accepted, refused and out of order among them, and a category with no rows. A
-// sweep clears the marks of the rows it draws and of no other.
+// accepted, refused and out of order among them, and a category with no rows.
 static void testOrdinalRefreshReadsWhatIsInForce() {
   const std::uint64_t savedRngState = rngState;
   const std::size_t n = 60, K = 5;
@@ -8435,7 +8434,6 @@ static void testOrdinalRefreshReadsWhatIsInForce() {
         fits[i] = 4.0 * runif01() - 0.5;
         eta[i] = fits[i] + offsets[i];
       }
-      response.markEveryRow();
       response.refreshLatents(rng, fits.data(), 1.0);
       rows.refresh(rngRows, categories, eta, in);
       same = same && std::equal(
@@ -8445,8 +8443,7 @@ static void testOrdinalRefreshReadsWhatIsInForce() {
                      );
       for (std::size_t i = 0; i < numRows; ++i)
         same = same && response.latents()[i] == rows.latents[i] &&
-               response.workingResponse()[i] == rows.latents[i] - offsets[i] &&
-               (response.rowMarks()[i] == 0) == (in[i] != 0.0);
+               response.workingResponse()[i] == rows.latents[i] - offsets[i];
     }
     char what[128];
     std::snprintf(
@@ -10974,7 +10971,7 @@ static void testNBSweepOrderAndRestore(ext_rng*) {
   for (std::size_t i = 0; i < n; ++i) {
     double a = anchor(i, rNew);
     double refOmega = 0.0;
-    rows.drawFresh(i, y[i] + rNew, totalFits[i] + a, rRef, poll, refOmega);
+    rows.draw(y[i] + rNew, totalFits[i] + a, rRef, poll, refOmega);
     if (refOmega != omega[i]) omegaMatch = false;
     if (working[i] != 0.5 * (y[i] - rNew) / refOmega - a) workingMatch = false;
   }

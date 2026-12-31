@@ -360,8 +360,7 @@ for (arg in c(
   "keepTrainingFits",
   "keepFits",
   "keepTrees",
-  "updateState",
-  "freshLatentsAfterChange"
+  "updateState"
 )) {
   runsClean(do.call(dbarts::dbartsControl, stats::setNames(list(1), arg)))
   runsClean(do.call(dbarts::dbartsControl, stats::setNames(list(0), arg)))

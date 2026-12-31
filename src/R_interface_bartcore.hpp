@@ -86,10 +86,8 @@ SEXP bartcore_setCutPoints(SEXP ptr, SEXP cutPoints, SEXP columns,
                            SEXP currentPredictors, SEXP splits);
 SEXP bartcore_getSigmas(SEXP ptr);
 SEXP bartcore_getShape(SEXP ptr);
-SEXP bartcore_getLatentStepCounts(SEXP ptr);
 SEXP bartcore_setLatentMethod(SEXP ptr, SEXP method);
-SEXP bartcore_setLatentTestSettings(SEXP ptr, SEXP widen, SEXP regionScale,
-                                    SEXP stepKeep);
+SEXP bartcore_setLatentTestSettings(SEXP ptr, SEXP widen);
 SEXP bartcore_setGammaRowTestSettings(SEXP ptr, SEXP leastTotal, SEXP excess);
 SEXP bartcore_getGammaBlockCounts(SEXP ptr);
 SEXP bartcore_leafCovariateInfiniteMessage(SEXP data, SEXP column, SEXP row);

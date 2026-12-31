@@ -1281,9 +1281,6 @@ struct Standing {
     const double* working = TestPeer::workingResponse(chain);
     response.insert(response.end(), latents, latents + rescaleN);
     response.insert(response.end(), weights, weights + rescaleN);
-    const std::vector<std::uint8_t>& marks =
-      TestPeer::response(chain).rowMarks();
-    response.insert(response.end(), marks.begin(), marks.end());
     for (size_t i = 0; i < rescaleN; ++i)
       response.push_back(weights[i] != 0.0 ? working[i] : 0.0);
   }
@@ -1300,11 +1297,10 @@ bool sameBits(const std::vector<double>& a, const std::vector<double>& b) {
 /// the twin's next sweep opens with the move, the sampler's next sweep is
 /// canceled at its augmentation draw's first poll and must stand where it
 /// began, bit for bit; the twin's draw shows the sweep moved and that the
-/// first rows were redrawn before the poll; every row is marked first, so
-/// the marks put back show. On a still sweep both first take the move and its
-/// draw by hand, so the chain holds a past move, and where the twin's next
-/// sweep does not move the canceled sweep must leave every forest as it
-/// began: the draw's own rows stand as a refresh stopped at a fixed fit
+/// first rows were redrawn before the poll. On a still sweep both first take
+/// the move and its draw by hand, so the chain holds a past move, and where the
+/// twin's next sweep does not move the canceled sweep must leave every forest as
+/// it began: the draw's own rows stand as a refresh stopped at a fixed fit
 /// leaves them. Seeds on until one serves.
 template <typename Make>
 void checkCancelPutsBack(const char* label, std::uint32_t firstSeed,
@@ -1329,10 +1325,6 @@ void checkCancelPutsBack(const char* label, std::uint32_t firstSeed,
         primed = TestPeer::drawCollapsedRescale(*c, nullptr) && primed;
         TestPeer::drawAugmentation(*c);
       }
-    // every row marked, so a put-back sweep that left its drawn rows cleared
-    // shows; nothing reads a mark, so neither chain's draws move
-    TestPeer::markEveryRow(chain);
-    TestPeer::markEveryRow(twinChain);
     Standing start(chain);
     if (primed &&
         TestPeer::maybeDrawCollapsedRescale(twinChain) != stillSweep) {

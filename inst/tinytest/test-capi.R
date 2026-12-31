@@ -574,8 +574,8 @@ expect_identical(divergenceWarnings, 2L)
 rm(specDiverged, stateDiverged, divergenceWarnings)
 invisible(gc(FALSE))
 
-# close calls of the Polya-Gamma draws, which the test widening makes of every
-# rejection draw, as rows of shape 20 at log-odds near 12 take, warn once over
+# close calls of the Polya-Gamma draws, which the test widening makes of some
+# rejection draws, as rows of shape 20 at log-odds near 12 take, warn once over
 # two runs on one holder, with the count so far
 closeSampler <- function() {
   sampler <- dbarts(
@@ -587,7 +587,7 @@ closeSampler <- function() {
     control = control,
     n.trees = 5L
   )
-  dbarts:::setLatentTestSettings(sampler, widen = 1e300)
+  dbarts:::setLatentTestSettings(sampler, widen = 0.05)
   sampler
 }
 specClose <- closeSampler()
@@ -595,20 +595,28 @@ closeCounts <- double(0L)
 withCallingHandlers(
   for (i in 1:2) {
     CALL("capi_run", specClose$getPointer(), 0L, 2L, TRUE, FALSE)
-    if (i == 1L) {
-      closeAfterFirst <- sum(specClose$getLatentStepCounts()[, "close.calls"])
-    }
   },
   dbartsCloseCallWarning = function(w) {
     closeCounts <<- c(closeCounts, w$count)
     invokeRestart("muffleWarning")
   }
 )
-expect_true(closeAfterFirst > 0)
-expect_equal(closeCounts, closeAfterFirst)
-expect_true(
-  sum(specClose$getLatentStepCounts()[, "close.calls"]) > closeAfterFirst
+expect_identical(length(closeCounts), 1L)
+expect_true(closeCounts > 0)
+# a run through the package counts its own calls alone: the second run had some
+specTwin <- closeSampler()
+twinCounts <- double(0L)
+withCallingHandlers(
+  for (i in 1:2) {
+    invisible(specTwin$run(0L, 2L))
+  },
+  dbartsCloseCallWarning = function(w) {
+    twinCounts <<- c(twinCounts, w$count)
+    invokeRestart("muffleWarning")
+  }
 )
+expect_equal(twinCounts[1L], closeCounts)
+expect_true(twinCounts[2L] > 0)
 # a warning turned into an error leaves a run that is over: the sampler runs on
 specWarned <- closeSampler()
 warned <- options(warn = 2L)
@@ -641,7 +649,7 @@ expect_warning(
   class = "dbartsCloseCallWarning"
 )
 rm(specClose, specWarned, specFailed, closeSampler, warned)
-rm(closeCounts, closeAfterFirst)
+rm(closeCounts, specTwin, twinCounts)
 invisible(gc(FALSE))
 
 # and the same from a MULTI-CHAIN inline run: two chains on one thread, so
