@@ -17,7 +17,7 @@
 namespace bartcore_bridge {
 
 /// Errors on a response outside its kind's support (validateResponseSupport)
-/// and on a fixed \p shape too large to hold (refuseShapeTooLarge); \p trials
+/// and on an infinite \p shape (refuseInfiniteShape); \p trials
 /// is null for none. prepare() holds the rows it is given to
 /// this. A caller that takes those rows of a larger data set holds the whole
 /// of it first, with enforceBinaryWeightPolicy, or whether a bad row is

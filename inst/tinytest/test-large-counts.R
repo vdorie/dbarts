@@ -1,7 +1,7 @@
 # Counts of any size are taken: a logistic weight or a number of trials, a
 # negative binomial count, a multinomial row's total, and their products with the
-# weights. A negative binomial shape ends at 1e15, past which doubles lose the
-# counts. The draws themselves are held to their distribution in tests/cpp
+# weights. So is a negative binomial shape that is held; one that is drawn ends
+# at 1e15. The draws themselves are held to their distribution in tests/cpp
 # (test_pgdraw.cpp, test_pgrows.cpp).
 
 set.seed(5309L, sample.kind = "Rejection")
@@ -56,27 +56,28 @@ expect_true(runs(nbinomial))
 nbinomial$setData(dbartsData(x, largeCounts, weights = rep(2, n)))
 expect_true(runs(nbinomial))
 
-# --- the end of a shape, held ---
+# --- a shape held ---
 heldAt <- function(shape) {
   samplerOf(counts, dbartsFamilies$nbinom(shape = shape))
 }
-fixed <- heldAt(1e15)
-expect_equal(fixed$getShape(), 1e15)
-shapeText <- paste0(
-  "the negative binomial 'shape' must be no larger than 1e+15; past it the ",
-  "counts are lost to rounding"
-)
-expect_error(heldAt(2e15), paste("sampler creation:", shapeText), fixed = TRUE)
+# past about 1e6 the fit is the Poisson one, and does not move with the shape
+poissonLike <- heldAt(1e18)
+fits <- poissonLike$run(20L, 5L)$train
+for (shape in c(1e100, 1e300)) {
+  fixed <- heldAt(shape)
+  expect_identical(fixed$getShape(), shape)
+  expect_equal(fixed$run(20L, 5L)$train, fits, tolerance = 1e-6)
+}
 model <- fixed$model
-model@family.spec@settings$shape <- 2e15
+model@family.spec@settings$shape <- Inf
 expect_error(
   fixed$setModel(model),
-  paste("$setModel:", shapeText),
+  "$setModel: the negative binomial 'shape' must be finite",
   fixed = TRUE
 )
-expect_equal(fixed$getShape(), 1e15)
+expect_identical(fixed$getShape(), 1e300)
 
-# a drawn shape ends there too, and a stored state takes one up to it
+# a drawn shape ends at 1e15, and a stored state takes one up to it
 drawn <- dbarts(
   x,
   counts,

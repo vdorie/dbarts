@@ -102,7 +102,8 @@
       \code{NULL} estimates it, under the default prior of brms, an inverse
       gamma with shape 0.4 and scale 0.3, cut at \eqn{10^{15}}{1e15}: half of it
       lies below 2.1, and 90 percent between 0.18 and 720. A positive number
-      holds it there. The trees can take up some
+      holds it there; from about \eqn{10^6}{1e6} on the fit is the Poisson one
+      for all but the largest counts. The trees can take up some
       of the extra spread in the counts, so an estimated shape tends to be
       somewhat too large; predictions of new counts are not affected.
       Counts that are close to Poisson say only that the shape is large: its
@@ -116,8 +117,6 @@
       for most counts, but for counts close to Poisson about 10 seconds at a
       mean of 30 and about 2 minutes at a mean of 300, and such a fit needs
       more draws.
-      A fixed shape above \eqn{10^{15}}{1e15} is refused: past it the counts
-      are lost to rounding.
     }
     \item{\code{aft(sigma = NULL)}}{
       Accelerated failure time (log-normal) survival. The log-time

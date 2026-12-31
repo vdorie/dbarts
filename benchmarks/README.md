@@ -642,9 +642,9 @@ blocks in 10 are refused (`dbarts:::setGammaRowTestSettings`), which leaves the
 posterior what it was; an arm whose share is outside those limits fails. The arms
 are `large` of six gates and one more arm of three:
 
-- negbin-exact `large`: the seven arms above, and five on counts of a large mean, on
-  a shape of 1e6, both also at the shipped normals, and with the least total amid the
-  rows';
+- negbin-exact `large`: the seven arms above, and seven on counts of a large mean, on
+  a shape of 1e6, both also at the shipped normals, on shapes of 1e18 and 1e300, whose
+  fit is the Poisson's, and with the least total amid the rows';
 - logistic-reference `large`: one tree under every kind of move, and three trees of
   one leaf each, which a sweep in one fixed order gets wrong;
 - probit-k-scale-exact `large`: k after a refusal, with an offset, a mask and counts,

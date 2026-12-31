@@ -6316,8 +6316,7 @@ public:
     // an NB sampler needs its omega latents (in latents); a state from
     // another family carries none and cannot continue. The shape is judged
     // only where this sampler draws it and the state holds one - positive and
-    // no larger than its prior's end, as a held one is - and absent leaves the
-    // sampler's own.
+    // no larger than its prior's end - and absent leaves the sampler's own.
     if (facts_->carriesShape && state.latents.size() != n) return false;
     if (response_->drawsShape() && !std::isnan(state.shape) &&
         !(state.shape > 0.0 && state.shape <= NBShapePrior::largest))

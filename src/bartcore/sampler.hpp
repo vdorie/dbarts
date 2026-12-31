@@ -2310,11 +2310,9 @@ public:
 
   /// Installs a negative-binomial shape on every chain
   /// (ResponseModel::installShape); false, writing nothing, off a family
-  /// carrying one, or at a NaN or a shape above NBShapePrior::largest.
+  /// carrying one, or at a value that is not finite.
   bool setNegativeBinomialShape(double shape) override {
-    if (!facts_->carriesShape || std::isnan(shape) ||
-        shape > NBShapePrior::largest)
-      return false;
+    if (!facts_->carriesShape || !std::isfinite(shape)) return false;
     for (auto& chain : chains_) chain->setNegativeBinomialShape(shape);
     return true;
   }

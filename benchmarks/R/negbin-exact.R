@@ -57,6 +57,8 @@
 #     counts of a mean near 20: the latents' centers far from the counts, and rows
 #     with next to no failures' worth of information. Both by the shipped table
 #     too;
+#   - r held at 1e18 and at 1e300, on the same counts: the reference is the
+#     Poisson's to the last digits, and the counts are far below r's rounding;
 #   - r drawn, the least total amid the rows' y + r, so that r carries rows to and
 #     from Polya-Gamma latents.
 # They are judged by the mean of each cell's log mean m, and where r is drawn by
@@ -215,6 +217,18 @@ if (large) {
         someCounts,
         shape = 1e6,
         excess = 0
+      ),
+      arm(
+        "r held at 1e18, counts of mean 20",
+        someCounts,
+        shape = 1e18,
+        excess = 0.3
+      ),
+      arm(
+        "r held at 1e300, counts of mean 20",
+        someCounts,
+        shape = 1e300,
+        excess = 0.3
       ),
       arm("r drawn, the least total amid the rows'", y, leastTotal = 8)
     )

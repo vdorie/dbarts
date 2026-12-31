@@ -738,10 +738,9 @@ void refuseNaN(const double* values, std::size_t count, const char* caller,
 void refuseSwappedResponse(const bartcore::SamplerBase& sampler,
                            const double* y, const char* caller);
 
-/// Errors on a negative binomial shape past bartcore::NBShapePrior::largest;
-/// one not positive, which has the shape drawn, passes. \p caller labels the
-/// error.
-void refuseShapeTooLarge(double shape, const char* caller);
+/// Errors on an infinite negative binomial shape; one not positive, which has
+/// the shape drawn, passes. \p caller labels the error.
+void refuseInfiniteShape(double shape, const char* caller);
 
 /// The two refusals a multi-location (multinomial) predict offset meets, worded
 /// once for the R and the flat route. The first: the sampler carries a train or

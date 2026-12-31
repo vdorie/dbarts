@@ -60,7 +60,7 @@ protected:
 class ShapeControl {
 public:
   /// Installs a shape on every chain, one not positive drawing it; false,
-  /// writing nothing, at a NaN or a shape above NBShapePrior::largest.
+  /// writing nothing, at a value that is not finite.
   virtual bool setNegativeBinomialShape(double shape) = 0;
   /// Chain chainNum's shape in force - the same scalar the recorded shape
   /// channel stores once per kept draw, read mid-sweep and without serializing

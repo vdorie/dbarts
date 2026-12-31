@@ -6910,7 +6910,7 @@ SEXP bartcore_setModel(SEXP ptrExpr, SEXP modelExpr, SEXP dataExpr,
       Rf_error("$setModel: this sampler has no negative binomial shape to "
                "change");
     if (installsShape)
-      bartcore_bridge::refuseShapeTooLarge(model.shape, "$setModel");
+      bartcore_bridge::refuseInfiniteShape(model.shape, "$setModel");
     bool installsDart = parseDartSettings(dart, modelExpr);
     if (installsDart != shape.usesDart)
       Rf_error("$setModel cannot change the tree prior's kind");

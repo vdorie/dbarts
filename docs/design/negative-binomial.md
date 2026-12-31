@@ -139,7 +139,7 @@ rejection draw ([The per-row rule](approximate-draws.md#the-per-row-rule), [`sel
 
 Where r is drawn it moves on every sweep, so an omega in force was drawn at another r and is no draw from the new
 conditional: every row is drawn fresh on every sweep, again after a comparison that rounding cannot settle
-([`PolyaGammaRows::drawFresh`](../../src/bartcore/pgrows.hpp)). The accept-or-keep step for large shapes is then never taken; at a held r it is.
+([`PolyaGammaRows::draw`](../../src/bartcore/pgrows.hpp)).
 
 ### 2C: the prior
 
@@ -154,10 +154,9 @@ expected count or on the prediction of new counts over 54 real sources. The expo
 average, and priors that favor a large shape on 200 rows of rare, very scattered counts. That the default is the best was not
 shown, and few rows of rare, nearly Poisson counts were not run.
 
-**It is cut at 1e15,** the largest shape a saved state or a user may hold, which leaves out 7 parts in ten million of it. So
-no such shape lies outside of the prior, where a chain would never move, and a fit can always be restored from its own
-state. The end is where digits are lost: the trees read a row through (y - r) / 2 over its latent, and at 1e15 the
-rounding of that is worth 3 percent of the noise of a count of mean 1; at 1e16 y - r no longer holds a count of 1. Until
+**It is cut at 1e15,** which leaves out 7 parts in ten million of it: the step's search for r needs an end. A state of a
+sampler that draws r holds none past it, and a shape held past it by the user, which has no end of its own, starts there
+when it is handed to be drawn. Until
 dec-B1120 (the maintainer, 2026-12-28) the end was a million, the largest count that a fit took. A
 bound that follows the counts, 30 times the largest and at least 1,000, was compared with it, and so was none, on counts Poisson or nearly so
 of means 3 to 100,000: intervals for the means and for new counts cover alike and are as wide, within the noise. The bound

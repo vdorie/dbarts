@@ -450,12 +450,10 @@ void refuseSwappedResponse(const bartcore::SamplerBase& sampler,
                           y, shape.numObservations, caller);
 }
 
-void refuseShapeTooLarge(double shape, const char* caller) {
-  if (shape > bartcore::NBShapePrior::largest)
+void refuseInfiniteShape(double shape, const char* caller) {
+  if (std::isinf(shape))
     refuse(DBARTS_INVALID_ARGUMENT,
-           "%s: the negative binomial 'shape' must be no larger than %g; past "
-           "it the counts are lost to rounding", caller,
-           bartcore::NBShapePrior::largest);
+           "%s: the negative binomial 'shape' must be finite", caller);
 }
 
 void refuseEmptyTreeStore(const bartcore::SamplerBase& sampler,

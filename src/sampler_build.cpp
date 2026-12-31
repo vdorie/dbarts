@@ -294,7 +294,7 @@ void validateResponseAndShape(bartcore::ResponseKind kind,
   validateResponseSupport(kind, numCategories, y, numObservations, caller,
                           trials);
   if (bartcore::responseFacts(kind).carriesShape)
-    refuseShapeTooLarge(shape, caller);
+    refuseInfiniteShape(shape, caller);
 }
 
 std::unique_ptr<bartcore::ColumnStore>

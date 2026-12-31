@@ -1361,10 +1361,9 @@ void testCreationRefusals(const Samplers& samplers) {
     d.extension.levelsCountFromOne = 1;
     d.levels[1] = 0.0;
   });
-  invalid("e: the negative binomial 'shape' must be no larger than 1e+15; past "
-          "it the counts are lost to rounding", [](Described& d) {
+  invalid("e: the negative binomial 'shape' must be finite", [](Described& d) {
     d.fit(DBARTS_FAMILY_NBINOM);
-    d.spec.shape = 1.01e15;
+    d.spec.shape = HUGE_VAL;
   });
   invalid("aft (survival) models require a status vector", [](Described& d) {
     d.spec.family = DBARTS_FAMILY_AFT;

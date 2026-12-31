@@ -8142,17 +8142,15 @@ private:
 };
 
 /// The prior a negative-binomial shape r is drawn under: an inverse gamma,
-/// brms's default, cut at the largest shape a sampler may hold, which leaves
+/// brms's default, cut at the largest shape a sampler draws, which leaves
 /// out 7 parts in ten million of it. The spread of the counts beyond Poisson,
 /// relative to their mean, is 1 / sqrt(r), so the prior reaches from counts far
 /// more spread than Poisson ones to counts all but Poisson.
 struct NBShapePrior {
   static constexpr double concentration = 0.4;
   static constexpr double scale = 0.3;
-  /// The largest shape a sampler may hold, drawn or fixed. The trees read a
-  /// count y as (y - r) / 2 over a precision near r / (2 log r), whose rounding
-  /// at this r is worth 3 percent of the noise of a count of 1; at an r 10 times
-  /// as large y - r no longer holds a count of 1.
+  /// The largest shape drawn, so that the step's search for r has an end. A
+  /// shape held fixed may be larger.
   static constexpr double largest = 1.0e15;
   /// The r a chain that draws it starts from, near the prior's median.
   static constexpr double start = 2.0;
@@ -8637,12 +8635,15 @@ public:
     setShape(shape);
   }
   /// A new r in force keeps omega and rebuilds the working response under
-  /// it; the next sweep draws omega as PG(y + r, psi) at the new r.
+  /// it; the next sweep draws omega as PG(y + r, psi) at the new r. A shape
+  /// drawn from here on starts at the one in force, or at the prior's end where
+  /// that lies past it.
   void installShape(double shape) override {
     estimateR_ = !(shape > 0.0);
     tallyCounts();
-    if (estimateR_ || shape == r_) return;
-    setShape(shape);
+    const double r = estimateR_ ? std::min(r_, NBShapePrior::largest) : shape;
+    if (r == r_) return;
+    setShape(r);
     rebuildWorking();
   }
 

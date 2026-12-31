@@ -773,7 +773,7 @@ typedef struct dbarts_sampler_spec_t {
                           ///< 0 or more
   double residualDf;      ///< STUDENT: positive fixes it, 0 estimates it
   size_t numCategories;   ///< ORDINAL: the levels, at least 2
-  double shape;           ///< NBINOM: positive fixes it, one above 1e15 being
+  double shape;           ///< NBINOM: positive fixes it, an infinite one being
                           ///< refused; else estimated
 
   /* the leaf prior */

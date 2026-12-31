@@ -2846,10 +2846,10 @@ static void testModelParameterInstalls() {
   auto installed = constant(held4, ResponseFamily::nbinom, counts.data(), 200u);
   auto created = constant(held9, ResponseFamily::nbinom, counts.data(), 200u);
   check(!installed->setNegativeBinomialShape(std::nan("")) &&
-          !installed->setNegativeBinomialShape(2.0e15) &&
+          !installed->setNegativeBinomialShape(HUGE_VAL) &&
           installed->shapeParameter(0) == 4.0,
-        "setNegativeBinomialShape: a shape not a number or past the "
-        "largest is refused, writing nothing");
+        "setNegativeBinomialShape: a shape that is not finite is refused, "
+        "writing nothing");
   check(installed->setNegativeBinomialShape(0.3) &&
           installed->shapeParameter(0) == 0.3 &&
           installed->setNegativeBinomialShape(9.0),
@@ -2887,6 +2887,12 @@ static void testModelParameterInstalls() {
             installed->shapeParameter(c) == 9.0,
           "setNegativeBinomialShape: held to drawn starts at the shape in "
           "force, every chain");
+  check(installed->setNegativeBinomialShape(1e300) &&
+          installed->shapeParameter(0) == 1e300 &&
+          installed->setNegativeBinomialShape(-1.0) &&
+          installed->shapeParameter(0) == NBShapePrior::largest,
+        "setNegativeBinomialShape: a shape held past the prior's end is drawn "
+        "from that end on");
 
   // DART: the grid rebuilt, the weights and skipped count kept
   SamplerOptions dartOptions;
