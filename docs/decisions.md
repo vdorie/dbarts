@@ -7741,6 +7741,7 @@ On dbarts's main (f403bef7d to 55dd8c2de, pull request 282). Where new data move
 4. [Orchestrator] That refusal keeps its old words, which are not plain; only a slot written by hand reaches it. The alternative was R's "'active' must be all 0 or 1".
 5. [Reviewer] Left as it was: the weights of merged variance leaves, of mean trees beside a variance forest and of linear leaves are not strictly the best. A merge only sets where the next sweep starts. The alternative was the strict weights.
 6. [Reviewer] The missing tests (two chains, a variance forest, a bad mask) went in before the landing. The alternative was a board item.
+7. [Orchestrator] Two older faults that the reviews met, rows out of a multinomial fit that counted in its merges and new data's mask that came in after them, were mended in this landing, though later draws then change in those fits. The alternative was a board item for each.
 Reviews: LAND AFTER fixes to the code and tests; a second, fresh review of the fixes, LAND AFTER tests and text.
 Record: src/bartcore/chain.hpp, data.hpp; inst/tinytest/test-merge-rows-out.R; docs/design/active-rows-mask.md; board 365383759; scratch/setdata-merge/report.md. See also: [dec-A799]. Marked: blank. [dec-A811]
 
