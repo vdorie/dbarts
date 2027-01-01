@@ -7,7 +7,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <type_traits>
 #include <vector>
 
 #include <misc/leafLoops.h>
@@ -36,6 +35,30 @@ inline const misc_leafLoopTable* leafLoops() {
   return misc_leafLoops;
 #endif
 }
+
+/// The loops of a table for a residual held in \p Held.
+template <typename Held>
+struct LoopsFor;
+template <>
+struct LoopsFor<float> {
+  static constexpr auto sum = &misc_leafLoopTable::sumFloat;
+  static constexpr auto roll = &misc_leafLoopTable::rollFloat;
+  static constexpr auto rollLimits = &misc_leafLoopTable::rollFloatLimits;
+};
+template <>
+struct LoopsFor<double> {
+  static constexpr auto sum = &misc_leafLoopTable::sumDouble;
+  static constexpr auto roll = &misc_leafLoopTable::rollDouble;
+  static constexpr auto rollLimits = &misc_leafLoopTable::rollDoubleLimits;
+};
+
+// Neither the reference build nor arm64 has the loops, and both spread a node's
+// sums otherwise.
+#if !defined(DBARTS_REFERENCE_BUILD) && !defined(__aarch64__)
+static_assert(sumsPerNode<float> == MISC_LEAF_LOOP_FLOAT_SUMS &&
+                sumsPerNode<double> == MISC_LEAF_LOOP_DOUBLE_SUMS,
+              "the loops spread a leaf's sums as NodeSums does");
+#endif
 
 /// The rules below one node of a tree, for the loops to take the node's rows to
 /// its leaves by, a block of rows at a time.
@@ -137,12 +160,9 @@ public:
   /// being the leaf each is in. The first row's number is a multiple of numSums.
   void add(const Held* y, const double* weights, const std::uint8_t* leafOf,
            std::size_t count) {
-    const auto sum = [&](auto* loop) {
-      loop(y, weights, leafOf, count, route_.leaves(), route_.numLeaves(),
-           response_.data(), weight_.data());
-    };
-    if constexpr (std::is_same_v<Held, float>) sum(leafLoops()->sumFloat);
-    else sum(leafLoops()->sumDouble);
+    (leafLoops()->*LoopsFor<Held>::sum)(
+      y, weights, leafOf, count, route_.leaves(), route_.numLeaves(),
+      response_.data(), weight_.data());
   }
 
   /// Gives the leaves their sums, which have their counts.
@@ -170,10 +190,7 @@ private:
 /// The trees the loop that rolls a residual held in \p Held takes.
 template <typename Held>
 misc_leafLoopLimits rollLimits() {
-  if constexpr (std::is_same_v<Held, float>)
-    return leafLoops()->rollFloatLimits;
-  else
-    return leafLoops()->rollDoubleLimits;
+  return leafLoops()->*LoopsFor<Held>::rollLimits;
 }
 
 /// The leaves of a tree and their values, as the loops that roll a residual take
@@ -222,10 +239,7 @@ void rollAndSum(std::size_t n, Held* resid, RowWeights<kind, Held> weights,
   using Sums = NodeSums<kind, numSums, anyNumNodes, Held>;
   constexpr bool inBlocks = Sums::block != 0;
   constexpr std::size_t block = inBlocks ? Sums::block : singleSumRows;
-  const auto roll = [] {
-    if constexpr (std::is_same_v<Held, float>) return leafLoops()->rollFloat;
-    else return leafLoops()->rollDouble;
-  }();
+  const auto roll = leafLoops()->*LoopsFor<Held>::roll;
   const auto* const nodeOf = reinterpret_cast<const std::uint8_t*>(leafOf);
   const auto* const previousNodeOf =
     reinterpret_cast<const std::uint8_t*>(previousLeafOf);
