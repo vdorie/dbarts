@@ -398,9 +398,82 @@ static void rollFloat(float* restrict resid, const float* restrict w, const uint
   if (weightSums != NULL) addFloat(w, NULL, leafOf, length, fit->leaves, fit->numLeaves, weightSums);
 }
 
+// ---- the pass over the rows, in double precision ----
+
+// Places and permutes, as in single precision, take longer here than a change of value read for each
+// row, from a table by the row's two nodes: 16 times that in fit, and that in previousFit. So neither
+// may be over 15, and up to ROLL_DOUBLE_LEAVES leaves the sums fit the registers beside it.
+#define ROLL_DOUBLE_LEAVES 6
+#define ROLL_DOUBLE_NODES 16
+
+INLINE __m256d changesAt(const double* changes, uint32_t nodePairs)
+{
+#define CHANGE(_ROW_) (changes + (nodePairs >> 8 * (_ROW_) & 0xff))
+  const __m128d low = _mm_loadh_pd(_mm_load_sd(CHANGE(0)), CHANGE(1));
+  const __m128d high = _mm_loadh_pd(_mm_load_sd(CHANGE(2)), CHANGE(3));
+#undef CHANGE
+  return _mm256_insertf128_pd(_mm256_castpd128_pd256(low), high, 1);
+}
+
+INLINE void rollDoubleOver(double* restrict resid, const double* restrict w, const uint8_t* restrict leafOf,
+                           const uint8_t* restrict previousLeafOf, size_t length, const uint8_t* restrict leaves,
+                           const double* restrict changes, int numLeaves, double* restrict sums, bool weighted)
+{
+  __m256d s[ROLL_DOUBLE_LEAVES];
+  UNROLL for (int k = 0; k < numLeaves; ++k) s[k] = _mm256_loadu_pd(sums + 4 * k);
+
+  size_t i = 0;
+  for ( ; length - i >= 8; i += 8) {
+    uint64_t nodes, previousNodes;
+    memcpy(&nodes, leafOf + i, sizeof nodes);
+    memcpy(&previousNodes, previousLeafOf + i, sizeof previousNodes);
+    const uint64_t nodePairs = nodes << 4 | previousNodes;
+    UNROLL for (size_t half = 0; half < 2; ++half) {
+      const size_t at = i + 4 * half;
+      const __m256d z = _mm256_add_pd(_mm256_loadu_pd(resid + at),
+                                      changesAt(changes, (uint32_t) (nodePairs >> 32 * half)));
+      const __m256d ws = weighted ? _mm256_loadu_pd(w + at) : z;
+      const __m256i leaf = fourLeaves(leafOf + at);
+      _mm256_storeu_pd(resid + at, z);
+      UNROLL for (int k = 0; k < numLeaves; ++k)
+        s[k] = addFour(s[k], z, ws, _mm256_cmpeq_epi64(leaf, _mm256_set1_epi64x(leaves[k])), weighted);
+    }
+  }
+  UNROLL for (int k = 0; k < numLeaves; ++k) _mm256_storeu_pd(sums + 4 * k, s[k]);
+
+  for ( ; i < length; ++i) {
+    resid[i] += changes[ROLL_DOUBLE_NODES * leafOf[i] + previousLeafOf[i]];
+    addRow(resid[i], w, i, leafOf[i], leaves, numLeaves, i % 4, 4, sums, NULL);
+  }
+}
+
+static void rollDouble(double* restrict resid, const double* restrict w, const uint8_t* restrict leafOf,
+                       const uint8_t* restrict previousLeafOf, size_t length, const misc_leafValues* fit,
+                       const misc_leafValues* previousFit, double* restrict sums, double* restrict weightSums)
+{
+  double changes[ROLL_DOUBLE_NODES * ROLL_DOUBLE_NODES];
+  for (size_t k = 0; k < fit->numLeaves; ++k)
+    for (size_t j = 0; j < previousFit->numLeaves; ++j)
+      changes[ROLL_DOUBLE_NODES * fit->leaves[k] + previousFit->leaves[j]] =
+        fit->values[fit->leaves[k]] - previousFit->values[previousFit->leaves[j]];
+
+#define ROLL_AS(_K_, _WEIGHTED_)                                                                     \
+  rollDoubleOver(resid, w, leafOf, previousLeafOf, length, fit->leaves, changes, _K_, sums, _WEIGHTED_)
+#define ROLL(_K_)                                                                                    \
+  case _K_:                                                                                          \
+    if (w == NULL) ROLL_AS(_K_, false);                                                              \
+    else ROLL_AS(_K_, true);                                                                         \
+    break;
+  switch (fit->numLeaves) { UP_TO_4(ROLL) ROLL(5) ROLL(6) }
+#undef ROLL
+#undef ROLL_AS
+  if (weightSums != NULL) sumDouble(w, NULL, leafOf, length, fit->leaves, fit->numLeaves, weightSums, NULL);
+}
+
 static const misc_leafLoopTable loops = {
   mergeNodes, splitNode, sumFloat, sumDouble,
-  rollFloat, { MISC_LEAF_LOOP_LEAVES, MISC_LEAF_LOOP_NODES }
+  rollFloat, { MISC_LEAF_LOOP_LEAVES, MISC_LEAF_LOOP_NODES },
+  rollDouble, { ROLL_DOUBLE_LEAVES, ROLL_DOUBLE_NODES }
 };
 
 const misc_leafLoopTable* const misc_leafLoops_avx2 = &loops;

@@ -170,8 +170,10 @@ private:
 /// The trees the loop that rolls a residual held in \p Held takes.
 template <typename Held>
 misc_leafLoopLimits rollLimits() {
-  static_assert(std::is_same_v<Held, float>);
-  return leafLoops()->rollFloatLimits;
+  if constexpr (std::is_same_v<Held, float>)
+    return leafLoops()->rollFloatLimits;
+  else
+    return leafLoops()->rollDoubleLimits;
 }
 
 /// The leaves of a tree and their values, as the loops that roll a residual take
@@ -220,7 +222,10 @@ void rollAndSum(std::size_t n, Held* resid, RowWeights<kind, Held> weights,
   using Sums = NodeSums<kind, numSums, anyNumNodes, Held>;
   constexpr bool inBlocks = Sums::block != 0;
   constexpr std::size_t block = inBlocks ? Sums::block : singleSumRows;
-  const auto roll = leafLoops()->rollFloat;
+  const auto roll = [] {
+    if constexpr (std::is_same_v<Held, float>) return leafLoops()->rollFloat;
+    else return leafLoops()->rollDouble;
+  }();
   const auto* const nodeOf = reinterpret_cast<const std::uint8_t*>(leafOf);
   const auto* const previousNodeOf =
     reinterpret_cast<const std::uint8_t*>(previousLeafOf);

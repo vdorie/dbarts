@@ -553,7 +553,7 @@ void runCell(const Cell& cell, ext_rng* rng) {
     expect(leaves.taken(Path::splitInPlace) > 0,
            "splits are scored where their rows lie");
     expect((leaves.taken(Path::leafSumsManyRows) > 0) ==
-             (leafLoops() != nullptr && cell.single),
+             (leafLoops() != nullptr),
            "and summed many rows at a time where the processor can");
     // a draw writes the weights a sweep reads beside a variance forest, and one
     // of several forests has its own multiplier or latents in them

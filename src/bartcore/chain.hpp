@@ -8265,8 +8265,7 @@ private:
   bool rollByLeafLoops(Forest<L, ResidT>& forest, size_t t, size_t previous,
                        RowWeights<kind, ResidT> weights, LeafOf leafOf,
                        LeafOf previousLeafOf) {
-    if constexpr (std::is_same_v<LeafOf, LeafOfRow<ByteLeaf>> &&
-                  std::is_same_v<ResidT, float>) {
+    if constexpr (std::is_same_v<LeafOf, LeafOfRow<ByteLeaf>>) {
       if (leafLoops() == nullptr) return false;
       Tree& before = forest.trees[previous];
       before.bottomScratch.clear();
