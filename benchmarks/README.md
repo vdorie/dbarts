@@ -410,6 +410,16 @@ ratio. Recorded run and numbers: docs/plans/classic-compare.md, "Wall time"
 probit fit, on a four-core x86-64 box. Re-time on the x86 box ("The x86 leg"
 below) rather than on the arm64 development machine, and check `/proc/loadavg` first.
 
+## R/at-settings-timing.R - predictions at several settings (a timing gate)
+
+Times `predict(fit, at(...))`, whose rows are settings of the same rows, as it
+is and with the engine not told so, in one library, and stops if the two differ
+by more than 1e-10. It prints pass or FAIL by call: two settings are no slower,
+a grid of a number twice as fast, and a hazard fit or 1,000 columns no slower
+and twice as fast in the engine. Four minutes, of an idle machine:
+
+    R_LIBS=<lib> Rscript benchmarks/R/at-settings-timing.R 1,4
+
 ## R/*-exact.R, *-balance.R - deterministic exact-posterior gates
 
 The exact-posterior gates (aft-exact, aft-hetero-pit, backfit-exact,

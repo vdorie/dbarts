@@ -67,7 +67,10 @@ in. The loop is the same partitionRows, over row tests of its own
 largest code the threshold admits ([`codeThresholdBelow`](../../src/bartcore/data.hpp)).
 [`withFlatRowTest`](../../src/bartcore/tree.hpp) picks the test ONCE per node, and
 [`withColumnCells`](../../src/bartcore/rowtest.hpp) the channel. A coded column pays one 4-byte
-load per row and no per-row conversion.
+load per row and no per-row conversion. Where the rows are settings of the same rows
+([`RowSettings`](../../src/bartcore/row_settings.hpp)),
+[`routeSettingsBelow`](../../src/bartcore/tree.hpp) parts a list of settings by the same test and
+the same partitionRows, asked at each setting's first row.
 
 ### Sums over a leaf's rows (engine-side, src/bartcore/rowpass.hpp)
 

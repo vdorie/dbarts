@@ -1,6 +1,6 @@
 # test-mutations: at(), test rows stated as the training rows with a difference
 
-Status: S1 and S1L LANDED 2026-12-28 (3a5690748, dec-A760); S2 and S3 open. The surface rule as built is in
+Status: S1 and S1L LANDED 2026-12-28 (3a5690748, dec-A760); S2 built 2027-01-01 ([Landing note, S2](#landing-note-s2)); S3 open. The surface rule as built is in
 [at.md](../design/at.md), which holds where this plan differs from it.
 
 Planned 2026-12-13 on main 0db6eb9cb; revised the same day from its blind critique (sound with
@@ -704,3 +704,19 @@ Rulings (2026-12-19). dec-B975 ended the link between an ordinary test offset an
 (dec-B942 stands), and gains mutant 7. dec-B976 stops a plain-vector offset from being copied onto other rows at any
 row count, so at() with `data =` is refused there even where the counts agree; at() over the fit's own rows is
 unchanged.
+
+## Landing note, S2
+
+Built 2027-01-01 on branch at-predict, as the slice's text above has it. Where it differs:
+
+- The gate passed on dbarts-x86 on every line, the machine to itself, best of three. Whole call at 1 and 4 threads:
+  two settings x2.0 and x1.9 at 1e4 rows, by row x1.6 and x1.6, 11 points x6.6 and x5.4 (x6.6 and x3.9 at 100
+  predictors, x6.8 and x6.4 at 1,000 draws), 20 x 20 x9.3 and x8.6, `ns(x1, 4)` x5.5 and x3.9, 5 levels as indicators
+  x4.2 and x3.6. Engine alone: hazard at 11 points x6.2 and x4.8 (whole call x2.2 and x1.4), 1,000 columns x6.9 and
+  x4.6 (x1.6 and x1.2). A hazard fit's survival without at(): x2.4 and x1.4. `bart()` at 1,000 columns took 0.5 s. The
+  arm64 timing is owed.
+- Comparisons with rows built by hand went to 1e-10 in two more test files than the slice names, test-hazard.R and
+  test-predict-na-action.R: a hazard fit's survival takes the path without at() where no subject is left out, and not
+  where one is.
+- pdbart's aft averages have no function of their own now: they are those of any other fit, with a margin of times.
+  A hazard fit's subjects are coded at every value of a grid before they are cut into chunks.

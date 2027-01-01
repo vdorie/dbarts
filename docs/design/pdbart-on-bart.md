@@ -70,7 +70,12 @@ On a fit, each grid value's rows are predicted through the fit's own
 `predict` method at the resolved `type` and averaged per draw, transformed
 first and averaged last ([`pdbart.fitDrawsAt`](../../R/partialDependence.R)).
 `"auto"` resolves to the link scale, except the mean response on a hurdle
-fit ([`pdbart.resolveType`](../../R/partialDependence.R)). A sampler passed
+fit ([`pdbart.resolveType`](../../R/partialDependence.R)). Every value of a
+variable, or every pair of pd2bart's, is asked for in one prediction, which
+costs far less than one each (at.md, [Cost](at.md#cost)), in chunks of whole rows
+whose draws stay under a bound
+([`pdbart.sumChunks`](../../R/partialDependence.R)); `type = "ppd"` keeps one
+each, so that its noise at a seed is in the order of the grid. A sampler passed
 in has no fit to transform through and keeps the slice-1 route on the link
 scale. The result records the type and the family, and the plot labels read
 both ([`pdScaleLabel`](../../R/plot.R)).
@@ -107,17 +112,15 @@ event times where the curve does not reach one half
 are read on its period grid. A survival result's `fd` is draws x times x
 grid values, the times margin kept and named, chains leading when split.
 
-An aft fit's survival comes from `predict(type = "survival")` on the varied rows,
-in chunks of rows. A hazard fit's subjects are, in a formula fit, its own
+An aft fit's survival comes from `predict(type = "survival")` as any other
+average does. A hazard fit's subjects are, in a formula fit, its own
 period-1 rows without the period, or `newdata`; otherwise its coded period-1 rows. Each grid value is set in them
 and they are coded with their offset
-([`pdbart.hazardSubjects`](../../R/partialDependence.R)), their rows
+([`pdbart.hazardSubjectsAt`](../../R/partialDependence.R)), their rows
 expanded to the periods up to the largest time only and replayed through the
 sampler in chunks of whole subjects, and each chunk's hazards cumulated into
 survival per subject ([`pdbart.hazardAverage`](../../R/partialDependence.R)).
-Before any replay the work - subjects x periods x draws x grid values,
-counted in double precision - is checked against `n.max.predictions`
-([`pdbart.survivalDrawsAt`](../../R/partialDependence.R)). The period is the
+The period is the
 time axis, never a predictor, and a hazard sampler, whose rows are
 person-period rows, is refused.
 

@@ -1,9 +1,10 @@
 # at(): test rows that are other rows with some variables changed
 
 Status: BUILT 2026-12-28, the whole surface, computed by building the rows, and
-the test offset of a sampler, which follows its training offset.
-Plan: [test-mutations.md](../plans/test-mutations.md), whose later slices route
-fewer trees. They change how a result is computed and not what it is. Rulings: dec-B906 to
+the test offset of a sampler, which follows its training offset; and 2027-01-01,
+predictions whose settings go down a tree together ([Cost](#cost)).
+Plan: [test-mutations.md](../plans/test-mutations.md), whose last slice is the
+test rows of a run. It changes how a result is computed and not what it is. Rulings: dec-B906 to
 dec-B909, dec-B941 to dec-B944, dec-B975, dec-B976. User help:
 [man/at.Rd](../../man/at.Rd).
 
@@ -216,3 +217,26 @@ and the status cannot be set.
 
 A result has draws x rows x settings numbers, and the stacked rows are built
 before it is computed. There is no limit on size; the help says what it costs.
+
+A prediction does not cost settings times one setting's. R passes the number of
+settings with the rows ([`stackAtRows`](../../R/at.R)), where no row was left
+out ([`preparePredictRows`](../../R/data.R)), and for a hazard fit's survival
+that number times the periods ([`hazardPredictRows`](../../R/bart.R)), since its
+rows are the same subjects at each. The engine reads from the cells what the
+settings change ([`RowSettings`](../../src/bartcore/row_settings.hpp)), so a
+wrong number costs time and never a value. A tree that splits on nothing they
+change is gone down once ([`routeSettingsBelow`](../../src/bartcore/tree.hpp)),
+and its leaves are added once to a total that the settings share
+([`Chain::replaySettings`](../../src/bartcore/chain.hpp)). Where a split is on a
+changed column the settings part and the rows stay together, if each setting has
+one value there; settings that differ by row go down once for each distinct
+set of values. So the order of a sum is not that of the rows built by hand, and
+the two agree to rounding. A linear leaf whose covariate a setting changes has
+another fit in every tree, and takes each row by itself.
+
+On a 4-core x86 machine with 200 trees and 10,000 rows, 11 values of a number
+take a sixth of the time they took as rows of no relation at one thread and a
+fifth at four, and two settings half to two thirds
+([at-settings-timing.R](../../benchmarks/R/at-settings-timing.R)). `pdbart` and
+`pd2bart` predict a grid in the same way. A run's test rows do not: each
+setting's rows are routed after every tree.
