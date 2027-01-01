@@ -193,6 +193,13 @@ public:
     return *pool_;
   }
 
+  /// The pool at hand where it has \p numHelpers helpers or more, and null
+  /// where there is none or it has fewer. Starts nothing and ends nothing.
+  WorkerPool* atHand(std::size_t numHelpers) {
+    letGoIfForked();
+    return pool_ && pool_->numHelpers() >= numHelpers ? pool_.get() : nullptr;
+  }
+
   /// Ends the pool's threads and returns how many there were; withHelpers()
   /// starts others.
   std::size_t release() {

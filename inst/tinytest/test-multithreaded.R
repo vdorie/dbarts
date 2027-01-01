@@ -182,7 +182,33 @@ fit <- suppressWarnings(dbarts::rbart_vi(
 expect_equal(held(fit$fit[[1L]]), 0L)
 invisible(fit$fit[[1L]]$run(0L, 1L))
 expect_equal(held(fit$fit[[1L]]), 1L)
+
+# a prediction is the same on the threads that a run left as on its own, and
+# leaves the sampler with those it had
+for (keepTrees in c(FALSE, TRUE)) {
+  sampler <- dbarts::dbarts(
+    x,
+    y,
+    control = dbarts::dbartsControl(
+      n.chains = 2L,
+      n.threads = 2L,
+      n.samples = 2L,
+      keepTrees = keepTrees,
+      updateState = FALSE
+    ),
+    n.trees = 300L
+  )
+  invisible(sampler$run(0L, 2L))
+  onKept <- sampler$predict(x)
+  partition <- .Call(dbarts:::C_dbarts_bartcore_lastPredictPartition)
+  expect_equal(partition[["n.workers"]], 2L)
+  expect_equal(held(sampler), 1L)
+  expect_identical(sampler$predict(x), onKept)
+  expect_equal(held(sampler), 0L)
+  expect_identical(sampler$predict(x, n.threads = 1L), onKept)
+}
 rm(held, layout, stopped, x, y, xTest, fit)
+rm(keepTrees, sampler, onKept, partition)
 
 # a sampler keeps the threads that its test rows are split over, and a forked child
 # has the sampler without them: it draws there what the parent would and is freed

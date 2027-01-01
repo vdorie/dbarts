@@ -46,9 +46,9 @@ struct PredictPartitionChannel {
   std::vector<std::size_t> workerForSlab;
 };
 
-/// The calling thread's channel. Samplers may predict on several threads at
-/// once, so each has its own: a test reads what its own thread's last replay
-/// wrote.
+/// The calling thread's channel. Different samplers may be used at once from
+/// different threads, so each thread has its own: a test reads what its own
+/// thread's last replay wrote.
 ///
 /// Local to a function because the initializer of an inline thread_local at
 /// namespace scope is emitted in every object that sees it by gcc for Windows,
@@ -1003,11 +1003,13 @@ public:
                                    error.what());
         }
       };
-      // of its own: two threads may predict from one sampler at once
-      KeptWorkerPool pool;
+      // the chains' threads where a run left enough of them, and else some for
+      // this call alone: a prediction leaves the sampler those it had
+      KeptWorkerPool own;
+      WorkerPool* const kept = chainPool_.atHand(numWorkers - 1);
       canceled =
-        runWorkers(pool.withHelpers(numWorkers - 1), numWorkers, replayBlock,
-                   cancelFlag, pollInterrupt, []() {});
+        runWorkers(kept ? *kept : own.withHelpers(numWorkers - 1), numWorkers,
+                   replayBlock, cancelFlag, pollInterrupt, []() {});
     }
     if (canceled) throw Interrupted("the prediction was interrupted");
   }
@@ -4512,7 +4514,7 @@ private:
   ColumnStore data_;
   std::vector<std::unique_ptr<Chain<L, ResidT>>> chains_;
   // the threads that whole chains run on beside the caller's, kept from run to
-  // run: a caller may run a sweep at a time
+  // run: a caller may run a sweep at a time. A prediction may borrow them
   KeptWorkerPool chainPool_;
   size_t currentSampleNum_ = 0;  // next saved-tree slot, wrapping circularly
   // the sampler's response transform, held apart from each chain's: what the

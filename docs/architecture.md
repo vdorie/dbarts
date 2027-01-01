@@ -688,8 +688,9 @@ called from one. The two paths of a run:
   chain. The calling thread is one of them, and the sampler keeps the others from
   run to run
   ([`KeptWorkerPool`](../src/bartcore/workers.hpp)), a grow from the root using
-  the same, where a prediction starts its own, since two threads may predict
-  from one sampler at once. A fit's sampler lets them go once it has run
+  the same. A prediction uses them where there are as many as it wants, and
+  otherwise starts its own and ends them with the call, so that it leaves a
+  sampler with the threads it had. A fit's sampler lets them go once it has run
   (`Sampler::releaseThreads`), since a session may keep many fits. Where the
   system refuses a thread, the calling thread runs every chain. The other
   threads never call into R, so progress lines are queued (`QueuedProgressSink`)

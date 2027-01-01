@@ -2845,9 +2845,44 @@ static void testHelperNeverPolls() {
         "a helper that asks whether to stop leaves the poll to the caller");
 }
 
+/// Has each body of a job run on a thread of its own, waiting for the others to
+/// begin, 10 seconds at most, and counts the jobs each thread has helped with.
+/// The count is the thread's own: a thread's id may be used again.
+class ThreadsAtAJob {
+public:
+  explicit ThreadsAtAJob(size_t numBodies) : numHelped_(numBodies, -1) {}
+  /// What body \p w does.
+  void meet(size_t w) {
+    static thread_local int numByThread = 0;
+    numHelped_[w] = std::this_thread::get_id() == caller_ ? 0 : ++numByThread;
+    ++numBegun_;
+    const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (numBegun_.load() < numHelped_.size() &&
+           std::chrono::steady_clock::now() < deadline)
+      std::this_thread::yield();
+  }
+  /// Whether the job just done had a body on the caller's thread and each other
+  /// on one that has now helped with \p times jobs. Ready for the next job.
+  bool eachHelped(int times) {
+    std::sort(numHelped_.begin(), numHelped_.end());
+    const bool each =
+      numHelped_.front() == 0 &&
+      std::count(numHelped_.begin() + 1, numHelped_.end(), times) ==
+        static_cast<std::ptrdiff_t>(numHelped_.size() - 1);
+    numBegun_.store(0);
+    return each;
+  }
+
+private:
+  const std::thread::id caller_ = std::this_thread::get_id();
+  std::vector<int> numHelped_;  ///< By body, 0 on the caller's thread.
+  std::atomic<size_t> numBegun_{0};
+};
+
 // The chains of a sampler with a thread for each run on threads that it keeps,
-// and one of them on the caller's: one run's are the next one's, until it is
-// told to let them go.
+// and one of them on the caller's: one run's are the next one's, and a
+// prediction's that wants no more, until it is told to let them go.
 static void testChainThreadsAreKept() {
   const size_t n = 200, numChains = 3;
   std::vector<double> x, y;
@@ -2863,29 +2898,15 @@ static void testChainThreadsAreKept() {
   ConstantLeafSampler sampler(x.data(), y.data(), n, 2, nullptr, nullptr,
                               ResponseFamily::gaussian, 1.0, 3.0,
                               0.37804942330213542, options, rngs.data());
-  // each chain waits for the others to begin, so that no thread runs two; a
-  // helper counts the chains it has run, its id being one that another may have
-  // after it
-  const std::thread::id caller = std::this_thread::get_id();
-  int numRun[numChains];
-  std::atomic<size_t> numBegun(0);
+  ThreadsAtAJob chains(numChains);
   auto countChains = [&](ChainView&, size_t c, size_t, bool) {
-    static thread_local int numByThread = 0;
-    numRun[c] = std::this_thread::get_id() == caller ? 0 : ++numByThread;
-    ++numBegun;
-    const auto deadline =
-      std::chrono::steady_clock::now() + std::chrono::seconds(10);
-    while (numBegun.load() < numChains &&
-           std::chrono::steady_clock::now() < deadline)
-      std::this_thread::yield();
+    chains.meet(c);
     return false;
   };
   Results none;
   auto bothHaveRun = [&](int times) {
-    numBegun.store(0);
     sampler.run(0, 1, none, {}, sweepHookOf(countChains));
-    std::sort(numRun, numRun + numChains);
-    return numRun[0] == 0 && numRun[1] == times && numRun[2] == times;
+    return chains.eachHelped(times);
   };
   const bool kept = bothHaveRun(1) && bothHaveRun(2);
   sampler.growFromRoot(1);
@@ -2900,8 +2921,35 @@ static void testChainThreadsAreKept() {
   sampler.setNumThreads(1);
   check(sampler.releaseThreads() == 0,
         "chains on threads: fewer threads asked for lets those kept go");
+
+  // a prediction by three threads, or by two, that leaves the sampler those it
+  // had
+  ThreadsAtAJob three(3), two(2);
+  auto predictOn = [&](ThreadsAtAJob& threads, size_t numThreads) {
+    sampler.fanOutPredictSlabs(
+      numThreads, numThreads, 1u << 17, 1, {},
+      [&](size_t slab, PredictScratch&) { threads.meet(slab); });
+  };
+  for (int time = 1; time <= 2; ++time) {
+    predictOn(three, 3);
+    check(three.eachHelped(1) && sampler.releaseThreads() == 0,
+          "predictions: where none are kept each starts its own and ends them");
+  }
+  sampler.setNumThreads(numChains);
+  const bool ran = bothHaveRun(1);
+  predictOn(three, 3);
+  check(ran && three.eachHelped(2),
+        "predictions: one has the threads that a run left");
+  predictOn(two, 2);
+  check(two.eachHelped(3) && sampler.releaseThreads() == 2,
+        "predictions: one that wants fewer has one of them and ends none");
+  sampler.setNumThreads(2);
+  sampler.run(0, 1, none);
+  predictOn(three, 3);
+  check(three.eachHelped(1) && sampler.releaseThreads() == 1,
+        "predictions: one that wants more starts its own and leaves those kept");
   for (size_t c = numChains; c > 0; --c) ext_rng_destroy(rngs[c - 1]);
-  printf("ok: a sampler keeps its chains' threads\n");
+  printf("ok: a sampler keeps its chains' threads, and predictions borrow them\n");
 }
 
 // A body that fails has the other told to stop, and its failure is the one the
