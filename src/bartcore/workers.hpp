@@ -40,7 +40,9 @@ inline std::size_t threadsFor(std::size_t numRows, std::size_t numTrees,
 /// hands them out, and sleep between jobs.
 ///
 /// That thread takes pieces too, so a helper slow to wake holds nothing up: it
-/// finds none left.
+/// finds none left. Nor may it only wait, with a helper more in its place: it
+/// still holds its core when it wakes them, and with one for each core two are
+/// put on the same core.
 class WorkerPool {
 public:
   /// Starts \p numHelpers threads. Throws, leaving none, where the system
@@ -85,19 +87,22 @@ public:
   /// throw: that ends the process.
   template <typename Piece>
   void run(std::size_t numPieces, const Piece& piece) {
-    std::unique_lock<std::mutex> lock = handOut(numPieces, piece);
-    takePieces(lock);
-    allDone_.wait(lock, [this]() { return allEnded(); });
+    run(numPieces, piece, []() {});
   }
 
-  /// As run(), for a caller with work that only it may do: the helpers, of which
-  /// there must be one, take every piece, and the caller calls whileWaiting()
-  /// about every 0.1 seconds until they are done. The last piece to end wakes
-  /// it, so the call returns then. \p whileWaiting must not throw either.
+  /// As above, for a caller with work that only it may do: once no piece is left
+  /// to take, it calls whileWaiting() about every 0.1 seconds until all are done.
+  /// The last piece to end wakes it, so the call returns then. \p whileWaiting
+  /// must not throw either.
   template <typename Piece, typename WhileWaiting>
-  void runOnHelpers(std::size_t numPieces, const Piece& piece,
-                    const WhileWaiting& whileWaiting) noexcept {
-    std::unique_lock<std::mutex> lock = handOut(numPieces, piece);
+  void run(std::size_t numPieces, const Piece& piece,
+           const WhileWaiting& whileWaiting) noexcept {
+    std::unique_lock<std::mutex> lock(mutex_);
+    piece_ = std::cref(piece);
+    next_ = 0;
+    numPieces_ = numPieces;
+    pieceOrStop_.notify_all();
+    takePieces(lock);
     while (!allDone_.wait_for(lock, std::chrono::milliseconds(100),
                               [this]() { return allEnded(); })) {
       lock.unlock();
@@ -107,18 +112,6 @@ public:
   }
 
 private:
-  /// Wakes the helpers to a job, and returns with the mutex held.
-  template <typename Piece>
-  std::unique_lock<std::mutex> handOut(std::size_t numPieces,
-                                       const Piece& piece) {
-    std::unique_lock<std::mutex> lock(mutex_);
-    piece_ = std::cref(piece);
-    next_ = 0;
-    numPieces_ = numPieces;
-    pieceOrStop_.notify_all();
-    return lock;
-  }
-
   bool allEnded() const { return next_ == numPieces_ && numRunning_ == 0; }
 
   /// Takes pieces until none is left to take, some perhaps still running on

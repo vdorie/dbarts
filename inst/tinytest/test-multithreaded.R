@@ -128,7 +128,7 @@ rm(fit2, fit, oldSeed)
 rm(testData)
 
 # a fit's sampler, kept for as long as the fit is, holds none of the threads that it
-# ran on; one that a caller runs holds them until it goes
+# ran on; one that a caller runs holds them until it goes, all but the caller's own
 held <- function(sampler) dbarts:::releaseThreads(sampler)
 set.seed(5L)
 x <- matrix(runif(400L), 200L)
@@ -146,7 +146,7 @@ fit <- dbarts::bart(
 )
 expect_equal(held(fit$fit), 0L)
 invisible(fit$fit$run(0L, 1L))
-expect_equal(held(fit$fit), 2L)
+expect_equal(held(fit$fit), 1L)
 expect_equal(held(fit$fit), 0L)
 
 # nor where the fit's run is stopped

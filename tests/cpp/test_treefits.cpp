@@ -677,32 +677,39 @@ void testHelpersBlockInterrupt() {
     return sigismember(&blocked, SIGINT) == 1;
   };
   WorkerPool pool(1);
+  const auto caller = std::this_thread::get_id();
+  std::atomic<int> numBegun(0);
   bool byHelper = false;
-  pool.runOnHelpers(1, [&](std::size_t) { byHelper = isBlocked(); }, []() {});
+  pool.run(2, [&](std::size_t) {
+    awaitBoth(numBegun);
+    if (std::this_thread::get_id() != caller) byHelper = isBlocked();
+  });
   check(byHelper && !isBlocked(),
         "worker pool: an interrupt is blocked in a helper and not in the caller");
 #endif
 }
 
-/// A job left to the helpers has all its pieces run by them while the caller does
-/// its own work, one after another where there are more pieces than helpers.
+/// A caller that has done its piece does its own work while a helper is still at
+/// the other.
 void testPoolLeavesTheCallerFree() {
-  WorkerPool pool(2);
+  WorkerPool pool(1);
   const auto caller = std::this_thread::get_id();
+  std::atomic<int> numBegun(0);
   std::atomic<bool> answered(false);
-  std::atomic<int> numByHelpers(0);
-  pool.runOnHelpers(
-    5,
+  bool heard = false;
+  pool.run(
+    2,
     [&](std::size_t) {
+      awaitBoth(numBegun);
+      if (std::this_thread::get_id() == caller) return;
       const auto deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(10);
       while (!answered.load() && std::chrono::steady_clock::now() < deadline)
         std::this_thread::yield();
-      numByHelpers += answered.load() && std::this_thread::get_id() != caller;
+      heard = answered.load();
     },
     [&]() { answered.store(true); });
-  check(numByHelpers.load() == 5,
-        "worker pool: the helpers run a job while its caller does other work");
+  check(heard, "worker pool: a caller works while it waits for its helper");
 }
 
 /// Runs a job of two pieces, one of them on a helper, and returns how many such

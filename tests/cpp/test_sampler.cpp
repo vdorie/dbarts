@@ -2580,11 +2580,41 @@ static void testPredictFanOutRethrowsWorkerFailure() {
   printf("ok: predict fan-out worker failure\n");
 }
 
+/// Has the poll of a job on threads answer while a helper is at work, however
+/// the threads are scheduled: in hold() a helper waits until the poll has
+/// answered, and the caller, which would else do every body itself, until a
+/// helper waits. Each does so for 10 seconds at most.
+class PollInsideAJob {
+public:
+  void hold() {
+    if (std::this_thread::get_id() != caller_) {
+      held_.store(true);
+      await(answered_);
+    } else {
+      await(held_);
+    }
+  }
+  void answer() { answered_.store(true); }
+  bool hasAnswered() const { return answered_.load(); }
+  /// Has hold() wait for nothing, or from now on again.
+  void setOpen(bool open) {
+    held_.store(open);
+    answered_.store(open);
+  }
+
+private:
+  static void await(const std::atomic<bool>& flag) {
+    const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!flag.load() && std::chrono::steady_clock::now() < deadline)
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  const std::thread::id caller_ = std::this_thread::get_id();
+  std::atomic<bool> held_{false}, answered_{false};
+};
+
 // A replay that is told to stop: inline between two slabs, and on workers
-// from the caller's thread while it waits for them, each worker stopping at
-// its next slab. The bodies on workers hold until the poll has answered, or
-// for 10 seconds where it never does, so the stop falls inside the wait however
-// the threads are scheduled.
+// from the caller's thread, each worker stopping at its next slab.
 static void testPredictFanOutInterrupt() {
   const size_t n = 120, numSlabs = 40;
   std::vector<double> x, y;
@@ -2600,25 +2630,21 @@ static void testPredictFanOutInterrupt() {
   for (size_t numThreads : {size_t(1), size_t(4)}) {
     int calls = 0;
     bool onCaller = true;
-    std::atomic<bool> answered(false);
+    PollInsideAJob job;
     std::atomic<size_t> replayed(0);
     const std::function<bool()> stopAtSecond = [&]() {
       onCaller = onCaller && std::this_thread::get_id() == caller;
       if (++calls < 2) return false;
-      answered.store(true);
+      job.answer();
       return true;
     };
-    const auto deadline =
-      std::chrono::steady_clock::now() + std::chrono::seconds(10);
     bool stopped = false;
     try {
       // a slab of as many rows as go by between two polls
       sampler.fanOutPredictSlabs(
         numSlabs, numThreads, InterruptPoll::pollDraws, 1, stopAtSecond,
         [&](size_t, PredictScratch&) {
-          while (numThreads > 1 && !answered.load() &&
-                 std::chrono::steady_clock::now() < deadline)
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+          if (numThreads > 1) job.hold();
           replayed.fetch_add(1);
         });
     } catch (const Interrupted& error) {
@@ -2635,42 +2661,35 @@ static void testPredictFanOutInterrupt() {
   printf("ok: predict fan-out interrupt\n");
 }
 
-/// A chain's generator that holds its first draw until the poll has answered
-/// that the user asked to stop, or for 10 seconds where it never does.
+/// A chain's generator that holds its first draw as PollInsideAJob does.
 struct HeldUniforms {
-  std::atomic<bool>* answered;
+  PollInsideAJob* job;
   std::uint_least32_t state;
 
   static double next(void* self) {
     HeldUniforms& held = *static_cast<HeldUniforms*>(self);
-    const auto deadline =
-      std::chrono::steady_clock::now() + std::chrono::seconds(10);
-    while (!held.answered->load() &&
-           std::chrono::steady_clock::now() < deadline)
-      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    held.job->hold();
     held.state = held.state * 1664525u + 1013904223u;
     return (held.state + 0.5) / 4294967296.0;
   }
 };
 
-// The poll takes the user's interrupt while every worker is on its last body,
-// or its chain on its last tree, so that none reads the flag again: what waits
-// for them must still say that it was stopped.
+// The poll takes the user's interrupt while the last body left, or the last tree
+// of the last chain, is at work, so that nothing reads the flag again: what waits
+// for it must still say that it was stopped.
 static void testInterruptInLastBody() {
-  std::atomic<bool> answered(false), canceled(false);
+  PollInsideAJob job;
+  std::atomic<bool> canceled(false);
   const std::function<bool()> stop = [&]() {
-    answered.store(true);
+    job.answer();
     return true;
   };
   std::atomic<size_t> ended(0);
-  WorkerPool pool(2);
+  WorkerPool pool(1);
   const bool stopped = runWorkers(
     pool,
-    [&](size_t) {
-      const auto deadline =
-        std::chrono::steady_clock::now() + std::chrono::seconds(10);
-      while (!answered.load() && std::chrono::steady_clock::now() < deadline)
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    [&](size_t, const std::function<bool()>&) {
+      job.hold();
       ended.fetch_add(1);
     },
     canceled, stop, []() {});
@@ -2680,11 +2699,11 @@ static void testInterruptInLastBody() {
   const size_t n = 200, numChains = 2;
   std::vector<double> x, y;
   makeMutationData(x, y, n);
-  answered.store(true);  // held from the grow on, not while it is made
+  job.setOpen(true);  // held from the grow on, not while it is made
   HeldUniforms held[numChains];
   std::vector<ext_rng*> rngs;
   for (size_t c = 0; c < numChains; ++c) {
-    held[c] = {&answered, 77u + static_cast<std::uint_least32_t>(c)};
+    held[c] = {&job, 77u + static_cast<std::uint_least32_t>(c)};
     ext_rng_userFunction uniform;
     uniform.f.stateful = &HeldUniforms::next;
     uniform.state = &held[c];
@@ -2696,7 +2715,7 @@ static void testInterruptInLastBody() {
   ConstantLeafSampler sampler(x.data(), y.data(), n, 2, nullptr, nullptr,
                               ResponseFamily::gaussian, 1.0, 3.0,
                               0.37804942330213542, options, rngs.data());
-  answered.store(false);
+  job.setOpen(false);
   std::string message;
   try {
     sampler.growFromRoot(1, stop);
@@ -2705,7 +2724,7 @@ static void testInterruptInLastBody() {
   }
   check(message == "the warm start was interrupted",
         "a grow whose every chain is on its last tree: the interrupt is raised");
-  check(answered.load() && totalsAreTheTrees(sampler, 1e-9),
+  check(job.hasAnswered() && totalsAreTheTrees(sampler, 1e-9),
         "a grow stopped at its last trees: the chains are whole");
   Results none;
   sampler.run(1, 0, none);
@@ -2715,10 +2734,42 @@ static void testInterruptInLastBody() {
   printf("ok: interrupt in the last body\n");
 }
 
-// The chains of a sampler with a thread for each run on threads that it keeps:
-// one run's are the next one's, until it is told to let them go.
+// A body on the caller's thread that asks whether to stop has the poll and the
+// caller's own work done there, while the other, on a helper, is told of the
+// answer.
+static void testCallerPollsInItsBody() {
+  const std::thread::id caller = std::this_thread::get_id();
+  std::atomic<bool> canceled(false);
+  bool onCaller = true;
+  int numPolls = 0, numWorks = 0;
+  const std::function<bool()> stopAtSecond = [&]() {
+    onCaller = onCaller && std::this_thread::get_id() == caller;
+    return ++numPolls == 2;
+  };
+  std::atomic<size_t> numBegun(0), numTold(0);
+  WorkerPool pool(1);
+  const bool stopped = runWorkers(
+    pool,
+    [&](size_t, const std::function<bool()>& stop) {
+      ++numBegun;
+      const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(10);
+      while ((numBegun.load() < 2 || !stop()) &&
+             std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      if (stop()) ++numTold;
+    },
+    canceled, stopAtSecond, [&]() { ++numWorks; });
+  check(stopped && numTold.load() == 2 && onCaller && numPolls == 2 &&
+          numWorks >= 3,
+        "a caller at work on a body of its own polls there, and stops both");
+}
+
+// The chains of a sampler with a thread for each run on threads that it keeps,
+// and one of them on the caller's: one run's are the next one's, until it is
+// told to let them go.
 static void testChainThreadsAreKept() {
-  const size_t n = 200, numChains = 2;
+  const size_t n = 200, numChains = 3;
   std::vector<double> x, y;
   makeMutationData(x, y, n);
   std::vector<ext_rng*> rngs;
@@ -2732,14 +2783,15 @@ static void testChainThreadsAreKept() {
   ConstantLeafSampler sampler(x.data(), y.data(), n, 2, nullptr, nullptr,
                               ResponseFamily::gaussian, 1.0, 3.0,
                               0.37804942330213542, options, rngs.data());
-  // each chain waits for the other to begin, so that neither thread runs both;
-  // a thread counts the chains it has run, its id being one that another may
-  // have after it
+  // each chain waits for the others to begin, so that no thread runs two; a
+  // helper counts the chains it has run, its id being one that another may have
+  // after it
+  const std::thread::id caller = std::this_thread::get_id();
   int numRun[numChains];
   std::atomic<size_t> numBegun(0);
   auto countChains = [&](ChainView&, size_t c, size_t, bool) {
     static thread_local int numByThread = 0;
-    numRun[c] = ++numByThread;
+    numRun[c] = std::this_thread::get_id() == caller ? 0 : ++numByThread;
     ++numBegun;
     const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::seconds(10);
@@ -2752,12 +2804,14 @@ static void testChainThreadsAreKept() {
   auto bothHaveRun = [&](int times) {
     numBegun.store(0);
     sampler.run(0, 1, none, {}, sweepHookOf(countChains));
-    return numRun[0] == times && numRun[1] == times;
+    std::sort(numRun, numRun + numChains);
+    return numRun[0] == 0 && numRun[1] == times && numRun[2] == times;
   };
   const bool kept = bothHaveRun(1) && bothHaveRun(2);
   sampler.growFromRoot(1);
   check(kept && bothHaveRun(3),
-        "chains on threads: three runs, a grow between them, have the same two");
+        "chains on threads: three runs, a grow between them, have the same two "
+        "and the caller's");
   check(sampler.releaseThreads() == 2 && sampler.releaseThreads() == 0,
         "chains on threads: a sampler told to lets its threads go");
   check(bothHaveRun(1) && sampler.releaseThreads() == 2,
@@ -2770,12 +2824,12 @@ static void testChainThreadsAreKept() {
 // second waits to be told to stop, and fails in its turn.
 static void testFirstFailureIsKept() {
   std::atomic<bool> canceled(false);
-  WorkerPool pool(2);
+  WorkerPool pool(1);
   std::string message;
   try {
     static_cast<void>(runWorkers(
       pool,
-      [&](size_t w) {
+      [&](size_t w, const std::function<bool()>&) {
         if (w == 0) throw std::runtime_error("first");
         const auto deadline =
           std::chrono::steady_clock::now() + std::chrono::seconds(10);
@@ -20446,6 +20500,7 @@ void runSamplerTests(ext_rng* rng) {
   testPredictFanOutRethrowsWorkerFailure();
   testPredictFanOutInterrupt();
   testInterruptInLastBody();
+  testCallerPollsInItsBody();
   testChainThreadsAreKept();
   testFirstFailureIsKept();
   testPriorDrawInterrupt();

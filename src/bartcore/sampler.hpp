@@ -15,6 +15,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -123,29 +124,50 @@ struct CallbackRelay {
   }
 };
 
-/// Runs body(w) for every w below \p pool's number of helpers, on those, and
-/// returns once all have finished; the caller's thread waits for them, doing
-/// about every 0.1 seconds the work only it may do: whileWaiting(), which it
-/// calls once more at the end, and pollInterrupt, where set, whose answer of
-/// true sets \p canceled for the bodies to read. The first exception a body
-/// throws sets \p canceled too and is rethrown here once all have finished.
+/// Runs body(w, stop) once for each of \p pool's helpers and once more, on those
+/// and the caller's thread, and returns once all have finished. stop, a
+/// const std::function<bool()>&, answers whether \p canceled is set, and a body
+/// asks it now and then. About every 0.1 seconds the caller's thread does what
+/// only it may do, where its body asks or as it waits for the others:
+/// callerWork(), called once more at the end, and pollInterrupt, where set,
+/// whose answer of true sets \p canceled. The first exception a body throws sets
+/// \p canceled too and is rethrown here once all have finished.
 ///
 /// Returns whether \p canceled is set. The poll has then taken the user's
 /// interrupt, which no later one will see, and the bodies may all have ended
 /// without reading the flag, so only the caller can pass the interrupt on.
-template <typename Body, typename WhileWaiting>
+template <typename Body, typename CallerWork>
 [[nodiscard]] bool runWorkers(WorkerPool& pool, const Body& body,
                               std::atomic<bool>& canceled,
                               const std::function<bool()>& pollInterrupt,
-                              WhileWaiting&& whileWaiting) {
+                              const CallerWork& callerWork) {
   std::mutex mutex;
   std::exception_ptr firstError;
   auto cancel = [&canceled]() {
     canceled.store(true, std::memory_order_relaxed);
   };
+  auto workAndPoll = [&]() {
+    callerWork();
+    if (pollInterrupt && !canceled.load(std::memory_order_relaxed) &&
+        pollInterrupt())
+      cancel();
+  };
+  const std::function<bool()> helperStop = [&canceled]() {
+    return canceled.load(std::memory_order_relaxed);
+  };
+  auto lastPoll = std::chrono::steady_clock::now();
+  const std::function<bool()> callerStop = [&]() {
+    const auto now = std::chrono::steady_clock::now();
+    if (now - lastPoll >= std::chrono::milliseconds(100)) {
+      lastPoll = now;
+      workAndPoll();
+    }
+    return canceled.load(std::memory_order_relaxed);
+  };
+  const std::thread::id caller = std::this_thread::get_id();
   auto guardedBody = [&](std::size_t w) {
     try {
-      body(w);
+      body(w, std::this_thread::get_id() == caller ? callerStop : helperStop);
     } catch (...) {
       // kept before the others are told, whose own stop is not the first error
       {
@@ -155,13 +177,8 @@ template <typename Body, typename WhileWaiting>
       cancel();
     }
   };
-  pool.runOnHelpers(pool.numHelpers(), guardedBody, [&]() {
-    whileWaiting();
-    if (pollInterrupt && !canceled.load(std::memory_order_relaxed) &&
-        pollInterrupt())
-      cancel();
-  });
-  whileWaiting();
+  pool.run(pool.numHelpers() + 1, guardedBody, workAndPoll);
+  callerWork();
   if (firstError) std::rethrow_exception(firstError);
   return canceled.load(std::memory_order_relaxed);
 }
@@ -662,30 +679,26 @@ public:
                                    &progress, c, shouldCancelPtr, onSweepPtr,
                                    onDrawPtr);
     } else {
-      // workers never call into R: progress lines queue for the main thread to
-      // flush, and the cancel flag its poll sets is read by the workers (a
-      // relaxed atomic load per sweep). The first poll came before any worker
-      // starts: chains done before the first wait times out would otherwise
-      // leave a short run unpolled. A pending interrupt stops each chain at its
-      // first sweep boundary.
+      // helpers never call into R: progress lines queue for this thread to
+      // flush, between the sweeps of its own chains and as it waits, and the
+      // cancel flag its poll sets is read at each sweep of any chain. The first
+      // poll came before any chain starts, and a pending interrupt stops each
+      // at its first sweep boundary.
       QueuedProgressSink progress;
       std::atomic<bool> cancelFlag(canceled);
-      const std::function<bool()> workerCancel = [&cancelFlag]() {
-        return cancelFlag.load(std::memory_order_relaxed);
-      };
-      auto runChains = [&](size_t w) {
+      auto runChains = [&](size_t w, const std::function<bool()>& stop) {
         // a chain that stopped itself - a hook returned nonzero - publishes the
         // stop, so every other chain, this worker's own remaining ones
         // included, sees it at its next sweep boundary
         for (size_t c = w; c < numChains; c += numWorkers)
           if (chains_[c]->run(numBurnIn, numSamples, chainResults[c],
-                              &progress, c, &workerCancel, onSweepPtr,
+                              &progress, c, &stop, onSweepPtr,
                               onDrawPtr))
             cancelFlag.store(true, std::memory_order_relaxed);
       };
       canceled =
-        runWorkers(chainPool_.withHelpers(numWorkers), runChains, cancelFlag,
-                   pollInterrupt, [&]() {
+        runWorkers(chainPool_.withHelpers(numWorkers - 1), runChains,
+                   cancelFlag, pollInterrupt, [&]() {
                      if (options_.verbose) progress.flush();
                    });
     }
@@ -921,8 +934,8 @@ public:
   ///
   /// pollInterrupt, if set, is called on the caller's thread alone: before the
   /// first slab and, inline, between two slabs once enough rows have gone
-  /// through enough trees (InterruptPoll::chargeRows), or about every 0.1
-  /// seconds of the wait for the workers, who stop at their next slab. An answer
+  /// through enough trees (InterruptPoll::chargeRows), or with workers about
+  /// every 0.1 seconds, all of whom stop at their next slab. An answer
   /// of true leaves here as Interrupted, out then holding some slabs and not
   /// others.
   ///
@@ -969,15 +982,13 @@ public:
       std::atomic<bool> cancelFlag(canceled);
       // worker w's block starts after every earlier worker's, the first
       // `remainder` of which carry one extra slab
-      auto replayBlock = [&](size_t w) {
+      auto replayBlock = [&](size_t w, const std::function<bool()>& stop) {
         size_t begin = w * base + (w < remainder ? w : remainder);
         size_t end = begin + base + (w < remainder ? 1 : 0);
         scratch[w].numWorkers = numWorkers;
         scratch[w].lastSlab = end - 1;
         try {
-          for (size_t slab = begin;
-               slab < end && !cancelFlag.load(std::memory_order_relaxed);
-               ++slab)
+          for (size_t slab = begin; slab < end && !stop(); ++slab)
             body(slab, scratch[w]);
         } catch (const std::bad_alloc&) {
           throw PredictionOutOfMemory();
@@ -987,7 +998,7 @@ public:
         }
       };
       // of its own: two threads may predict from one sampler at once
-      WorkerPool pool(numWorkers);
+      WorkerPool pool(numWorkers - 1);
       canceled =
         runWorkers(pool, replayBlock, cancelFlag, pollInterrupt, []() {});
     }
@@ -2341,15 +2352,12 @@ public:
     // rethrows here; where every chain was on its last tree none is left to
     // see the flag
     std::atomic<bool> cancelFlag(false);
-    const std::function<bool()> workerCancel = [&cancelFlag]() {
-      return cancelFlag.load(std::memory_order_relaxed);
-    };
-    auto growChains = [&](size_t w) {
+    auto growChains = [&](size_t w, const std::function<bool()>& stop) {
       for (size_t c = w; c < numChains; c += numWorkers)
-        chains_[c]->growForestFromRoot(numSweeps, c, &workerCancel);
+        chains_[c]->growForestFromRoot(numSweeps, c, &stop);
     };
-    if (runWorkers(chainPool_.withHelpers(numWorkers), growChains, cancelFlag,
-                   pollInterrupt, []() {}))
+    if (runWorkers(chainPool_.withHelpers(numWorkers - 1), growChains,
+                   cancelFlag, pollInterrupt, []() {}))
       throw Interrupted(Chain<L, ResidT>::growStopped);
   }
 
@@ -4496,8 +4504,8 @@ private:
   const ResponseFacts* facts_;
   ColumnStore data_;
   std::vector<std::unique_ptr<Chain<L, ResidT>>> chains_;
-  // the threads that whole chains run on, kept from run to run: a caller may
-  // run a sweep at a time
+  // the threads that whole chains run on beside the caller's, kept from run to
+  // run: a caller may run a sweep at a time
   KeptWorkerPool chainPool_;
   size_t currentSampleNum_ = 0;  // next saved-tree slot, wrapping circularly
   // the sampler's response transform, held apart from each chain's: what the
