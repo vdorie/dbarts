@@ -8276,7 +8276,7 @@ private:
     // The sums are reset before the map is read, and the map is read once
     // for the fit and the sums: a call between two reads of its address, or
     // two reads at all under gcc, loads each row's leaf twice.
-    sums.reset(tree.nodes.size(), tree.bottomScratch);
+    sums.reset(tree.nodes.size(), spanOf(tree.bottomScratch));
     withTreeFits(forest, [&](const auto& fitOf) {
       const auto fit = fitOf(t);
 

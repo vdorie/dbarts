@@ -541,13 +541,13 @@ void testSinglePass(std::size_t n, double scale, const MapOf& mapOf,
     // what an earlier tree left in the sums is not to be seen again
     std::vector<std::int32_t> nodes(numNodes + 2);
     std::iota(nodes.begin(), nodes.end(), 0);
-    sums.reset(numNodes + 2, nodes);
+    sums.reset(numNodes + 2, {nodes.data(), nodes.size()});
     for (std::size_t node = 0; node < numNodes + 2; ++node)
       if constexpr (kind == LeafSum::response) sums.add(3, node, 1.0f);
       else sums.add(3, node, 1.0f, 1.0f);
     sums.endBlock(1.0);
     nodes.resize(numNodes);
-    sums.reset(numNodes, nodes);
+    sums.reset(numNodes, {nodes.data(), nodes.size()});
 
     std::vector<float> z = rows.resid;
     forEachRow<float>(
