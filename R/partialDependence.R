@@ -995,17 +995,31 @@ pdbart.storedOffset <- function(
   if (length(share) == 1L) share else share[index]
 }
 
-# The offset predict is to add to a frame's rows with a grid value set in
-# them: the frame's where it holds one, and NULL where predict evaluates the
-# fit's own. A frame that holds none has every row of the fit, or rows of
+# The offset predict is to add to a frame's rows at each setting of a grid, rows
+# x settings: the frame's where it holds one, and NULL where predict evaluates
+# the fit's own. A frame that holds none has every row of the fit, or rows of
 # 'newdata' the fit's offset can be evaluated on, so an argument belonging to
 # the training rows is evaluated here, which predict does not do.
-pdbart.offsetAt <- function(sampler, held, rows) {
-  argument <- dataWritten(sampler$data, "offset")
-  if (!is.null(held) || !isFALSE(evaluateOffsetArgument(argument, rows))) {
-    return(held)
+pdbart.offsetAt <- function(sampler, held, rows, grid) {
+  n <- NROW(rows)
+  n.settings <- pdbart.numSettings(grid)
+  if (!is.null(held)) {
+    return(matrix(held, n, n.settings))
   }
-  evaluateOffsetArgument(argument, rows, training = TRUE)
+  argument <- dataWritten(sampler$data, "offset")
+  at <- function(v, training) {
+    values <- lapply(grid$values, `[`, v)
+    rows <- pdbart.setVariables(rows, grid$keys, values)
+    evaluateOffsetArgument(argument, rows, training)
+  }
+  if (is.null(argument) || !isFALSE(at(1L, FALSE))) {
+    return(NULL)
+  }
+  vapply(
+    seq_len(n.settings),
+    function(v) rep_len(at(v, TRUE), n),
+    double(n)
+  )
 }
 
 # The offset predict is to add to pd2bart's grid rows when every row has one
@@ -1045,11 +1059,11 @@ pdbart.hurdleStoredOffset <- function(fit, all, rows, index) {
   if (all(vapply(shares, is.null, NA))) NULL else shares
 }
 
-# Each part's offset with a grid value set in the rows, as pdbart.offsetAt.
-pdbart.hurdleOffsetAt <- function(fit, held, rows) {
+# Each part's offset at the settings of a grid, as pdbart.offsetAt.
+pdbart.hurdleOffsetAt <- function(fit, held, rows, grid) {
   parts <- pdbart.hurdleParts(fit)
   shares <- lapply(names(parts), function(name) {
-    pdbart.offsetAt(parts[[name]]$sampler, held[[name]], rows)
+    pdbart.offsetAt(parts[[name]]$sampler, held[[name]], rows, grid)
   })
   names(shares) <- names(parts)
   if (all(vapply(shares, is.null, NA))) NULL else shares
@@ -1331,18 +1345,51 @@ pdbart.hazardSubjects <- function(sampler, frame, rows, caller) {
   )
 }
 
-# A formula fit's own rows with each of 'keys' set to its entry of 'values', one
-# value or one for each row, as predict takes them (atRowArguments).
-pdbart.ownRowsAt <- function(fit, base, type, keys, values) {
+# Settings of the rows averaged over are a grid: a list of 'keys', the variables
+# set, and 'values', for each of them its value at every setting.
+pdbart.numSettings <- function(grid) length(grid$values[[1L]])
+
+# A frame's rows 'chunk' at the settings of a grid, setting after setting.
+pdbart.stackGrid <- function(rows, grid, chunk = seq_len(NROW(rows))) {
+  index <- rep(chunk, pdbart.numSettings(grid))
+  if (is.data.frame(rows)) {
+    rows <- structure(
+      lapply(rows, stackColumn, index),
+      class = "data.frame",
+      row.names = .set_row_names(length(index))
+    )
+  } else {
+    rows <- rows[index, , drop = FALSE]
+    rownames(rows) <- NULL
+  }
+  values <- lapply(grid$values, rep, each = length(chunk))
+  pdbart.setVariables(rows, grid$keys, values)
+}
+
+# A formula fit's own rows with each variable that names 'slots' set, as predict
+# takes them (atRowArguments). Each has a list of its values, one for every
+# setting, a value being one for all rows or one for each.
+pdbart.ownRowsAt <- function(fit, base, type, slots) {
+  n.settings <- length(slots[[1L]])
   settings <- list(
-    slots = setNames(lapply(values, list), keys),
-    table = matrix(1L, 1L, length(keys), dimnames = list(NULL, keys)),
-    labels = ""
+    slots = slots,
+    table = matrix(
+      seq_len(n.settings),
+      n.settings,
+      length(slots),
+      dimnames = list(NULL, names(slots))
+    ),
+    labels = character(n.settings)
   )
   at <- atRowArguments(list(object = fit, type = type), base, settings, NULL)
   # noise is drawn as at any other rows, whose weights are not known
   at$newdata[c("weights", "trials")] <- NULL
   at
+}
+
+pdbart.ownGridRows <- function(fit, base, type, grid) {
+  slots <- setNames(lapply(grid$values, as.list), grid$keys)
+  pdbart.ownRowsAt(fit, base, type, slots)
 }
 
 # Per-draw predictions of a fit at rows, draws x rows, the chains merged in
@@ -1365,39 +1412,129 @@ pdbart.numRows <- function(rows) {
   if (is.environment(rows)) rows$n else NROW(rows)
 }
 
-pdbart.average <- function(pred, weights) {
-  if (is.null(weights)) rowMeans(pred) else drop(pred %*% weights)
+# The sum of 'average' over chunks of 1, ..., 'n', each of 'size' of them or,
+# for the last, what is left.
+pdbart.sumChunks <- function(n, size, average) {
+  size <- min(n, max(1, floor(size)))
+  total <- 0
+  for (start in seq.int(1, n, by = size)) {
+    total <- total + average(seq.int(start, min(n, start + size - 1)))
+  }
+  total
 }
 
-# Per-draw averages over the frame's rows at each of 'settings', draws x
-# settings, a setting being list(keys, values).
-pdbart.fitDrawsAt <- function(fit, frame, type, settings) {
-  hurdle <- inherits(fit, "bartHurdle")
-  fd <- NULL
-  for (i in seq_along(settings)) {
-    keys <- settings[[i]]$keys
-    values <- settings[[i]]$values
-    at <- if (is.environment(frame$rows)) {
-      pdbart.ownRowsAt(fit, frame$rows, type, keys, values)
-    } else {
-      rows <- pdbart.setVariables(frame$rows, keys, values)
-      list(
-        newdata = rows,
-        offset = if (hurdle) {
-          pdbart.hurdleOffsetAt(fit, frame$offset, rows)
-        } else {
-          pdbart.offsetAt(fit$fit, frame$offset, rows)
-        }
-      )
+# What the rows 'chunk' of 'n' add to the averages over all of them, draws x
+# settings, of 'pred', draws x rows, which has the chunk at one setting after
+# another. 'weights' are those of the 'n' rows, NULL for equal ones.
+pdbart.average <- function(pred, chunk, n, weights) {
+  size <- length(chunk)
+  n.settings <- ncol(pred) %/% size
+  averages <- vapply(
+    seq_len(n.settings),
+    function(v) {
+      at <- pred[, (v - 1L) * size + seq_len(size), drop = FALSE]
+      if (is.null(weights)) {
+        rowMeans(at) * (size / n)
+      } else {
+        drop(at %*% weights[chunk])
+      }
+    },
+    double(nrow(pred))
+  )
+  matrix(averages, ncol = n.settings)
+}
+
+# A function of a chunk of a frame's rows that has them at the settings of a
+# grid, as pdbart.predict takes them.
+pdbart.rowsAtGrid <- function(fit, frame, type, grid) {
+  rows <- frame$rows
+  if (is.environment(rows)) {
+    return(function(chunk) {
+      base <- if (length(chunk) < rows$n) atBaseCut(rows, chunk) else rows
+      pdbart.ownGridRows(fit, base, type, grid)
+    })
+  }
+  offset <- if (inherits(fit, "bartHurdle")) {
+    pdbart.hurdleOffsetAt(fit, frame$offset, rows, grid)
+  } else {
+    pdbart.offsetAt(fit$fit, frame$offset, rows, grid)
+  }
+  offsetOf <- function(offset, chunk) {
+    if (is.list(offset)) {
+      lapply(offset, offsetOf, chunk)
+    } else if (!is.null(offset)) {
+      as.vector(offset[chunk, ])
     }
-    draws <- pdbart.average(
-      pdbart.predictDraws(fit, at, type, pdbart.numRows(frame$rows)),
-      frame$weights
+  }
+  function(chunk) {
+    list(
+      newdata = pdbart.asSettings(
+        pdbart.stackGrid(rows, grid, chunk),
+        pdbart.numSettings(grid)
+      ),
+      offset = offsetOf(offset, chunk)
     )
-    if (is.null(fd)) {
-      fd <- matrix(NA_real_, length(draws), length(settings))
-    }
-    fd[, i] <- draws
+  }
+}
+
+# Stacked rows, said to be so many settings of the same rows (stackAtRows).
+pdbart.asSettings <- function(rows, n.settings) {
+  structure(namedList(rows, n.settings), class = "dbartsAtRows")
+}
+
+# Per-draw averages over the frame's rows at the settings of each of 'grids',
+# draws x settings, and on a survival scale draws x times x settings. Each grid
+# is predicted at once, in chunks of whole rows whose draws x times x settings
+# stay under 'bound'; but predictive draws a setting at a time, as their noise
+# is drawn row after row.
+pdbart.fitDrawsAt <- function(setup, grids, bound) {
+  fit <- setup$fit
+  frame <- setup$frame
+  arguments <- list(type = setup$type)
+  if (setup$survival) {
+    arguments <- list(type = "survival", times = setup$times)
+  }
+  if (setup$type == "ppd") {
+    grids <- unlist(lapply(grids, pdbart.eachSetting), recursive = FALSE)
+    bound <- Inf
+  }
+  n <- pdbart.numRows(frame$rows)
+  control <- setup$sampler$control
+  perSetting <- control@n.samples *
+    control@n.chains *
+    max(1L, length(setup$times))
+  fd <- lapply(grids, function(grid) {
+    rowsAt <- pdbart.rowsAtGrid(fit, frame, setup$type, grid)
+    size <- bound / (perSetting * pdbart.numSettings(grid))
+    pdbart.sumChunks(n, size, function(chunk) {
+      at <- rowsAt(chunk)
+      pred <- withCodedPredictors(
+        do.call(pdbart.predict, c(list(fit, at), arguments))
+      )
+      numRows <- length(chunk) * pdbart.numSettings(grid)
+      dim(pred) <- c(length(pred) %/% numRows, numRows)
+      if (setup$survival) {
+        pred <- pdbart.survivalScale(pred, setup$type)
+      }
+      pdbart.average(pred, chunk, n, frame$weights)
+    })
+  })
+  pdbart.bindSettings(fd, setup$times)
+}
+
+# A grid as one grid for each of its settings.
+pdbart.eachSetting <- function(grid) {
+  lapply(seq_len(pdbart.numSettings(grid)), function(v) {
+    list(keys = grid$keys, values = lapply(grid$values, `[`, v))
+  })
+}
+
+# The averages of each grid side by side, and the times, where there are any, as
+# a margin before that of the settings.
+pdbart.bindSettings <- function(fd, times) {
+  fd <- do.call(cbind, fd)
+  if (!is.null(times)) {
+    dim(fd) <- c(nrow(fd) %/% length(times), length(times), ncol(fd))
   }
   fd
 }
@@ -1408,18 +1545,17 @@ pdbart.drawsByRow <- function(pred) {
   t(matrix(pred, nrow = dim(pred)[1L]))
 }
 
-# The per-draw mean over the observation margin of a prediction channel: the
-# observations are the channel's FIRST margin and the draw (and chain) margins
-# the trailing ones, so each draw's observations are one contiguous slab and
-# the reduction takes them without permuting the channel, which is n times the
+# Per-draw means over the observation margin of a prediction channel whose
+# observations are 'n' rows at one setting after another, as draws x settings:
+# the observations are the channel's FIRST margin and the draw (and chain)
+# margins the trailing ones, so each mean is of one contiguous slab, and the
+# reduction takes them without permuting the channel, which is n times the
 # result. Several chains flatten in the array's own order - each chain's whole
 # run in turn - which is the layout fdr's columns already held.
-pdbart.drawMeans <- function(pred, n.chains) {
-  if (n.chains > 1L) {
-    as.vector(channelMeans(pred, 2L))
-  } else {
-    channelMeans(pred)
-  }
+pdbart.drawMeans <- function(pred, n) {
+  n.settings <- dim(pred)[1L] %/% n
+  dim(pred) <- c(n, length(pred) %/% n)
+  t(matrix(channelMeans(pred), n.settings))
 }
 
 # A sampler's rows averaged over: its own, less those it gives a 0 weight or
@@ -1455,8 +1591,16 @@ pdbart.runSampler <- function(sampler) {
 
 # A sampler's predictions at 'x.test' from its saved trees, one for each row and
 # draw it holds; of a sampler with a variance forest, those of the mean. 'x.test'
-# are the training rows 'index' with the predictors 'keys' set.
-pdbart.predictSampler <- function(sampler, x.test, offset, index, keys) {
+# are the training rows 'index' with the predictors 'keys' set, 'n.settings' of
+# the same rows or, by NULL, none.
+pdbart.predictSampler <- function(
+  sampler,
+  x.test,
+  offset,
+  index,
+  keys,
+  n.settings = NULL
+) {
   data <- currentData(sampler)
   pred <- predictSampler(
     sampler,
@@ -1465,7 +1609,8 @@ pdbart.predictSampler <- function(sampler, x.test, offset, index, keys) {
     sampler$control@n.threads,
     FALSE,
     pdbart.basisRows(sampler, x.test, index, keys),
-    NULL
+    NULL,
+    n.settings
   )
   if (is.list(pred)) pred$mean else pred
 }
@@ -1519,53 +1664,44 @@ pdbart.basisRows <- function(sampler, x.test, index, keys) {
   valuesAsRows(c(values, lapply(others, rowsOf, index)), nrow(x.test))
 }
 
-# Per-draw averages of a sampler's predictions over 'rows' at each of
-# 'settings', draws x settings. Each row's offset enters its prediction. A
-# sampler with saved trees predicts from them, at the draws it holds, which are
-# fewer than its n.samples until it has run that many; one without runs once
-# over every setting's rows stacked, changing its state, and its samples come
-# back for the result.
-pdbart.drawsAt <- function(sampler, rows, settings) {
-  n.chains <- sampler$control@n.chains
-  setRow <- function(setting) {
-    pdbart.setVariables(rows$x, setting$keys, setting$values)
-  }
-  if (sampler$control@keepTrees) {
-    draws <- lapply(settings, function(setting) {
-      pdbart.drawMeans(
-        pdbart.predictSampler(
+# Per-draw averages of a sampler's predictions over 'rows' at the settings of
+# each of 'grids', draws x settings. Each row's offset enters its prediction. A
+# sampler with saved trees predicts from them, a grid at once in chunks of rows
+# as for a fit (pdbart.fitDrawsAt), at the draws it holds, which are fewer than
+# its n.samples until it has run that many; one without runs once over every
+# setting's rows stacked, changing its state, and its samples come back for the
+# result.
+pdbart.drawsAt <- function(sampler, rows, grids, bound) {
+  n <- nrow(rows$x)
+  control <- sampler$control
+  if (control@keepTrees) {
+    fd <- lapply(grids, function(grid) {
+      n.settings <- pdbart.numSettings(grid)
+      size <- bound / (control@n.samples * control@n.chains * n.settings)
+      pdbart.sumChunks(n, size, function(chunk) {
+        pred <- pdbart.predictSampler(
           sampler,
-          setRow(setting),
-          rows$offset,
-          rows$index,
-          setting$keys
-        ),
-        n.chains
-      )
+          pdbart.stackGrid(rows$x, grid, chunk),
+          if (!is.null(rows$offset)) rep(rows$offset[chunk], n.settings),
+          rep(rows$index[chunk], n.settings),
+          grid$keys,
+          n.settings
+        )
+        pdbart.drawMeans(pred, length(chunk)) * (length(chunk) / n)
+      })
     })
-    return(list(fd = do.call(cbind, draws), samples = NULL))
+    return(list(fd = do.call(cbind, fd), samples = NULL))
   }
-  numRows <- nrow(rows$x)
   pdbart.setTestRows(
     sampler,
-    do.call(rbind, lapply(settings, setRow)),
-    rep(rows$index, length(settings)),
-    unlist(lapply(settings, `[[`, "keys"))
+    do.call(rbind, lapply(grids, pdbart.stackGrid, rows = rows$x)),
+    rep(rows$index, sum(vapply(grids, pdbart.numSettings, 0L))),
+    unlist(lapply(grids, `[[`, "keys"))
   )
   samples <- pdbart.runSampler(sampler)
   # averaging is linear on this scale, so the rows' offsets enter as their mean
   offsetMean <- if (is.null(rows$offset)) 0 else mean(rows$offset)
-  fd <- matrix(NA_real_, nrow(samples$test), length(settings))
-  for (i in seq_along(settings)) {
-    indices <- seq.int((i - 1L) * numRows + 1L, i * numRows)
-    pred <- samples$test[, indices, drop = FALSE]
-    .Call(
-      C_dbarts_assignInPlace,
-      fd,
-      i,
-      pdbart.average(pred, NULL) + offsetMean
-    )
-  }
+  fd <- pdbart.average(samples$test, seq_len(n), n, NULL) + offsetMean
   list(fd = fd, samples = samples)
 }
 
@@ -1817,11 +1953,12 @@ pdbart.survivalScale <- function(survival, type) {
   )
 }
 
-# Per-draw weighted sums over subjects of a hazard fit's survival scale at
-# 'times', draws x times. Each subject's rows are replayed for the periods up
-# to the largest time only, in chunks of whole subjects whose rows x draws stay
-# under 'bound', and cumulated into survival per subject before the scale is
-# taken.
+# Per-draw averages over the subjects of a hazard fit's survival scale at
+# 'times', draws x times x settings. 'subjects' are their rows at 'n.settings'
+# settings, one after another. Each subject's rows are replayed for the periods
+# up to the largest time only, in chunks of whole subjects whose rows x draws
+# stay under 'bound', and cumulated into survival per subject before the scale
+# is taken.
 pdbart.hazardAverage <- function(
   fit,
   sampler,
@@ -1830,210 +1967,114 @@ pdbart.hazardAverage <- function(
   times,
   type,
   weights,
-  bound
+  bound,
+  n.settings = 1L
 ) {
   periods <- fit$periods
   numPeriods <- sum(periods <= max(times))
   at <- vapply(times, function(t) sum(periods <= t), 0L)
   numDraws <- sampler$control@n.samples * sampler$control@n.chains
-  n <- nrow(subjects)
-  if (is.null(weights)) {
-    weights <- rep_len(1 / n, n)
-  }
-  result <- matrix(0, numDraws, length(times))
+  n <- nrow(subjects) %/% n.settings
   if (numPeriods == 0L) {
-    result[] <- pdbart.survivalScale(1, type)
-    return(result)
+    survival <- pdbart.survivalScale(1, type)
+    return(array(survival, c(numDraws, length(times), n.settings)))
   }
   link <- if (identical(fit$family, "hazard.logistic")) stats::plogis else pnorm
   columns <- colnames(dataPredictorMatrix(sampler$data))
-  chunkSize <- max(1L, floor(bound / (numPeriods * numDraws)))
-  for (start in seq.int(1L, n, by = chunkSize)) {
-    chunk <- seq.int(start, min(n, start + chunkSize - 1L))
-    size <- length(chunk)
+  size <- bound / (numPeriods * numDraws * n.settings)
+  averages <- pdbart.sumChunks(n, size, function(chunk) {
+    # the chunk at every setting, and that at every period
+    index <- rep(chunk, n.settings) +
+      n * rep(seq_len(n.settings) - 1L, each = length(chunk))
     x <- cbind(
-      subjects[rep(chunk, times = numPeriods), , drop = FALSE],
-      rep(seq_len(numPeriods), each = size)
+      subjects[rep(index, numPeriods), , drop = FALSE],
+      rep(seq_len(numPeriods), each = length(index))
     )
     colnames(x) <- columns
     latent <- withCodedPredictors(
       sampler$predict(
-        x,
-        if (length(offset) > 1L) rep(offset[chunk], numPeriods) else offset
+        pdbart.asSettings(x, n.settings * numPeriods),
+        if (length(offset) > 1L) rep(offset[index], numPeriods) else offset
       )
     )
-    survival <- 1 - link(t(matrix(latent, nrow = size * numPeriods)))
-    dim(survival) <- c(numDraws, size, numPeriods)
+    survival <- 1 - link(t(matrix(latent, nrow = nrow(x))))
+    dim(survival) <- c(numDraws, length(index), numPeriods)
     if (numPeriods > 1L) {
       for (k in 2:numPeriods) {
         survival[,, k] <- survival[,, k - 1L] * survival[,, k]
       }
     }
-    for (j in seq_along(times)) {
-      value <- if (at[j] == 0L) {
-        matrix(1, numDraws, size)
-      } else {
-        matrix(survival[,, at[j]], numDraws, size)
-      }
-      result[, j] <- result[, j] +
-        pdbart.survivalScale(value, type) %*% weights[chunk]
-    }
-  }
-  result
-}
-
-# Per-draw weighted sums over rows of an aft fit's survival scale at 'times',
-# draws x times, from predict in chunks of rows whose draws x
-# times stay under 'bound'. 'n' counts the rows, and 'atFor' gives those of a
-# chunk with their offset, as pdbart.predict takes them.
-pdbart.aftAverage <- function(
-  fit,
-  n,
-  atFor,
-  times,
-  type,
-  weights,
-  bound
-) {
-  if (is.null(weights)) {
-    weights <- rep_len(1 / n, n)
-  }
-  result <- NULL
-  numDraws <- fit$fit$control@n.samples * fit$fit$control@n.chains
-  chunkSize <- max(1L, floor(bound / (length(times) * numDraws)))
-  for (start in seq.int(1L, n, by = chunkSize)) {
-    chunk <- seq.int(start, min(n, start + chunkSize - 1L))
-    survival <- pdbart.predict(
-      fit,
-      atFor(chunk),
-      type = "survival",
-      times = times
+    vapply(
+      at,
+      function(k) {
+        value <- if (k == 0L) 1 else survival[,, k]
+        value <- matrix(value, numDraws, length(index))
+        value <- pdbart.survivalScale(value, type)
+        pdbart.average(value, chunk, n, weights)
+      },
+      matrix(0, numDraws, n.settings)
     )
-    value <- pdbart.survivalScale(survival, type)
-    if (is.null(result)) {
-      result <- matrix(0, dim(value)[1L], length(times))
-    }
-    for (j in seq_along(times)) {
-      result[, j] <- result[, j] +
-        matrix(value[, j, ], dim(value)[1L]) %*% weights[chunk]
-    }
-  }
-  result
+  })
+  aperm(averages, c(1L, 3L, 2L))
 }
 
-# The offset predict is to add to a chunk of an aft frame's rows: the frame's
-# own where it carries one, otherwise none while the fit's offset argument can
-# be evaluated on the chunk, and the chunk's share of its value on all the
-# rows where it cannot.
-pdbart.chunkOffset <- function(sampler, frame, rows) {
-  argument <- dataWritten(sampler$data, "offset")
-  function(chunk) {
-    if (!is.null(frame$offset)) {
-      return(
-        if (length(frame$offset) == 1L) {
-          frame$offset
-        } else {
-          frame$offset[chunk]
-        }
-      )
-    }
-    if (
-      is.null(argument) ||
-        !isFALSE(evaluateOffsetArgument(argument, rows[chunk, , drop = FALSE]))
-    ) {
-      return(NULL)
-    }
-    # a frame that carries none has every row of the fit
-    evaluateOffsetArgument(argument, rows, training = TRUE)[chunk]
-  }
-}
-
-# Per-draw averages of the survival scale at each setting and time, draws x
-# times x settings.
-pdbart.survivalDrawsAt <- function(setup, settings, bound) {
-  fit <- setup$fit
+# A hazard fit's subjects coded at the settings of a grid, one after another,
+# with their offset: none, one value, or one for each.
+pdbart.hazardSubjectsAt <- function(setup, grid) {
   sampler <- setup$sampler
   frame <- setup$frame
-  times <- setup$times
-  fd <- NULL
-  for (i in seq_along(settings)) {
-    keys <- settings[[i]]$keys
-    values <- settings[[i]]$values
-    isOwn <- is.environment(frame$rows)
-    if (!isOwn) {
-      rows <- pdbart.setVariables(frame$rows, keys, values)
-    }
-    draws <- if (setup$hazard) {
-      subjects <- if (isOwn) {
-        own <- pdbart.ownRowsAt(fit, frame$rows, setup$type, keys, values)
-        own <- own$newdata
-        list(
-          x = pdbart.codeSubjects(sampler, own$rows, own$computed),
-          offset = own$offset[[1L]]
-        )
-      } else {
-        pdbart.hazardSubjects(sampler, frame, rows, setup$caller)
-      }
-      pdbart.hazardAverage(
-        fit,
-        sampler,
-        subjects$x,
-        subjects$offset,
-        times,
-        setup$type,
-        frame$weights,
-        bound
-      )
-    } else {
-      atFor <- if (isOwn) {
-        function(chunk) {
-          base <- atBaseCut(frame$rows, chunk)
-          pdbart.ownRowsAt(fit, base, setup$type, keys, values)
-        }
-      } else {
-        offsetFor <- pdbart.chunkOffset(sampler, frame, rows)
-        function(chunk) {
-          list(
-            newdata = rows[chunk, , drop = FALSE],
-            offset = offsetFor(chunk)
-          )
-        }
-      }
-      pdbart.aftAverage(
-        fit,
-        pdbart.numRows(frame$rows),
-        atFor,
-        times,
-        setup$type,
-        frame$weights,
-        bound
-      )
-    }
-    if (is.null(fd)) {
-      fd <- array(NA_real_, c(nrow(draws), length(times), length(settings)))
-    }
-    fd[,, i] <- draws
-  }
-  fd
-}
-
-# Per-draw averages at each setting, draws x settings, and the samples of a
-# sampler run without saved trees.
-pdbart.draws <- function(setup, settings, bound = 5e6) {
-  if (setup$survival) {
+  if (is.environment(frame$rows)) {
+    own <- pdbart.ownGridRows(setup$fit, frame$rows, setup$type, grid)$newdata
     return(list(
-      fd = pdbart.survivalDrawsAt(setup, settings, bound),
-      samples = NULL
+      x = pdbart.codeSubjects(sampler, own$rows, own$computed),
+      offset = own$offset[[1L]]
     ))
   }
+  each <- lapply(pdbart.eachSetting(grid), function(setting) {
+    rows <- pdbart.setVariables(frame$rows, setting$keys, setting$values)
+    pdbart.hazardSubjects(sampler, frame, rows, setup$caller)
+  })
+  offsets <- lapply(each, `[[`, "offset")
+  list(
+    x = do.call(rbind, lapply(each, `[[`, "x")),
+    offset = unlist(lapply(offsets, function(offset) {
+      if (!is.null(offset)) rep_len(offset, NROW(frame$rows))
+    }))
+  )
+}
+
+# Per-draw averages of a hazard fit's survival scale at the settings of each of
+# 'grids', draws x times x settings.
+pdbart.hazardDrawsAt <- function(setup, grids, bound) {
+  fd <- lapply(grids, function(grid) {
+    subjects <- pdbart.hazardSubjectsAt(setup, grid)
+    averages <- pdbart.hazardAverage(
+      setup$fit,
+      setup$sampler,
+      subjects$x,
+      subjects$offset,
+      setup$times,
+      setup$type,
+      setup$frame$weights,
+      bound,
+      pdbart.numSettings(grid)
+    )
+    matrix(averages, ncol = pdbart.numSettings(grid))
+  })
+  pdbart.bindSettings(fd, setup$times)
+}
+
+# Per-draw averages at the settings of each of 'grids', draws x settings, and
+# the samples of a sampler run without saved trees.
+pdbart.draws <- function(setup, grids, bound = 5e6) {
+  # a column whose values are all missing has a grid of none
+  grids <- Filter(pdbart.numSettings, grids)
   if (setup$isSampler) {
     rows <- pdbart.averagedRows(setup$sampler, setup$frame$source)
-    return(pdbart.drawsAt(setup$sampler, rows, settings))
+    return(pdbart.drawsAt(setup$sampler, rows, grids, bound))
   }
-  list(
-    fd = pdbart.fitDrawsAt(setup$fit, setup$frame, setup$type, settings),
-    samples = NULL
-  )
+  drawsAt <- if (setup$hazard) pdbart.hazardDrawsAt else pdbart.fitDrawsAt
+  list(fd = drawsAt(setup, grids, bound), samples = NULL)
 }
 
 # Assemble the returned pdbart/pd2bart result list. Identical between the two
@@ -2163,15 +2204,10 @@ pdbart <- function(
       # every variable's settings in one pass, so that a sampler run without
       # saved trees draws them all from one run
       variable <- rep(seq_len(numVariables), lengths(values))
-      settings <- unlist(
-        lapply(seq_len(numVariables), function(j) {
-          lapply(values[[j]], function(value) {
-            list(keys = setup$keys[j], values = list(value))
-          })
-        }),
-        recursive = FALSE
-      )
-      draws <- pdbart.draws(setup, settings)
+      grids <- lapply(seq_len(numVariables), function(j) {
+        list(keys = setup$keys[j], values = values[j])
+      })
+      draws <- pdbart.draws(setup, grids)
       fit <- pdbart.packageRun(setup$sampler, prologue$fit, draws$samples)
       n.chains <- setup$sampler$control@n.chains
       split <- pdbart.chainsSplit(fit, n.chains)
@@ -2346,7 +2382,8 @@ pd2bart <- function(
           first <- rep_len(1L, nrow(grid))
           at <- if (is.environment(frame$rows)) {
             base <- atBaseCut(frame$rows, first)
-            at <- pdbart.ownRowsAt(setup$fit, base, setup$type, keys, grid)
+            slots <- setNames(lapply(grid, list), keys)
+            at <- pdbart.ownRowsAt(setup$fit, base, setup$type, slots)
             # which name the draws
             names <- if (is.null(base$names)) base$rows else base$names
             rownames(at$newdata$rows) <- make.unique(as.character(names))
@@ -2369,10 +2406,8 @@ pd2bart <- function(
           fdr <- pdbart.predictDraws(setup$fit, at, setup$type, nrow(grid))
         }
       } else {
-        settings <- lapply(seq_len(nrow(grid)), function(i) {
-          list(keys = keys, values = list(grid[[1L]][i], grid[[2L]][i]))
-        })
-        draws <- pdbart.draws(setup, settings)
+        grids <- list(list(keys = keys, values = unname(as.list(grid))))
+        draws <- pdbart.draws(setup, grids)
         samples <- draws$samples
         fdr <- draws$fd
       }

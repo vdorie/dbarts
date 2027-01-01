@@ -550,12 +550,20 @@ oldDrawMeans <- function(pred, n.chains) {
 predOne <- matrix(rnorm(50L * 8L), 50L, 8L)
 predMany <- array(rnorm(50L * 8L * 3L), c(50L, 8L, 3L))
 expect_means(
-  dbarts:::pdbart.drawMeans(predOne, 1L),
-  oldDrawMeans(predOne, 1L)
+  dbarts:::pdbart.drawMeans(predOne, 50L),
+  cbind(oldDrawMeans(predOne, 1L))
 )
 expect_means(
-  dbarts:::pdbart.drawMeans(predMany, 3L),
-  oldDrawMeans(predMany, 3L)
+  dbarts:::pdbart.drawMeans(predMany, 50L),
+  cbind(oldDrawMeans(predMany, 3L))
+)
+# the same rows at two settings, the first 25 and the others
+expect_means(
+  dbarts:::pdbart.drawMeans(predMany, 25L),
+  cbind(
+    oldDrawMeans(predMany[1:25, , ], 3L),
+    oldDrawMeans(predMany[26:50, , ], 3L)
+  )
 )
 
 # the allocation, on the shape apply() permutes hardest: a three-margin

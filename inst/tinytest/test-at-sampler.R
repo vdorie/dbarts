@@ -385,7 +385,10 @@ priorAt <- function(s, rows = both, at = dbarts::at(z = list(0, 1)), ...) {
     byAt <- s$samplePriorPredictive(at, n.samples = 3L, type = type)
     set.seed(5L)
     byHand <- s$samplePriorPredictive(rows, n.samples = 3L, type = type, ...)
-    expect_true(sameAsStacked(byAt, byHand, 2L), info = type)
+    expect_true(
+      sameAsStacked(byAt, byHand, 2L, tolerance = atRounding),
+      info = type
+    )
   }
 }
 priorAt(sampler(y ~ x + z + g, NULL))

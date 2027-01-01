@@ -4705,6 +4705,7 @@ dbartsSampler <- setRefClass(
           current
         ))
       }
+      own <- atOwn(x.test)
       rows <- newRows(x.test, "x.test")
       x.test <- codeTestRows(currentData(.self), rows)
       if (is.null(x.test)) {
@@ -4717,7 +4718,8 @@ dbartsSampler <- setRefClass(
         n.threads,
         current,
         rows,
-        bases
+        bases,
+        own$n.settings
       )
       if (missing(offset.test)) {
         warnPredictOffsetMissing(.self)

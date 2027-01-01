@@ -188,6 +188,99 @@ expect_error(
   dbarts::pdbart(gaussianFit$fit, newdata = df, pl = FALSE),
   "take a fit"
 )
+# a variable with no value to be set to has no curve
+expect_identical(
+  dim(
+    dbarts::pdbart(
+      gaussianFit,
+      xind = c("a", "b"),
+      levs = list(numeric(), 0),
+      pl = FALSE
+    )$fd[[1L]]
+  ),
+  c(20L, 0L)
+)
+# the noise is drawn a setting at a time, for the rows in turn
+set.seed(4)
+pdPpd <- dbarts::pdbart(
+  gaussianFit,
+  xind = c("a", "b"),
+  levs = list(c(1.5, 2.5), c(-1, 1)),
+  type = "ppd",
+  pl = FALSE
+)
+set.seed(4)
+expect_identical(
+  pdPpd$fd,
+  list(
+    cbind(
+      rowMeanAt(gaussianFit, df, list(a = 1.5), type = "ppd"),
+      rowMeanAt(gaussianFit, df, list(a = 2.5), type = "ppd"),
+      deparse.level = 0L
+    ),
+    cbind(
+      rowMeanAt(gaussianFit, df, list(b = -1), type = "ppd"),
+      rowMeanAt(gaussianFit, df, list(b = 1), type = "ppd"),
+      deparse.level = 0L
+    )
+  )
+)
+# the rows are taken in chunks where the draws at every setting would be many:
+# the averages are the same however few a chunk has
+averagesAt <- function(fit, rows, bound, weights = NULL, offset = NULL) {
+  isSampler <- inherits(fit, "dbartsSampler")
+  dbarts:::pdbart.draws(
+    list(
+      fit = fit,
+      sampler = if (isSampler) fit else fit$fit,
+      isSampler = isSampler,
+      hazard = FALSE,
+      survival = FALSE,
+      type = "bart",
+      frame = list(
+        rows = rows,
+        source = rows,
+        weights = weights,
+        offset = offset
+      )
+    ),
+    list(
+      list(keys = "a", values = list(c(1.5, 2, 2.5))),
+      list(keys = c("a", "b"), values = list(c(1.2, 2), c(-1, 1)))
+    ),
+    bound
+  )$fd
+}
+shift <- df$b / 3
+matrixFit <- fitSmall(x, df$y, offset = shift)
+rowWeights <- seq_len(n) / sum(seq_len(n))
+ownRows <- dbarts:::pdbart.base(gaussianFit, FALSE, "pdbart")
+byHand <- cbind(
+  rowMeanAt(gaussianFit, df, list(a = 1.5)),
+  rowMeanAt(gaussianFit, df, list(a = 2)),
+  rowMeanAt(gaussianFit, df, list(a = 2.5)),
+  rowMeanAt(gaussianFit, df, list(a = 1.2, b = -1)),
+  rowMeanAt(gaussianFit, df, list(a = 2, b = 1)),
+  deparse.level = 0L
+)
+# 20 draws at 3 settings of 60 rows: chunks of 7 rows, and of 1
+for (bound in c(420, 1)) {
+  expect_equal(averagesAt(gaussianFit, df, bound), byHand)
+  expect_equal(averagesAt(gaussianFit, ownRows, bound), byHand)
+  expect_equal(
+    averagesAt(gaussianFit, df, bound, rowWeights),
+    averagesAt(gaussianFit, ownRows, 5e6, rowWeights)
+  )
+  expect_equal(
+    averagesAt(matrixFit, x, bound, offset = shift)[, 2L],
+    rowMeanAt(matrixFit, x, list(a = 2), offset = shift)
+  )
+  expect_equal(
+    averagesAt(matrixFit$fit, x, bound)[, 2L],
+    rowMeanAt(matrixFit, x, list(a = 2), offset = shift)
+  )
+}
+rm(averagesAt, shift, matrixFit, rowWeights, ownRows, bound, byHand)
 rm(autoTypes, family, fit, pd, pdEv, pdLink, pdProb, pdCount, pdPpd)
 rm(heteroFit, pdSigma, hurdleFit)
 

@@ -100,14 +100,6 @@ expect_true(
   max(abs(pdCumhaz$fd[[1L]][,, 1L] - -log(subjectMean(aftSurvival)))) > 1e-4
 )
 # across chunk boundaries: a small bound replays a few subjects at a time
-setup <- function(fit) {
-  sampler <- fit$fit
-  list(
-    fit = fit,
-    sampler = sampler,
-    rows = dbarts:::dataPredictorMatrix(sampler$data)
-  )
-}
 hazardRows <- {
   x <- dbarts:::dataPredictorMatrix(hazardFit$fit$data)
   x[x[, "period"] == 1, c("a", "b"), drop = FALSE]
@@ -152,30 +144,48 @@ weighted <- function(bound) {
   )
 }
 expect_equal(weighted(500), weighted(5e6))
-rm(subjectWeights, weighted)
-aftRows <- atA(0.7)
-aftChunk <- function(chunk) list(newdata = aftRows[chunk, , drop = FALSE])
-expect_equal(
-  dbarts:::pdbart.aftAverage(
-    aftFit,
-    nrow(aftRows),
-    aftChunk,
-    times,
-    "event",
-    NULL,
-    50
-  ),
-  dbarts:::pdbart.aftAverage(
-    aftFit,
-    nrow(aftRows),
-    aftChunk,
-    times,
-    "event",
-    NULL,
-    5e6
-  )
+# subjects at two settings at once, and each alone
+otherRows <- hazardRows
+otherRows[, "a"] <- 0.2
+twoSettings <- dbarts:::pdbart.hazardAverage(
+  hazardFit,
+  hazardFit$fit,
+  rbind(hazardRows, otherRows),
+  NULL,
+  times,
+  "survival",
+  subjectWeights,
+  500,
+  2L
 )
-rm(setup, hazardRows, type, whole, chunked, aftRows, aftChunk)
+expect_equal(twoSettings[,, 1L], weighted(5e6)[,, 1L])
+hazardRows <- otherRows
+expect_equal(twoSettings[,, 2L], weighted(5e6)[,, 1L])
+# an aft fit's rows likewise
+aftCurves <- function(bound) {
+  dbarts:::pdbart.draws(
+    list(
+      fit = aftFit,
+      sampler = aftFit$fit,
+      isSampler = FALSE,
+      hazard = FALSE,
+      survival = TRUE,
+      type = "event",
+      times = times,
+      frame = list(rows = atA(0), weights = NULL, offset = NULL)
+    ),
+    list(list(keys = "a", values = list(c(0.3, 0.7)))),
+    bound
+  )$fd
+}
+expect_equal(aftCurves(50), aftCurves(5e6))
+expect_equal(
+  aftCurves(5e6)[,, 2L],
+  1 - subjectMean(aftSurvival),
+  check.attributes = FALSE
+)
+rm(subjectWeights, weighted, otherRows, twoSettings, aftCurves)
+rm(hazardRows, type, whole, chunked)
 
 # shapes: chains lead when split; the times margin is kept at length 1
 splitFit <- dbarts::pd2bart(
