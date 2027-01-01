@@ -7,6 +7,7 @@
 
 #include "common.hpp"
 
+#include <array>
 #include <random>
 #include <string>
 
@@ -216,7 +217,10 @@ bool rollsAsRowByRow(std::size_t numLeaves, std::size_t numPreviousLeaves,
                      std::size_t n) {
   constexpr std::size_t numSums = sumsPerNode<Held>;
   using Sums = NodeSums<kind, numSums, anyNumNodes, Held>;
-  const std::size_t numNodes = rollLimits<Held>().numNodes;
+  // the nodes one lookup of 16 holds, as most trees have, one more, or the most
+  const std::size_t most = rollLimits<Held>().numNodes;
+  const std::size_t numNodes =
+    std::min(most, std::array<std::size_t, 3>{16, 17, most}[below(3)]);
   const std::size_t offset = below(8);
   const bool finite = below(4) != 0;
   const MappedTree tree(numLeaves, numNodes, n, offset),
@@ -292,6 +296,21 @@ void testRoll(const char* name) {
   check(both, named(": and those of the weights").c_str());
 }
 
+/// A processor that lacks AVX2 is not given the loops, whichever of the older
+/// instruction sets it has.
+void testLevels() {
+#if defined(__i386) || defined(__x86_64__)
+  bool without = true;
+  for (int level = MISC_INST_C; level < MISC_INST_AVX2; ++level) {
+    misc_simd_setSIMDInstructionSet(
+      static_cast<misc_simd_instructionSet>(level));
+    without = without && leafLoops() == nullptr;
+  }
+  misc_simd_setSIMDInstructionSet(misc_simd_getMaxSIMDInstructionSet());
+  check(without, "no loops for a processor without AVX2");
+#endif
+}
+
 /// LeafValues takes what it is told to and no tree past it.
 void testLeafValues() {
   const std::vector<double> values(64);
@@ -310,6 +329,7 @@ void runLeafLoopTests() {
     return;
   }
   gen.seed(20270101);
+  testLevels();
   testMergeNodes(*misc_leafLoops);
   testSplitNode(*misc_leafLoops);
   testSums<float>(misc_leafLoops->sumFloat, MISC_LEAF_LOOP_FLOAT_SUMS,

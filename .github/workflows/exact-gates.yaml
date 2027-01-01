@@ -291,7 +291,7 @@ jobs:
         run: |
           Rscript -e '
             library(dbarts)
-            floors <- c("test-simd.R" = 24L, "test-linear-leaves.R" = 1L)
+            floors <- c("test-simd.R" = 48L, "test-linear-leaves.R" = 1L)
             fail <- FALSE
             for (f in names(floors)) {
               r <- tinytest::run_test_file(
