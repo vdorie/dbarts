@@ -168,12 +168,13 @@ expect_identical(
   offsetOf(stackSettings(now, one, flipped))
 )
 expectSame(pair$byAt, pair$byHand)
-expect_identical(
+expect_equal(
   as.vector(pair$byAt$predict(settings)),
   as.vector(pair$byAt$predict(
     stackSettings(now, one, flipped),
     offset.test = offsetOf(stackSettings(now, one, flipped))
-  ))
+  )),
+  tolerance = atRounding
 )
 # in the other order as well
 pair <- pairOf()

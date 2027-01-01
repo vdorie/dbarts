@@ -1052,6 +1052,8 @@ conformAtValue <- function(value, name, base) {
 ## The stacked rows, those a user would write by hand, as a list of class
 ## "dbartsAtRows":
 ##  rows      the rows, a data frame or a matrix
+##  n.settings  that they are so many settings of the same base rows, setting
+##            after setting, which the engine is told (preparePredictRows)
 ##  computed  the columns among them that stand as the fit has them, read by the
 ##            names model.frame() gives them (readTermColumns)
 ## and, for a reader of new rows (atOwn), what the base rows bring that no
@@ -1059,6 +1061,7 @@ conformAtValue <- function(value, name, base) {
 ## 'read' names variables to put in whether or not the fit reads them.
 stackAtRows <- function(base, settings, read = character()) {
   set <- names(settings$slots)
+  n.settings <- nrow(settings$table)
   index <- atStackIndex(base, settings)
   if (!is.null(base$matrix)) {
     rows <- base$matrix[index, , drop = FALSE]
@@ -1066,7 +1069,7 @@ stackAtRows <- function(base, settings, read = character()) {
       rows[, name] <- stackAtColumn(base, settings, name)
     }
     rownames(rows) <- NULL
-    return(structure(list(rows = rows), class = "dbartsAtRows"))
+    return(structure(namedList(rows, n.settings), class = "dbartsAtRows"))
   }
   # what is computed of a variable set is computed again, of its variables
   again <- touchedPieces(base$pieces, settings)
@@ -1086,7 +1089,7 @@ stackAtRows <- function(base, settings, read = character()) {
     class = "data.frame",
     row.names = .set_row_names(length(index))
   )
-  structure(list(rows = rows, computed = computed), class = "dbartsAtRows")
+  structure(namedList(rows, n.settings, computed), class = "dbartsAtRows")
 }
 
 atStackIndex <- function(base, settings) {

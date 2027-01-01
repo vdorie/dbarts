@@ -1,5 +1,6 @@
 # at(): test rows stated as other rows with some variables changed. Each result
-# is held to the one for the rows built by hand, value for value.
+# is held to the one for the rows built by hand, value for value, or to rounding
+# where at() has several settings (atRounding).
 
 source(system.file("common", "atRows.R", package = "dbarts"), local = TRUE)
 source(system.file("common", "reload.R", package = "dbarts"), local = TRUE)
@@ -83,16 +84,25 @@ fit <- fitBart(y ~ x + z + g + h, data = d)
 p <- predict(fit, at(z = list(0, 1)))
 expect_identical(dim(p), c(10L, n, 2L))
 expect_identical(dimnames(p), list(NULL, as.character(seq_len(n)), c("0", "1")))
-expect_true(sameAsStacked(p, predict(fit, both)))
+expect_true(sameAsStacked(p, predict(fit, both), tolerance = atRounding))
 one <- predict(fit, at(z = 1 - z))
 expect_identical(dim(one), c(10L, n, 1L))
 expect_identical(dimnames(one)[[3L]], "z = 1 - z")
 expect_true(sameAsStacked(one, predict(fit, transform(d, z = 1 - z))))
 split <- predict(fit, at(z = list(0, 1)), combineChains = FALSE)
-expect_true(sameAsStacked(split, predict(fit, both, combineChains = FALSE)))
+expect_true(sameAsStacked(
+  split,
+  predict(fit, both, combineChains = FALSE),
+  tolerance = atRounding
+))
 band <- predict(fit, at(z = list(0, 1)), ci.level = 0.9)
 expect_identical(dim(band), c(n, 3L, 2L))
-expect_true(sameAsStacked(band, predict(fit, both, ci.level = 0.9), 1L))
+expect_true(sameAsStacked(
+  band,
+  predict(fit, both, ci.level = 0.9),
+  1L,
+  tolerance = atRounding
+))
 expect_identical(
   dimnames(predict(fit, at(z = list(off = 0, on = 1, 0.5))))[[3L]],
   c("off", "on", "0.5")
@@ -110,7 +120,11 @@ byHand <- do.call(
     transform(d, x = settings$x[i], z = settings$z[i])
   })
 )
-expect_true(sameAsStacked(crossed, predict(fit, byHand)))
+expect_true(sameAsStacked(
+  crossed,
+  predict(fit, byHand),
+  tolerance = atRounding
+))
 # the rows keep their own names
 named <- d
 rownames(named) <- paste0("row", seq_len(n))
@@ -141,7 +155,8 @@ for (f in list(allKinds, indicators)) {
         function(r) transform(r, g = factor("c", levels(g))),
         function(r) transform(r, g = factor("a", levels(g)))
       )
-    )
+    ),
+    tolerance = atRounding
   ))
   expect_true(sameAsStacked(
     predict(f, at(h = "hi", l = !l, s = ifelse(s == "u", "v", "u"))),
@@ -176,7 +191,8 @@ for (f in list(computed, rowsGone)) {
         function(r) transform(r, x = 0.1),
         function(r) transform(r, x = 0.9)
       )
-    )
+    ),
+    tolerance = atRounding
   ))
   expect_true(sameAsStacked(
     predict(f, at(o = 0, z = 1)),
@@ -208,7 +224,8 @@ expect_true(sameAsStacked(
 fromFrame <- fitBart(d[c("x", "z", "g")], d$y)
 expect_true(sameAsStacked(
   predict(fromFrame, at(z = list(0, 1))),
-  predict(fromFrame, both)
+  predict(fromFrame, both),
+  tolerance = atRounding
 ))
 expect_error(
   predict(fitBart(unname(X), d$y), at(z = 1)),
@@ -246,7 +263,8 @@ holes$x[1:3] <- NA
 withHoles <- fitBart(y ~ x + z + o, data = holes)
 expect_true(sameAsStacked(
   predict(withHoles, at(z = list(0, 1))),
-  predict(withHoles, stackSettings(holes, z0, z1))
+  predict(withHoles, stackSettings(holes, z0, z1)),
+  tolerance = atRounding
 ))
 # the rows are those that na.action left
 dropped <- fitBart(y ~ x + z + o, data = holes, na.action = na.omit)
@@ -266,6 +284,30 @@ expect_error(
 )
 all <- predict(fit, at(x = replace(x, 2L, NA)), na.action = na.exclude)
 expect_true(all(is.na(all[, 2L, ])))
+# rows that are left out leave no settings of the same rows, and the rest have
+# their own values
+expect_true(sameAsStacked(
+  predict(fit, gapped, na.action = na.exclude),
+  predict(
+    fit,
+    stackSettings(
+      d,
+      function(r) transform(r, x = replace(x, 2L, NA)),
+      function(r) r
+    ),
+    na.action = na.exclude
+  )
+))
+prepare <- function(rows, n.settings) {
+  dbarts:::preparePredictRows(
+    rows,
+    dbarts:::dataPredictors(fit$fit$data),
+    na.exclude,
+    own = list(n.settings = n.settings)
+  )$n.settings
+}
+expect_identical(prepare(both, 2L), 2L)
+expect_null(prepare(transform(both, x = replace(x, 2L, NA)), 2L))
 expect_error(
   predict(fit, at(x = replace(x, 2L, NA)), na.action = na.fail),
   "missing values"
@@ -282,7 +324,8 @@ expect_true(sameAsStacked(
       function(r) transform(r, z = 0, x = 0),
       function(r) transform(r, z = 1)
     )
-  )
+  ),
+  tolerance = atRounding
 ))
 pair <- predict(fit, at(x = list(0.2, 0.4), z = 1 - x))
 expect_identical(dimnames(pair)[[3L]], c("0.2", "0.4"))
@@ -412,7 +455,11 @@ expect_error(
 new <- d[1:6, c("x", "z", "g", "h")]
 rownames(new) <- letters[1:6]
 elsewhere <- predict(fit, at(z = list(0, 1), data = new))
-expect_true(sameAsStacked(elsewhere, predict(fit, stackSettings(new, z0, z1))))
+expect_true(sameAsStacked(
+  elsewhere,
+  predict(fit, stackSettings(new, z0, z1)),
+  tolerance = atRounding
+))
 expect_identical(dimnames(elsewhere)[[2L]], letters[1:6])
 # a column that the rows lack may be set
 expect_identical(
@@ -443,7 +490,8 @@ expect_true(sameAsStacked(
 written <- fitBart(y ~ x + z, data = d, offset = quote(o * z))
 expect_true(sameAsStacked(
   predict(written, at(z = list(0, 1))),
-  predict(written, both)
+  predict(written, both),
+  tolerance = atRounding
 ))
 v <- rnorm(n)
 vector <- fitBart(y ~ x + z + offset(5 * z), data = d, offset = v)
@@ -497,7 +545,8 @@ ppd <- function(fit, rows, ...) {
 weighted <- fitBart(y ~ x + z, data = d, weights = quote(w))
 expect_true(sameAsStacked(
   ppd(weighted, at(z = list(0, 1))),
-  ppd(weighted, both)
+  ppd(weighted, both),
+  tolerance = atRounding
 ))
 expect_true(sameAsStacked(
   ppd(weighted, at(w = list(1, 9))),
@@ -513,11 +562,13 @@ expect_true(sameAsStacked(
 heldWeights <- fitBart(y ~ x + z, data = d, weights = d$w)
 expect_true(sameAsStacked(
   ppd(heldWeights, at(z = list(0, 1))),
-  ppd(heldWeights, both, weights = both$w)
+  ppd(heldWeights, both, weights = both$w),
+  tolerance = atRounding
 ))
 expect_true(sameAsStacked(
   ppd(fit, at(z = list(0, 1)), weights = d$w),
-  ppd(fit, both, weights = both$w)
+  ppd(fit, both, weights = both$w),
+  tolerance = atRounding
 ))
 binomial <- fitBart(
   cbind(k, trials - k) ~ x + z,
@@ -537,7 +588,7 @@ sameEverywhere <- function(
   rows = both,
   x = at(z = list(0, 1)),
   ...,
-  tolerance = 0
+  tolerance = atRounding
 ) {
   for (type in names(types)) {
     set.seed(12L)
@@ -556,8 +607,7 @@ sameEverywhere(fitBart(b ~ x + z, data = d, family = "logistic"), latent)
 sameEverywhere(fitBart(y ~ x + z, data = d, family = quote(student())), latent)
 sameEverywhere(
   fitBart(count ~ x + z + offset(log(w) + z), data = d, family = "nbinom"),
-  latent,
-  tolerance = 1e-14
+  latent
 )
 sameEverywhere(
   fitBart(
@@ -582,7 +632,8 @@ expect_true(sameAsStacked(
       zero = rep(hurdle$zero$fit$data@offset, 2L),
       positive = rep(hurdle$positive$offset.test[seq_len(n)], 2L)
     )
-  )
+  ),
+  tolerance = atRounding
 ))
 multinomial <- fitBart(cat ~ x + z, data = d, family = "multinomial")
 sameEverywhere(multinomial, c(ev = 1L, ppd = 0L))
@@ -602,7 +653,12 @@ for (f in list(multinomial, ordinal)) {
   expect_identical(dim(p), c(10L, n, 3L, 2L))
   expect_identical(dimnames(p)[3:4], list(c("r", "s", "t"), c("0", "1")))
   band <- predict(f, at(z = list(0, 1)), ci.level = 0.9)
-  expect_true(sameAsStacked(band, predict(f, both, ci.level = 0.9), 1L))
+  expect_true(sameAsStacked(
+    band,
+    predict(f, both, ci.level = 0.9),
+    1L,
+    tolerance = atRounding
+  ))
   modal <- predict(f, at(z = list(0, 1)), type = "class")
   expect_true(is.factor(modal))
   expect_identical(dim(modal), c(n, 2L))
@@ -621,12 +677,14 @@ categoryOffset <- fitBart(
 expect_true(sameAsStacked(
   predict(categoryOffset, at(z = list(0, 1))),
   predict(categoryOffset, both, offset = rbind(shift, shift)),
-  2L
+  2L,
+  tolerance = atRounding
 ))
 expect_true(sameAsStacked(
   predict(categoryOffset, at(z = list(0, 1)), offset = 2 * shift),
   predict(categoryOffset, both, offset = 2 * rbind(shift, shift)),
-  2L
+  2L,
+  tolerance = atRounding
 ))
 variance <- fitBart(
   y ~ x + z,
@@ -635,7 +693,11 @@ variance <- fitBart(
 )
 sameEverywhere(variance, c(latent, sigma = 0L))
 p <- predict(variance, at(z = list(0, 1)))
-expect_true(sameAsStacked(attr(p, "s"), attr(predict(variance, both), "s")))
+expect_true(sameAsStacked(
+  attr(p, "s"),
+  attr(predict(variance, both), "s"),
+  tolerance = atRounding
+))
 
 # forests with bases
 coupled <- fitBart(y ~ forest(x) + forest(x + o, basis = z), data = d)
@@ -672,6 +734,24 @@ if (requireNamespace("survival", quietly = TRUE)) {
   )
   sameEverywhere(hazard, c(survival = 0L))
   sameEverywhere(hazard, c(survival = 0L), x = at(z = list(0, 1), data = d))
+  # its rows are the same subjects at each setting of each period
+  periods <- length(hazard$periods)
+  prepare <- function(subjects, own) {
+    dbarts:::hazardPredictRows(
+      hazard,
+      dbarts:::rowsAtPeriods(subjects, periods),
+      nrow(subjects),
+      periods,
+      NULL,
+      na.exclude,
+      own = own
+    )$n.settings
+  }
+  expect_equal(prepare(d, NULL), periods)
+  expect_equal(prepare(both, list(n.settings = 2L)), 2L * periods)
+  both$x[3L] <- NA
+  expect_null(prepare(both, list(n.settings = 2L)))
+  both$x[3L] <- d$x[3L]
   expect_error(
     predict(hazard, at(period = 1), type = "survival"),
     "cannot set 'period'"
@@ -684,7 +764,11 @@ grouped <- suppressWarnings(do.call(
   c(list(y ~ x + z, data = d, group.by = quote(id)), fitArgs)
 ))
 p <- predict(grouped, at(z = list(0, 1)))
-expect_true(sameAsStacked(p, predict(grouped, both, group.by = both$id)))
+expect_true(sameAsStacked(
+  p,
+  predict(grouped, both, group.by = both$id),
+  tolerance = atRounding
+))
 expect_true(sameAsStacked(
   predict(grouped, at(id = list("q", "r"))),
   predict(
@@ -710,7 +794,8 @@ fitArgs$n.chains <- 1L
 current <- fitBart(y ~ x + z, data = d, keepSampler = TRUE)
 expect_true(sameAsStacked(
   predict(current, at(z = list(0, 1))),
-  predict(current, both)
+  predict(current, both),
+  tolerance = atRounding
 ))
 expect_error(
   extract(fit, type = "trees", newdata = at(z = 1)),

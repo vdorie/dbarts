@@ -1422,6 +1422,8 @@ keptRowsRecord <- function(resolved, names) {
 ## (dec-A89) - and returns the rows to predict. When none survives, or
 ## newdata has none, the fit's first training row stands in and the caller
 ## slices its answer away, so the result keeps the draw dimensions (dec-B34).
+## 'own' is what at() brought with the rows (atOwn), whose 'n.settings' holds of
+## the result's only where every row is in it.
 preparePredictRows <- function(
   newdata,
   x.train,
@@ -1429,8 +1431,9 @@ preparePredictRows <- function(
   channels = NULL,
   missing.seen = NULL,
   labels = NULL,
-  computed = NULL
+  own = NULL
 ) {
+  computed <- own$computed
   if (missing(newdata) || is.null(newdata)) {
     stop("newdata cannot be NULL")
   }
@@ -1464,7 +1467,8 @@ preparePredictRows <- function(
       newdata = newdata,
       n = NROW(x),
       keptNames = rowNames,
-      computed = computed
+      computed = computed,
+      n.settings = own$n.settings
     ))
   }
   result <- keptRowsRecord(resolved, rowNames)

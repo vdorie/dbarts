@@ -666,7 +666,8 @@ predictAtSampler <- function(
     n.threads,
     current,
     set$given$rows,
-    atSamplerBases(sampler, set, bases)
+    atSamplerBases(sampler, set, bases),
+    set$rows$n.settings * max(1L, set$record$periods)
   )
   if (is.null(given) && !set$base$own) {
     warnPredictOffsetMissing(sampler)

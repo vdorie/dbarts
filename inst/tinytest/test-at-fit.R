@@ -113,7 +113,11 @@ expect_identical(fit$row.names.test, rownames(d))
 expect_stdout(print(fit$at.test$at), "at(z = list(0, 1))", fixed = TRUE)
 # what is stored is what predict gives
 saved <- fitBart(y ~ x + z + g, data = d, test = settings, keepTrees = TRUE)
-expect_identical(saved$yhat.test, predict(saved, settings))
+expect_equal(
+  saved$yhat.test,
+  predict(saved, settings),
+  tolerance = atRounding
+)
 again <- reloadOf(saved)
 expect_identical(
   extract(again, sample = "test"),

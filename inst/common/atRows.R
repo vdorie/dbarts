@@ -4,6 +4,11 @@ stackSettings <- function(rows, ...) {
   do.call(rbind, lapply(list(...), function(setting) setting(rows)))
 }
 
+## How far rounding may move a prediction at several settings from the one for
+## the rows built by hand: told of the settings, the engine adds up the trees in
+## another order.
+atRounding <- 1e-10
+
 ## Whether `x`, whose last margin is the settings, holds what `stacked`, the same
 ## result for the stacked rows, holds: identical values, slice by slice.
 ## `margin` is the place of the rows in `stacked`. An offset that at() changes in

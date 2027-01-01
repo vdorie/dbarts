@@ -90,6 +90,7 @@ predictOf <- function(container) {
     NULL,
     1L,
     FALSE,
+    NULL,
     NULL
   )
 }

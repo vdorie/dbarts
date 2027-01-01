@@ -8305,6 +8305,15 @@ static SEXP allocPrediction(const bartcore::SamplerShape& shape, bool kept,
   return allocWithDims(REALSXP, dims, numDims);
 }
 
+// How many settings of the same rows a prediction's rows are, setting after
+// setting (PredictorSource::numSettings): one where expr is NULL.
+static size_t numSettingsFrom(SEXP expr) {
+  if (Rf_isNull(expr)) return 1;
+  return static_cast<size_t>(
+    rc_getInt(expr, "number of settings", RC_LENGTH | RC_EQ, rc_asRLength(1),
+              RC_VALUE | RC_GEQ, 1, RC_NA | RC_NO, RC_END));
+}
+
 // The shared tail of both predict entrances: allocate the result and replay the
 // borrowed view into it. The view's rows are the result's rows either flavor, so
 // the dense and resident-sparse paths differ only in how the view was built.
@@ -8404,15 +8413,17 @@ static SEXP predictFromSource(bartcore::SamplerBase& sampler,
 // dbartsMixedMatrix all predict; only the dense one is materialized, and it was
 // already.
 //
-// combineChainsExpr gives the layout (drawLayoutFrom).
+// combineChainsExpr gives the layout (drawLayoutFrom), and numSettingsExpr what
+// the rows are settings of (numSettingsFrom).
 SEXP bartcore_predict(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
                       SEXP nThreadsExpr, SEXP currentExpr,
-                      SEXP combineChainsExpr) {
+                      SEXP combineChainsExpr, SEXP numSettingsExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   bartcore::SamplerBase& sampler(*holder.sampler);
   bartcore::SamplerShape shape = sampler.shape();
   const bool current = Rf_asLogical(currentExpr) == TRUE;
   const bartcore::DrawLayout layout = drawLayoutFrom(combineChainsExpr);
+  const size_t numSettings = numSettingsFrom(numSettingsExpr);
 
   // a per-call worker count, not a stored one; the engine partitions the
   // replay by (chain, draw) and reports the same numbers at every value
@@ -8439,17 +8450,18 @@ SEXP bartcore_predict(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
       parseTestSource(parsed, xTestExpr, shape.numPredictors,
                       sampler.data().types.data());
       validateTestContainerAgainstStore(sampler.data(), parsed.view);
+      parsed.view.numSettings = numSettings;
       return predictFromSource(sampler, shape, parsed.view, offsetExpr,
                                numThreads, current, layout);
     });
 
   size_t numTestObservations =
     validatePredictorMatrix(sampler, xTestExpr, "predict");
-  return predictFromSource(
-    sampler, shape,
-    bartcore::densePredictorSource(REAL(xTestExpr), numTestObservations,
-                                   shape.numPredictors),
-    offsetExpr, numThreads, current, layout);
+  bartcore::PredictorSource source = bartcore::densePredictorSource(
+    REAL(xTestExpr), numTestObservations, shape.numPredictors);
+  source.numSettings = numSettings;
+  return predictFromSource(sampler, shape, source, offsetExpr, numThreads,
+                           current, layout);
 }
 
 // The allocation/replay tail of bartcore_predictPerForest. It cannot reuse
@@ -8493,12 +8505,13 @@ static SEXP predictPerForestFromSource(const bartcore::SamplerBase& sampler,
 // that. Sparse test sources replay resident, exactly as they do there.
 SEXP bartcore_predictPerForest(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
                                SEXP nThreadsExpr, SEXP currentExpr,
-                               SEXP combineChainsExpr) {
+                               SEXP combineChainsExpr, SEXP numSettingsExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   bartcore::SamplerBase& sampler(*holder.sampler);
   bartcore::SamplerShape shape = sampler.shape();
   const bool current = Rf_asLogical(currentExpr) == TRUE;
   const bartcore::DrawLayout layout = drawLayoutFrom(combineChainsExpr);
+  const size_t numSettings = numSettingsFrom(numSettingsExpr);
 
   size_t numThreads = static_cast<size_t>(
     rc_getInt(nThreadsExpr, "number of threads", RC_LENGTH | RC_EQ,
@@ -8526,6 +8539,7 @@ SEXP bartcore_predictPerForest(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
       parseTestSource(parsed, xTestExpr, shape.numPredictors,
                       sampler.data().types.data());
       validateTestContainerAgainstStore(sampler.data(), parsed.view);
+      parsed.view.numSettings = numSettings;
       return predictPerForestFromSource(sampler, *coupling, shape, parsed.view,
                                         numThreads, current, layout);
     });
@@ -8533,11 +8547,11 @@ SEXP bartcore_predictPerForest(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
   size_t numTestObservations =
     validatePredictorMatrix(sampler, xTestExpr,
                             "predictForest()/$predictForests()");
-  return predictPerForestFromSource(
-    sampler, *coupling, shape,
-    bartcore::densePredictorSource(REAL(xTestExpr), numTestObservations,
-                                   shape.numPredictors),
-    numThreads, current, layout);
+  bartcore::PredictorSource source = bartcore::densePredictorSource(
+    REAL(xTestExpr), numTestObservations, shape.numPredictors);
+  source.numSettings = numSettings;
+  return predictPerForestFromSource(sampler, *coupling, shape, source,
+                                    numThreads, current, layout);
 }
 
 // The shape of the last out-of-sample replay's fan-out: list(resolved,

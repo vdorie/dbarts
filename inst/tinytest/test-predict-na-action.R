@@ -386,7 +386,7 @@ for (family in c("aft", "hazard.probit")) {
 }
 
 # at() changes the rows of each setting, all of which are to come back
-expect_identical(
+expect_equal(
   predict(
     classes[[3L]],
     at(data = newFrame, g = list("s", "t")),
@@ -395,7 +395,8 @@ expect_identical(
       object
     }
   ),
-  predict(classes[[3L]], at(data = filledFrame, g = list("s", "t")))
+  predict(classes[[3L]], at(data = filledFrame, g = list("s", "t"))),
+  tolerance = 1e-10
 )
 expect_error(
   predict(
@@ -874,13 +875,17 @@ if (requireNamespace("survival", quietly = TRUE)) {
   survZ <- predict(fitZH, newX, type = "survival", na.action = na.exclude)
   expect_identical(lastNames(survZ), newNames)
   expect_true(all(is.na(survZ[,, c(2L, 4L)])))
-  expect_identical(
+  # every period of the same subjects goes down a tree at once where none is
+  # left out, which moves the rounding
+  expect_equal(
     survZ[,, complete],
-    predict(fitZH, newX[complete, ], type = "survival")
+    predict(fitZH, newX[complete, ], type = "survival"),
+    tolerance = 1e-10
   )
-  expect_identical(
+  expect_equal(
     predict(fitZH, newX, type = "survival", na.action = na.omit),
-    predict(fitZH, newX[complete, ], type = "survival")
+    predict(fitZH, newX[complete, ], type = "survival"),
+    tolerance = 1e-10
   )
   emptyZ <- predict(
     fitZH,

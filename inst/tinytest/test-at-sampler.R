@@ -47,8 +47,8 @@ testRows <- function(sampler) {
   )
 }
 # the draws at rows x settings x samples x chains, the values where they were
-sameDraws <- function(x, stacked, settings) {
-  identical(as.vector(x), as.vector(stacked)) &&
+sameDraws <- function(x, stacked, settings, tolerance = 0) {
+  isTRUE(all.equal(as.vector(x), as.vector(stacked), tolerance)) &&
     identical(
       dim(x),
       as.integer(c(dim(stacked)[1L] / settings, settings, dim(stacked)[-1L]))
@@ -369,7 +369,8 @@ byAt$run()
 expect_true(sameDraws(
   array(byAt$predict(at(z = list(0, 1))), c(n, 2L, 2L)),
   byAt$predict(both, 5 * both$z),
-  2L
+  2L,
+  tolerance = atRounding
 ))
 # used at once, so a function of one's own is no trouble
 expect_identical(
@@ -531,7 +532,8 @@ expect_true(sameDraws(byAt$run()$test, byHand$run()$test, 2L))
 expect_true(sameDraws(
   byAt$predict(at(z = list(0, 1)), offset.test = shifts),
   byHand$predict(asMatrix(both), offset.test = rbind(shifts, shifts)),
-  2L
+  2L,
+  tolerance = atRounding
 ))
 byAt$setPredictor(rev(d$x), "x", forceUpdate = TRUE)
 expect_identical(byAt$data@offset.category.test, rbind(shifts, shifts))

@@ -3254,13 +3254,17 @@ refuseMissingTestOffset <- function(offset.test) {
 ## With 'combineChains' TRUE or FALSE the draws come in a fit's layout,
 ## (chains x) draws x rows, a variance forest's as standard deviations 's': made
 ## in the one array of the draws, where turning it here would take a second.
+## 'n.settings' says that the rows are so many settings of the same rows,
+## setting after setting, and NULL that they are none. It is for speed: the
+## values are the same to rounding whatever it says.
 predictCodedTest <- function(
   sampler,
   x.test,
   offset.test,
   n.threads,
   current = FALSE,
-  combineChains = NULL
+  combineChains = NULL,
+  n.settings = NULL
 ) {
   # a sparse-backed test set rides to the engine as the container
   # validateXTest coded it; the engine routes its rows off that storage
@@ -3307,7 +3311,8 @@ predictCodedTest <- function(
       offset.test,
       n.threads,
       current,
-      combineChains
+      combineChains,
+      n.settings
     )
   })
 }
@@ -3322,7 +3327,8 @@ predictSampler <- function(
   n.threads,
   current,
   rows,
-  bases
+  bases,
+  n.settings = NULL
 ) {
   if (samplerIsCoupled(sampler)) {
     if (!current) {
@@ -3335,11 +3341,19 @@ predictSampler <- function(
       offset.test,
       n.threads,
       current,
-      bases
+      bases,
+      n.settings
     ))
   }
   refuseUnreadBases(bases)
-  predictCodedTest(sampler, x.test, offset.test, n.threads, current)
+  predictCodedTest(
+    sampler,
+    x.test,
+    offset.test,
+    n.threads,
+    current,
+    n.settings = n.settings
+  )
 }
 
 ## Stops where 'bases' is given of a sampler that has none to replace.
@@ -3362,7 +3376,8 @@ predictForestsSum <- function(
   offset.test,
   n.threads,
   current,
-  bases
+  bases,
+  n.settings
 ) {
   offset.test <- testOffsetPerRow(offset.test, nrow(x.test))
   perForest <- predictForestsCodedTest(
@@ -3370,7 +3385,8 @@ predictForestsSum <- function(
     x.test,
     NULL,
     n.threads,
-    current
+    current,
+    n.settings = n.settings
   )
   kept <- if (!current) keptDraws(sampler)
   amplitudes <- if (is.null(kept)) {
@@ -3412,7 +3428,8 @@ predictForestsCodedTest <- function(
   offset.test,
   n.threads,
   current = FALSE,
-  combineChains = NULL
+  combineChains = NULL,
+  n.settings = NULL
 ) {
   predictAtRows(x.test, offset.test, function(x.test, offset.test) {
     .Call(
@@ -3422,7 +3439,8 @@ predictForestsCodedTest <- function(
       offset.test,
       n.threads,
       current,
-      combineChains
+      combineChains,
+      n.settings
     )
   })
 }

@@ -462,7 +462,7 @@ if (requireNamespace("survival", quietly = TRUE)) {
 }
 
 # ---- the matrix interface's own 'test': person-period expanded on the SAME
-# ---- training grid, bitwise-identical to re-expansion via
+# ---- training grid, equal to rounding to re-expansion via
 # ---- the curves of a keepTrees = TRUE twin, no keepTrees needed,
 # ---- asked for by sample = "test"; no newdata is always the training subjects
 fit.htest <- do.call(
@@ -475,7 +475,7 @@ fit.htest <- do.call(
 expect_true(!is.null(fit.htest[["yhat.test"]]))
 sp.stored <- extract(fit.htest, type = "survival", sample = "test")
 sp.reexpand <- predict(fit.probit, xn, type = "survival")
-expect_identical(sp.stored, sp.reexpand)
+expect_equal(sp.stored, sp.reexpand, tolerance = 1e-10)
 # a test set never changes what the call with no newdata returns: the
 # training subjects, which on a fit kept without trees need them, the refusal
 # naming the way to the test subjects the fit stored

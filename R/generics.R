@@ -1766,7 +1766,7 @@ predict.bart <- function(
       },
       weightsColumnLabels(column)
     ),
-    computed = own$computed
+    own = own
   )
   if (isTRUE(rows$placeholder)) {
     restoreSeed <- protectRandomSeed()
@@ -1798,7 +1798,8 @@ predict.bart <- function(
         combineChains,
         forest,
         n.threads,
-        rows$keptNames
+        rows$keptNames,
+        rows$n.settings
       ),
       rows,
       trailing = 1L
@@ -1826,7 +1827,8 @@ predict.bart <- function(
         basesAtRows(fitForests(object), bases, rows$newdata, NROW(rows$x)),
         n.threads,
         rows$keptNames,
-        held
+        held,
+        rows$n.settings
       ),
       rows,
       first = !is.null(ci.level)
@@ -1840,7 +1842,8 @@ predict.bart <- function(
     rows$x,
     offset,
     n.threads,
-    combineChains = combineChains
+    combineChains = combineChains,
+    n.settings = rows$n.settings
   )
   # a heteroscedastic fit returns list(mean, s); s(x) rides back as an
   # attribute on the returned yhat so plain predict callers are unaffected
@@ -2733,7 +2736,8 @@ predictForest <- function(
   combineChains,
   forest,
   n.threads,
-  rowNames = NULL
+  rowNames = NULL,
+  n.settings = NULL
 ) {
   if (!fitIsCoupled(object)) {
     stop(
@@ -2749,7 +2753,8 @@ predictForest <- function(
     newdata,
     offset,
     n.threads,
-    combineChains = combineChains
+    combineChains = combineChains,
+    n.settings = n.settings
   ) *
     responseScale
   result <- nameRowsAndCategories(result, rowNames, forestNames)
@@ -3079,7 +3084,8 @@ predictBlend <- function(
   bases,
   n.threads,
   rowNames = NULL,
-  held = NULL
+  held = NULL,
+  n.settings = NULL
 ) {
   n.chains <- object$fit$control@n.chains
   n.new <- nrow(newdata)
@@ -3108,7 +3114,13 @@ predictBlend <- function(
   object <- withKeptDraws(object, c("glue", if (type == "ppd") "sigma"))
   unit <- object$fit$getLeafPrior(1L)
   result <- blendForests(
-    predictForestsCodedTest(object$fit, newdata, NULL, n.threads),
+    predictForestsCodedTest(
+      object$fit,
+      newdata,
+      NULL,
+      n.threads,
+      n.settings = n.settings
+    ),
     t(reshapeChainedChannel(object$glue, n.chains, TRUE, 1L)),
     bases,
     unit$response.scale,
@@ -3914,7 +3926,7 @@ predict.bartMultinomial <- function(
       },
       weightsColumnLabels(column)
     ),
-    computed = own$computed
+    own = own
   )
   if (isTRUE(rows$placeholder)) {
     restoreSeed <- protectRandomSeed()
@@ -3961,7 +3973,8 @@ predict.bartMultinomial <- function(
       newdata,
       offset,
       n.threads,
-      combineChains = combineChains
+      combineChains = combineChains,
+      n.settings = rows$n.settings
     ),
     rows$keptNames,
     object$levels
@@ -4355,7 +4368,7 @@ predict.bartOrdinal <- function(
     list(offset = offset, weights = weights, column = column),
     dataMissingSeen(object$fit$data),
     labels = weightsColumnLabels(column),
-    computed = own$computed
+    own = own
   )
   if (isTRUE(rows$placeholder)) {
     restoreSeed <- protectRandomSeed()
@@ -4374,7 +4387,8 @@ predict.bartOrdinal <- function(
     rows$x,
     offset,
     n.threads,
-    combineChains = combineChains
+    combineChains = combineChains,
+    n.settings = rows$n.settings
   )
   if (type == "bart") {
     result <- nameObservationMargin(latent, rowNames)
@@ -4742,7 +4756,7 @@ predict.bartNegbin <- function(
     list(offset = offset, weights = weights, column = column),
     dataMissingSeen(object$fit$data),
     labels = weightsColumnLabels(column),
-    computed = own$computed
+    own = own
   )
   if (isTRUE(rows$placeholder)) {
     restoreSeed <- protectRandomSeed()
@@ -4766,7 +4780,8 @@ predict.bartNegbin <- function(
       rows$x,
       offset,
       n.threads,
-      combineChains = combineChains && type != "ppd"
+      combineChains = combineChains && type != "ppd",
+      n.settings = rows$n.settings
     ),
     rowNames
   )
@@ -5183,7 +5198,8 @@ codedRowDraws <- function(
   type,
   n.threads,
   rowNames,
-  offset = NULL
+  offset = NULL,
+  n.settings = NULL
 ) {
   result <- predictCodedTest(
     component$fit,
@@ -5191,7 +5207,8 @@ codedRowDraws <- function(
     offset,
     n.threads,
     # one chain's draws have no margin for it
-    combineChains = component$fit$control@n.chains == 1L
+    combineChains = component$fit$control@n.chains == 1L,
+    n.settings = n.settings
   )
   if (is.list(result)) {
     result <- result$mean
@@ -5265,7 +5282,8 @@ hurdleParts <- function(
       "ev",
       n.threads,
       rows$keptNames,
-      offsets$zero
+      offsets$zero,
+      rows$n.settings
     )
     # the positive part codes the same rows against its own training design;
     # the caller has already been warned about anything the coding says
@@ -5286,7 +5304,8 @@ hurdleParts <- function(
       "bart",
       n.threads,
       rows$keptNames,
-      offsets$positive
+      offsets$positive,
+      rows$n.settings
     )
   }
   sigmaVec <- heldOrDrawnVec(
@@ -5630,7 +5649,7 @@ predict.bartHurdle <- function(
     labels = if (fromColumn) {
       list(weights = weightsColumnLabels(weights)$column)
     },
-    computed = own$computed
+    own = own
   )
   if (isTRUE(rows$placeholder)) {
     restoreSeed <- protectRandomSeed()

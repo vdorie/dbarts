@@ -4916,7 +4916,8 @@ hazardSurvivalProbabilities <- function(
         subjectBases,
         n,
         K,
-        n.threads
+        n.threads,
+        K
       )
     } else {
       subjectBases <- hazardSubjectBases(object, bases, newdata, n)
@@ -4928,7 +4929,7 @@ hazardSurvivalProbabilities <- function(
         subjectNames,
         na.action,
         offset,
-        own$computed
+        own
       )
       offset <- subsetPredictInput(offset, rows, "offset")
       subjectBases <- subsetPredictBases(
@@ -4945,7 +4946,8 @@ hazardSurvivalProbabilities <- function(
         subjectBases,
         n,
         K,
-        n.threads
+        n.threads,
+        rows$n.settings
       )
     }
   }
@@ -5007,10 +5009,19 @@ withoutPeriod <- function(object, newdata) {
 # A single-forest fit replays its trees at the rows; the forests of a
 # several-forest one replay separately and are summed with the fit's glue at the
 # bases of the subjects, repeated over their periods as the offset is
-# (predictBlend, which predict runs).
-hazardHazards <- function(object, x, offset, subjectBases, n, K, n.threads) {
+# (predictBlend, which predict runs). 'n.settings' is predictCodedTest's.
+hazardHazards <- function(
+  object,
+  x,
+  offset,
+  subjectBases,
+  n,
+  K,
+  n.threads,
+  n.settings
+) {
   if (!fitIsCoupled(object)) {
-    haz <- codedRowDraws(object, x, "ev", n.threads, NULL, offset)
+    haz <- codedRowDraws(object, x, "ev", n.threads, NULL, offset, n.settings)
     return(if (fitNChains(object) == 1L) addChainDimension(haz) else haz)
   }
   expand <- rep(seq_len(n), times = K)
@@ -5023,7 +5034,8 @@ hazardHazards <- function(object, x, offset, subjectBases, n, K, n.threads) {
     FALSE,
     NULL,
     unname(lapply(subjectBases, cutBasisRows, rows = expand)),
-    n.threads
+    n.threads,
+    n.settings = n.settings
   )
 }
 
@@ -5069,7 +5081,9 @@ hazardSubjectBases <- function(
 # loses all K of its rows; a missing per-subject offset marks its subject
 # incomplete, as preparePredictRows's channels do. When no subject survives,
 # the first training subject stands in, at every period, as
-# preparePredictRows's placeholder does.
+# preparePredictRows's placeholder does. Where every subject is kept the rows
+# are the same subjects at each period, and those of at() at each setting of
+# that.
 hazardPredictRows <- function(
   object,
   bigX,
@@ -5078,7 +5092,7 @@ hazardPredictRows <- function(
   subjectNames,
   na.action,
   offset = NULL,
-  computed = NULL
+  own = NULL
 ) {
   x.train <- dataPredictors(object$fit$data)
   coded <- validateXTest(
@@ -5086,7 +5100,7 @@ hazardPredictRows <- function(
     x.train,
     refuseMissing = FALSE,
     argument = "newdata",
-    computed = computed
+    computed = own$computed
   )
   extra <- list()
   incomplete <- predictChannelIncomplete(offset, n, "offset")
@@ -5101,7 +5115,12 @@ hazardPredictRows <- function(
     dataMissingSeen(object$fit$data)
   )
   if (is.null(resolved)) {
-    return(list(x = coded, numPredicted = n, keptNames = subjectNames))
+    return(list(
+      x = coded,
+      numPredicted = n,
+      keptNames = subjectNames,
+      n.settings = K * max(1L, own$n.settings)
+    ))
   }
   rows <- keptRowsRecord(resolved, subjectNames)
   rows$numPredicted <- sum(rows$keep)

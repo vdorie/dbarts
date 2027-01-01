@@ -398,7 +398,8 @@ expect_true(sameAsStacked(
       transform(r, z = 1)
     }),
     group.by = rep(few$id, 2L)
-  )
+  ),
+  tolerance = atRounding
 ))
 id <- rep("p", 6L)
 few$id <- NULL
@@ -436,5 +437,6 @@ sized <- function(label) {
 }
 expect_true(sameAsStacked(
   predict(fit, at(size = list("lo", "mid", "hi"), data = few)),
-  predict(fit, stackSettings(few, sized("lo"), sized("mid"), sized("hi")))
+  predict(fit, stackSettings(few, sized("lo"), sized("mid"), sized("hi"))),
+  tolerance = atRounding
 ))

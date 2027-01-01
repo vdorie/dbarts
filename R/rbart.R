@@ -1441,7 +1441,7 @@ predict.rbart <- function(
         group.by = if (type != "bart") group.by
       ),
       dataMissingSeen(data),
-      computed = own$computed
+      own = own
     )
     # the draws of this class have no names of rows
     rows$names <- NULL
@@ -1478,7 +1478,13 @@ predict.rbart <- function(
   # the test matrix
   if (type != "ranef") {
     nonParametricPart <- lapply(object$fit, function(sampler) {
-      predictCodedTest(sampler, rows$x, offset, sampler$control@n.threads)
+      predictCodedTest(
+        sampler,
+        rows$x,
+        offset,
+        sampler$control@n.threads,
+        n.settings = rows$n.settings
+      )
     })
     nonParametricPart <- if (n.chains > 1L) {
       array(
