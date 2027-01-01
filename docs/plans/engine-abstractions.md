@@ -1,16 +1,16 @@
 # engine-abstractions: each question a row loop asks, answered once
 
 Status: PLANNED (dec-B987, with dec-B984 to dec-B986, dec-B988 to dec-B990 and dec-B994). Built in the slices below,
-each with its own board item. S0, S1b, S2, S3, S4, S4b, S5, S6, S7a, S7b, S7c, S7f, S8, S9, S10, S11a, S11b, S12 and L1
-to L6 are on main; the calls this plan makes are dec-A630, those made building S4 dec-A663, S1b dec-A671, S4b dec-A670,
-S3 with S9 dec-A672, S6 dec-A680, L2 to L6 dec-A665, S7a dec-A698, the normal draws that landed with it dec-A699, S7b
-dec-A706, S7c dec-A727, S7f dec-A799, S8 with S11b dec-A713, S10 dec-A718 and the further axes of S11b's cells dec-A719.
-Amended 2026-12-22 on main b9b4c0b54: the latent draws' slices are ruled in (dec-B1004, dec-B1009), and [Order](#order)
-holds one order for this plan's landings, sampler-core-and-family-records (dec-B1006) and host-neutral-engine. Amended
-2026-12-24: S7 takes all five steps of the trial builds (dec-B1030) and is eight landings, S7a to S7h, whose letters no
-longer mean what they did (C40 to C52; dec-B1032, dec-B1033, dec-B1035, dec-A685, dec-A686). Amended 2026-12-27:
-Gaussian-process leaves are out of the package (dec-B1098), so what a slice on main says of gp leaves below is what it
-built then, and no slice still to build has any.
+each with its own board item. S0, S1b, S2, S3, S4, S4b, S5, S6, S7a, S7b, S7c, S7f, S8, S9, S10, S11a, S11b, S12, S13
+and L1 to L6 are on main; the calls this plan makes are dec-A630, those made building S4 dec-A663, S1b dec-A671, S4b
+dec-A670, S3 with S9 dec-A672, S6 dec-A680, L2 to L6 dec-A665, S7a dec-A698, the normal draws that landed with it
+dec-A699, S7b dec-A706, S7c dec-A727, S7f dec-A799, S13 dec-A800, S8 with S11b dec-A713, S10 dec-A718 and the further
+axes of S11b's cells dec-A719. Amended 2026-12-22 on main b9b4c0b54: the latent draws' slices are ruled in (dec-B1004,
+dec-B1009), and [Order](#order) holds one order for this plan's landings, sampler-core-and-family-records (dec-B1006)
+and host-neutral-engine. Amended 2026-12-24: S7 takes all five steps of the trial builds (dec-B1030) and is eight
+landings, S7a to S7h, whose letters no longer mean what they did (C40 to C52; dec-B1032, dec-B1033, dec-B1035, dec-A685,
+dec-A686). Amended 2026-12-27: Gaussian-process leaves are out of the package (dec-B1098), so what a slice on main says
+of gp leaves below is what it built then, and no slice still to build has any.
 
 agent: one opus implementer a slice; one opus reviewer a landing who runs the mutants; a sonnet reviewer for the
 R-surface and gate-only slices (S1b, S11).
@@ -439,7 +439,7 @@ code asks for.
 | H1 | S1b per-column n.cuts | R surface | none | on main | |
 | H2 | S6 store build and leaf chooser | engine | none | on main | |
 | E2 | S4b test-row leaf map, the off-sweep sites, `CovariateLeafModel` (C35) | engine, with help text | none | on main | |
-| E3 | S13 one way to run threads (dec-B765), then the thread cutoffs | engine | none | S4; S4b for the cutoffs | 12-14 |
+| E3 | S13 one way to run threads (dec-B765), then the thread cutoffs | engine | none | on main | |
 | F | S5 several forests' test rows | engine, R surface | none | on main | |
 | J | S11c cost table | gate-only | none | S11b; its bounds are recorded after I5 and I6 | 2-4 |
 | - | S10 R per-call costs | R surface | none | with Order 45 | Order 45's |
@@ -920,19 +920,31 @@ A landing of its own (E2) on S4, and before S7b and S7f. On main 2026-12-23 (6e4
 ### S13. One way to run threads, then the cutoffs
 
 A landing of its own (E3) on S4: dec-B765's option (a), then dec-A624's first call. Run, grow-from-root and predict
-already share one worker loop, [`runWorkers`](../../src/bartcore/sampler.hpp); the C thread manager that splits test
-rows and the cutoffs remain.
+already shared one worker loop, [`runWorkers`](../../src/bartcore/sampler.hpp); the C thread manager that split test
+rows and the cutoffs remained. On main 2027-01-01 (030185e1c to 77e84f5f3); the calls are dec-A800. Where the list below
+and the next paragraphs differ, the paragraphs hold.
 
-Step 1 built 2026-12-31: [`WorkerPool`](../../src/bartcore/workers.hpp) in the C manager's place, owned by the
+Step 1: [`WorkerPool`](../../src/bartcore/workers.hpp) in the C manager's place, owned by the
 chain and kept across runs. A forked child has it and none of its threads: with the C manager it hung at its next run,
 and it now lets the pool go and makes its own ([`KeptWorkerPool`](../../src/bartcore/workers.hpp)). The configure probes
 stay: the generator's seed reads the clocks, and std::thread needs the pthread flags. A thread the system refuses costs
 no error, only time.
-Step 2 built the same day: [`threadsFor`](../../src/bartcore/workers.hpp) gives the test rows and a prediction one rule
+Step 2: [`threadsFor`](../../src/bartcore/workers.hpp) gives the test rows and a prediction one rule
 in the two cutoffs' place, and neither is a `dbartsControl` setting any more (dec-B1150;
 [Work for each thread](../design/engine-constants.md#work-for-each-thread)). The C header's sampler description loses
-its two fields, so its hash moves and stan4bart and treatSens are rebuilt. The timings are open: the pool against the C
-manager, and the rule.
+its two fields, so its hash moves and stan4bart and treatSens are rebuilt.
+
+Timed on the i3-14100, 20 rounds, shipped builds, 4 threads, 75 trees and 1,000 training rows. The pool takes .14 to .54
+of the C manager's time at 2,000 to 1,000,000 test rows, .16 in a loop of `run(0, 1)` at 65,536, and .96 (.91 to 1.01)
+in one at 1,716, where there is one helper. The rule's figures are in
+[Work for each thread](../design/engine-constants.md#work-for-each-thread): the share stays 65,536. Two cells miss their
+bars and are accepted: 100 test rows, 1.015 with an interval up to 1.026 where 1.02 was asked, and a prediction at 1,000
+rows, .85 where .65 was asked.
+
+Left out: the threads that whole chains run on, kept between runs too. Built and reviewed (scratch/ea-s13/chains,
+a7cffa61d), it was to go in if 4 chains on 4 threads took under .80 of the time of starting them at each run. They took
+1.01 in a loop of `run(0, 1)` at 100 rows, 1.98 at 1,000 and 6.2 at 10,000, and predictions, which still start theirs, 3.4
+at 1,000 rows and 4.9 at 1 row and 400 draws. Why is not known. Chains start their threads at each run, as before.
 
 - **States once:** how a set of workers runs and how the first error returns: `runOnWorkers(n, body)`, at the three sites
   that start threads (run, grow-from-root, predict); and a persistent C++ pool the chain owns, for the routing of test

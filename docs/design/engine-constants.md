@@ -188,7 +188,20 @@ Verdict: a constant and not a setting. `n.threads` is the most a caller allows,
 and 1 turns the splitting off. The sweep is
 ["Times the work a thread is worth"](../../benchmarks/R/constant-thread-share.R).
 
-NOT YET TIMED on x86, nor with whole sweeps at shares other than 65536.
+Timed on x86 too (2026-12-31, an i3-14100, shipped build, 20 rounds, 75 trees,
+1000 training rows but where two numbers are given): four threads allowed
+against one, as a share of the time on one.
+
+| test rows | 100 | 1000 | 2000 | 5000 | 10000 | 20000 | 65536 | 1000000 | 10000 by 10000 | 100000 by 100000 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| a sweep | 1.015 | 1.003 | 0.93 | 0.66 | 0.57 | 0.45 | 0.39 | 0.34 | 0.95 | 0.90 |
+
+At 100 test rows both sides run on one thread, so its 1.015 (1.004 to 1.026) is
+noise or a cost of under 2 percent. Predictions from the live trees of four
+chains take 1.00 at 1 and 100 rows and 0.85 (0.72 to 0.99) at 1000, where 0.65
+was hoped for; 1 row at 400 draws takes 0.46. No other share is over 10 percent
+better anywhere from 1000 to 20000 rows: 16384 takes at most 8 percent less time,
+at 2000, and 11 more at 20000; 262144 at most 1 percent less, and 52 more at 5000.
 
 ## Sparse density threshold
 
