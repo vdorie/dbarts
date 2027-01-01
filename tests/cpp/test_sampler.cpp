@@ -259,12 +259,13 @@ static void testGatherTailShapes(ext_rng* rng) {
 
 // Within a chain, the fused roll + suffstat pass stores the residual that
 // rollTreeResidual stores and gives every bottom the sums the gather over its
-// rows gives. The two run the same row pass, so this pins what the chain hands
+// rows gives: to the bit, but for the rounding of a pass that adds in single
+// precision. The two run the same row pass, so this pins what the chain hands
 // it - the map, the weights, the nodes the sums go to - and test_rowpass.cpp
 // the pass itself.
 //
 // n sweeps the rows a pass has left after its whole batches, plus the shapes
-// too short to have one.
+// too short to have one and one of several blocks (singleSumRows).
 template <typename ResidT>
 static void checkFusedSuffstatShape(size_t n, size_t numBurnIn, ext_rng* rng,
                                     bool weighted) {
@@ -298,16 +299,16 @@ static void checkFusedSuffstatShape(size_t n, size_t numBurnIn, ext_rng* rng,
                 static_cast<unsigned long>(n));
   check(fused.residualsAgreeBitwise, label);
   std::snprintf(label, sizeof(label),
-                "%s n = %lu: fused sums match the stock gather bitwise", kind,
+                "%s n = %lu: fused sums are those of each leaf's rows", kind,
                 static_cast<unsigned long>(n));
-  check(fused.sumsAgreeBitwise, label);
+  check(fused.sumsAgree, label);
   printf("ok: %s fused suffstat at n = %lu\n", kind,
          static_cast<unsigned long>(n));
 }
 
 static void testFusedSuffstatMatchesStock(ext_rng* rng) {
   for (bool weighted : {false, true}) {
-    for (size_t n : {1000, 1003, 1005, 1007}) {
+    for (size_t n : {1000, 1003, 1005, 1007, 5003}) {
       checkFusedSuffstatShape<double>(n, 20, rng, weighted);
       checkFusedSuffstatShape<float>(n, 20, rng, weighted);
     }
@@ -317,6 +318,50 @@ static void testFusedSuffstatMatchesStock(ext_rng* rng) {
       checkFusedSuffstatShape<float>(n, 2, rng, weighted);
     }
   }
+}
+
+// A run of several sweeps and as many runs of one sweep draw the same to the
+// bit, weighted or not: what a sweep reads is what the first sweep of a run
+// would find, in single precision too, where a leaf's sums part in their last
+// digits by who took them. Under Student-t errors the weights are new every
+// sweep.
+template <typename ResidT>
+static void checkRunsOfOneSweep(ext_rng* rng, bool weighted,
+                                bool student = false) {
+  const size_t n = 600, p = 3, numSweeps = 40;
+  std::vector<double> x(n * p), y(n), w(n);
+  for (double& v : x) v = runif01();
+  for (size_t i = 0; i < n; ++i) {
+    y[i] = std::sin(3.0 * x[i]) + 0.3 * (runif01() - 0.5);
+    w[i] = 0.05 + 4.0 * runif01();
+  }
+  SamplerOptions options;
+  options.numTrees = 12;
+  if (student) options.residualDf = 5.0;
+  const auto fitsOver = [&](size_t numRuns) {
+    ext_rng* own = cloneRng(rng);
+    std::vector<double> fits(n * numSweeps);
+    {
+      Sampler<ConstantGaussianLeaf, ResidT> sampler(
+        x.data(), y.data(), n, p, weighted ? w.data() : nullptr, nullptr,
+        ResponseFamily::gaussian, 1.0, 3.0, 0.37804942330213542, options, &own);
+      const size_t length = numSweeps / numRuns;
+      for (size_t run = 0; run < numRuns; ++run) {
+        Results results;
+        results.trainingFits = fits.data() + n * length * run;
+        sampler.run(0, length, results);
+      }
+    }
+    ext_rng_destroy(own);
+    return fits;
+  };
+  char label[80];
+  std::snprintf(label, sizeof label,
+                "%s %s%s: runs of one sweep draw as one run",
+                std::is_same_v<ResidT, float> ? "fp32" : "fp64",
+                weighted ? "weighted" : "unweighted",
+                student ? ", Student-t" : "");
+  check(fitsOver(1) == fitsOver(numSweeps), label);
 }
 
 // The cooperative cancellation the R interrupt handler drives: run() polls the
@@ -20519,6 +20564,11 @@ void runSamplerTests(ext_rng* rng) {
   testEndToEndGaussianFp32(rng);
   testGatherTailShapes(rng);
   testFusedSuffstatMatchesStock(rng);
+  for (bool weighted : {false, true}) {
+    checkRunsOfOneSweep<double>(rng, weighted);
+    checkRunsOfOneSweep<float>(rng, weighted);
+    checkRunsOfOneSweep<float>(rng, weighted, true);
+  }
   testRunCancellation(rng);
   testDrawCallbackFiring();
   testDrawCallbackStride();

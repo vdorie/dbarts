@@ -156,8 +156,8 @@ public:
     assert(childHoldsItsRows(data, tree, true, y, weights));
   }
 
-  /// The sum of \p weights over the chosen rows, to the bit what their leaf's
-  /// sum of the weights would be beside a response held in ResidT.
+  /// The sum of \p weights over the chosen rows, to the bit what sumRows() gives
+  /// for them beside a response held in ResidT.
   template <typename ResidT>
   double sumOfWeights(const double* weights) const {
     return withLists([&](const auto& lists) {

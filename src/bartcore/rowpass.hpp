@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -28,7 +29,9 @@
 ///
 /// AddToNode is the only way a row joins a node's sums, in a pass over every
 /// row, in sumRows() over the rows of one leaf and in sumSplit() over those of
-/// two alike, so a node's sums are the same to the bit whichever takes them. A
+/// two alike. All of them add in double, so a node's sums are the same to the
+/// bit whichever takes them, but for a pass over a residual held in single
+/// precision, which adds in single and parts from the others by rounding. A
 /// linear leaf's sums are other ones, with consumers of their own
 /// (linear_sums.hpp).
 ///
@@ -38,21 +41,21 @@
 
 namespace bartcore {
 
-/// Covers rows [0, n) in order, Width at a time from row 0. body is called with
-/// a batch's first row and the std::index_sequence of its lanes, and does for
-/// row first + lane whatever it does, as a pack expansion over the lanes. The
-/// n % Width last rows are lanes 0, 1, ... of the batch they begin, one call a
-/// lane: a row's lane is its number modulo Width in every call, and known when
-/// the call is compiled.
+/// Covers rows [first, end) in order, Width at a time, first being a multiple
+/// of Width. body is called with a batch's first row and the
+/// std::index_sequence of its lanes, and does for row first + lane whatever it
+/// does, as a pack expansion over the lanes. The end % Width last rows are
+/// lanes 0, 1, ... of the batch they begin, one call a lane: a row's lane is
+/// its number modulo Width in every call, and known when the call is compiled.
 template <std::size_t Width, typename Body>
-BARTCORE_ALWAYS_INLINE inline void forEachBatch(std::size_t n,
+BARTCORE_ALWAYS_INLINE inline void forEachBatch(std::size_t first,
+                                                std::size_t end,
                                                 const Body& body) {
-  std::size_t first = 0;
-  for ( ; n - first >= Width; first += Width)
+  for ( ; end - first >= Width; first += Width)
     body(first, std::make_index_sequence<Width>{});
   [&]<std::size_t... lane>(std::index_sequence<lane...>)
     BARTCORE_ALWAYS_INLINE {
-    (void) ((first + lane < n &&
+    (void) ((first + lane < end &&
              (body(first, std::index_sequence<lane>{}), true)) &&
             ...);
   }(std::make_index_sequence<Width>{});
@@ -76,6 +79,14 @@ constexpr std::size_t passBatch() {
     ((fixedBatch<Consume>() == 0 || fixedBatch<Consume>() == fixed) && ...),
     "two consumers of one pass fix different batches");
   return fixed != 0 ? fixed : 4;
+}
+
+/// How many rows a consumer takes before its endBlock() is called, as its static
+/// member block; 0 for one that has nothing to end.
+template <typename Consume>
+constexpr std::size_t fixedBlock() {
+  if constexpr (requires { Consume::block; }) return Consume::block;
+  else return 0;
 }
 
 /// A row's place in its batch, known at compile time.
@@ -105,8 +116,8 @@ BARTCORE_ALWAYS_INLINE inline decltype(auto) overBatch(const ByRow& byRow,
 /// consume(i, lane, stored) for each consumer, lane being the row's Lane. The
 /// first consumer takes every row of a batch, then the next.
 ///
-/// A consumer never sees the value before its conversion. Sums taken here
-/// then agree with sums a later read of the stored rows gives, which is what
+/// A consumer never sees the value before its conversion. Sums taken here are
+/// then of the numbers a later read of the stored rows finds, which is what
 /// lets a tree move compare the two.
 ///
 /// Every value of a batch is formed before any is consumed. No compiler emits
@@ -117,26 +128,48 @@ BARTCORE_ALWAYS_INLINE inline decltype(auto) overBatch(const ByRow& byRow,
 ///
 /// What the value and the consumers read once a batch (overBatch()) they read
 /// before any of it is written, so what two of them share is loaded once.
+///
+/// Where a consumer has a block (fixedBlock()), the rows are taken that many at
+/// a time from row 0, and its endBlock() is called after each block, the last
+/// and shorter one too.
 template <typename Stored, typename RowValue, typename... Consume>
 BARTCORE_ALWAYS_INLINE inline void forEachRow(std::size_t n,
                                               const RowValue& value,
                                               const Consume&... consume) {
-  forEachBatch<passBatch<Consume...>()>(
-    n, [&]<std::size_t... lane>(std::size_t first, std::index_sequence<lane...>)
-         BARTCORE_ALWAYS_INLINE {
-      constexpr std::size_t firstLane = std::min({lane...});
-      constexpr std::size_t numLanes = sizeof...(lane);
-      [&](const auto& batchValue, const auto&... batchConsume)
-        BARTCORE_ALWAYS_INLINE {
-        const Stored values[numLanes] = {
-          static_cast<Stored>(batchValue(first + lane))...};
-        const auto eachLane = [&](const auto& consumer) BARTCORE_ALWAYS_INLINE {
-          (consumer(first + lane, Lane<lane>{}, values[lane - firstLane]), ...);
-        };
-        (eachLane(batchConsume), ...);
-      }(overBatch<numLanes>(value, first),
-        overBatch<numLanes>(consume, first)...);
-    });
+  const auto takeBatch =
+    [&]<std::size_t... lane>(std::size_t first, std::index_sequence<lane...>)
+      BARTCORE_ALWAYS_INLINE {
+    constexpr std::size_t firstLane = std::min({lane...});
+    constexpr std::size_t numLanes = sizeof...(lane);
+    [&](const auto& batchValue, const auto&... batchConsume)
+      BARTCORE_ALWAYS_INLINE {
+      const Stored values[numLanes] = {
+        static_cast<Stored>(batchValue(first + lane))...};
+      const auto eachLane = [&](const auto& consumer) BARTCORE_ALWAYS_INLINE {
+        (consumer(first + lane, Lane<lane>{}, values[lane - firstLane]), ...);
+      };
+      (eachLane(batchConsume), ...);
+    }(overBatch<numLanes>(value, first), overBatch<numLanes>(consume, first)...);
+  };
+  constexpr std::size_t batch = passBatch<Consume...>();
+  constexpr std::size_t block =
+    std::max({std::size_t(0), fixedBlock<Consume>()...});
+  if constexpr (block == 0) {
+    forEachBatch<batch>(0, n, takeBatch);
+  } else {
+    static_assert(block % batch == 0, "a block is of whole batches");
+    const auto endBlock = [](const auto& consumer) BARTCORE_ALWAYS_INLINE {
+      if constexpr (fixedBlock<std::decay_t<decltype(consumer)>>() != 0) {
+        static_assert(fixedBlock<std::decay_t<decltype(consumer)>>() == block,
+                      "two consumers of one pass fix different blocks");
+        consumer.endBlock();
+      }
+    };
+    for (std::size_t first = 0; first < n; first += block) {
+      forEachBatch<batch>(first, std::min(first + block, n), takeBatch);
+      (endBlock(consume), ...);
+    }
+  }
 }
 
 // ---- the value of a row ----------------------------------------------------
@@ -367,7 +400,52 @@ struct RowWeights {
 
 /// None for LeafSum::response, whose sum of w is the row count.
 template <typename Value>
-struct RowWeights<LeafSum::response, Value> {};
+struct RowWeights<LeafSum::response, Value> {
+  static constexpr double unit = 1.0;
+};
+
+/// The weights in single precision, \c unit being what a value of 1 stands for
+/// (SingleWeights).
+template <LeafSum kind>
+  requires(kind != LeafSum::response)
+struct RowWeights<kind, float> {
+  const float* values;
+  double unit;
+
+  BARTCORE_ALWAYS_INLINE float operator[](std::size_t i) const {
+    return values[i];
+  }
+};
+
+/// The rows' weights held in single precision, in units of the power of two at
+/// or below the largest: no product or sum of a block then overflows, whatever
+/// the weights' scale, and the unit itself rounds nothing.
+class SingleWeights {
+public:
+  void assign(const double* weights, std::size_t n) {
+    double largest = 0.0;
+    for (std::size_t i = 0; i < n; ++i) largest = std::max(largest, weights[i]);
+    int exponent = 0;
+    std::frexp(largest, &exponent);
+    unit_ = std::ldexp(1.0, exponent - 1);
+    values_.resize(n);
+    std::transform(weights, weights + n, values_.begin(),
+                   [perUnit = 1.0 / unit_](double w) {
+                     return static_cast<float>(w * perUnit);
+                   });
+  }
+
+  /// The weights as a kind of sum takes them.
+  template <LeafSum kind>
+  RowWeights<kind, float> as() const {
+    if constexpr (kind == LeafSum::response) return {};
+    else return {values_.data(), unit_};
+  }
+
+private:
+  std::vector<float> values_;
+  double unit_ = 1.0;
+};
 
 /// Calls body with the RowWeights weights names, unweighted where it is null:
 /// the one place a null pointer stands for unit weights.
@@ -407,6 +485,17 @@ BARTCORE_ALWAYS_INLINE inline Real addProduct(Real sum, Real w, Real z) {
 /// The number of nodes of a NodeSums that is told it when it is reset.
 inline constexpr std::size_t anyNumNodes = 0;
 
+/// How many rows are summed in single precision before the sums are added to
+/// totals in double: few enough that what they round away stays far below the
+/// rows' own noise, and enough that a tree of many leaves ends few blocks.
+inline constexpr std::size_t singleSumRows = 2048;
+
+/// What the rows of one leaf come to: sum w and sum w z.
+struct RowSums {
+  double weight = 0.0;
+  double response = 0.0;
+};
+
 /// The sums of each node of a tree that a kind takes, each spread over numSums
 /// sums that are added together at the end.
 ///
@@ -417,6 +506,10 @@ inline constexpr std::size_t anyNumNodes = 0;
 /// What takes rows in another order, or spreads them by their place in a list,
 /// changes the draws.
 ///
+/// Sums held in float are of one block of rows, rows 0 to block - 1 being the
+/// first: the pass ends each (endBlock()), which adds its leaves' sums to totals
+/// in double, and a leaf's sums are those totals.
+///
 /// The one leaf off the rule is that of an accepted death, whose sums are its
 /// two children's added together (Tree::orphanChildren) until the next pass.
 ///
@@ -426,16 +519,31 @@ inline constexpr std::size_t anyNumNodes = 0;
 template <LeafSum kind, std::size_t numSums,
           std::size_t numFixedNodes = anyNumNodes, typename Real = double>
 class NodeSums {
+  static constexpr bool anyNumber = numFixedNodes == anyNumNodes;
+  static constexpr bool inBlocks = std::is_same_v<Real, float>;
+  static_assert(anyNumber || !inBlocks);
+
 public:
   using Value = Real;
   static constexpr std::size_t count = numSums;
+  static constexpr std::size_t block = inBlocks ? singleSumRows : 0;
 
   /// Zeroes the sums of a tree of numNodes nodes.
   void reset(std::size_t numNodes)
-    requires(numFixedNodes == anyNumNodes)
+    requires(anyNumber && !inBlocks)
   {
     numNodes_ = numNodes;
     slots_.assign(numSums * numNodes, Slot{});
+  }
+  /// Zeroes the sums of a tree of numNodes nodes, \p leaves being those its rows
+  /// are in, which are to outlive the pass.
+  void reset(std::size_t numNodes, std::span<const std::int32_t> leaves)
+    requires(inBlocks)
+  {
+    numNodes_ = numNodes;
+    slots_.assign(numSums * numNodes, Slot{});
+    totals_.ofNode.assign(numNodes, RowSums{});
+    totals_.leaves = leaves;
   }
 
   /// Adds a row of response z.
@@ -454,16 +562,33 @@ public:
     if constexpr (kind == LeafSum::weightAndResponse) slot.weight += w;
   }
 
+  /// Adds the block's sums to the totals, \p unit being what a weight of 1
+  /// stands for (RowWeights), and zeroes them for the next.
+  void endBlock(double unit)
+    requires(inBlocks)
+  {
+    for (const std::int32_t leaf : totals_.leaves) {
+      const std::size_t node = static_cast<std::size_t>(leaf);
+      RowSums& total = totals_.ofNode[node];
+      total.response += unit * sumOf(node, &Slot::response);
+      if constexpr (kind == LeafSum::weightAndResponse)
+        total.weight += unit * sumOf(node, &Slot::weight);
+    }
+    std::fill(slots_.begin(), slots_.end(), Slot{});
+  }
+
   /// A node's sum of z, or of w z.
   double response(std::size_t node) const {
-    return total(node, &Slot::response);
+    if constexpr (inBlocks) return totals_.ofNode[node].response;
+    else return sumOf(node, &Slot::response);
   }
 
   /// A node's sum of w.
   double weight(std::size_t node) const
     requires(kind == LeafSum::weightAndResponse)
   {
-    return total(node, &Slot::weight);
+    if constexpr (inBlocks) return totals_.ofNode[node].weight;
+    else return sumOf(node, &Slot::weight);
   }
 
 private:
@@ -476,14 +601,18 @@ private:
   };
   using Slot = std::conditional_t<kind == LeafSum::weightAndResponse,
                                   WeightedSlot, ResponseSlot>;
-  static constexpr bool anyNumber = numFixedNodes == anyNumNodes;
+  struct Totals {
+    std::vector<RowSums> ofNode;
+    std::span<const std::int32_t> leaves;
+  };
+  struct NoTotals {};
 
   std::size_t numNodes() const {
     if constexpr (anyNumber) return numNodes_;
     else return numFixedNodes;
   }
 
-  double total(std::size_t node, Real Slot::* sum) const {
+  double sumOf(std::size_t node, Real Slot::* sum) const {
     double result = slots_[node].*sum;
     for (std::size_t s = 1; s < numSums; ++s)
       result += slots_[s * numNodes() + node].*sum;
@@ -492,6 +621,7 @@ private:
 
   std::conditional_t<anyNumber, std::vector<Slot>,
                      std::array<Slot, numSums * numFixedNodes>> slots_{};
+  [[no_unique_address]] std::conditional_t<inBlocks, Totals, NoTotals> totals_;
   std::size_t numNodes_ = numFixedNodes;
 };
 
@@ -505,6 +635,7 @@ struct SameNode {
 template <typename NodeOf, LeafSum kind, typename Sums>
 struct AddToNode {
   static constexpr std::size_t batch = Sums::count;
+  static constexpr std::size_t block = Sums::block;
 
   [[no_unique_address]] NodeOf nodeOf;
   [[no_unique_address]] RowWeights<kind, typename Sums::Value> weights;
@@ -516,6 +647,12 @@ struct AddToNode {
       sums.add(lane, nodeOf(i), value);
     else
       sums.add(lane, nodeOf(i), value, weights[i]);
+  }
+
+  void endBlock() const
+    requires(block != 0)
+  {
+    sums.endBlock(weights.unit);
   }
 
   template <std::size_t Width>
@@ -531,16 +668,11 @@ AddToNode(NodeOf, RowWeights<kind, Value>, Sums&)
 
 // ---- the sums of a list of rows --------------------------------------------
 
-/// What the rows of one leaf come to: sum w and sum w z.
-struct RowSums {
-  double weight = 0.0;
-  double response = 0.0;
-};
-
 /// The RowSums of a node that holds numRows rows.
-template <LeafSum kind, std::size_t numSums, std::size_t numNodes>
+template <LeafSum kind, std::size_t numSums, std::size_t numNodes,
+          typename Real>
   requires(kind != LeafSum::weightedResponse)
-RowSums rowSumsOf(const NodeSums<kind, numSums, numNodes>& sums,
+RowSums rowSumsOf(const NodeSums<kind, numSums, numNodes, Real>& sums,
                   std::size_t node, std::size_t numRows) {
   if constexpr (kind == LeafSum::response)
     return {static_cast<double>(numRows), sums.response(node)};

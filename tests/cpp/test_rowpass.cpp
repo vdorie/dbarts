@@ -1,8 +1,9 @@
 // The row passes of rowpass.hpp against loops written out here: what a pass
 // hands its consumers, the values it forms, and the rule every sum of a leaf
-// follows, over four sums and over eight whichever of them this build takes. No
-// sampler, so nothing here can agree with a pass by sharing it. Every
-// comparison is to the bit.
+// follows, over four sums and over eight whichever of them this build takes,
+// and a block of rows at a time in single precision. No sampler, so nothing
+// here can agree with a pass by sharing it. Every comparison is to the bit but
+// where a sum in single is held to the one in double.
 
 #include "common.hpp"
 
@@ -118,7 +119,8 @@ bool same(const RowSums& a, const RowSums& b) {
 }
 
 /// The first tree's residual, a later tree's, and the total after the last,
-/// over a fit of each kind.
+/// over a fit of each kind. A later tree's is formed in the residual's
+/// precision, from leaf values held in it, and the others in double.
 template <typename Stored>
 void testValues(std::size_t n, const char* type) {
   char what[160];
@@ -132,26 +134,18 @@ void testValues(std::size_t n, const char* type) {
   std::vector<double> total(n);
   for (std::size_t i = 0; i < n; ++i) {
     first[i] = static_cast<Stored>(rows.y[i] - rows.total[i] + fits[i]);
-    later[i] = static_cast<Stored>(static_cast<double>(rows.resid[i]) +
-                                   (fits[i] - previousFits[i]));
+    later[i] = rows.resid[i] + (static_cast<Stored>(fits[i]) -
+                                static_cast<Stored>(previousFits[i]));
     total[i] = rows.y[i] - static_cast<double>(rows.resid[i]) + fits[i];
   }
 
-  auto overFit = [&](const char* kind, auto fit, auto previousFit) {
+  const auto overFit = [&](const char* kind, const auto& fit) {
     std::vector<Stored> out(n);
     forEachRow<Stored>(n, ResponseLess{rows.y.data(), rows.total.data(), fit},
                        StoreRow{out.data()});
     std::snprintf(what, sizeof what, "%s, %s fit, n = %zu: the first tree's "
                   "residual", type, kind, n);
     check(out == first, what);
-
-    // in place, as the sweep rolls it
-    out = rows.resid;
-    forEachRow<Stored>(n, ResidualRolled{out.data(), fit, previousFit},
-                       StoreRow{out.data()});
-    std::snprintf(what, sizeof what, "%s, %s fit, n = %zu: a later tree's "
-                  "residual", type, kind, n);
-    check(out == later, what);
 
     std::vector<double> outTotal(n);
     forEachRow<double>(n, ResponseLess{rows.y.data(), rows.resid.data(), fit},
@@ -160,17 +154,32 @@ void testValues(std::size_t n, const char* type) {
                   "the last tree", type, kind, n);
     check(outTotal == total, what);
   };
+  const auto rolled = [&](const char* kind, const auto& fit,
+                          const auto& previousFit) {
+    // in place, as the sweep rolls it
+    std::vector<Stored> out = rows.resid;
+    forEachRow<Stored>(n, ResidualRolled{out.data(), fit, previousFit},
+                       StoreRow{out.data()});
+    std::snprintf(what, sizeof what, "%s, %s fit, n = %zu: a later tree's "
+                  "residual", type, kind, n);
+    check(out == later, what);
+  };
+  const std::vector<Stored> mu(rows.mu.begin(), rows.mu.end()),
+    previousMu(rows.previousMu.begin(), rows.previousMu.end());
   const auto overMaps = [&](const char* kind, const auto& leafOf,
                             const auto& previousLeafOf) {
     overFit(kind,
-            GatheredFit{rows.mu.data(), LeafOfRow{leafOf.data()}, numNodes},
-            GatheredFit{rows.previousMu.data(),
-                        LeafOfRow{previousLeafOf.data()}, numNodes});
+            GatheredFit{rows.mu.data(), LeafOfRow{leafOf.data()}, numNodes});
+    rolled(kind, GatheredFit{mu.data(), LeafOfRow{leafOf.data()}, numNodes},
+           GatheredFit{previousMu.data(), LeafOfRow{previousLeafOf.data()},
+                       numNodes});
   };
   overMaps("gathered", rows.leafOf, rows.previousLeafOf);
   overMaps("gathered by bytes", inBytes(rows.leafOf),
            inBytes(rows.previousLeafOf));
-  overFit("dense", DenseFit{fits.data()}, DenseFit{previousFits.data()});
+  overFit("dense", DenseFit{fits.data()});
+  if constexpr (std::is_same_v<Stored, double>)
+    rolled("dense", DenseFit{fits.data()}, DenseFit{previousFits.data()});
 }
 
 /// The fits of 0 to 9 trees summed in tree order, and one tree's added to and
@@ -433,35 +442,22 @@ void testCalls(std::size_t n, const char* type) {
   check(calls == expected, what);
 }
 
-/// A float row is summed as it is stored, and in double. Every response is a
-/// third, so a sum taken before the rounding is off by a fixed part of itself;
-/// the second array has ones that a sum in single loses beside 2^24.
+/// The rows of a list held in single precision are summed in double, as they
+/// are: a third is n times the float nearest it, and ones a sum in single loses
+/// beside 2^24 are kept.
 void testFloatRows() {
   const std::size_t n = 1003;
-  const std::vector<double> y(n, 1.0 / 3.0), zeros(n, 0.0), ones(n, 1.0);
-  const std::vector<std::uint32_t> leafOf(n, 0);
-  std::vector<float> out(n);
-  NodeSums<LeafSum::response, 8> response;
-  NodeSums<LeafSum::weightAndResponse, 8> weighted;
-  response.reset(1);
-  weighted.reset(1);
-  const double held = static_cast<double>(1.0f / 3.0f);
-  const ResponseLess value{y.data(), zeros.data(), DenseFit{zeros.data()}};
-  forEachRow<float>(n, value, StoreRow{out.data()},
-                    AddToNode{LeafOfRow{leafOf.data()},
-                              RowWeights<LeafSum::response>{}, response});
-  check(response.response(0) == static_cast<double>(n) * held,
+  const std::vector<float> thirds(n, 1.0f / 3.0f);
+  const std::vector<double> ones(n, 1.0);
+  const double sum = static_cast<double>(n) * static_cast<double>(thirds[0]);
+  const OneList all{nullptr, n};
+  check(sumRows(thirds.data(), all, RowWeights<LeafSum::response>{})
+            .response == sum,
         "tied float rows: sum z is n times the stored value");
-  forEachRow<float>(
-    n, value, StoreRow{out.data()},
-    AddToNode{LeafOfRow{leafOf.data()},
-              RowWeights<LeafSum::weightAndResponse>{ones.data()}, weighted});
-  check(weighted.response(0) == static_cast<double>(n) * held,
+  check(sumRows(thirds.data(), all,
+                RowWeights<LeafSum::weightAndResponse>{ones.data()})
+            .response == sum,
         "tied float rows: sum w z is n times the stored value");
-  check(
-    sumRows<8>(out.data(), OneList{nullptr, n}, RowWeights<LeafSum::response>{})
-        .response == response.response(0),
-    "tied float rows: a later read of the rows gives the same sum");
 
   std::vector<float> large(10, 1.0f);
   large[0] = large[5] = 16777216.0f;
@@ -470,6 +466,164 @@ void testFloatRows() {
             .response ==
           2.0 * 16777216.0 + 8.0,
         "float rows are added in double");
+}
+
+/// The rule in single precision: row i of a block goes to sum i % 8 of its
+/// node, in units of the weights' unit; a block is 2,048 rows from row 0 on,
+/// the last one shorter; and its sums are added in turn in double, times the
+/// unit, to those of the blocks before.
+RowSums sumsByBlocks(const std::vector<index_t>& rows,
+                     const std::vector<float>& z, const std::vector<double>* w,
+                     double unit) {
+  RowSums total;
+  for (std::size_t r = 0; r < rows.size();) {
+    const std::size_t block = rows[r] / 2048;
+    float response[8] = {}, weight[8] = {};
+    for ( ; r < rows.size() && rows[r] / 2048 == block; ++r) {
+      const index_t i = rows[r];
+      if (w == nullptr) {
+        response[i % 8] += z[i];
+        weight[i % 8] += 1.0f;
+      } else {
+        const float held = static_cast<float>((*w)[i] / unit);
+#if defined(__FP_FAST_FMA) || defined(__FMA__)
+        response[i % 8] = std::fma(held, z[i], response[i % 8]);
+#else
+        response[i % 8] += held * z[i];
+#endif
+        weight[i % 8] += held;
+      }
+    }
+    RowSums ofBlock;
+    for (std::size_t s = 0; s < 8; ++s) {
+      ofBlock.response += static_cast<double>(response[s]);
+      ofBlock.weight += static_cast<double>(weight[s]);
+    }
+    total.response += unit * ofBlock.response;
+    total.weight += unit * ofBlock.weight;
+  }
+  return total;
+}
+
+/// A later tree's pass in single precision: the residual it rolls and the sums
+/// of each node, unweighted, weighted and with the weights' own left out, by
+/// the rule and within 1e-5 of the rows' absolute values of the sums in double.
+/// \p scale multiplies the weights.
+template <typename MapOf>
+void testSinglePass(std::size_t n, double scale, const MapOf& mapOf,
+                    const char* width) {
+  Rows<float> rows(n);
+  for (double& w : rows.weights) w *= scale;
+  const std::vector<float> mu(rows.mu.begin(), rows.mu.end()),
+    previousMu(rows.previousMu.begin(), rows.previousMu.end());
+  std::vector<float> expected(n);
+  for (std::size_t i = 0; i < n; ++i)
+    expected[i] = rows.resid[i] + (mu[rows.leafOf[i]] -
+                                   previousMu[rows.previousLeafOf[i]]);
+
+  double largest = 0.0;
+  for (const double w : rows.weights) largest = std::max(largest, w);
+  double unit = 1.0;
+  while (unit > largest) unit /= 2.0;
+  while (2.0 * unit <= largest) unit *= 2.0;
+
+  const auto map = mapOf(rows.leafOf), previousMap = mapOf(rows.previousLeafOf);
+  const LeafOfRow leafOf{map.data()};
+  // a sweep before this one's, whose weights are not to be seen again
+  SingleWeights weights;
+  weights.assign(std::vector<double>(n + 1, 3.0).data(), n + 1);
+  weights.assign(rows.weights.data(), n);
+
+  char what[160];
+  const auto pass = [&]<LeafSum kind>(RowWeights<kind, float> held,
+                                      const char* sumsName) {
+    NodeSums<kind, 8, anyNumNodes, float> sums;
+    // what an earlier tree left in the sums is not to be seen again
+    std::vector<std::int32_t> nodes(numNodes + 2);
+    std::iota(nodes.begin(), nodes.end(), 0);
+    sums.reset(numNodes + 2, nodes);
+    for (std::size_t node = 0; node < numNodes + 2; ++node)
+      if constexpr (kind == LeafSum::response) sums.add(3, node, 1.0f);
+      else sums.add(3, node, 1.0f, 1.0f);
+    sums.endBlock(1.0);
+    nodes.resize(numNodes);
+    sums.reset(numNodes, nodes);
+
+    std::vector<float> z = rows.resid;
+    forEachRow<float>(
+      n,
+      ResidualRolled{z.data(), GatheredFit{mu.data(), leafOf, numNodes},
+                     GatheredFit{previousMu.data(),
+                                 LeafOfRow{previousMap.data()}, numNodes}},
+      StoreRow{z.data()}, AddToNode{leafOf, held, sums});
+    std::snprintf(what, sizeof what, "single, %s, %s, n = %zu: the residual",
+                  width, sumsName, n);
+    check(z == expected, what);
+
+    bool byRule = true, close = true;
+    std::vector<float> sizes(n);
+    for (std::size_t i = 0; i < n; ++i) sizes[i] = std::fabs(z[i]);
+    for (std::size_t j = 0; j < numNodes; ++j) {
+      const std::vector<index_t> its = rowsOf(rows.leafOf, j);
+      const bool weighted = kind != LeafSum::response;
+      const auto* const w = weighted ? &rows.weights : nullptr;
+      const RowSums rule = sumsByBlocks(its, z, w, weighted ? unit : 1.0);
+      const RowSums inDouble = sumsByRule(8, its, z, w),
+                    size = sumsByRule(8, its, sizes, w);
+      byRule &= sums.response(j) == rule.response;
+      close &= std::fabs(sums.response(j) - inDouble.response) <=
+               1e-5 * size.response;
+      if constexpr (kind == LeafSum::weightAndResponse) {
+        byRule &= sums.weight(j) == rule.weight;
+        close &= std::fabs(sums.weight(j) - inDouble.weight) <=
+                 1e-5 * size.weight;
+      }
+    }
+    std::snprintf(what, sizeof what, "single, %s, %s, n = %zu: sums by blocks",
+                  width, sumsName, n);
+    check(byRule, what);
+    std::snprintf(what, sizeof what, "single, %s, %s, n = %zu: sums near those "
+                  "in double", width, sumsName, n);
+    check(close, what);
+  };
+  pass(weights.as<LeafSum::response>(), "unweighted");
+  pass(weights.as<LeafSum::weightAndResponse>(), "weighted");
+  pass(weights.as<LeafSum::weightedResponse>(), "beside weights that stand");
+}
+
+/// Weights that single precision cannot hold, above its range and below it,
+/// sum to finite numbers, and equal ones of any scale to what they are.
+void testSingleWeights() {
+  const std::size_t n = 2049;
+  const std::vector<float> z(n, 0.5f);
+  const std::vector<ByteLeaf> map(n, ByteLeaf{0});
+  const auto sumsOf = [&](const std::vector<double>& w) {
+    SingleWeights weights;
+    weights.assign(w.data(), n);
+    NodeSums<LeafSum::weightAndResponse, 8, anyNumNodes, float> sums;
+    const std::int32_t node = 0;
+    sums.reset(1, {&node, 1});
+    forEachRow<float>(n, HeldValue{z.data()},
+                      AddToNode{LeafOfRow{map.data()},
+                                weights.as<LeafSum::weightAndResponse>(),
+                                sums});
+    return rowSumsOf(sums, 0, n);
+  };
+  bool held = true;
+  for (const double w : {0.0, 1e-300, 1e-40, 1.0, 1e40, 1e300}) {
+    const RowSums sums = sumsOf(std::vector<double>(n, w));
+    const double weight = static_cast<double>(n) * w;
+    held &= std::fabs(sums.weight - weight) <= 1e-5 * weight &&
+            std::fabs(sums.response - 0.5 * weight) <= 1e-5 * weight;
+  }
+  check(held, "single: equal weights of any scale keep their sums");
+
+  std::vector<double> mixed(n, 1e-40);
+  mixed[7] = 1e40;
+  const RowSums sums = sumsOf(mixed);
+  check(std::fabs(sums.weight - 1e40) <= 1e35 &&
+          std::fabs(sums.response - 0.5e40) <= 1e35,
+        "single: weights of 1e-40 and 1e40 have finite sums");
 }
 
 /// A node's sums are added in turn. 1e-16 is below half an ulp of 1, so in
@@ -516,6 +670,12 @@ void runRowPassTests() {
     testCalls<8, double>(n, "double");
     testFolds(n);
   }
+  for (std::size_t n : {3u, 8u, 2047u, 2048u, 2049u, 5003u})
+    for (const double scale : {1.0, 1e-40, 1e40}) {
+      testSinglePass(n, scale, inBytes, "bytes");
+      testSinglePass(n, scale, std::identity{}, "wide");
+    }
+  testSingleWeights();
   testNumSums();
   testFloatRows();
   testSumOrder();

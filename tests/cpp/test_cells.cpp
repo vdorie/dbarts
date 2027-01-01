@@ -555,11 +555,15 @@ void runCell(const Cell& cell, ext_rng* rng) {
     // a draw writes the weights a sweep reads beside a variance forest, and one
     // of several forests has its own multiplier or latents in them
     const bool weightsMove = cell.withVariance || cell.numForests() > 1;
-    expect(leaves.taken(Path::leafWeightsSummed) ==
-             (weightsMove     ? numMeanTrees * numSweeps
-              : cell.weighted ? numMeanTrees
-                              : 0),
-           "weights that stand are summed in the first sweep alone");
+    const std::size_t summed = leaves.taken(Path::leafWeightsSummed);
+    if (cell.single && cell.weighted)
+      expect(summed > numMeanTrees && summed < numMeanTrees * numSweeps,
+             "in single, weights that stand are summed again after a move alone");
+    else
+      expect(summed == (weightsMove     ? numMeanTrees * numSweeps
+                        : cell.weighted ? numMeanTrees
+                                        : 0),
+             "weights that stand are summed in the first sweep alone");
   } else {
     expect(leaves.taken(Path::leafRowsKept) > 0,
            "a leaf whose rows are the same is not worked out again");
