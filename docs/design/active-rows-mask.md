@@ -91,8 +91,9 @@ whichever arrived first. What that composition is varies by family - `w * a`
 for gaussian, `w * lambda * a` for Student-t, the mask alone for probit and
 ordinal, `a * omega` for logistic and negative binomial - and "Per family"
 below gives each. `setResponse` and `setOffset` leave an installed mask
-standing, because it names rows and not responses; `setData` clears it, because
-the mask is length-n and n may change.
+standing, because it names rows and not responses; `setData` puts the new data's
+mask in its place, or none where the data carry none, because the mask is
+length-n and n may change.
 
 ## The mechanism
 

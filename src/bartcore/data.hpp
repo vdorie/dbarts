@@ -232,15 +232,15 @@ enum class DerivedValueChoice { derive, keep, supply };
 /// new rows' 0/1 mask, one value per row, null for none, in place of whatever
 /// mask is in force: a derived transform and a derived leaf standardization are
 /// read from the rows it keeps, as a creation reads them, and it goes in before
-/// a leaf merges. Borrowed for the call; the host checks the values. maxNumCuts, one per column, and useQuantiles are what a
-/// grid is derived at by this call and by any refresh after it; a null
-/// maxNumCuts keeps both of those in force. Each family reads its own trials:
-/// trials are a binomial response's new per-row trials, the successes in the
-/// new y, borrowed for the sampler's life as y is and non-null exactly where
-/// the response holds trials; categoryCounts are a multinomial coupling's new
-/// rows, their trials among them, non-null exactly where the coupling owns
-/// its counts. varied and levelsSeen, the caller's record of these rows, are
-/// SamplerOptions'.
+/// a leaf merges. Borrowed for the call; the host checks the values.
+/// maxNumCuts, one per column, and useQuantiles are what a grid is derived at
+/// by this call and by any refresh after it; a null maxNumCuts keeps both of
+/// those in force. Each family reads its own trials: trials are a binomial
+/// response's new per-row trials, the successes in the new y, borrowed for the
+/// sampler's life as y is and non-null exactly where the response holds trials;
+/// categoryCounts are a multinomial coupling's new rows, their trials among
+/// them, non-null exactly where the coupling owns its counts. varied and
+/// levelsSeen, the caller's record of these rows, are SamplerOptions'.
 struct DataReplacement {
   DerivedValueChoice grid = DerivedValueChoice::derive;
   SplitPlacement placement = SplitPlacement::byValue;

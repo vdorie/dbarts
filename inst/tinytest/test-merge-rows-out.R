@@ -16,9 +16,9 @@ probs <- cbind(u = exp(f), v = 1, w = exp(-f))
 counts <- t(apply(probs, 1L, function(p) rmultinom(1L, 5L, p)))
 colnames(counts) <- colnames(probs)
 
-control <- function(seed) {
+control <- function(seed, n.chains = 1L) {
   dbartsControl(
-    n.chains = 1L,
+    n.chains = n.chains,
     n.threads = 1L,
     updateState = FALSE,
     seed = seed
@@ -168,16 +168,41 @@ for (name in names(families)) {
   )
 }
 
-# the mask is then the sampler's own, and draws on as one set after the data
-unmasked <- dbartsData(xVacated, y)
-carrying <- masked(fit(1L, xVacated, y))$data
-byData <- fit(3L, x, y)
-bySetter <- fit(3L, x, y)
-byData$setData(carrying, updateCutPoints = "value", updateScale = FALSE)
-bySetter$setData(unmasked)
-expect_identical(
-  model.frame(byData$data)[["(active)"]],
-  as.double(rowsIn)
+# the mask is then the sampler's own, in every chain and beside a variance
+# forest, and draws on as one set after the data
+makers <- list(
+  "two chains" = function(x) {
+    dbarts(x, y, n.trees = 5L, control = control(3L, n.chains = 2L))
+  },
+  "variance forest" = function(x) {
+    dbarts(
+      x,
+      y,
+      variance = varianceForest(n.trees = 2L),
+      n.trees = 5L,
+      control = control(3L, n.chains = 2L)
+    )
+  }
 )
-bySetter$setActiveRows(as.double(rowsIn))
-expect_identical(byData$run(0L, 3L), bySetter$run(0L, 3L))
+for (name in names(makers)) {
+  carrying <- masked(makers[[name]](xVacated))$data
+  byData <- makers[[name]](x)
+  bySetter <- makers[[name]](x)
+  byData$setData(carrying, updateCutPoints = "value", updateScale = FALSE)
+  bySetter$setData(dbartsData(xVacated, y))
+  expect_identical(
+    model.frame(byData$data)[["(active)"]],
+    as.double(rowsIn),
+    info = name
+  )
+  bySetter$setActiveRows(as.double(rowsIn))
+  expect_identical(byData$run(0L, 3L), bySetter$run(0L, 3L), info = name)
+}
+
+# a mask that is not 0s and 1s is refused before anything moves
+refused <- dbarts:::engineData(dbartsData(xVacated, y))
+refused@active <- replace(as.double(rowsIn), 5L, 0.5)
+sampler <- makers[["two chains"]](x)
+twin <- makers[["two chains"]](x)
+expect_error(sampler$setData(refused), "0 or 1")
+expect_identical(sampler$run(0L, 3L), twin$run(0L, 3L))
