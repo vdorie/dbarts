@@ -555,6 +555,11 @@ void runCell(const Cell& cell, ext_rng* rng) {
     expect((leaves.taken(Path::leafSumsManyRows) > 0) ==
              (leafLoops() != nullptr),
            "and summed many rows at a time where the processor can");
+    // the few sweeps of a cell may have no such rule
+    expect(leafLoops() == nullptr || cell.sparse || cell.isFactor() ||
+             leaves.taken(Path::branchListed) == 0,
+           "nor is a rule above another split scored by listing its rows, where "
+           "the rules are cuts of dense columns");
     // a draw writes the weights a sweep reads beside a variance forest, and one
     // of several forests has its own multiplier or latents in them
     const bool weightsMove = cell.withVariance || cell.numForests() > 1;

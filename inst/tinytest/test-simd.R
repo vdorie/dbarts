@@ -30,7 +30,7 @@ if (identical(dbarts:::buildInfo()$fp.contract, "fast")) {
 # to cut codes, so nothing short of a genuine kernel defect can move a draw.
 # Compares three independently-computed channels (yhat.train, sigma, varcount),
 # so a kernel defect confined to one has nowhere to hide.
-fitAcrossLevels <- function(x, y, ...) {
+fitAcrossLevels <- function(x, y, ..., n.burn = 5L) {
   fitAtLevel <- function(level) {
     .Call(dbarts:::C_dbarts_setSIMDInstructionSet, level)
     on.exit(.Call(dbarts:::C_dbarts_setSIMDInstructionSet, maxSIMDLevel))
@@ -40,7 +40,7 @@ fitAcrossLevels <- function(x, y, ...) {
       ...,
       n.trees = 10L,
       n.samples = 10L,
-      n.burn = 5L,
+      n.burn = n.burn,
       n.chains = 1L,
       n.threads = 1L,
       seed = 99L,
@@ -86,7 +86,9 @@ fitAcrossLevels(testData$x, yBinary, family = "probit")
 
 # the loops that take a tree's rows many at a time, beside what they leave to
 # the plain ones: weights, a column with missing values, one of few values and a
-# factor, in either storage
+# factor, in either storage. Then trees too deep for them, whose nodes' numbers
+# pass what the tables of the pass over every row hold, before and after ones
+# that are not
 set.seed(99L)
 testFrame <- data.frame(
   x = testData$x[, 1L],
@@ -106,6 +108,17 @@ for (storage in c("double", "single")) {
     weights = testWeights,
     storage = storage
   )
+  for (fitWeights in list(NULL, testWeights)) {
+    fitAcrossLevels(
+      y ~ x + missing + few + factor,
+      testFrame,
+      weights = fitWeights,
+      storage = storage,
+      n.burn = 30L,
+      base = 0.99,
+      power = 0.5
+    )
+  }
 }
 
 rm(
@@ -118,5 +131,6 @@ rm(
   yBinary,
   testFrame,
   testWeights,
-  storage
+  storage,
+  fitWeights
 )
