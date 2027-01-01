@@ -128,9 +128,7 @@ jobs:
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
-      # container-overflow is a false positive from mixing instrumented
-      # objects with the uninstrumented static libraries
-      ASAN_OPTIONS: detect_leaks=1:detect_container_overflow=0
+      ASAN_OPTIONS: detect_leaks=1
       UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
 
     steps:
@@ -164,9 +162,18 @@ jobs:
         with:
           needs: check
 
-      # leaves src/misc.a, src/external.a, src/rc.a for the test link
-      - name: Build the package in place
-        run: R CMD INSTALL --preclean .
+      # Leaves src/misc.a, src/external.a, src/rc.a for the test link, built with
+      # the sanitizers too. By clang like the tests: gcc here compiles for
+      # processors with fused multiply-adds and clang does not, and the loops of
+      # src/misc/leafLoops_avx2.c give what the engine's own do to the bit where
+      # both sides fuse or neither. R has no sanitizer, so it does not load this
+      # build.
+      - name: Build the package in place with clang, its C under ASAN+UBSAN
+        run: |
+          mkdir -p ~/.R
+          printf '%s\n' 'CC = clang' 'CXX20 = clang++' \
+            'CFLAGS = -O2 -g -fsanitize=address,undefined' > ~/.R/Makevars
+          R CMD INSTALL --preclean --no-test-load .
 
       # R's link flags ask for OpenMP, whose library clang does not find here;
       # the tests do not use it
