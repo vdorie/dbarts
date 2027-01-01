@@ -7703,6 +7703,16 @@ Builds [dec-B1152]. On bartCause's main (b6ce5a2 to e5e1662, pull request 86). N
 Reviews: LAND after two wording fixes, in the warning and in ?bartc, which were made.
 Record: bartCause's R/responseFit.R, man/bartc.Rd, inst/NEWS.Rd and tests; board item 365059503; scratch/bc-tmle-warn/ledger.md, report.md and review/report.md. See also: [dec-A805]. Marked: calls 1, 2 and 4 kept, not flagged by either lens (dec-B871), 2027-01-01; the rest not calls (dec-B893), 2027-01-01. [dec-A807]
 
+**What was left of the study of the negative binomial's prior: the calls made**
+Builds [dec-B1140], under which the default prior on the shape stays. On dbarts's main (d0066e251 to 8b4238ea9, pull request 269, 2026-12-31). No engine code changes and no draw moves: a test's comment, the header of the count mixing gate and two documents. Each call with its alternative:
+1. [Builder] The limits of the count mixing gate stay (R-hat 1.05, coverage 0.84 to 0.95, at most 2 misses of 9). Under this prior 0 of 300 quick runs, 0 of 360 runs on the pinned data sets and 3 of 300 on data sets that are not pinned failed, and the mean coverage plus and minus 3.5 sd, .844 to .953, is where the limits stand. No alternative: none was needed.
+2. [Builder] What the gate catches is not measured again, and its header says that this was measured under the exponential prior. The alternative was to rebuild the mutants, the engine reviewer's work ([dec-B1056]).
+3. [Builder] The design note's table of fits near Poisson was measured again, both priors on main's engine, 20 data sets a column where it had 6, 20, 5 and 4, and 41 real outcomes: the inverse gamma, which it had put at 4 and 10 times the exponential's time, takes 1.1 and 1.0 times it. The alternative was to mark the old table as from before the gamma latents.
+4. [Builder] The bound that follows the counts (1.5 to 1.8 times the draws) is put in the past and said to be from Polya-Gamma latents, and is not measured again. The alternative was to drop it.
+5. [Builder] The study's findings stand in section 2C of the design note, a list and a paragraph, with the decision's number. The alternative was a file of its own.
+Reviews: LAND after three fixes to section 2C.
+Record: benchmarks/R/negbin-mixing.R and evaluation/counts-real.md; docs/design/negative-binomial.md, 2C; tests/cpp/test_model.cpp; board 360907688; scratch/nbinom-leftovers/ledger.md, calls 1 to 5, report.md and review/report.md. See also: [dec-B1140], [dec-B1056], [dec-A801]. Marked: blank. [dec-A808]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
