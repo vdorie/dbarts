@@ -305,34 +305,35 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   sampler's. A split probability of zero on a column some chain's trees
   split on is refused, naming the column. A residual prior other than
   the sampler's own is refused on a family with no residual scale
-  (probit, logistic, ordinal, negative binomial, hazard), a `chisq()`
-  residual prior of `df` 2 or below on a sampler whose variance forest
-  has two or more trees, each tree's prior being calibrated to the prior
-  mean of \\\sigma^2\\, which is infinite there, and so is a model whose
-  leaf prior's `k` or `sd` does not resolve to the leaf hyperprior and
-  prior scale it carries: `setLeafPrior` restates a leaf prior. The
-  sampler's own model, as after `setResponse` or `setOffset`, is always
-  accepted. On a sampler of several forests or a multinomial one it
-  takes the fitting function's level, as `setTreePrior` and
-  `setLeafPrior` write it: a changed `power` or `base` reaches the
-  forests with no basis that state none of their own, and, where one
-  forest has no basis, or on a multinomial sampler's category forests,
-  those forests whatever they state; the leaf prior goes where
-  `setLeafPrior` sends it; and the residual prior is installed as on one
-  forest. A number a forest's record in the model states, a mean
-  forest's own `sd`, `power` or `base` or the variance forest's `power`
-  or `base`, is recorded as that forest's statement whatever its value,
-  as a sampler created from the model holds it, so a later
-  `setTreePrior` or `setLeafPrior` leaves it, and installed through the
-  code `setForest` or `setVarianceForest` runs on that forest, so the
-  sampler runs as after that call; the later write wins between this and
-  those methods. So is a mean forest's coefficient prior, `fixed()`,
-  `normal()` or `student(df)`, installed where it differs from the one
-  in force with an `sd` the record states beside it in `setForest`'s one
-  call; each is checked as `setForest` checks it, against the model as
-  the earlier writes of the call leave it, before anything is written. A
-  number or coefficient prior the record does not state is left as it
-  is: `dbartsSpec(data, power = 2.5, variance = varianceForest())$model`
+  (probit, logistic, ordinal, negative binomial, hazard), a `fixed()`
+  residual prior on a sampler with a variance forest, a `chisq()` one of
+  `df` 2 or below where that forest has two or more trees, each tree's
+  prior being calibrated to the prior mean of \\\sigma^2\\, which is
+  infinite there, and so is a model whose leaf prior's `k` or `sd` does
+  not resolve to the leaf hyperprior and prior scale it carries:
+  `setLeafPrior` restates a leaf prior. The sampler's own model, as
+  after `setResponse` or `setOffset`, is always accepted. On a sampler
+  of several forests or a multinomial one it takes the fitting
+  function's level, as `setTreePrior` and `setLeafPrior` write it: a
+  changed `power` or `base` reaches the forests with no basis that state
+  none of their own, and, where one forest has no basis, or on a
+  multinomial sampler's category forests, those forests whatever they
+  state; the leaf prior goes where `setLeafPrior` sends it; and the
+  residual prior is installed as on one forest. A number a forest's
+  record in the model states, a mean forest's own `sd`, `power` or
+  `base` or the variance forest's `power` or `base`, is recorded as that
+  forest's statement whatever its value, as a sampler created from the
+  model holds it, so a later `setTreePrior` or `setLeafPrior` leaves it,
+  and installed through the code `setForest` or `setVarianceForest` runs
+  on that forest, so the sampler runs as after that call; the later
+  write wins between this and those methods. So is a mean forest's
+  coefficient prior, `fixed()`, `normal()` or `student(df)`, installed
+  where it differs from the one in force with an `sd` the record states
+  beside it in `setForest`'s one call; each is checked as `setForest`
+  checks it, against the model as the earlier writes of the call leave
+  it, before anything is written. A number or coefficient prior the
+  record does not state is left as it is:
+  `dbartsSpec(data, power = 2.5, variance = varianceForest())$model`
   moves the mean forest's depth and leaves the variance forest's, which
   only copied the mean depth at creation, and a forest that states its
   own on the sampler keeps it. The parts of a shared prior total are

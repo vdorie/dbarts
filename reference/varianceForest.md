@@ -47,7 +47,9 @@ varianceForest(
   other plain-selector forms use. Two or more trees need a `chisq()`
   residual prior with `df` above 2: each tree's prior is calibrated to
   the residual prior's mean of \\\sigma^2\\, which is infinite at `df` 2
-  or below. One tree takes the residual prior itself, at any `df`.
+  or below. One tree takes the residual prior itself, at any `df`. A
+  `fixed()` residual prior is refused with any number of trees: it holds
+  one noise level for every row.
 
 - base, power:
 
