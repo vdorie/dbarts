@@ -71,8 +71,8 @@ struct DirectProgressSink final : ProgressSink {
   void report(const char* line) override { ext_printf("%s", line); }
 };
 
-/// Buffers progress lines from worker threads for the main thread to flush;
-/// workers must never call into R.
+/// Buffers the progress lines of chains on several threads for the main thread
+/// to flush; the others must never call into R.
 struct QueuedProgressSink final : ProgressSink {
   void report(const char* line) override {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -124,21 +124,38 @@ struct CallbackRelay {
   }
 };
 
-/// Runs body(w, stop) once for each of \p pool's helpers and once more, on those
-/// and the caller's thread, and returns once all have finished. stop, a
-/// const std::function<bool()>&, answers whether \p canceled is set, and a body
-/// asks it now and then. About every 0.1 seconds the caller's thread does what
-/// only it may do, where its body asks or as it waits for the others:
-/// callerWork(), called once more at the end, and pollInterrupt, where set,
-/// whose answer of true sets \p canceled. The first exception a body throws sets
-/// \p canceled too and is rethrown here once all have finished.
+/// Keeps what is asked between short pieces of work, a sweep or a slab, from
+/// being done at each: due() is true where hostPollInterval has gone by since
+/// it last was, or since this was made.
+class PollClock {
+public:
+  bool due() {
+    const auto now = std::chrono::steady_clock::now();
+    if (now - last_ < hostPollInterval) return false;
+    last_ = now;
+    return true;
+  }
+
+private:
+  std::chrono::steady_clock::time_point last_ =
+    std::chrono::steady_clock::now();
+};
+
+/// Runs body(w, stop) once for each w below \p numBodies, on the caller's
+/// thread and \p pool's, and returns once all have finished. stop, a const
+/// std::function<bool()>&, answers whether \p canceled is set, and a body asks
+/// it now and then. Every hostPollInterval the caller's thread does what only
+/// it may do, where its body asks or as it waits for the others: callerWork(),
+/// called once more at the end, and pollInterrupt, where set, whose answer of
+/// true sets \p canceled. The first exception a body throws sets \p canceled
+/// too and is rethrown here once all have finished.
 ///
 /// Returns whether \p canceled is set. The poll has then taken the user's
 /// interrupt, which no later one will see, and the bodies may all have ended
 /// without reading the flag, so only the caller can pass the interrupt on.
 template <typename Body, typename CallerWork>
-[[nodiscard]] bool runWorkers(WorkerPool& pool, const Body& body,
-                              std::atomic<bool>& canceled,
+[[nodiscard]] bool runWorkers(WorkerPool& pool, std::size_t numBodies,
+                              const Body& body, std::atomic<bool>& canceled,
                               const std::function<bool()>& pollInterrupt,
                               const CallerWork& callerWork) {
   std::mutex mutex;
@@ -155,13 +172,9 @@ template <typename Body, typename CallerWork>
   const std::function<bool()> helperStop = [&canceled]() {
     return canceled.load(std::memory_order_relaxed);
   };
-  auto lastPoll = std::chrono::steady_clock::now();
+  PollClock clock;
   const std::function<bool()> callerStop = [&]() {
-    const auto now = std::chrono::steady_clock::now();
-    if (now - lastPoll >= std::chrono::milliseconds(100)) {
-      lastPoll = now;
-      workAndPoll();
-    }
+    if (clock.due()) workAndPoll();
     return canceled.load(std::memory_order_relaxed);
   };
   const std::thread::id caller = std::this_thread::get_id();
@@ -177,16 +190,17 @@ template <typename Body, typename CallerWork>
       cancel();
     }
   };
-  pool.run(pool.numHelpers() + 1, guardedBody, workAndPoll);
+  pool.run(numBodies, guardedBody, workAndPoll);
   callerWork();
   if (firstError) std::rethrow_exception(firstError);
   return canceled.load(std::memory_order_relaxed);
 }
 
 /// The sampler proper, behind SamplerBase: a shared column store and one or
-/// more chains over it. Chains run independently (optionally on worker threads)
-/// and hold all per-chain state; the sampler owns the data and orchestrates
-/// transactions, which are all-or-none across every tree of every chain.
+/// more chains over it. Chains run independently (optionally on several
+/// threads) and hold all per-chain state; the sampler owns the data and
+/// orchestrates transactions, which are all-or-none across every tree of every
+/// chain.
 template <IntegrableLeafModel L, typename ResidT = double>
 class Sampler final : public SamplerBase,
                       private ResidualScaleControl,
@@ -438,17 +452,17 @@ public:
 
   /// Runs every chain numBurnIn + numSamples iterations, filling per-chain
   /// slabs of the (chain-major) results arrays; see Results. Chains execute
-  /// on up to min(numThreads, numChains) worker threads.
+  /// on up to min(numThreads, numChains) threads, the caller's among them.
   ///
-  /// pollInterrupt, if set, is called only on this (the caller's) thread to
-  /// ask whether the user requested cancellation; run returns true if it
-  /// stopped early, having joined every worker first so nothing outlives the
-  /// call. It is called once before any chain draws, on both paths, so a
-  /// pending interrupt stops every run however short, one of no sweeps
-  /// included, and then at most every ~100ms, so a normal run pays only a
-  /// clock read per sweep and stays bitwise identical. With worker chains the
-  /// call returns as soon as the last chain finishes, not at the next poll,
-  /// so a one-sweep run in a host's outer loop costs no added latency.
+  /// pollInterrupt, if set, is called only on this (the caller's) thread to ask
+  /// whether the user requested cancellation; run returns true if it stopped
+  /// early, once every other thread is done with its chains. It is called once
+  /// before any chain draws, on both paths, so a pending interrupt stops every
+  /// run however short, one of no sweeps included, and then at most every
+  /// ~100ms, so a normal run pays only a clock read per sweep and stays bitwise
+  /// identical. On several threads the call returns as soon as the last chain
+  /// finishes, not at the next poll, so a one-sweep run in a host's outer loop
+  /// costs no added latency.
   ///
   /// onSweep, if set, is the host's per-sweep conditioning hook and onDraw its
   /// per-draw observer. Both are forwarded UNCHANGED on both paths - no lock,
@@ -654,30 +668,22 @@ public:
     const DrawHook* onDrawPtr = onDraw.fn != nullptr ? &relayDraw : nullptr;
     // every run polls once before any chain draws, on both paths and however
     // short, a run of no sweeps included, so a pending interrupt stops it
-    // however the threads are scheduled; later polls come at most every ~100ms
+    // however the threads are scheduled; later polls are a hostPollInterval
+    // apart
     bool canceled = pollInterrupt && pollInterrupt();
     if (numWorkers <= 1) {
       // chains run on the main thread, so progress prints directly and the
-      // interrupt poll runs inline between sweeps, throttled to ~100ms so a
-      // fast problem is not dominated by the poll; a canceled run starts no
+      // interrupt poll runs inline between sweeps; a canceled run starts no
       // chain
       DirectProgressSink progress;
-      auto lastPoll = std::chrono::steady_clock::now();
-      std::function<bool()> shouldCancel;
-      if (pollInterrupt) {
-        shouldCancel = [&pollInterrupt, &lastPoll]() -> bool {
-          auto now = std::chrono::steady_clock::now();
-          if (now - lastPoll < std::chrono::milliseconds(100)) return false;
-          lastPoll = now;
-          return pollInterrupt();
-        };
-      }
-      const std::function<bool()>* shouldCancelPtr =
-        shouldCancel ? &shouldCancel : nullptr;
+      PollClock clock;
+      const std::function<bool()> stop = [&]() {
+        return pollInterrupt && clock.due() && pollInterrupt();
+      };
       for (size_t c = 0; c < numChains && !canceled; ++c)
-        canceled = chains_[c]->run(numBurnIn, numSamples, chainResults[c],
-                                   &progress, c, shouldCancelPtr, onSweepPtr,
-                                   onDrawPtr);
+        canceled =
+          chains_[c]->run(numBurnIn, numSamples, chainResults[c], &progress, c,
+                          &stop, onSweepPtr, onDrawPtr);
     } else {
       // helpers never call into R: progress lines queue for this thread to
       // flush, between the sweeps of its own chains and as it waits, and the
@@ -697,8 +703,8 @@ public:
             cancelFlag.store(true, std::memory_order_relaxed);
       };
       canceled =
-        runWorkers(chainPool_.withHelpers(numWorkers - 1), runChains,
-                   cancelFlag, pollInterrupt, [&]() {
+        runWorkers(chainPool_.withHelpers(numWorkers - 1), numWorkers,
+                   runChains, cancelFlag, pollInterrupt, [&]() {
                      if (options_.verbose) progress.flush();
                    });
     }
@@ -998,9 +1004,10 @@ public:
         }
       };
       // of its own: two threads may predict from one sampler at once
-      WorkerPool pool(numWorkers - 1);
+      KeptWorkerPool pool;
       canceled =
-        runWorkers(pool, replayBlock, cancelFlag, pollInterrupt, []() {});
+        runWorkers(pool.withHelpers(numWorkers - 1), numWorkers, replayBlock,
+                   cancelFlag, pollInterrupt, []() {});
     }
     if (canceled) throw Interrupted("the prediction was interrupted");
   }
@@ -2109,9 +2116,11 @@ public:
   }
 
   /// Between-run reconfiguration. Chain count, tree count, generators, and the
-  /// cut grid are fixed at creation;
-  /// the host refuses changes to those.
+  /// cut grid are fixed at creation; the host refuses changes to those. Where
+  /// fewer threads are asked for than before, those kept are let go and the
+  /// next run starts what it needs.
   void setNumThreads(size_t numThreads) override {
+    if (numThreads < options_.numThreads) releaseThreads();
     options_.numThreads = numThreads;
     for (auto& chain : chains_) chain->setNumThreads(numThreads);
   }
@@ -2324,11 +2333,9 @@ public:
   }
 
   /// Warm-start initializer: run numSweeps of grow-from-root in place on every
-  /// chain, fanning across chains on up to min(numThreads, numChains) workers
-  /// exactly as run() does, so the grown forest is thread-count-independent
-  /// (each chain draws only on its own generator). A single chain runs inline
-  /// on the caller's thread; multi-chain workers run on spawned threads.
-  /// Every chain, inline or threaded, draws from its own Mersenne Twister,
+  /// chain, on up to min(numThreads, numChains) threads, run()'s, so the grown
+  /// forest is thread-count-independent (each chain draws only on its own
+  /// generator). Every chain draws from its own Mersenne Twister,
   /// seeded from R's stream once at sampler creation, and never touches R's
   /// stream during sampling. Constant leaf only (Chain no-ops for
   /// vector leaves; the R surface refuses them).
@@ -2339,9 +2346,9 @@ public:
   /// there.
   void growFromRoot(size_t numSweeps,
                     const std::function<bool()>& pollInterrupt) override {
-    size_t numChains = chains_.size();
-    size_t numWorkers = options_.numThreads < numChains ? options_.numThreads
-                                                        : numChains;
+    const size_t numChains = chains_.size();
+    const size_t numWorkers = std::min(options_.numThreads, numChains);
+    // alone, the caller polls by the rows gone by, as the prior draws do
     if (numWorkers <= 1) {
       for (size_t c = 0; c < numChains; ++c)
         chains_[c]->growForestFromRoot(numSweeps, c, orNull(pollInterrupt));
@@ -2356,8 +2363,8 @@ public:
       for (size_t c = w; c < numChains; c += numWorkers)
         chains_[c]->growForestFromRoot(numSweeps, c, &stop);
     };
-    if (runWorkers(chainPool_.withHelpers(numWorkers - 1), growChains,
-                   cancelFlag, pollInterrupt, []() {}))
+    if (runWorkers(chainPool_.withHelpers(numWorkers - 1), numWorkers,
+                   growChains, cancelFlag, pollInterrupt, []() {}))
       throw Interrupted(Chain<L, ResidT>::growStopped);
   }
 

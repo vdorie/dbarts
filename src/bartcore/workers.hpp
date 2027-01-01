@@ -36,6 +36,10 @@ inline std::size_t threadsFor(std::size_t numRows, std::size_t numTrees,
   return std::max(std::min(worth, most), std::size_t(1));
 }
 
+/// How long the thread that hands out a job goes without the work only it may
+/// do, such as asking whether the user wants it stopped.
+constexpr std::chrono::milliseconds hostPollInterval(100);
+
 /// Threads that share the pieces of one job after another with the thread that
 /// hands them out, and sleep between jobs.
 ///
@@ -90,10 +94,10 @@ public:
     run(numPieces, piece, []() {});
   }
 
-  /// As above, for a caller with work that only it may do: once no piece is left
-  /// to take, it calls whileWaiting() about every 0.1 seconds until all are done.
-  /// The last piece to end wakes it, so the call returns then. \p whileWaiting
-  /// must not throw either.
+  /// As above, for a caller with work that only it may do: once no piece is
+  /// left to take, it calls whileWaiting() every hostPollInterval until all are
+  /// done. The last piece to end wakes it, so the call returns then. Nor may
+  /// \p whileWaiting throw.
   template <typename Piece, typename WhileWaiting>
   void run(std::size_t numPieces, const Piece& piece,
            const WhileWaiting& whileWaiting) noexcept {
@@ -103,8 +107,8 @@ public:
     numPieces_ = numPieces;
     pieceOrStop_.notify_all();
     takePieces(lock);
-    while (!allDone_.wait_for(lock, std::chrono::milliseconds(100),
-                              [this]() { return allEnded(); })) {
+    while (!allDone_.wait_for(lock, hostPollInterval,
+                              [this]() { return numRunning_ == 0; })) {
       lock.unlock();
       whileWaiting();
       lock.lock();
@@ -112,8 +116,6 @@ public:
   }
 
 private:
-  bool allEnded() const { return next_ == numPieces_ && numRunning_ == 0; }
-
   /// Takes pieces until none is left to take, some perhaps still running on
   /// other threads. \p lock is held at the call and at the return, not while a
   /// piece runs.
@@ -175,12 +177,17 @@ public:
   KeptWorkerPool& operator=(const KeptWorkerPool&) = delete;
 
   /// The pool at hand, or a new one in its place where it has not \p numHelpers
-  /// helpers. Throws as WorkerPool's constructor does, and has none then.
+  /// helpers. Where the system refuses a thread, or the memory for it, a pool
+  /// of none, whose caller does every piece; the next job asks again.
   WorkerPool& withHelpers(std::size_t numHelpers) {
     letGoIfForked();
     if (!pool_ || pool_->numHelpers() != numHelpers) {
       pool_.reset();
-      pool_ = std::make_unique<WorkerPool>(numHelpers);
+      try {
+        pool_ = std::make_unique<WorkerPool>(numHelpers);
+      } catch (const std::exception&) {
+        return callerAlone_;
+      }
       startedBy_ = thisProcess();
     }
     return *pool_;
@@ -210,6 +217,7 @@ private:
   }
 
   std::unique_ptr<WorkerPool> pool_;
+  WorkerPool callerAlone_{0};  ///< What a refusal leaves.
   long startedBy_ = 0;  ///< The process that made pool_, where there is one.
 };
 

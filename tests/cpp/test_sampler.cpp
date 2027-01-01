@@ -2687,7 +2687,7 @@ static void testInterruptInLastBody() {
   std::atomic<size_t> ended(0);
   WorkerPool pool(1);
   const bool stopped = runWorkers(
-    pool,
+    pool, 2,
     [&](size_t, const std::function<bool()>&) {
       job.hold();
       ended.fetch_add(1);
@@ -2749,7 +2749,7 @@ static void testCallerPollsInItsBody() {
   std::atomic<size_t> numBegun(0), numTold(0);
   WorkerPool pool(1);
   const bool stopped = runWorkers(
-    pool,
+    pool, 2,
     [&](size_t, const std::function<bool()>& stop) {
       ++numBegun;
       const auto deadline =
@@ -2763,6 +2763,41 @@ static void testCallerPollsInItsBody() {
   check(stopped && numTold.load() == 2 && onCaller && numPolls == 2 &&
           numWorks >= 3,
         "a caller at work on a body of its own polls there, and stops both");
+}
+
+// A body on a helper that asks whether to stop, for longer than goes by between
+// two polls, neither polls nor does the caller's own work, both of which may
+// call what only the caller's thread can.
+static void testHelperNeverPolls() {
+  const std::thread::id caller = std::this_thread::get_id();
+  std::atomic<bool> canceled(false), helperDone(false);
+  std::atomic<int> numByHelper(0), numAsked(0);
+  const auto countByHelper = [&]() {
+    if (std::this_thread::get_id() != caller) ++numByHelper;
+    return false;
+  };
+  const auto within = [](std::chrono::milliseconds wait) {
+    return [end = std::chrono::steady_clock::now() + wait]() {
+      return std::chrono::steady_clock::now() < end;
+    };
+  };
+  WorkerPool pool(1);
+  static_cast<void>(runWorkers(
+    pool, 2,
+    [&](size_t, const std::function<bool()>& stop) {
+      if (std::this_thread::get_id() == caller) {
+        for (auto waits = within(std::chrono::seconds(10));
+             !helperDone.load() && waits();)
+          std::this_thread::yield();
+      } else {
+        for (auto asks = within(5 * hostPollInterval / 2); asks(); ++numAsked)
+          static_cast<void>(stop());
+        helperDone.store(true);
+      }
+    },
+    canceled, countByHelper, countByHelper));
+  check(numAsked.load() > 0 && numByHelper.load() == 0,
+        "a helper that asks whether to stop leaves the poll to the caller");
 }
 
 // The chains of a sampler with a thread for each run on threads that it keeps,
@@ -2816,24 +2851,29 @@ static void testChainThreadsAreKept() {
         "chains on threads: a sampler told to lets its threads go");
   check(bothHaveRun(1) && sampler.releaseThreads() == 2,
         "chains on threads: a run after that has two others");
+  sampler.run(0, 1, none);
+  sampler.setNumThreads(1);
+  check(sampler.releaseThreads() == 0,
+        "chains on threads: fewer threads asked for lets those kept go");
   for (size_t c = numChains; c > 0; --c) ext_rng_destroy(rngs[c - 1]);
   printf("ok: a sampler keeps its chains' threads\n");
 }
 
-// What the caller hears of two bodies that fail is the first one's failure: the
-// second waits to be told to stop, and fails in its turn.
-static void testFirstFailureIsKept() {
+// A body that fails has the other told to stop, and its failure is the one the
+// caller hears of, though the other fails in its turn.
+static void testFailureStopsTheOthers() {
   std::atomic<bool> canceled(false);
   WorkerPool pool(1);
   std::string message;
+  bool told = false;
   try {
     static_cast<void>(runWorkers(
-      pool,
-      [&](size_t w, const std::function<bool()>&) {
+      pool, 2,
+      [&](size_t w, const std::function<bool()>& stop) {
         if (w == 0) throw std::runtime_error("first");
         const auto deadline =
           std::chrono::steady_clock::now() + std::chrono::seconds(10);
-        while (!canceled.load() && std::chrono::steady_clock::now() < deadline)
+        while (!(told = stop()) && std::chrono::steady_clock::now() < deadline)
           std::this_thread::yield();
         throw std::runtime_error("second");
       },
@@ -2841,6 +2881,7 @@ static void testFirstFailureIsKept() {
   } catch (const std::runtime_error& error) {
     message = error.what();
   }
+  check(told, "workers that fail: one's failure stops the others");
   check(message == "first", "workers that fail: the first failure is raised");
 }
 
@@ -2911,9 +2952,9 @@ static void testPriorDrawInterrupt() {
       check(statesIdentical(after, expected),
             (name + ": a poll that never stops it moves nothing").c_str());
 
-      // the first poll of a serial call is due inside the first chain; the
-      // threaded grow, made of enough sweeps to outlast the first wait, is
-      // asked 0.1 seconds in, both its chains then under way
+      // the first poll of a draw from the prior is due inside the first chain,
+      // and so is a serial grow's, made of enough sweeps to outlast the 0.1
+      // seconds before it; both chains of a threaded one are then under way
       bool stopped = false;
       try {
         step.call(*told, 2000, []() { return true; });
@@ -20501,8 +20542,9 @@ void runSamplerTests(ext_rng* rng) {
   testPredictFanOutInterrupt();
   testInterruptInLastBody();
   testCallerPollsInItsBody();
+  testHelperNeverPolls();
   testChainThreadsAreKept();
-  testFirstFailureIsKept();
+  testFailureStopsTheOthers();
   testPriorDrawInterrupt();
   testSetData(rng);
   testSetResponseScaleLock(rng);

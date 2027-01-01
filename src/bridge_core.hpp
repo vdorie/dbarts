@@ -71,8 +71,9 @@ inline void fillShippedDraw(dbarts_draw& draw, const bartcore::DrawInfo& info) {
 /// exception out of the callback is caught at the call, on every thread, and
 /// kept for its chain, the call then answering -1, a failure. A jump of the
 /// surrounding language's (bartcore_host::PendingJump) is caught there too, on
-/// the run's own thread alone: a worker has no jump that can be caught, so
-/// there the callback must not make one.
+/// the run's own thread alone, whether or not others run chains beside it: a
+/// worker has no jump that can be caught, so there the callback must not make
+/// one.
 class CallbackGuard {
 public:
   /// Readies the guard for a run of \p numChains chains entered on this thread,

@@ -1946,9 +1946,59 @@ private:
   std::vector<ext_rng*> all_;
 };
 
+/// \p numSweeps sweeps of what \p makeSwept makes, whose test fits go to \p
+/// fits, with each allocation refused. One that starts a thread costs the run
+/// nothing but time: some such run ends, and each that does with the fits of a
+/// run refused none.
+template <typename Make>
+void checkRefusedThread(const std::string& name, const Make& makeSwept,
+                        std::size_t numSweeps, std::vector<double>& fits,
+                        Failing failing) {
+  Results results;
+  results.testFits = fits.data();
+  const auto sweep = [&](auto& s) { s.run(0, numSweeps, results); };
+  std::fill(fits.begin(), fits.end(), 0.0);
+  auto whole = makeSwept();
+  const long allocations = countAllocations([&]() { sweep(*whole); });
+  const std::vector<double> wholeFits = fits;
+  long absorbed = 0, same = 0;
+  bool otherException = false;
+  for (long n = 1; n <= allocations; ++n) {
+    auto sampler = makeSwept();
+    std::fill(fits.begin(), fits.end(), 0.0);
+    bool reached = false;
+    if (failsAt(n, [&]() { sweep(*sampler); }, otherException, reached,
+                nullptr, failing) || !reached)
+      continue;
+    ++absorbed;
+    same += fits == wholeFits;
+  }
+  check(absorbed > 0 && same == absorbed && !otherException,
+        (name + ": a thread refused leaves the fits as they were").c_str());
+}
+
+/// A sweep of two chains, a thread for each, with each allocation refused.
+void runChainThreadsArm(const HarnessData& data) {
+  SamplerOptions options = birthsAndDeaths(SamplerOptions());
+  options.numChains = options.numThreads = 2;
+  HarnessRngs rngs;
+  auto makeSwept = [&]() {
+    auto sampler = makeHarnessSampler<ConstantGaussianLeaf>(
+      data, options, rngs.next(20270101u, 2));
+    sampler->setTestPredictors(data.x.data(), data.n);
+    Results none;
+    sampler->run(5, 0, none);
+    sampler->releaseThreads();
+    return sampler;
+  };
+  std::vector<double> fits(2 * data.n, 0.0);
+  checkRefusedThread(
+    "allocation failure in a sweep of two chains on two threads", makeSwept, 1,
+    fits, Failing::one);
+}
+
 /// Two sweeps whose test rows two threads share, with each allocation refused,
-/// alone and with every later one. One that starts the second thread costs the
-/// run nothing but time: it ends with the fits of a run refused none.
+/// alone and with every later one.
 void runTestRowThreadsArm(const HarnessData& data) {
   using S = Sampler<ConstantGaussianLeaf>;
   const std::string name =
@@ -1982,31 +2032,10 @@ void runTestRowThreadsArm(const HarnessData& data) {
     sampler->run(5, 0, none);
     return sampler;
   };
-  for (Failing failing : {Failing::one, Failing::everyLater}) {
-    // a second one needs memory for its own trees
-    const std::size_t numSweeps = failing == Failing::one ? 2 : 1;
-    const auto sweep = [&](S& s) { s.run(0, numSweeps, results); };
-    std::fill(fits.begin(), fits.end(), 0.0);
-    auto whole = makeSwept();
-    const long allocations = countAllocations([&]() { sweep(*whole); });
-    const std::vector<double> wholeFits = fits;
-    long absorbed = 0, same = 0;
-    bool otherException = false;
-    for (long n = 1; n <= allocations; ++n) {
-      auto sampler = makeSwept();
-      std::fill(fits.begin(), fits.end(), 0.0);
-      bool reached = false;
-      if (failsAt(n, [&]() { sweep(*sampler); }, otherException, reached,
-                  nullptr, failing) || !reached)
-        continue;
-      ++absorbed;
-      same += fits == wholeFits;
-    }
-    check(absorbed > 0 && same == absorbed && !otherException,
-          (name + (failing == Failing::one ? "" : ", and every later one") +
-           ": a thread refused leaves the fits as they were")
-            .c_str());
-  }
+  checkRefusedThread(name, makeSwept, 2, fits, Failing::one);
+  // one sweep, since a second needs memory for its own trees
+  checkRefusedThread(name + ", and every later one", makeSwept, 1, fits,
+                     Failing::everyLater);
 }
 
 /// The updates of the predictors that promise the sampler whole, over
@@ -3359,6 +3388,7 @@ void runAllocTests() {
   runMultinomialTestRowsArm(tested);
   runTestLeafRoomArm(tested);
   runTestRowThreadsArm(tested);
+  runChainThreadsArm(tested);
   runMonotoneSettleArm(data);
   runMonotoneMessageArm(data);
   runMaskPoolCompactionArm();

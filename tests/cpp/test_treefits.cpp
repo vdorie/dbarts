@@ -727,8 +727,9 @@ int jobsHelped(WorkerPool& pool) {
   return helped;
 }
 
-/// A kept pool has the same threads from one job to the next, others only where
-/// their number changes, and none after it asks for more than can be had.
+/// A kept pool has the same threads from one job to the next, and others only
+/// where their number changes. Asked for more than can be had it leaves the job
+/// to its caller, and serves again.
 void testPoolIsKept() {
   KeptWorkerPool kept;
   const int first = jobsHelped(kept.withHelpers(1));
@@ -738,14 +739,17 @@ void testPoolIsKept() {
   check(kept.withHelpers(2).numHelpers() == 2 &&
           jobsHelped(kept.withHelpers(1)) == 1,
         "kept pool: another number of helpers makes another pool");
-  bool refused = false;
-  try {
+  WorkerPool& refused =
     kept.withHelpers(std::vector<std::thread>().max_size() + 1);
-  } catch (const std::exception&) {
-    refused = true;
-  }
-  check(refused && jobsHelped(kept.withHelpers(1)) == 1,
-        "kept pool: refused its helpers it says so, and serves again");
+  const auto caller = std::this_thread::get_id();
+  int numByCaller = 0;
+  refused.run(3, [&](std::size_t) {
+    numByCaller += std::this_thread::get_id() == caller;
+  });
+  check(refused.numHelpers() == 0 && numByCaller == 3 && kept.release() == 0 &&
+          jobsHelped(kept.withHelpers(1)) == 1,
+        "kept pool: refused its helpers it leaves the job to its caller, and "
+        "serves again");
 }
 
 /// The number of threads a job is worth, at the edges of its rule.

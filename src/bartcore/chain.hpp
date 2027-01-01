@@ -81,8 +81,9 @@ inline TestInstallFault testInstallFault;
 struct SamplerOptions {
   size_t numTrees = 200;
   size_t numChains = 1;
-  // worker threads for running chains concurrently; only min(numThreads,
-  // numChains) are used, and every chain needs its own non-R rng when > 1
+  // threads for running chains concurrently, the caller's among them; only
+  // min(numThreads, numChains) are used, and every chain needs its own non-R
+  // rng when > 1
   size_t numThreads = 1;
   // every numThin-th iteration is kept; numBurnIn and numSamples count at
   // the kept rate
@@ -699,13 +700,13 @@ protected:
 };
 
 /// A host's per-sweep conditioning hook, invoked before every sweep of every
-/// chain on the thread that owns the chain - a worker whenever chains run on
-/// workers - after the cancel check and before the augmentation draw, with a
-/// view of that chain alone, its index, the 0-based sweep counter of this run
-/// and whether the sweep is discarded burn-in. Its return is read as a draw
-/// callback's is (DrawCallback). Calls for different chains may
-/// run concurrently and the engine takes no lock; a hook must not reach any
-/// chain but the one it is handed, nor the sampler.
+/// chain on the thread that runs the chain - the caller's, or a worker where
+/// there are more - after the cancel check and before the augmentation draw,
+/// with a view of that chain alone, its index, the 0-based sweep counter of
+/// this run and whether the sweep is discarded burn-in. Its return is read as a
+/// draw callback's is (DrawCallback). Calls for different chains may run
+/// concurrently and the engine takes no lock; a hook must not reach any chain
+/// but the one it is handed, nor the sampler.
 using SweepCallback = int (*)(void* context, ChainView& chain,
                               std::size_t chainIndex, std::size_t sweepIndex,
                               bool isBurnIn);
@@ -798,7 +799,7 @@ struct DrawInfo {
 ///
 /// It observes and must not mutate sampler state, and it must not re-enter a
 /// host whose evaluator, allocator or error mechanism is single-threaded: it
-/// runs on a worker thread whenever chains do.
+/// runs on a worker thread wherever its chain does.
 using DrawCallback = int (*)(void* context, const DrawInfo* draw);
 
 /// The pointer channels of DrawInfo an observer reads, one bit each, as
@@ -7558,10 +7559,9 @@ private:
   /// them through \p numTrees trees. Each row writes its own output slot and
   /// nothing here draws, so splitting the rows across this chain's share of the
   /// sampler's threads yields byte-identical results at any thread count: as
-  /// many ranges as the work is worth (threadsFor), or one where the system
-  /// refuses the threads or their memory. The pool has the threads that the
-  /// largest forest is worth, so that every forest's split finds it as it is. fn
-  /// must not throw.
+  /// many ranges as the work is worth (threadsFor). The pool has the threads
+  /// that the largest forest is worth, so that every forest's split finds it as
+  /// it is. fn must not throw.
   template <typename F>
   void splitTestRows(size_t numTrees, const F& fn) {
     const size_t numTest = data_.numTestObservations;
@@ -7570,20 +7570,13 @@ private:
     const size_t numRanges = threadsFor(numTest, numTrees, most);
     testFitPartition.numRows.store(numTest, std::memory_order_relaxed);
     testFitPartition.numWorkers.store(numRanges, std::memory_order_relaxed);
-    WorkerPool* pool = nullptr;
-    if (numRanges > 1) {
-      try {
-        pool = &testRowPool_.withHelpers(
-          threadsFor(numTest, mostTreesInAForest(), most) - 1);
-      } catch (const std::exception&) {
-        // refused: this thread does the rows alone
-      }
-    }
-    if (pool == nullptr) {
+    if (numRanges == 1) {
       fn(0, numTest);
       return;
     }
-    pool->run(numRanges, [&](size_t k) {
+    WorkerPool& pool = testRowPool_.withHelpers(
+      threadsFor(numTest, mostTreesInAForest(), most) - 1);
+    pool.run(numRanges, [&](size_t k) {
       fn(k * numTest / numRanges, (k + 1) * numTest / numRanges);
     });
   }
