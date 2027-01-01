@@ -144,13 +144,13 @@ BARTCORE_ALWAYS_INLINE inline void forEachRow(std::size_t n,
 /// One tree's fit by row, gathered from its leaf values, leafOf(i) being row
 /// i's node. numNodes is mu's length: a map that outran its table reads stale
 /// capacity, which no sanitizer here sees, hence the assert.
-template <typename LeafOf>
+template <typename LeafOf, typename Value = double>
 struct GatheredFit {
-  const double* mu;
+  const Value* mu;
   LeafOf leafOf;
   std::size_t numNodes;
 
-  BARTCORE_ALWAYS_INLINE double operator()(std::size_t i) const {
+  BARTCORE_ALWAYS_INLINE Value operator()(std::size_t i) const {
     const std::size_t leaf = leafOf(i);
     assert(leaf < numNodes);
     return mu[leaf];
@@ -163,8 +163,8 @@ struct GatheredFit {
                                  numNodes};
   }
 };
-template <typename LeafOf>
-GatheredFit(const double*, LeafOf, std::size_t) -> GatheredFit<LeafOf>;
+template <typename LeafOf, typename Value>
+GatheredFit(const Value*, LeafOf, std::size_t) -> GatheredFit<LeafOf, Value>;
 
 /// One tree's fit by row, read from the dense slab.
 struct DenseFit {
@@ -247,15 +247,16 @@ template <typename Held, typename Fit>
 ResponseLess(const double*, const Held*, Fit) -> ResponseLess<Held, Fit>;
 
 /// A later tree's residual: the one before it, with this tree's old fit
-/// admitted and the previous tree's new fit retired.
+/// admitted and the previous tree's new fit retired, in single precision where
+/// the residual and the fits all are and else in double.
 template <typename Held, typename Fit>
 struct ResidualRolled {
   const Held* resid;
   Fit fit;
   Fit previousFit;
 
-  BARTCORE_ALWAYS_INLINE double operator()(std::size_t i) const {
-    return static_cast<double>(resid[i]) + (fit(i) - previousFit(i));
+  BARTCORE_ALWAYS_INLINE auto operator()(std::size_t i) const {
+    return resid[i] + (fit(i) - previousFit(i));
   }
 
   template <std::size_t Width>
@@ -355,18 +356,18 @@ void foldFits(std::size_t numTrees, std::size_t numRows, const FitOf& fitOf,
 enum class LeafSum { response, weightAndResponse, weightedResponse };
 
 /// The rows' weights as a kind of sum takes them.
-template <LeafSum kind>
+template <LeafSum kind, typename Value = double>
 struct RowWeights {
-  const double* values;
+  const Value* values;
 
-  BARTCORE_ALWAYS_INLINE double operator[](std::size_t i) const {
+  BARTCORE_ALWAYS_INLINE Value operator[](std::size_t i) const {
     return values[i];
   }
 };
 
 /// None for LeafSum::response, whose sum of w is the row count.
-template <>
-struct RowWeights<LeafSum::response> {};
+template <typename Value>
+struct RowWeights<LeafSum::response, Value> {};
 
 /// Calls body with the RowWeights weights names, unweighted where it is null:
 /// the one place a null pointer stands for unit weights.
@@ -394,8 +395,8 @@ inline constexpr std::size_t sumsPerNode =
 /// twice where it does not. Left as an expression, each loop would have it
 /// rounded the way its compiler vectorized it, and two loops over the same rows
 /// would disagree in the last digit.
-BARTCORE_ALWAYS_INLINE inline double addProduct(double sum, double w,
-                                                double z) {
+template <typename Real>
+BARTCORE_ALWAYS_INLINE inline Real addProduct(Real sum, Real w, Real z) {
 #if defined(__FP_FAST_FMA) || defined(__FMA__)
   return std::fma(w, z, sum);
 #else
@@ -412,8 +413,9 @@ inline constexpr std::size_t anyNumNodes = 0;
 /// The order of summation is part of the draws, and it is one order for every
 /// loop, processor and set of leaves: row i goes to sum number i % numSums of
 /// its node, a sum takes its rows in ascending order, and a node's sums are
-/// added ((s0 + s1) + s2) + ..., all in double. What takes rows in another
-/// order, or spreads them by their place in a list, changes the draws.
+/// added ((s0 + s1) + s2) + ..., in double whatever Real the sums are held in.
+/// What takes rows in another order, or spreads them by their place in a list,
+/// changes the draws.
 ///
 /// The one leaf off the rule is that of an accepted death, whose sums are its
 /// two children's added together (Tree::orphanChildren) until the next pass.
@@ -422,9 +424,10 @@ inline constexpr std::size_t anyNumNodes = 0;
 /// for both: held apart, the compiler cannot tell that two have the same
 /// layout.
 template <LeafSum kind, std::size_t numSums,
-          std::size_t numFixedNodes = anyNumNodes>
+          std::size_t numFixedNodes = anyNumNodes, typename Real = double>
 class NodeSums {
 public:
+  using Value = Real;
   static constexpr std::size_t count = numSums;
 
   /// Zeroes the sums of a tree of numNodes nodes.
@@ -436,14 +439,14 @@ public:
   }
 
   /// Adds a row of response z.
-  BARTCORE_ALWAYS_INLINE void add(std::size_t sum, std::size_t node, double z)
+  BARTCORE_ALWAYS_INLINE void add(std::size_t sum, std::size_t node, Real z)
     requires(kind == LeafSum::response)
   {
     slots_[sum * numNodes() + node].response += z;
   }
   /// Adds a row of response z and weight w.
-  BARTCORE_ALWAYS_INLINE void add(std::size_t sum, std::size_t node, double z,
-                                  double w)
+  BARTCORE_ALWAYS_INLINE void add(std::size_t sum, std::size_t node, Real z,
+                                  Real w)
     requires(kind != LeafSum::response)
   {
     Slot& slot = slots_[sum * numNodes() + node];
@@ -465,11 +468,11 @@ public:
 
 private:
   struct ResponseSlot {
-    double response = 0.0;
+    Real response = 0;
   };
   struct WeightedSlot {
-    double response = 0.0;
-    double weight = 0.0;
+    Real response = 0;
+    Real weight = 0;
   };
   using Slot = std::conditional_t<kind == LeafSum::weightAndResponse,
                                   WeightedSlot, ResponseSlot>;
@@ -480,7 +483,7 @@ private:
     else return numFixedNodes;
   }
 
-  double total(std::size_t node, double Slot::* sum) const {
+  double total(std::size_t node, Real Slot::* sum) const {
     double result = slots_[node].*sum;
     for (std::size_t s = 1; s < numSums; ++s)
       result += slots_[s * numNodes() + node].*sum;
@@ -504,11 +507,11 @@ struct AddToNode {
   static constexpr std::size_t batch = Sums::count;
 
   [[no_unique_address]] NodeOf nodeOf;
-  [[no_unique_address]] RowWeights<kind> weights;
+  [[no_unique_address]] RowWeights<kind, typename Sums::Value> weights;
   Sums& sums;
 
   BARTCORE_ALWAYS_INLINE void operator()(std::size_t i, std::size_t lane,
-                                         double value) const {
+                                         typename Sums::Value value) const {
     if constexpr (kind == LeafSum::response)
       sums.add(lane, nodeOf(i), value);
     else
@@ -522,8 +525,9 @@ struct AddToNode {
                                weights, sums};
   }
 };
-template <typename NodeOf, LeafSum kind, typename Sums>
-AddToNode(NodeOf, RowWeights<kind>, Sums&) -> AddToNode<NodeOf, kind, Sums>;
+template <typename NodeOf, LeafSum kind, typename Value, typename Sums>
+AddToNode(NodeOf, RowWeights<kind, Value>, Sums&)
+  -> AddToNode<NodeOf, kind, Sums>;
 
 // ---- the sums of a list of rows --------------------------------------------
 
