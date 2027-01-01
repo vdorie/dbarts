@@ -3,7 +3,10 @@
 
 #include "common.hpp"
 
+#include <atomic>
+#include <chrono>
 #include <stdexcept>
+#include <thread>
 
 namespace {
 
@@ -459,8 +462,31 @@ void testPlacedFailure() {
     arm(NonFiniteQuantity::sigma, 1, 3, false);
     Results none;
     SweepReport error;
-    bool threw = throwsNonFinite([&]() { sampler->run(0, numSweeps, none); },
-                                 &error);
+    // on two threads chain 1 is held at its sweep 3 until chain 2 has begun
+    // the sweep that fails, and goes slowly from there, so that how the
+    // threads are scheduled does not decide how far it gets. The wait ends
+    // after some seconds whatever chain 2 does, and the pauses leave chain 2
+    // seconds to fail in before chain 1 could finish
+    std::atomic<bool> failingSweepBegun(false);
+    auto hold = [&](ChainView&, size_t chainIndex, size_t sweepIndex, bool) {
+      if (chainIndex == 1) {
+        if (sweepIndex == 2) failingSweepBegun.store(true);
+        return false;
+      }
+      if (sweepIndex < 2) return false;
+      if (sweepIndex == 2) {
+        auto limit =
+          std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (!failingSweepBegun.load() &&
+               std::chrono::steady_clock::now() < limit)
+          std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      return false;
+    };
+    const SweepHook onSweep = numThreads == 1 ? SweepHook() : sweepHookOf(hold);
+    bool threw = throwsNonFinite(
+      [&]() { sampler->run(0, numSweeps, none, {}, onSweep); }, &error);
     disarm();
     size_t first = TestPeer::sweepCount(sampler->chain(0));
     bool named = threw && error.chainIndex == 1 && error.sweep == 3 &&

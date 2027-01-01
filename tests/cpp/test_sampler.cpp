@@ -2,6 +2,7 @@
 
 #include <external/stats.h>
 
+#include <atomic>
 #include <chrono>
 #include <functional>
 #include <thread>
@@ -371,10 +372,10 @@ static void oneHotCounts(const std::vector<int>& labels, size_t K,
                          std::vector<int>& counts, std::vector<double>& trials);
 
 // The per-draw observer's own bookkeeping. Every write is addressed by the
-// chain index the engine hands over, so concurrent chains touch disjoint slots
-// and the probe needs no lock - the discipline the engine documents in place
-// of taking one itself. The single-chain fields below are written only when
-// the fixture runs one chain.
+// chain index the engine hands over, so concurrent chains touch disjoint slots,
+// what they share is atomic, and the probe needs no lock - the discipline the
+// engine documents in place of taking one itself. The single-chain fields
+// below are written only when the fixture runs one chain.
 struct DrawProbe {
   std::vector<size_t> calls, lastDraw;
   std::vector<char> orderBroken, shapeBroken, trainMoved;
@@ -384,6 +385,11 @@ struct DrawProbe {
   // any chain may run ahead of another, so a stop from whichever chain gets
   // there first would leave chain 0's count unpinned; never, by default
   size_t stopAtDraw = static_cast<size_t>(-1);
+  // set, every other chain's observer waits at its draw stopAtDraw until chain
+  // 0 has asked for its stop, and goes slowly from there, so that how the
+  // threads are scheduled does not decide how far those chains get
+  bool othersAwaitStop = false;
+  std::atomic<bool> stopAsked{false};
   // single-chain observations
   size_t numVCForests = 0, numForests = 0, numAmplitudes = 0, locations = 0;
   std::vector<std::uint32_t> lastVarcount;
@@ -394,6 +400,20 @@ struct DrawProbe {
       shapeBroken(numChains, 0), trainMoved(numChains, 0),
       firstTrain(numChains, nullptr) {}
 };
+
+/// Another chain's side of othersAwaitStop. The wait ends after some seconds
+/// whatever chain 0 does. The engine tells the other chains of the stop only
+/// after chain 0's observer has returned, which the pause at each later draw
+/// leaves it hundreds of milliseconds to do.
+static void holdForStop(const DrawProbe& probe, size_t drawIndex) {
+  if (drawIndex < probe.stopAtDraw) return;
+  if (drawIndex == probe.stopAtDraw) {
+    auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!probe.stopAsked.load() && std::chrono::steady_clock::now() < limit)
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(2));
+}
 
 static int drawProbeCallback(void* context, const DrawInfo* draw) {
   DrawProbe& probe = *static_cast<DrawProbe*>(context);
@@ -421,7 +441,10 @@ static int drawProbeCallback(void* context, const DrawInfo* draw) {
       probe.lastVarcount.assign(draw->varcount, draw->varcount + width);
     }
   }
-  return c == 0 && draw->drawIndex >= probe.stopAtDraw ? 1 : 0;
+  bool stop = c == 0 && draw->drawIndex >= probe.stopAtDraw;
+  if (stop) probe.stopAsked.store(true);
+  else if (c != 0 && probe.othersAwaitStop) holdForStop(probe, draw->drawIndex);
+  return stop ? 1 : 0;
 }
 
 /// A 0/1 treatment as the two-column, row-major basis of its levels.
@@ -665,6 +688,7 @@ static void testDrawCallbackStop() {
     DrawProbe probe(numChains);
     probe.numObservations = n;
     probe.stopAtDraw = stopAt;
+    probe.othersAwaitStop = true;
     DrawHook hook;
     hook.fn = &drawProbeCallback;
     hook.context = &probe;
@@ -678,8 +702,10 @@ static void testDrawCallbackStop() {
           "draw stop: the return path names the observer, not a poll");
     size_t total = 0;
     for (size_t c = 0; c < numChains; ++c) total += probe.calls[c];
-    // every chain reads the flag at its next sweep boundary, so the exact
-    // count is not pinned - only that the run stopped far short of finishing
+    // the other chains are held at their draw stopAt until chain 0 asks, and
+    // each reads the flag at a sweep boundary soon after, so however the
+    // threads are scheduled a run that heeds the stop ends far short. One that
+    // does not makes every draw. The exact count is not pinned
     check(total < numChains * numSamples / 2,
           "draw stop: the run aborts well short of its samples");
     // chain 0 is the only chain that stops, and it stops itself on the draw
