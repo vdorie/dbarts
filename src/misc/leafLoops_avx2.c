@@ -19,6 +19,9 @@ const misc_leafLoopTable* const misc_leafLoops_avx2 = NULL;
 #define INLINE static inline __attribute__((always_inline))
 #define UNROLL _Pragma("GCC unroll 8")
 
+#define FLOAT_SUMS MISC_LEAF_LOOP_FLOAT_SUMS
+#define DOUBLE_SUMS MISC_LEAF_LOOP_DOUBLE_SUMS
+
 static inline __m256i load(const void* from)
 {
   return _mm256_loadu_si256((const __m256i*) from);
@@ -150,15 +153,16 @@ INLINE void storeSums(const FourSums* from, double* sums, double* weightSums, in
   }
 }
 
-// adds one row to sum number s of its leaf, if that is one of them
+// adds row i to its leaf's sums, if that is one of the leaves, each having numSums of them
 INLINE void addRow(double z, const double* w, size_t i, uint8_t leaf, const uint8_t* leaves, int numLeaves,
-                   size_t s, size_t stride, double* restrict sums, double* restrict weightSums)
+                   size_t numSums, double* restrict sums, double* restrict weightSums)
 {
   for (int k = 0; k < numLeaves; ++k) {
     if (leaf != leaves[k]) continue;
-    double* const sum = sums + stride * (size_t) k + s;
+    const size_t at = numSums * (size_t) k + i % numSums;
+    double* const sum = sums + at;
     *sum = w == NULL ? *sum + z : addProduct(*sum, w[i], z);
-    if (weightSums != NULL) weightSums[stride * (size_t) k + s] += w[i];
+    if (weightSums != NULL) weightSums[at] += w[i];
   }
 }
 
@@ -166,7 +170,7 @@ INLINE void sumDoubleOver(const double* restrict z, const double* restrict w, co
                           size_t length, const uint8_t* restrict leaves, int numLeaves, double* restrict sums,
                           double* restrict weightSums, bool weighted)
 {
-  FourSums s = loadSums(sums, weightSums, numLeaves, 4, weighted);
+  FourSums s = loadSums(sums, weightSums, numLeaves, DOUBLE_SUMS, weighted);
   size_t i = 0;
   for ( ; length - i >= 4; i += 4) {
     const __m256i at = fourLeaves(leafOf + i);
@@ -174,16 +178,16 @@ INLINE void sumDoubleOver(const double* restrict z, const double* restrict w, co
     UNROLL for (int k = 0; k < numLeaves; ++k)
       addToBoth(&s, k, zs, ws, _mm256_cmpeq_epi64(at, _mm256_set1_epi64x(leaves[k])), weighted);
   }
-  storeSums(&s, sums, weightSums, numLeaves, 4, weighted);
-  for ( ; i < length; ++i) addRow(z[i], w, i, leafOf[i], leaves, numLeaves, i % 4, 4, sums, weightSums);
+  storeSums(&s, sums, weightSums, numLeaves, DOUBLE_SUMS, weighted);
+  for ( ; i < length; ++i) addRow(z[i], w, i, leafOf[i], leaves, numLeaves, DOUBLE_SUMS, sums, weightSums);
 }
 
 INLINE void sumFloatOver(const float* restrict z, const double* restrict w, const uint8_t* restrict leafOf,
                          size_t length, const uint8_t* restrict leaves, int numLeaves, double* restrict sums,
                          double* restrict weightSums, bool weighted)
 {
-  FourSums low = loadSums(sums, weightSums, numLeaves, 8, weighted);
-  FourSums high = loadSums(sums + 4, weighted ? weightSums + 4 : NULL, numLeaves, 8, weighted);
+  FourSums low = loadSums(sums, weightSums, numLeaves, FLOAT_SUMS, weighted);
+  FourSums high = loadSums(sums + 4, weighted ? weightSums + 4 : NULL, numLeaves, FLOAT_SUMS, weighted);
   size_t i = 0;
   for ( ; length - i >= 8; i += 8) {
     const __m256i at = _mm256_cvtepu8_epi32(_mm_loadl_epi64((const __m128i*) (leafOf + i)));
@@ -196,9 +200,9 @@ INLINE void sumFloatOver(const float* restrict z, const double* restrict w, cons
       addToBoth(&high, k, zHigh, wHigh, _mm256_cvtepi32_epi64(_mm256_extracti128_si256(isIn, 1)), weighted);
     }
   }
-  storeSums(&low, sums, weightSums, numLeaves, 8, weighted);
-  storeSums(&high, sums + 4, weighted ? weightSums + 4 : NULL, numLeaves, 8, weighted);
-  for ( ; i < length; ++i) addRow(z[i], w, i, leafOf[i], leaves, numLeaves, i % 8, 8, sums, weightSums);
+  storeSums(&low, sums, weightSums, numLeaves, FLOAT_SUMS, weighted);
+  storeSums(&high, sums + 4, weighted ? weightSums + 4 : NULL, numLeaves, FLOAT_SUMS, weighted);
+  for ( ; i < length; ++i) addRow(z[i], w, i, leafOf[i], leaves, numLeaves, FLOAT_SUMS, sums, weightSums);
 }
 
 // The cases of a switch over how many leaves are taken at once: as many as have sums that fit the
@@ -217,10 +221,10 @@ static void sumDouble(const double* restrict z, const double* restrict w, const 
 {
 #define SUM(_K_)                                                                                       \
   case _K_:                                                                                            \
-    if (w == NULL) sumDoubleOver(z, w, leafOf, length, leaves + k, _K_, sums + 4 * k, NULL, false);    \
-    else sumDoubleOver(z, w, leafOf, length, leaves + k, _K_, sums + 4 * k, weightSums + 4 * k, true); \
+    if (w == NULL) sumDoubleOver(z, w, leafOf, length, leaves + k, _K_, sums + at, NULL, false);       \
+    else sumDoubleOver(z, w, leafOf, length, leaves + k, _K_, sums + at, weightSums + at, true);       \
     break;
-  for (size_t k = 0; k < numLeaves; k += 4)
+  for (size_t k = 0, at = 0; k < numLeaves; k += 4, at = DOUBLE_SUMS * k)
     switch (atMost(numLeaves - k, 4)) { UP_TO_4(SUM) }
 #undef SUM
 }
@@ -231,10 +235,10 @@ static void sumFloat(const float* restrict z, const double* restrict w, const ui
 {
 #define SUM(_K_)                                                                                       \
   case _K_:                                                                                            \
-    if (w == NULL) sumFloatOver(z, w, leafOf, length, leaves + k, _K_, sums + 8 * k, NULL, false);     \
-    else sumFloatOver(z, w, leafOf, length, leaves + k, _K_, sums + 8 * k, weightSums + 8 * k, true);  \
+    if (w == NULL) sumFloatOver(z, w, leafOf, length, leaves + k, _K_, sums + at, NULL, false);        \
+    else sumFloatOver(z, w, leafOf, length, leaves + k, _K_, sums + at, weightSums + at, true);        \
     break;
-  for (size_t k = 0; k < numLeaves; k += 4)
+  for (size_t k = 0, at = 0; k < numLeaves; k += 4, at = FLOAT_SUMS * k)
     switch (atMost(numLeaves - k, 4)) { UP_TO_4(SUM) }
 #undef SUM
 }
@@ -312,7 +316,7 @@ INLINE void rollFloatOver(float* restrict resid, const float* restrict w, const 
                           bool isWide)
 {
   __m256 s[8];
-  UNROLL for (int k = 0; k < numLeaves; ++k) s[k] = _mm256_loadu_ps(sums + 8 * k);
+  UNROLL for (int k = 0; k < numLeaves; ++k) s[k] = _mm256_loadu_ps(sums + FLOAT_SUMS * k);
 
   size_t i = 0;
   for ( ; length - i >= 8; i += 8) {
@@ -324,13 +328,13 @@ INLINE void rollFloatOver(float* restrict resid, const float* restrict w, const 
     UNROLL for (int k = 0; k < numLeaves; ++k)
       s[k] = addEight(s[k], z, ws, _mm256_cmpeq_epi32(at, _mm256_set1_epi32(k)), weighted);
   }
-  UNROLL for (int k = 0; k < numLeaves; ++k) _mm256_storeu_ps(sums + 8 * k, s[k]);
+  UNROLL for (int k = 0; k < numLeaves; ++k) _mm256_storeu_ps(sums + FLOAT_SUMS * k, s[k]);
 
   for ( ; i < length; ++i) {
     const int at = fit->placeOf[leafOf[i]];
     resid[i] += fit->values[at] - previousFit->values[previousFit->placeOf[previousLeafOf[i]]];
     if (at >= numLeaves) continue;
-    float* const sum = sums + 8 * at + i % 8;
+    float* const sum = sums + FLOAT_SUMS * at + i % FLOAT_SUMS;
     *sum = weighted ? addProductInSingle(*sum, w[i], resid[i]) : *sum + resid[i];
   }
 }
@@ -341,7 +345,7 @@ INLINE void addFloatOver(const float* restrict z, const float* restrict w, const
                          bool weighted)
 {
   __m256 s[8];
-  UNROLL for (int k = 0; k < numLeaves; ++k) s[k] = _mm256_loadu_ps(sums + 8 * k);
+  UNROLL for (int k = 0; k < numLeaves; ++k) s[k] = _mm256_loadu_ps(sums + FLOAT_SUMS * k);
 
   size_t i = 0;
   for ( ; length - i >= 8; i += 8) {
@@ -350,12 +354,12 @@ INLINE void addFloatOver(const float* restrict z, const float* restrict w, const
     UNROLL for (int k = 0; k < numLeaves; ++k)
       s[k] = addEight(s[k], zs, ws, _mm256_cmpeq_epi32(at, _mm256_set1_epi32(leaves[k])), weighted);
   }
-  UNROLL for (int k = 0; k < numLeaves; ++k) _mm256_storeu_ps(sums + 8 * k, s[k]);
+  UNROLL for (int k = 0; k < numLeaves; ++k) _mm256_storeu_ps(sums + FLOAT_SUMS * k, s[k]);
 
   for ( ; i < length; ++i)
     for (int k = 0; k < numLeaves; ++k) {
       if (leafOf[i] != leaves[k]) continue;
-      float* const sum = sums + 8 * k + i % 8;
+      float* const sum = sums + FLOAT_SUMS * k + i % FLOAT_SUMS;
       *sum = weighted ? addProductInSingle(*sum, w[i], z[i]) : *sum + z[i];
     }
 }
@@ -365,10 +369,10 @@ static void addFloat(const float* restrict z, const float* restrict w, const uin
 {
 #define ADD(_K_)                                                                                     \
   case _K_:                                                                                          \
-    if (w == NULL) addFloatOver(z, w, leafOf, length, leaves + k, _K_, sums + 8 * k, false);         \
-    else addFloatOver(z, w, leafOf, length, leaves + k, _K_, sums + 8 * k, true);                    \
+    if (w == NULL) addFloatOver(z, w, leafOf, length, leaves + k, _K_, sums + at, false);            \
+    else addFloatOver(z, w, leafOf, length, leaves + k, _K_, sums + at, true);                       \
     break;
-  for (size_t k = 0; k < numLeaves; k += 8)
+  for (size_t k = 0, at = 0; k < numLeaves; k += 8, at = FLOAT_SUMS * k)
     switch (atMost(numLeaves - k, 8)) { UP_TO_8(ADD) }
 #undef ADD
 }
@@ -394,7 +398,7 @@ static void rollFloat(float* restrict resid, const float* restrict w, const uint
 #undef ROLL
 #undef ROLL_AS
   if (fit->numLeaves > 8)
-    addFloat(resid, w, leafOf, length, fit->leaves + 8, fit->numLeaves - 8, sums + 8 * 8);
+    addFloat(resid, w, leafOf, length, fit->leaves + 8, fit->numLeaves - 8, sums + FLOAT_SUMS * 8);
   if (weightSums != NULL) addFloat(w, NULL, leafOf, length, fit->leaves, fit->numLeaves, weightSums);
 }
 
@@ -420,7 +424,7 @@ INLINE void rollDoubleOver(double* restrict resid, const double* restrict w, con
                            const double* restrict changes, int numLeaves, double* restrict sums, bool weighted)
 {
   __m256d s[ROLL_DOUBLE_LEAVES];
-  UNROLL for (int k = 0; k < numLeaves; ++k) s[k] = _mm256_loadu_pd(sums + 4 * k);
+  UNROLL for (int k = 0; k < numLeaves; ++k) s[k] = _mm256_loadu_pd(sums + DOUBLE_SUMS * k);
 
   size_t i = 0;
   for ( ; length - i >= 8; i += 8) {
@@ -439,11 +443,11 @@ INLINE void rollDoubleOver(double* restrict resid, const double* restrict w, con
         s[k] = addFour(s[k], z, ws, _mm256_cmpeq_epi64(leaf, _mm256_set1_epi64x(leaves[k])), weighted);
     }
   }
-  UNROLL for (int k = 0; k < numLeaves; ++k) _mm256_storeu_pd(sums + 4 * k, s[k]);
+  UNROLL for (int k = 0; k < numLeaves; ++k) _mm256_storeu_pd(sums + DOUBLE_SUMS * k, s[k]);
 
   for ( ; i < length; ++i) {
     resid[i] += changes[ROLL_DOUBLE_NODES * leafOf[i] + previousLeafOf[i]];
-    addRow(resid[i], w, i, leafOf[i], leaves, numLeaves, i % 4, 4, sums, NULL);
+    addRow(resid[i], w, i, leafOf[i], leaves, numLeaves, DOUBLE_SUMS, sums, NULL);
   }
 }
 

@@ -312,8 +312,10 @@ void runLeafLoopTests() {
   gen.seed(20270101);
   testMergeNodes(*misc_leafLoops);
   testSplitNode(*misc_leafLoops);
-  testSums<float>(misc_leafLoops->sumFloat, 8, "sumFloat");
-  testSums<double>(misc_leafLoops->sumDouble, 4, "sumDouble");
+  testSums<float>(misc_leafLoops->sumFloat, MISC_LEAF_LOOP_FLOAT_SUMS,
+                  "sumFloat");
+  testSums<double>(misc_leafLoops->sumDouble, MISC_LEAF_LOOP_DOUBLE_SUMS,
+                   "sumDouble");
   testLeafValues();
   testRoll<float>("rollFloat");
   testRoll<double>("rollDouble");
