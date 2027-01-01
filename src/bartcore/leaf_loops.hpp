@@ -1,6 +1,7 @@
 #ifndef BARTCORE_LEAF_LOOPS_HPP
 #define BARTCORE_LEAF_LOOPS_HPP
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cstddef>
@@ -165,6 +166,91 @@ private:
   const BranchRoute& route_;
   Sums response_, weight_;
 };
+
+/// The trees the loop that rolls a residual held in \p Held takes.
+template <typename Held>
+misc_leafLoopLimits rollLimits() {
+  static_assert(std::is_same_v<Held, float>);
+  return leafLoops()->rollFloatLimits;
+}
+
+/// The leaves of a tree and their values, as the loops that roll a residual take
+/// them.
+class LeafValues {
+public:
+  /// Takes \p leaves, unless there are more than \p mostLeaves,
+  /// MISC_LEAF_LOOP_LEAVES at most, or one is \p numNodes or over, and
+  /// \p values, a value a node. Returns whether it took them.
+  bool assign(const std::vector<std::int32_t>& leaves, const double* values,
+              std::size_t mostLeaves, std::size_t numNodes) {
+    assert(mostLeaves <= leaves_.size());
+    const auto isHeld = [&](std::int32_t leaf) {
+      return static_cast<std::size_t>(leaf) < numNodes;
+    };
+    if (leaves.size() > mostLeaves ||
+        !std::all_of(leaves.begin(), leaves.end(), isHeld))
+      return false;
+    std::transform(
+      leaves.begin(), leaves.end(), leaves_.begin(),
+      [](std::int32_t leaf) { return static_cast<std::uint8_t>(leaf); });
+    numLeaves_ = leaves.size();
+    values_ = values;
+    return true;
+  }
+
+  std::size_t numLeaves() const { return numLeaves_; }
+  std::size_t leaf(std::size_t k) const { return leaves_[k]; }
+  misc_leafValues get() const { return {leaves_.data(), numLeaves_, values_}; }
+
+private:
+  std::array<std::uint8_t, MISC_LEAF_LOOP_LEAVES> leaves_;
+  std::size_t numLeaves_ = 0;
+  const double* values_ = nullptr;
+};
+
+/// What forEachRow() does with a ResidualRolled over the two fits, a StoreRow
+/// into \p resid and an AddToNode into \p sums, to the bit, \p sums having been
+/// reset. \p leafOf is the map of the tree of \p fit and \p previousLeafOf that of
+/// previousFit's, both within rollLimits().
+template <typename Held, LeafSum kind, std::size_t numSums>
+void rollAndSum(std::size_t n, Held* resid, RowWeights<kind, Held> weights,
+                const ByteLeaf* leafOf, const LeafValues& fit,
+                const ByteLeaf* previousLeafOf, const LeafValues& previousFit,
+                NodeSums<kind, numSums, anyNumNodes, Held>& sums) {
+  using Sums = NodeSums<kind, numSums, anyNumNodes, Held>;
+  constexpr bool inBlocks = Sums::block != 0;
+  constexpr std::size_t block = inBlocks ? Sums::block : singleSumRows;
+  const auto roll = leafLoops()->rollFloat;
+  const auto* const nodeOf = reinterpret_cast<const std::uint8_t*>(leafOf);
+  const auto* const previousNodeOf =
+    reinterpret_cast<const std::uint8_t*>(previousLeafOf);
+  const misc_leafValues values = fit.get(), previousValues = previousFit.get();
+
+  std::array<Held, numSums * MISC_LEAF_LOOP_LEAVES> response, weight;
+  const auto clear = [&] {
+    std::fill_n(response.begin(), numSums * fit.numLeaves(), Held(0));
+    std::fill_n(weight.begin(), numSums * fit.numLeaves(), Held(0));
+  };
+  const auto handOver = [&] {
+    for (std::size_t k = 0; k < fit.numLeaves(); ++k)
+      sums.set(fit.leaf(k), &response[numSums * k], &weight[numSums * k]);
+  };
+  // sums held in single precision are of one block, and others run on
+  if constexpr (!inBlocks) clear();
+  for (std::size_t first = 0; first < n; first += block) {
+    if constexpr (inBlocks) clear();
+    const Held* w = nullptr;
+    if constexpr (kind != LeafSum::response) w = weights.values + first;
+    roll(resid + first, w, nodeOf + first, previousNodeOf + first,
+         std::min(block, n - first), &values, &previousValues, response.data(),
+         kind == LeafSum::weightAndResponse ? weight.data() : nullptr);
+    if constexpr (inBlocks) {
+      handOver();
+      sums.endBlock(weights.unit);
+    }
+  }
+  if constexpr (!inBlocks) handOver();
+}
 
 }  // namespace bartcore
 

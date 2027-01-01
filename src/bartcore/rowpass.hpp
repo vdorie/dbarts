@@ -614,6 +614,16 @@ public:
     if constexpr (kind == LeafSum::weightAndResponse) slot.weight += w;
   }
 
+  /// Gives a node the \c count sums a loop of its own has taken of its rows, in
+  /// the order add() spreads them, in place of those held.
+  void set(std::size_t node, const Real* response, const Real* weight) {
+    for (std::size_t s = 0; s < numSums; ++s) {
+      Slot& slot = slots_[s * numNodes() + node];
+      slot.response = response[s];
+      if constexpr (kind == LeafSum::weightAndResponse) slot.weight = weight[s];
+    }
+  }
+
   /// Adds the block's sums to the totals, \p unit being what a weight of 1
   /// stands for (RowWeights), and zeroes them for the next.
   void endBlock(double unit)

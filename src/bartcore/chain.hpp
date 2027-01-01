@@ -32,6 +32,7 @@
 #include "data.hpp"
 #include "grow.hpp"
 #include "interrupted.hpp"
+#include "leaf_loops.hpp"
 #include "leaf_map.hpp"
 #include "model.hpp"
 #include "moves.hpp"
@@ -8249,9 +8250,45 @@ private:
       std::get<TreeSums<kind>>(treeSums_),
       [&](const auto& fitOf, const auto& fit, const auto&... consume)
         BARTCORE_ALWAYS_INLINE {
-        rollPass(forest, previous, forestY, fitOf, fit, consume...);
+        if (previous == noTree ||
+            !rollByLeafLoops(forest, t, previous, passWeights, fit.leafOf,
+                             fitOf(previous).leafOf))
+          rollPass(forest, previous, forestY, fitOf, fit, consume...);
       });
     assert(leafSumsMatchRows(forest, t, forest.treeY.data(), weights));
+  }
+
+  /// rollPass() of tree \p t after \p previous into treeSums_, by the loops that
+  /// take many rows at a time, treeSums_ having been reset and t's bottomScratch
+  /// listing its leaves. Returns false, and does nothing, where they cannot go by
+  /// the two trees.
+  template <LeafSum kind, typename LeafOf>
+  bool rollByLeafLoops(Forest<L, ResidT>& forest, size_t t, size_t previous,
+                       RowWeights<kind, ResidT> weights, LeafOf leafOf,
+                       LeafOf previousLeafOf) {
+    if constexpr (std::is_same_v<LeafOf, LeafOfRow<ByteLeaf>> &&
+                  std::is_same_v<ResidT, float>) {
+      if (leafLoops() == nullptr) return false;
+      Tree& before = forest.trees[previous];
+      before.bottomScratch.clear();
+      before.fillBottom(0, before.bottomScratch);
+      const misc_leafLoopLimits most = rollLimits<ResidT>();
+      LeafValues fit, previousFit;
+      if (!fit.assign(forest.trees[t].bottomScratch,
+                      forest.muByTree[t].data(), most.numLeaves,
+                      most.numNodes) ||
+          !previousFit.assign(before.bottomScratch,
+                              forest.muByTree[previous].data(),
+                              MISC_LEAF_LOOP_LEAVES, most.numNodes))
+        return false;
+      BARTCORE_COUNT_PATH(L, Path::leafSumsManyRows);
+      rollAndSum(data_.numObservations, forest.treeY.data(), weights,
+                 leafOf.leafOf, fit, previousLeafOf.leafOf, previousFit,
+                 std::get<TreeSums<kind>>(treeSums_));
+      return true;
+    } else {
+      return false;
+    }
   }
 
   /// Forms the value of every row in \p values and gives the leaves of
