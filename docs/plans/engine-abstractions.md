@@ -1434,6 +1434,20 @@ good on a processor without AVX2.
 
 #### S7d. Single precision throughout
 
+- **As built.** Where the text below and this differ, this holds
+  ([9. The pass in single precision](../design/reduced-precision-storage.md#9-the-pass-in-single-precision)).
+  - Blocks are of 2,048 rows. The pass takes rows a block at a time and tells its consumer when one ends
+    ([`forEachRow`](../../src/bartcore/rowpass.hpp)): S7e's loop takes a block.
+  - The weights are turned to single when they change and not as a block is read, in units of a power of two near the
+    largest. No sum reads a mask, so none is kept.
+  - A set of leaves is scored less one leaf of its own total, in single alone: sums of the same rows by two routes differ.
+  - A tree that a move changed sums its weights again in its next pass; in double the move's own sums stand.
+  - One chain's single fit takes 0.84 to 0.88 of its parent's time at 5,000 and 100,000 rows, and four chains' 0.96 at
+    1,000,000; with weights the last is 1.045, since each chain rounds the weights for itself. One copy for all the
+    chains is not built.
+  - Of the five designs, the mean far from 0 tests nothing, the response being centered, and weights from 1e-40 to 1e40
+    are a case for tests/cpp. In their place: counts on a few cells, 20,000 rows; and a factor, missing values and a
+    jump, 10,000 rows. Beside them, single against double from one seed.
 - With `storage = "single"` the leaf values a pass reads, the weights, the products and the eight sums of a block are
   single too, and blocks of 1,024 rows come in, closed over the tree's leaves and not all its nodes: at most 128 single
   adds to a sum. Totals, the score, the leaf draw and sigma stay double.

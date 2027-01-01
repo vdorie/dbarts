@@ -262,6 +262,11 @@ cells <- list(
   predict = predictCell(gaussianData),
   single = cell(gaussianData, control = list(storage = "single")),
 
+  weightedSingle = cell(
+    weightedData,
+    control = list(storage = "single"),
+    default = FALSE
+  ),
   testFactor10 = testCell(factorData(10L), default = FALSE),
   testThin10 = testCell(
     gaussianData,

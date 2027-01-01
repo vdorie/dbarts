@@ -577,6 +577,12 @@ built on top of `FlatNode`.
   a variance leaf's are those of the squared residual over the other trees'
   product, which rolls from tree to tree by a multiplication
   ([`SquareRolled`](../src/bartcore/rowpass.hpp)).
+  Where the residual is held in single precision that pass is single
+  throughout: leaf values, weights, and sums of 2,048 rows at a time
+  ([`singleSumRows`](../src/bartcore/rowpass.hpp)), added to totals in double. A
+  move's sums are in double, and a set of leaves is scored less one leaf of its
+  own total ([`logLikelihoodForBranch`](../src/bartcore/moves.hpp)), so a
+  decision does not hang on the last digits, in which the two kinds of sum part.
   A linear leaf's rows are listed all the same where its cross-products do not
   stand, a logistic fit's changing with every sweep, and where it is drawn from
   the square-root factor

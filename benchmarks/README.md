@@ -146,15 +146,16 @@ predictors unless the name says otherwise.
 - `single` is `storage = "single"`.
 
 These are timed only when `cells=` names them, by the change that touches their
-code: `testFactor10` and `predictFactor10`, with factor predictors;
-`testThin10`, with `n.thin = 10`; `multinomial5` and `multinomial10`, 5 and 10
-classes in place of 3; `multinomialTrials`, 3 classes and 50 trials a row, one
-class rare; `deep`, 5 trees, whatever `trees=` says, under a prior that lets
-them grow deep; `numeric100`, 100 predictors, meant for 200 rows;
-`setPredictor`, one call with the values already there, which is accepted, and
-`setPredictorRefused`, one that empties a leaf and is refused, each after 100
-sweeps; `setPredictorLinear1`, the first on a sampler with linear leaves;
-and `forests`, two forests, one with a basis.
+code: `weightedSingle`, `weighted` with `storage = "single"`; `testFactor10`
+and `predictFactor10`, with factor predictors; `testThin10`, with `n.thin =
+10`; `multinomial5` and `multinomial10`, 5 and 10 classes in place of 3;
+`multinomialTrials`, 3 classes and 50 trials a row, one class rare; `deep`, 5
+trees, whatever `trees=` says, under a prior that lets them grow deep;
+`numeric100`, 100 predictors, meant for 200 rows; `setPredictor`, one call with
+the values already there, which is accepted, and `setPredictorRefused`, one
+that empties a leaf and is refused, each after 100 sweeps;
+`setPredictorLinear1`, the first on a sampler with linear leaves; and
+`forests`, two forests, one with a basis.
 
 Each round starts one process a library, on data and seeds the round alone
 sets, and the library that goes first alternates. A process warms up, then

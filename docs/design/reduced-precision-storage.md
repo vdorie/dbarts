@@ -5,7 +5,8 @@ independently validated; the storage arc is closed and no further lever is
 queued. Since float32-residual-fused-pass (LANDED 2026-12-22) both precisions
 run one set of loops, and the speeds that hold are those of
 [8. One set of loops (2026-12-20, dec-B984)](#8-one-set-of-loops-2026-12-20-dec-b984),
-not section 6's. Motivation and the measured upside live in memory-wall-frontier.md
+not section 6's, as changed by
+[9. The pass in single precision](#9-the-pass-in-single-precision). Motivation and the measured upside live in memory-wall-frontier.md
 section 8 (the fp32-precision lever writeup); this doc is the concrete build design plus its full implementation
 and measurement record. Directive (VD 2026-07-20): "Build it, keep it
 optional, think about other ways to optionally decrease storage sizes at the
@@ -477,7 +478,8 @@ of the engine's passes describes the code as it landed in July and no longer hol
   the two separate passes section 6 measured while the double it is compared with no longer did. The separate gather,
   which section 6 gives the whole of the gain to, now runs only where a leaf map is stale and inside the tree moves.
 - The float-input kernels are gone, and with them a defect: the one for an unweighted root added five values in
-  single before widening the sum. Every sum is in double, over residuals as they are stored.
+  single before widening the sum. Every sum is in double, over residuals as they are stored (until section 9, which
+  takes the pass's in single).
 - The bitwise gates hold two single-precision fits, unweighted and weighted.
 
 The speeds of section 6 were measured against a double without the combined pass, and no longer hold. Timed again on
@@ -522,8 +524,63 @@ The ratios are computed from the timing's raw rounds (scratch/fp32-land/bsbd.txt
 200 trees, and weighted fits at 5,000 and 20,000 rows). The figures against main's double, the control arm, and one
 pass against two are in scratch/fp32-timing/tables.md.
 
-NEWS and `?dbartsControl` say what this timing shows: at a million observations with two or more chains running at the
-same time, single can make a fit about 1.3 times as fast, depending on the machine; it gains less with one chain, and
-nothing at 100,000 observations or fewer. `?bart` points there. That replaces July's "a further 10 to 30 percent at a
-million observations" in NEWS, and the help's "largest where memory bandwidth binds - very large `n` and multi-chain
+NEWS and `?dbartsControl` say what this timing and section 9's show: at a million observations with four chains running
+at the same time, a single fit takes two thirds to nine tenths of double's time, depending on the machine; it gains
+little with one chain, and nothing at 100,000 observations or fewer. `?bart` points there. That replaces July's "a
+further 10 to 30 percent at a million observations" in NEWS, and the help's "largest where memory bandwidth binds - very large `n` and multi-chain
 runs". Every cell of several chains ran one thread a chain; chains that take turns on one thread were not timed.
+
+## 9. The pass in single precision
+
+Built as S7d of [engine-abstractions.md](../plans/engine-abstractions.md). Section 8's pass read the leaf values and the
+weights in double and added in double, two conversions a row, and on the i3 the whole of what single lost was there.
+
+- **The pass** is single from end to end. The leaf values of its two trees are rounded into tables as it begins
+  ([`Chain::rollPass`](../../src/bartcore/chain.hpp)); the weights are rounded where they have changed, in units of the
+  power of two at or below the largest, so that none overflows ([`SingleWeights`](../../src/bartcore/rowpass.hpp)); the eight sums a
+  node are single over 2,048 rows, then added to totals in double ([`NodeSums`](../../src/bartcore/rowpass.hpp)). A
+  sweep's first tree is still formed from the response in double and rounded.
+- **What stays in double:** the sums a move compares, scores, leaf draws, the total fits and sigma.
+- **Scores.** A move compares two sets of leaves over the same rows, whose sums now come from two places and differ by
+  the single pass's rounding. A score holds a term that grows with the rows, and where a leaf's residuals are all alike
+  that rounding moved a log ratio by up to 8 in 1,000,000 rows. Each set is therefore scored less one leaf of its own
+  total ([`logLikelihoodForBranch`](../../src/bartcore/moves.hpp)). In exact arithmetic the term is the same on both
+  sides, so nothing else changes; the error left was under 1e-3 in every case tried. This is the project's own device.
+- **Weights that stand.** Where the weights do not change, a leaf's sum of them is taken in a run's first sweep and read
+  after. In single a tree that a move has changed sums them again: the move's sum is not the pass's to the last digit,
+  and reading it would make a run of ten sweeps draw otherwise than ten runs of one.
+- **Draws.** Given one seed a single fit keeps double's very trees: in 45 of 45 pairs, of 60 to 150 sweeps at 20,000 and
+  200,000 rows, on four designs, with fits within 2.3e-5 standard deviations of the response.
+- **The posterior.** 200 chains in single against 200 in double from other seeds, on five designs of 1,000 to 20,000 rows:
+  plain, weighted, Student-t errors, tied responses, and a factor with missing values. The bars, set before the run, were
+  every |z| under 4 and a mean z^2 under 1.6 in each group of numbers. The largest |z| was 3.04, and two means failed:
+  2.38 for the mean and log sd of sigma over the designs, and 1.65 for the sds of f in the last design. Double run from
+  single's own seeds fails both against the same double chains, with 2.33 and 1.68, so the seeds did it and not the
+  precision. Of those 1,000 chains in single 939 are double's own from the same seed, to 1e-3 sd. In the others a move
+  was decided otherwise, which happens about twice in 100,000 sweeps, and over all the designs they lean to no side.
+
+Timed on the i3-14100 (gcc 13.3), shipped builds, 75 trees, 5 or 10 rounds, 95 percent intervals. The parent is the
+commit before the pass, whose double is the same.
+
+| rows | chains | weights | single / the parent's single | single / double |
+|---|---|---|---|---|
+| 200 | 1 | no | 1.012 [1.012, 1.028] | not timed |
+| 5,000 | 1 | no | 0.880 [0.873, 0.909] | 1.114 [1.082, 1.146] |
+| | 1 | yes | 0.871 [0.852, 0.900] | 1.143 [1.101, 1.186] |
+| 100,000 | 1 | no | 0.870 [0.854, 0.871] | 1.053 [1.027, 1.081] |
+| | 1 | yes | 0.842 [0.838, 0.861] | 1.026 [1.005, 1.048] |
+| | 4 | no | 0.885 [0.865, 0.900] | 1.047 [1.027, 1.067] |
+| 1,000,000 | 1 | no | 0.879 [0.882, 0.899] | 0.949 [0.938, 0.960] |
+| | 1 | yes | 0.898 [0.864, 0.919] | 0.966 [0.938, 0.995] |
+| | 4 | no | 0.961 [0.955, 0.967] | 0.631 [0.623, 0.639] |
+| | 4 | yes | **1.045 [1.034, 1.048]** | 0.767 [0.755, 0.780] |
+
+A ratio to the parent is the median over the rounds and its interval is of their mean, so one can lie outside the other.
+At 5,000 and 100,000 rows and one chain, single and double ran in separate runs, minutes apart. The Ryzen and the M1 Max
+of section 8 were not timed again.
+
+- The gain over double is still at a million rows alone: 1.6 times there with four chains, 1.3 with weights.
+- With weights, a million rows and four chains the pass is 4 percent slower than its parent. Each chain holds rounded
+  weights of its own, 4 bytes a row, where all chains had read one set in double. Rounding them as they are read instead
+  draws the same and takes 0.94 [0.89, 0.97] of the time there, but 1.10 and 1.11 at 5,000 and 100,000 rows with one
+  chain. One rounded copy shared by the chains should have both; it is not built.
