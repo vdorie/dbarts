@@ -204,6 +204,10 @@ jobs:
   # engine change that races on them fails here rather than only in a local
   # run. Linux, where gcc and clang both carry it; R's own libraries stay
   # uninstrumented, which the suites never call into at runtime.
+  # leaf_loops and cells start no thread. They are here because this is the x86
+  # job whose package and tests are both built by gcc, which there fuses
+  # multiply-adds in the loops over the leaves and in the engine's own, and the
+  # two are to agree to the bit.
   cpp-tests-tsan:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
@@ -259,5 +263,7 @@ jobs:
           ./test_bartcore capi
           ./test_bartcore fit_draws
           ./test_bartcore treefits
+          ./test_bartcore leaf_loops
+          ./test_bartcore cells
           # here too, for Linux and GNU make 4; it recompiles without the sanitizer
           make launcher-check
