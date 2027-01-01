@@ -141,8 +141,7 @@ expect_warning(
 )
 resetOnce()
 
-# the retired thread method, and the remaining retired arguments
-expectClassed(sampler$stopThreads(), "dbartsDeprecatedWarning")
+# the remaining retired arguments
 expectClassed(
   dbarts::bart(
     y ~ .,

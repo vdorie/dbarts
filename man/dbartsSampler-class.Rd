@@ -915,6 +915,8 @@ sampler$setActiveRows(as.double(runif(length(y)) < plogis(logOdds)))}
   For \code{getVarianceForest}, every value in force on the variance forest as a plain named list, \code{power}, \code{base}, \code{proposal.probs} and \code{n.perturb.cuts}, or \code{NULL} on a sampler with none. For \code{setVarianceForest}, \code{NULL} invisibly. It changes those settings by \code{setForest}'s rules, each meaning what it means in \code{\link{varianceForest}}. \code{vars} and \code{n.trees} are refused by name, and a sampler with no variance forest refuses the call: whether there is one is part of the model.
 
   For \code{storeState}, \code{NULL} invisibly; it is called for its side effect of capturing the sampler's current engine state into the serializable \code{state} field, which \code{\link{save}} then writes out. See \sQuote{Saving}. What it writes is one draw's trees, about 13 bytes per node per tree per chain, which is 3.5 pct of a single draw's training predictions at 20,000 observations and 75 trees and falls like \eqn{1/n}{1/n}; it exceeds those predictions only below a few hundred observations, and it is a small fraction of a whole run's \code{yhat.train}, not a multiple of it.
+
+  For \code{stopThreads}, \code{NULL} invisibly. It ends the threads that the sampler keeps, idle, between runs, which would else end when it is garbage collected. The next run starts them again. \code{startThreads} is deprecated and does nothing (see \code{\link{dbarts-deprecated}}), as a run starts the threads it needs.
 }
 \seealso{
   \code{\link{updatePredictorPerObservationJointly}} for applying a shared per-observation predictor update across several samplers at once.

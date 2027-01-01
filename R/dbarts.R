@@ -6062,11 +6062,15 @@ dbartsSampler <- setRefClass(
     },
     startThreads = function(n.threads = control@n.threads) {
       "Retired: a sampler starts its threads itself. Does nothing."
-      noOpThreadMethod("startThreads")
+      noOpThreadMethod()
     },
     stopThreads = function() {
-      "Retired: a sampler starts its threads itself. Does nothing."
-      noOpThreadMethod("stopThreads")
+      "Ends the threads the sampler keeps between runs. The next run starts them again."
+      # one whose engine is gone, as after a save and load, keeps none
+      if (.Call(C_dbarts_bartcore_isValidPointer, pointer)) {
+        releaseThreads(.self)
+      }
+      invisible(NULL)
     },
     storeState = function(ptr = getPointer()) {
       "Updates the cached internal state used for saving/loading: the chains and the units they are stored in, no prior or fixed value, with the cut points and weights in force, against which a reload moves the stored splits onto the ones its data object records. Call it before saving after the cut points change, so that a reload has the chain as it stands."

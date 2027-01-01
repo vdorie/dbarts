@@ -107,8 +107,7 @@ usage is:
   naming stan4bart, except print on a saved rbart fit, which prints the
   call and a note; a three-or-more-level factor response through bartBT is
   refused with the multinomial route named; the control constructor loses
-  its RNG-kind arguments; startThreads and stopThreads warn and do
-  nothing.
+  its RNG-kind arguments; startThreads warns and does nothing.
 - Smaller silent changes: NULL components are dropped from the fit object.
 - Installation. Loud: R 4.2.0 and a C++20 compiler are required, and any
   package that compiled against the old C++ headers fails to compile.

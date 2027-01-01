@@ -119,14 +119,15 @@ printedRbart <- capture.output(print(rbartFit))
 expect_true(any(grepl("rbart_vi(", printedRbart, fixed = TRUE)))
 rm(onceState, rbartWarnings, rbartFit, printedRbart)
 
-# the two thread methods are no-ops, warned once, not errors: a 0.9-x Gibbs
-# loop that brackets its sweeps with them still runs
+# a 0.9-x Gibbs loop that brackets its sweeps with the two thread methods still
+# runs: one does nothing and warns once, and the other ends the sampler's
+# threads in silence, where there are any
 threadSampler <- dbarts::dbarts(
   matrix(rnorm(40L), 20L, 2L),
   rnorm(20L),
   control = dbarts::dbartsControl(
-    n.chains = 1L,
-    n.threads = 1L,
+    n.chains = 2L,
+    n.threads = 2L,
     n.samples = 2L,
     updateState = FALSE
   ),
@@ -134,11 +135,18 @@ threadSampler <- dbarts::dbarts(
 )
 warnEnv <- dbarts:::onceWarnState
 warnEnv[["tombstone.startThreads"]] <- NULL
-warnEnv[["tombstone.stopThreads"]] <- NULL
 expect_warning(threadSampler$startThreads(), pattern = "does nothing")
-expect_warning(threadSampler$stopThreads(), pattern = "does nothing")
 expect_null(suppressWarnings(threadSampler$startThreads()))
-expect_null(suppressWarnings(threadSampler$stopThreads()))
+expect_silent(threadSampler$stopThreads())
+invisible(threadSampler$run(0L, 1L))
+expect_silent(expect_null(threadSampler$stopThreads()))
+expect_equal(dbarts:::releaseThreads(threadSampler), 0L)
+invisible(threadSampler$run(0L, 1L))
+expect_equal(dbarts:::releaseThreads(threadSampler), 1L)
+# saved and loaded with no state stored, it has no engine and so no threads
+reloaded <- unserialize(serialize(threadSampler, NULL))
+expect_silent(reloaded$stopThreads())
+rm(reloaded)
 
 # run's thread count, by either name or as 0.9-x's fourth positional
 # argument, is ignored after a warning; anything else in its dots is refused

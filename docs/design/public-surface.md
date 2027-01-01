@@ -103,7 +103,9 @@ kinds were a classic feature; `seed` stays, renamed from `rngSeed`
 by bart2-argument-consolidation.md's S5) and the classic
 `dbartsState` class. Every R5 method runs its bartcore body
 unconditionally; `startThreads`/`stopThreads` remained as no-ops for their
-callers, then were removed outright (bdb38ef1). Binary responses with weights are now refused at creation
+callers, then were removed outright (bdb38ef1), and are back: `startThreads`
+warns that it does nothing until 1.1-0, and `stopThreads` ends the threads a
+sampler keeps, and stays. Binary responses with weights are now refused at creation
 everywhere (previously only the bartcore path refused).
 test-sampler-customMCMC.R (classic-stream snapshots; behaviors covered on
 bartcore in test-bartcore.R) is deleted, test-rng.R keeps its

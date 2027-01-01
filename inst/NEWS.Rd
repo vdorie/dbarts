@@ -69,11 +69,11 @@
             \code{leaf.prior}, and \code{chi()}'s \code{degreesOfFreedom} is
             now \code{df}. On the sampler,
             \code{$sampleNodeParametersFromPrior} is now
-            \code{$sampleLeafParametersFromPrior}, \code{$startThreads} and
-            \code{$stopThreads} do nothing, a thread count passed to
-            \code{$run} is ignored (use \code{$setControl}), and a logical
-            \code{updateCutPoints} given to \code{$setPredictor} is read as
-            \code{"position"} or \code{"none"}. \code{NULL}
+            \code{$sampleLeafParametersFromPrior}, \code{$startThreads} does
+            nothing, a thread count passed to \code{$run} is ignored (use
+            \code{$setControl}), and a logical \code{updateCutPoints} given
+            to \code{$setPredictor} is read as \code{"position"} or
+            \code{"none"}. \code{NULL}
             rather than \code{NA} now means \dQuote{not given}; where
             0.9-34's default was \code{NA}, an explicit \code{NA} is still
             read as \code{NULL} with a warning.
@@ -673,7 +673,8 @@
             \code{bart} and \code{dbarts} warn when \code{n.threads} exceeds
             \code{n.chains}; the extra threads serve test fits and
             \code{predict} only. A sampler keeps its threads from one
-            \code{run} to the next, until it is garbage collected.
+            \code{run} to the next, until \code{$stopThreads()} ends them
+            or it is garbage collected.
       \item \code{xbart}. With \code{k} not given it scores the default a
             \code{bart} fit would use: fixed 2 for a continuous response and
             \code{chi(1.5, 2)} for a binary one, where 0.9-34 used
