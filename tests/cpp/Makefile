@@ -87,7 +87,7 @@ SOURCES := main.cpp assert.cpp common.cpp engine.cpp test_data.cpp test_tree.cpp
            test_leafmap.cpp \
            test_rowtest.cpp test_bridge_core.cpp test_fit_draws.cpp \
            test_response_facts.cpp test_byte_scan.cpp test_leaf_loops.cpp \
-           test_tree_rows.cpp
+           test_tree_rows.cpp test_row_settings.cpp
 OBJECTS := $(SOURCES:.cpp=.o)
 DEPS := $(SOURCES:.cpp=.d) absent.d
 

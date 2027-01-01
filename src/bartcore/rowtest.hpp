@@ -350,6 +350,9 @@ void forEachRowBlock(std::size_t begin, std::size_t end, const Take& take) {
 /// differs by row take the same loop. Rows are independent: any order and any
 /// split of them give the same sums.
 struct Add {
+  /// What a slot holds before any fit.
+  static constexpr double identity = 0.0;
+
   double* out;
 
   template <typename Fit>
@@ -361,6 +364,8 @@ struct Add {
 
 /// The same, the fit multiplied in: a variance factor.
 struct Multiply {
+  static constexpr double identity = 1.0;
+
   double* out;
 
   template <typename Fit>

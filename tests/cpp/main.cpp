@@ -128,6 +128,8 @@ int main(int argc, char** argv) {
   if (suiteSelected(filter, "leaf_loops")) runLeafLoopTests();
   // it restores rngState
   if (suiteSelected(filter, "tree_rows")) runTreeRowsTests();
+  // its own rngs, and it restores rngState
+  if (suiteSelected(filter, "row_settings")) runRowSettingsTests();
   // its own rngs, and draws nothing from rngState
   if (suiteSelected(filter, "response_facts")) runResponseFactsTests();
 

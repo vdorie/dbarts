@@ -741,6 +741,7 @@ void runByteScanTests();
 void runLeafLoopTests();
 // tree_rows.hpp: a tree's rows under a map and under a list
 void runTreeRowsTests();
+void runRowSettingsTests();
 // Each kind of response's row of facts against its class and the factories;
 // own rngs, draws nothing from the runif01 stream.
 void runResponseFactsTests();

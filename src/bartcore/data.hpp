@@ -757,6 +757,11 @@ struct ColumnSource {
 struct PredictorSource {
   size_t numRows = 0;
   size_t numColumns = 0;
+  // how many settings of one set of rows the rows are, setting after setting,
+  // each with the same numRows / numSettings rows in the same order. A
+  // prediction goes faster for it; its values are the same to rounding whatever
+  // is said here, and nothing else reads it
+  size_t numSettings = 1;
 
   const double* denseValues = nullptr;  // column-major, numRows x its columns
   // the code channel: a second column-major block holding int32 level codes,

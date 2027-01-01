@@ -3180,12 +3180,15 @@ private:
   /// for them. A slab is
   /// numTestObservations values, for each reported location of the fits and
   /// each forest of the forests' own; \p layout says where its values go.
+  /// \p numSettings is PredictorSource's.
   template <typename Columns>
   void predictColumns(Predicted what, const Columns& columns,
-                      size_t numTestObservations, const double* offset,
-                      bool current, size_t numThreads,
+                      size_t numTestObservations, size_t numSettings,
+                      const double* offset, bool current, size_t numThreads,
                       const std::function<bool()>& pollInterrupt,
                       DrawLayout layout, double* out) {
+    const RowSettings rows(columns, numTestObservations, data_.numPredictors,
+                           numSettings);
     const bool kept = savedTreeCapacity() > 0 && !current;
     const size_t numDraws = kept ? recordedDraws_ : 1;
     const size_t numSlabs = chains_.size() * numDraws;
@@ -3221,16 +3224,13 @@ private:
         const auto predictFrom = [&](auto& from, auto trees) {
           switch (what) {
           case Predicted::fits:
-            from.predict(from, trees, columns, numTestObservations,
-                         offset, scratch, dst);
+            from.predict(from, trees, columns, rows, offset, scratch, dst);
             break;
           case Predicted::forestFits:
-            from.predictPerForest(from, trees, columns, numTestObservations,
-                                  scratch, dst);
+            from.predictPerForest(from, trees, columns, rows, scratch, dst);
             break;
           case Predicted::variance:
-            from.predictVariance(from, trees, columns, numTestObservations,
-                                 scratch, dst);
+            from.predictVariance(from, trees, columns, rows, scratch, dst);
             break;
           }
         };
@@ -3265,12 +3265,12 @@ private:
     if (source.isDenseBlock())
       predictColumns(what,
                      DenseColumns{source.denseValues, numTestObservations},
-                     numTestObservations, offset, current, numThreads,
-                     pollInterrupt, layout, out);
+                     numTestObservations, source.numSettings, offset, current,
+                     numThreads, pollInterrupt, layout, out);
     else
       predictColumns(what, PredictorSourceColumns(source, data_.types.data()),
-                     numTestObservations, offset, current, numThreads,
-                     pollInterrupt, layout, out);
+                     numTestObservations, source.numSettings, offset, current,
+                     numThreads, pollInterrupt, layout, out);
   }
 
   /// The facets \p self has, each from the fact that decides it; every chain

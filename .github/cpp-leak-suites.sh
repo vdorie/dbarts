@@ -17,7 +17,7 @@ together="data tree scan grow moves interaction model sampler shape capi state f
 alone="ensemble pgdraw dart monotone alloc pgrows level_shift
   frequency capabilities sweep_check rowpass rowtest treefits leafmap
   bridge_core fit_draws response_facts nmath pgunit exponential normal gammarows
-  gammablock tree_rows byte_scan leaf_loops"
+  gammablock tree_rows row_settings byte_scan leaf_loops"
 
 # the program lists its suites when given a name that is no suite's
 said=$("$program" none 2>&1 || true)

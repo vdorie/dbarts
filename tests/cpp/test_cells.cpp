@@ -279,6 +279,14 @@ std::size_t numSplits(const std::vector<std::vector<FlatNode>>& trees) {
   return result;
 }
 
+bool splitFirstColumn(const std::vector<std::vector<FlatNode>>& trees) {
+  return std::any_of(trees.begin(), trees.end(), [](const auto& tree) {
+    return std::any_of(tree.begin(), tree.end(), [](const FlatNode& node) {
+      return node.variable == 0;
+    });
+  });
+}
+
 // ---- the counts ------------------------------------------------------------
 
 /// What takes the ways counted, and its counts.
@@ -458,54 +466,99 @@ bool holdsRules(const Cell& cell, const SamplerStateData& state) {
 }
 
 /// Predicts rows from one sampler and holds each tree it replays to parting
-/// them once a split, all together.
+/// them once a split, all together, and where they are settings to parting the
+/// settings in place of the rows.
 class PredictionCheck {
 public:
   PredictionCheck(const Cell& cell, SamplerBase& sampler,
                   const SamplerStateData& state)
     : cell_(cell), sampler_(sampler),
-      fits_(numRows * numCategories * numSweeps) {
+      fits_(2 * numRows * numCategories * numSweeps) {
     const ChainStateData& chain = state.chains[0];
     for (const ForestStateData& forest : chain.forests) {
       const auto& replayed = cell.weighted ? forest.savedTrees : forest.trees;
       numMeanSplits_ += numSplits(replayed);
+      meansSplitFirst_ = meansSplitFirst_ || splitFirstColumn(replayed);
     }
-    numVarianceSplits_ =
-      numSplits(cell.weighted ? chain.savedVarianceTrees : chain.varianceTrees);
+    const auto& replayed =
+      cell.weighted ? chain.savedVarianceTrees : chain.varianceTrees;
+    numVarianceSplits_ = numSplits(replayed);
+    variancesSplitFirst_ = splitFirstColumn(replayed);
   }
 
   /// Predicts what the sampler has of \p source, \p layout being its name.
   void run(const PredictorSource& source, const char* layout) {
-    const SamplerCapabilities can = sampler_.capabilities();
-    clearCounts();
-    if (can.amplitudeCoupling != nullptr)
-      can.amplitudeCoupling->predictPerForest(source, numRows, 1, fits_.data());
-    else
-      sampler_.predict(source, numRows, nullptr, 1, fits_.data());
-    expectQuick(numMeanSplits_, "fits", layout);
-    if (can.varianceForest == nullptr) return;
-    clearCounts();
-    can.varianceForest->predictVariance(source, numRows, 1, fits_.data());
-    expectQuick(numVarianceSplits_, "variances", layout);
+    predict(source, [&](bool ofVariance) {
+      const std::size_t numReplayed =
+        ofVariance ? numVarianceSplits_ : numMeanSplits_;
+      expect(ofVariance, layout,
+             numReplayed > 0 &&
+               flatTrees.taken(Path::flatRowsParted) == numReplayed &&
+               flatTrees.taken(Path::settingsParted) == 0,
+             "the rows are parted once a split");
+    });
+  }
+
+  /// Predicts \p dense, rows in a matrix, at two values of their first column.
+  void runSettings(const std::vector<double>& dense) {
+    std::vector<double> stacked(numRows, 0.0);
+    stacked.insert(stacked.end(), numRows, 1.0);
+    for (auto column = dense.begin() + numRows; column != dense.end();
+         column += numRows)
+      for (int s = 0; s < 2; ++s)
+        stacked.insert(stacked.end(), column, column + numRows);
+    PredictorSource source = densePredictorSource(stacked.data(), 2 * numRows,
+                                                  dense.size() / numRows);
+    source.numSettings = 2;
+    predict(source, [&](bool ofVariance) {
+      // every leaf of a tree has rows, so those of its uppermost splits on the
+      // first column do
+      const bool splitsFirst =
+        ofVariance ? variancesSplitFirst_ : meansSplitFirst_;
+      expect(ofVariance, "two settings",
+             flatTrees.taken(Path::flatRowsParted) <=
+                 (ofVariance ? numVarianceSplits_ : numMeanSplits_) &&
+               (flatTrees.taken(Path::settingsParted) > 0) == splitsFirst,
+             "the settings are parted in place of the rows, once a split");
+    });
   }
 
 private:
-  void expectQuick(std::size_t numSplitsReplayed, const char* what,
-                   const char* layout) const {
-    const std::string name = cell_.name() + ", " + what + " predicted from " +
-                             (cell_.weighted ? "kept" : "current") +
-                             " trees over " + layout;
+  /// Predicts what the sampler has of \p source, calling look(ofVariance) after
+  /// each part with the counts it left.
+  template <typename Look>
+  void predict(const PredictorSource& source, const Look& look) {
+    const SamplerCapabilities can = sampler_.capabilities();
+    clearCounts();
+    if (can.amplitudeCoupling != nullptr)
+      can.amplitudeCoupling->predictPerForest(source, source.numRows, 1,
+                                              fits_.data());
+    else
+      sampler_.predict(source, source.numRows, nullptr, 1, fits_.data());
+    look(false);
+    if (can.varianceForest == nullptr) return;
+    clearCounts();
+    can.varianceForest->predictVariance(source, source.numRows, 1,
+                                        fits_.data());
+    look(true);
+  }
+
+  void expect(bool ofVariance, const char* layout, bool condition,
+              const char* what) const {
+    const std::string name =
+      cell_.name() + (ofVariance ? ", variances" : ", fits") +
+      " predicted from " + (cell_.weighted ? "kept" : "current") +
+      " trees over " + layout;
     check(tookListedWaysAlone(cell_, name),
           (name + ": no slow way but those listed").c_str());
-    check(numSplitsReplayed > 0 &&
-            flatTrees.taken(Path::flatRowsParted) == numSplitsReplayed,
-          (name + ": the rows are parted once a split").c_str());
+    check(condition, (name + ": " + what).c_str());
   }
 
   const Cell& cell_;
   SamplerBase& sampler_;
   std::vector<double> fits_;
   std::size_t numMeanSplits_ = 0, numVarianceSplits_ = 0;
+  bool meansSplitFirst_ = false, variancesSplitFirst_ = false;
 };
 
 /// Runs a cell and holds its sweeps and its predictions to the quick ways.
@@ -640,6 +693,7 @@ void runCell(const Cell& cell, ext_rng* rng) {
                    "a matrix");
     prediction.run(rows.valuesAndCodes(), "values and codes");
   }
+  prediction.runSettings(rows.dense);
 }
 
 /// The cells of every grid, each once.

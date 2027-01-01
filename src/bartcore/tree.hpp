@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <numeric>
 #include <span>
 #include <vector>
 
@@ -18,6 +19,7 @@
 #include "data.hpp"
 #include "linear_sums.hpp"
 #include "paths.hpp"
+#include "row_settings.hpp"
 #include "rowpass.hpp"
 #include "rowtest.hpp"
 
@@ -2038,6 +2040,13 @@ private:
   }
 };
 
+/// Number of records a well-formed flattened subtree occupies.
+inline size_t flatSubtreeLength(const FlatNode* flatNodes) {
+  if (flatNodes[0].variable == invalidVariable) return 1;
+  size_t numOnLeft = flatSubtreeLength(flatNodes + 1);
+  return 1 + numOnLeft + flatSubtreeLength(flatNodes + 1 + numOnLeft);
+}
+
 /// A flattened tree as a replay reads it, borrowed. Its spans are built from a
 /// pointer and a count: libc++ 14's std::span takes no container.
 struct FlatTree {
@@ -2140,6 +2149,122 @@ void countFlatRows(const FlatTree& tree, const Columns& x, size_t numRows,
   });
 }
 
+/// Numbers that a descent parts, of rows or of settings, and room for as many.
+struct RouteList {
+  index_t* numbers;
+  size_t count;
+  index_t* spare;
+
+  RouteList first(size_t n) const { return {numbers, n, spare}; }
+  RouteList after(size_t n) const { return {numbers + n, count - n, spare}; }
+
+  /// Sets the numbers from 0 on, in order.
+  void restart() const { std::iota(numbers, numbers + count, index_t(0)); }
+
+  /// partitionRows() of the numbers.
+  template <typename Test>
+  size_t part(const Test& goesRight) const {
+    return partitionRows(numbers, count, goesRight, spare);
+  }
+};
+
+/// Takes settings of a block of rows down the subtree at \p place together,
+/// calling atLeaf(place, rows, which) at a leaf for the rows that reach it in
+/// each setting of \p which. A row may reach it in other settings by another
+/// call, never twice in one setting. Returns the place after the subtree.
+///
+/// \p rows counts from row \p begin of a setting. Where a column is the same in
+/// every setting a split parts the rows; where a setting changes it, to one
+/// value, the split parts the settings, and the rows stay together. Only the
+/// settings that differ from row to row there take the rows down apart, those
+/// with the same cells together. The lists are reordered.
+template <typename Columns, typename AtLeaf>
+FlatPlace routeSettingsBelow(const FlatTree& tree, const Columns& x,
+                             const RowSettings& settings, size_t begin,
+                             FlatPlace place, RouteList rows, RouteList which,
+                             const AtLeaf& atLeaf) {
+  const FlatNode& node(tree.nodes[place.node]);
+  if (rows.count == 0 || which.count == 0) {
+    const size_t length = flatSubtreeLength(&node);
+    return {place.node + length, place.leaf + (length + 1) / 2};
+  }
+  if (node.variable == invalidVariable) {
+    atLeaf(place, rows, which);
+    return {place.node + 1, place.leaf + 1};
+  }
+  const auto below = [&](FlatPlace from, RouteList someRows,
+                         RouteList someSettings) {
+    return routeSettingsBelow(tree, x, settings, begin, from, someRows,
+                              someSettings, atLeaf);
+  };
+  // parts the rows by the cells of the setting that starts at row start
+  const auto partRows = [&](size_t start) {
+    return withFlatRowTest(tree, node, x, [&](auto goesRight) {
+      return rows.part([=](size_t i) BARTCORE_ALWAYS_INLINE {
+        return goesRight(start + begin + i);
+      });
+    });
+  };
+  const FlatPlace left{place.node + 1, place.leaf};
+  const RowSettings::ChangedColumn* const column =
+    settings.changed(static_cast<size_t>(node.variable));
+  if (column == nullptr) {
+    const size_t numOnLeft = partRows(0);
+    const FlatPlace right = below(left, rows.first(numOnLeft), which);
+    return below(right, rows.after(numOnLeft), which);
+  }
+
+  BARTCORE_COUNT_PATH(FlatTree, Path::settingsParted);
+  const std::vector<index_t>& firstRow(column->firstRow);
+  const size_t numOfOneValue =
+    which.part([&](size_t s) { return column->differsByRow[s] != 0; });
+  const RouteList ofOneValue = which.first(numOfOneValue);
+  const size_t numOnLeft = withFlatRowTest(tree, node, x, [&](auto goesRight) {
+    return ofOneValue.part([&](size_t s) { return goesRight(firstRow[s]); });
+  });
+  const FlatPlace right = below(left, rows, ofOneValue.first(numOnLeft));
+  const FlatPlace end = below(right, rows, ofOneValue.after(numOnLeft));
+
+  RouteList byRow = which.after(numOfOneValue);
+  std::sort(byRow.numbers, byRow.numbers + byRow.count,
+            [&](index_t a, index_t b) { return firstRow[a] < firstRow[b]; });
+  while (byRow.count > 0) {
+    const index_t start = firstRow[byRow.numbers[0]];
+    size_t numAlike = 1;
+    while (numAlike < byRow.count &&
+           firstRow[byRow.numbers[numAlike]] == start)
+      ++numAlike;
+    const RouteList alike = byRow.first(numAlike);
+    const size_t numRowsOnLeft = partRows(start);
+    below(left, rows.first(numRowsOnLeft), alike);
+    below(right, rows.after(numRowsOnLeft), alike);
+    byRow = byRow.after(numAlike);
+  }
+  return end;
+}
+
+/// The fit of the rows at a constant leaf.
+inline ConstantFit constantFitAt(const FlatTree& tree, FlatPlace leaf) {
+  return {tree.nodes[leaf.node].value};
+}
+
+/// The fit by row at a linear leaf: its intercept, the record's value, plus its
+/// slopes, \p numCovariates of them a leaf in pre-order in the side channel,
+/// dotted with the row's \p covariates, which are standardized and row after
+/// row from row \p begin. Count is as AddToSlots has it.
+template <typename Count>
+auto linearFitAt(const FlatTree& tree, FlatPlace leaf,
+                 const std::vector<double>& covariates, size_t begin,
+                 Count numCovariates) {
+  const double intercept = tree.nodes[leaf.node].value;
+  const double* const slopes =
+    tree.sideChannel.data() + leaf.leaf * numCovariates;
+  return [=, &covariates](size_t row) {
+    return linearRowFit(intercept, slopes, covariates,
+                        (row - begin) * numCovariates, numCovariates);
+  };
+}
+
 /// Hands \p combine, one of rowtest.hpp's, each leaf of a flattened tree with
 /// constant leaves: its value and the rows of \p x that reach it.
 template <typename Columns, typename Combine>
@@ -2147,15 +2272,12 @@ void replayConstantLeaves(const FlatTree& tree, const Columns& x,
                           size_t numRows, const Combine& combine) {
   routeFlatRows(tree, x, 0, numRows,
                 [&](FlatPlace leaf, const index_t* rows, size_t count) {
-    combine(ConstantFit{tree.nodes[leaf.node].value}, rows, count);
+    combine(constantFitAt(tree, leaf), rows, count);
   });
 }
 
-/// replayConstantLeaves() for linear leaves and rows [\p begin, \p end): a row's
-/// fit is its leaf's intercept, the record's value, plus the leaf's slopes,
-/// \p numCovariates of them a leaf in pre-order in the side channel, dotted with
-/// its \p covariates, which are standardized and row after row from row begin.
-/// Count is as AddToSlots has it.
+/// replayConstantLeaves() for linear leaves and rows [\p begin, \p end), whose
+/// fits are linearFitAt()'s.
 template <typename Columns, typename Count, typename Combine>
 void replayLinearLeaves(const FlatTree& tree, const Columns& x,
                         const std::vector<double>& covariates,
@@ -2163,13 +2285,8 @@ void replayLinearLeaves(const FlatTree& tree, const Columns& x,
                         const Combine& combine) {
   routeFlatRows(tree, x, begin, end,
                 [&](FlatPlace leaf, const index_t* rows, size_t count) {
-    const double intercept = tree.nodes[leaf.node].value;
-    const double* const slopes =
-      tree.sideChannel.data() + leaf.leaf * numCovariates;
-    combine([=, &covariates](size_t row) {
-      return linearRowFit(intercept, slopes, covariates,
-                          (row - begin) * numCovariates, numCovariates);
-    }, rows, count);
+    combine(linearFitAt(tree, leaf, covariates, begin, numCovariates), rows,
+            count);
   });
 }
 
@@ -2396,13 +2513,6 @@ size_t drawFlatMissingDirections(FlatNode* flatNodes, const ColumnStore& data,
   block(true, false);
   if (filters && !goesRight) --blocked[j];
   return 1 + numOnLeft + numOnRight;
-}
-
-/// Number of records a well-formed flattened subtree occupies.
-inline size_t flatSubtreeLength(const FlatNode* flatNodes) {
-  if (flatNodes[0].variable == invalidVariable) return 1;
-  size_t numOnLeft = flatSubtreeLength(flatNodes + 1);
-  return 1 + numOnLeft + flatSubtreeLength(flatNodes + 1 + numOnLeft);
 }
 
 /// The walk over one flattened tree that cutBackFlatTree and

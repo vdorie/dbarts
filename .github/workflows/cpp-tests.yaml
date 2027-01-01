@@ -200,7 +200,8 @@ jobs:
   # The suites that run sweep hooks and draw callbacks on worker threads,
   # built with ThreadSanitizer: a hook's chain view, the relay's stop flag
   # and the shipped hook's buffers are shared across threads, as the test rows
-  # are between the threads of one chain (treefits), and a later
+  # are between the threads of one chain (treefits) and the settings of a
+  # prediction's rows between its workers (row_settings), and a later
   # engine change that races on them fails here rather than only in a local
   # run. Linux, where gcc and clang both carry it; R's own libraries stay
   # uninstrumented, which the suites never call into at runtime.
@@ -263,6 +264,7 @@ jobs:
           ./test_bartcore capi
           ./test_bartcore fit_draws
           ./test_bartcore treefits
+          ./test_bartcore row_settings
           ./test_bartcore leaf_loops
           ./test_bartcore cells
           # here too, for Linux and GNU make 4; it recompiles without the sanitizer

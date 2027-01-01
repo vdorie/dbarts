@@ -957,6 +957,10 @@ struct PredictScratch {
   /// A block of the new rows' covariates as linear leaves read them, row after
   /// row.
   std::vector<double> covariates;
+  /// Where the rows are several settings, the settings as a descent parts them,
+  /// and the total of the leaves a block's rows reach in all of them.
+  std::vector<index_t> settings, spareSettings;
+  std::vector<double> sharedTotal;
   /// The live-tree flatten channels; unused by a saved-tree replay.
   std::vector<double> slopes;
   std::vector<std::uint32_t> counts;
@@ -1544,13 +1548,11 @@ public:
   /// their factors. Only a chain with a variance forest has an answer.
   template <typename Self, typename Source, typename Columns>
   static void predictVariance(Self& self, Source source, const Columns& columns,
-                              std::size_t numRows, PredictScratch& scratch,
+                              const RowSettings& rows, PredictScratch& scratch,
                               double* out) {
-    misc_setVectorToConstant(out, numRows, 1.0);
-    forEachTree(self, source, *self.varianceForest_, scratch,
-                [&](const FlatTree& tree) {
-      replayConstantLeaves(tree, columns, numRows, Multiply{out});
-    });
+    const std::size_t numRows = rows.numRows();
+    replayConstantForest<Multiply>(self, source, *self.varianceForest_, columns,
+                                   rows, scratch, out);
     double s = self.response_->sigmaScale();
     for (std::size_t i = 0; i < numRows; ++i) out[i] *= s * s;
   }
@@ -5686,20 +5688,20 @@ public:
   /// and holding as many of them as the test store does is not consent.
   template <typename Self, typename Source, typename Columns>
   static void predict(Self& self, Source source, const Columns& columns,
-                      size_t numRows, const double* offset,
+                      const RowSettings& rows, const double* offset,
                       PredictScratch& scratch, double* out) {
+    const size_t numRows = rows.numRows();
     const size_t numLocations = self.numReportedLocations();
     if (numLocations > 1) {
       scratch.raw.resize(numRows * numLocations);
       double* raw = scratch.raw.data();
-      predictPerForest(self, source, columns, numRows, scratch, raw);
+      predictPerForest(self, source, columns, rows, scratch, raw);
       if (offset != nullptr)
         misc_addVectorsInPlace(offset, numRows * numLocations, raw);
       softmaxLocationMajor(raw, numRows, numLocations, out);
       return;
     }
-    predictForest(self, source, self.forests_[0], columns, numRows, scratch,
-                  out);
+    predictForest(self, source, self.forests_[0], columns, rows, scratch, out);
     double scale = self.response_->fitScale();
     double shift = self.response_->fitShift();
     for (size_t i = 0; i < numRows; ++i) out[i] = scale * out[i] + shift;
@@ -5714,11 +5716,11 @@ public:
   /// recombines as shift + sum_f dot(a_f, B_f(i, .)) * (scale * f_f(x_i)).
   template <typename Self, typename Source, typename Columns>
   static void predictPerForest(Self& self, Source source,
-                               const Columns& columns, size_t numRows,
+                               const Columns& columns, const RowSettings& rows,
                                PredictScratch& scratch, double* out) {
     for (size_t f = 0; f < self.forests_.size(); ++f)
-      predictForest(self, source, self.forests_[f], columns, numRows, scratch,
-                    out + f * numRows);
+      predictForest(self, source, self.forests_[f], columns, rows, scratch,
+                    out + f * rows.numRows());
   }
 
   // Chain state serialization. getState captures everything the posterior
@@ -7532,22 +7534,117 @@ private:
             scratch.maskBuffer.data()};
   }
 
+  /// Combines every tree of \p forest into \p out, which holds
+  /// Combine::identity, at rows that are settings, Combine being one of
+  /// rowtest.hpp's. What the settings do not change is routed once for all.
+  ///
+  /// fitsOfBlock(begin, end) gives what a block's leaves are asked for, a
+  /// function of a tree and a leaf's place that returns the fit there by row
+  /// counted from \c begin: the same in every setting.
+  ///
+  /// A leaf that the rows reach in every setting goes into a total that the
+  /// settings share, added in at the block's end, and any other into the rows
+  /// of its own settings. Each of the two is in the order of the trees, so a
+  /// value does not depend on the threads and is the plain replay's to rounding.
+  template <typename Combine, typename Self, typename Source,
+            typename AnyForest, typename Columns, typename FitsOfBlock>
+  static void replaySettings(Self& self, Source source, AnyForest& forest,
+                             const Columns& columns,
+                             const RowSettings& settings,
+                             PredictScratch& scratch, double* out,
+                             const FitsOfBlock& fitsOfBlock) {
+    const size_t numSettings = settings.numSettings();
+    const size_t numRows = settings.rowsPerSetting();
+    scratch.settings.resize(numSettings);
+    scratch.spareSettings.resize(numSettings);
+    scratch.sharedTotal.resize(std::min(numRows, routeBlock));
+    double* const sharedTotal = scratch.sharedTotal.data();
+    const RouteList everySetting{scratch.settings.data(), numSettings,
+                                 scratch.spareSettings.data()};
+    forEachRowBlock(0, numRows, [&](index_t* held, size_t count,
+                                    index_t* spare) {
+      const size_t begin = held[0];
+      const RouteList block{held, count, spare};
+      const auto ofSetting = [&](size_t s) {
+        return Combine{out + s * numRows + begin};
+      };
+      std::fill_n(sharedTotal, count, Combine::identity);
+      const auto fitAt = fitsOfBlock(begin, begin + count);
+      forEachTree(self, source, forest, scratch, [&](const FlatTree& tree) {
+        block.restart();
+        everySetting.restart();
+        routeSettingsBelow(
+          tree, columns, settings, begin, {}, block, everySetting,
+          [&](FlatPlace leaf, RouteList rows, RouteList which) {
+            const auto fit = fitAt(tree, leaf);
+            if (which.count == numSettings) {
+              Combine{sharedTotal}(fit, rows.numbers, rows.count);
+              return;
+            }
+            for (size_t k = 0; k < which.count; ++k)
+              ofSetting(which.numbers[k])(fit, rows.numbers, rows.count);
+          });
+      });
+      block.restart();
+      for (size_t s = 0; s < numSettings; ++s)
+        ofSetting(s)([=](size_t i) { return sharedTotal[i]; }, held, count);
+    });
+  }
+
+  /// Writes every tree of a \p forest of constant leaves at new rows, combined
+  /// by Combine, one of rowtest.hpp's, to \p out.
+  template <typename Combine, typename Self, typename Source,
+            typename AnyForest, typename Columns>
+  static void replayConstantForest(Self& self, Source source, AnyForest& forest,
+                                   const Columns& columns,
+                                   const RowSettings& rows,
+                                   PredictScratch& scratch, double* out) {
+    misc_setVectorToConstant(out, rows.numRows(), Combine::identity);
+    if (rows.numSettings() > 1)
+      replaySettings<Combine>(self, source, forest, columns, rows, scratch, out,
+                              [](size_t, size_t) { return constantFitAt; });
+    else
+      forEachTree(self, source, forest, scratch, [&](const FlatTree& tree) {
+        replayConstantLeaves(tree, columns, rows.numRows(), Combine{out});
+      });
+  }
+
   /// The total of one mean forest's trees at new rows, on its internal scale.
   /// Linear leaves take the rows a block at a time, so that only a block's
-  /// standardized covariates are held.
+  /// standardized covariates are held. Where a setting changes one of those
+  /// every tree's fits differ between the settings, and they are routed as rows
+  /// that are no settings.
   template <typename Self, typename Source, typename AnyForest,
             typename Columns>
   static void predictForest(Self& self, Source source, AnyForest& forest,
-                            const Columns& columns, size_t numRows,
+                            const Columns& columns, const RowSettings& rows,
                             PredictScratch& scratch, double* out) {
-    misc_setVectorToConstant(out, numRows, 0.0);
-    const Add add{out};
     if constexpr (leafIsConstant) {
-      forEachTree(self, source, forest, scratch, [&](const FlatTree& tree) {
-        replayConstantLeaves(tree, columns, numRows, add);
-      });
+      replayConstantForest<Add>(self, source, forest, columns, rows, scratch,
+                                out);
     } else {
+      const size_t numRows = rows.numRows();
+      misc_setVectorToConstant(out, numRows, Add::identity);
+      const Add add{out};
+      const std::vector<size_t>& covariates = forest.leaf.covariateColumns();
+      const bool fitsAreShared =
+        rows.numSettings() > 1 &&
+        std::none_of(covariates.begin(), covariates.end(), [&](size_t j) {
+          return rows.changed(j) != nullptr;
+        });
       forest.leaf.withCovariateCount([&](auto count) {
+        if (fitsAreShared) {
+          replaySettings<Add>(
+            self, source, forest, columns, rows, scratch, out,
+            [&](size_t begin, size_t end) {
+              forest.leaf.standardizeRows(columns, begin, end,
+                                          scratch.covariates);
+              return [&](const FlatTree& tree, FlatPlace leaf) {
+                return linearFitAt(tree, leaf, scratch.covariates, 0, count);
+              };
+            });
+          return;
+        }
         for (size_t begin = 0; begin < numRows; begin += routeBlock) {
           const size_t end = std::min(begin + routeBlock, numRows);
           forest.leaf.standardizeRows(columns, begin, end, scratch.covariates);

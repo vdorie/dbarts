@@ -56,6 +56,9 @@ enum class Path : std::size_t {
   /// The new rows of a prediction that reach one split of a flattened tree,
   /// parted together.
   flatRowsParted,
+  /// The settings of a prediction's rows that reach one split of a flattened
+  /// tree on a column they change, parted in place of their rows.
+  settingsParted,
   /// One row's code looked up by itself, which asks again how its column is
   /// stored. A row test asks once for all the rows of a rule.
   codeLookedUp,
