@@ -558,12 +558,13 @@ stacked.
 
 Three rules make this correct rather than merely running. The function
 must not use R at all: no R objects, no allocation through R, no
-printing, no errors through R, no random numbers. It runs on a worker
-thread, where none of those is safe. Calls for different chains run at
-once, so anything they share must be safe to use from several threads;
-each call’s `result.values` is its own, so this callback shares nothing.
-And the return value is a stop switch: 0 continues, while a negative
-value, or a C++ exception that escapes, stops every chain and makes
+printing, no errors through R, no random numbers. With more than one
+thread it runs on threads other than R’s, where none of those is safe.
+Calls for different chains run at once, so anything they share must be
+safe to use from several threads; each call’s `result.values` is its
+own, so this callback shares nothing. And the return value is a stop
+switch: 0 continues, while a negative value, or a C++ exception that
+escapes, stops every chain and makes
 [`bart()`](https://vdorie.github.io/dbarts/reference/bart.md) raise an
 error naming the chain and the draw. A function that crashes takes the R
 session with it, with nothing to `tryCatch`.

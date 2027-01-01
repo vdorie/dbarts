@@ -315,8 +315,13 @@ dbartsControl(
   than they save. It gets about one thread for each 65536 rows times
   trees, where `predict` counts the trees of every chain and draw: with
   75 trees, the test rows get a second thread from about 1700 rows. The
-  results are the same, bit for bit, for any number of threads. Defaults
-  to the number of cores that
+  results are the same, bit for bit, for any number of threads. The
+  sampler starts its threads at the first run that needs them and keeps
+  them, idle between runs, until it is garbage collected; those of a
+  model fit, such as
+  [`bart`](https://vdorie.github.io/dbarts/reference/bart.md)'s, end
+  when the fitting function returns. Defaults to the number of cores
+  that
   [`guessNumCores`](https://vdorie.github.io/dbarts/reference/guessNumCores.md)
   finds, or to `n.chains` if that is smaller, and to one where the cores
   cannot be counted. It is no more than two under `R CMD check`, which

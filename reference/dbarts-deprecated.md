@@ -133,9 +133,10 @@ in dbarts 1.1-0.
 
   No-op methods
   ([`dbartsSampler`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)):
-  the hierarchical thread manager they drove is gone, threads now owned
-  per run, but a 0.9-x Gibbs loop that brackets its sweeps with them
-  still runs.
+  the hierarchical thread manager they drove is gone, and a sampler now
+  starts the threads it needs, up to its control's `n.threads`, and
+  keeps them until it is garbage collected, but a 0.9-x Gibbs loop that
+  brackets its sweeps with them still runs.
 
 - `dbartsSampler`'s `$sampleNodeParametersFromPrior`:
 
