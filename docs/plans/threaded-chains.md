@@ -74,10 +74,10 @@ posterior's identity against the code (scratch/pcthreads/crit/critique.md, not t
 What exists:
 - [`Sampler::run`](../../src/bartcore/sampler.hpp) runs the chains on min(numThreads, numChains) workers, threads
   with SIGINT masked on POSIX: started at each call when this was written, and since 2026-12-31 kept from run to run
-  ([`KeptWorkerPool`](../../src/bartcore/workers.hpp)). The main thread sets a cancel flag after its 100 ms interrupt
-  poll, progress is queued through [`QueuedProgressSink`](../../src/bartcore/sampler.hpp), and the first exception a
-  chain throws is rethrown once every worker is done. It waits for every worker before it returns, so chains meet only
-  at the end of a run.
+  ([`KeptWorkerPool`](../../src/bartcore/workers.hpp)), the main thread being one of them. It sets a cancel flag after
+  its 100 ms interrupt poll, progress is queued through [`QueuedProgressSink`](../../src/bartcore/sampler.hpp), and the
+  first exception a chain throws is rethrown once every worker is done. It waits for every worker before it returns, so
+  chains meet only at the end of a run.
 - The per-sweep hook, [`SweepCallback`](../../src/bartcore/chain.hpp), fires in
   [`Chain::runSweeps`](../../src/bartcore/chain.hpp) before every sweep, after the cancel check and before the
   augmentation draw, so a change made there reaches the sweep's latents. `Sampler::run` passes it only on the
