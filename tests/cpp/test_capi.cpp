@@ -540,6 +540,16 @@ int callEntries(void* context, dbarts_chain_view*, std::size_t, int) {
   count(dbarts_sampler_getLatents(calls.holder, latents.data()),
         "dbarts_sampler_getLatents");
   count(dbarts_sampler_run(calls.holder, 0, 1, nullptr), "dbarts_sampler_run");
+  // rows enough for two threads, which could be those the run is on
+  const std::size_t numRows = 30000;
+  const std::vector<double> xNew(2 * numRows, 1.0);
+  std::vector<double> fits(2 * numRows);
+  dbarts_predictor_source source = DBARTS_PREDICTOR_SOURCE_INIT;
+  source.numRows = numRows;
+  source.numColumns = 2;
+  source.denseValues = xNew.data();
+  count(dbarts_sampler_predict(calls.holder, &source, nullptr, 2, fits.data()),
+        "dbarts_sampler_predict");
   count(dbarts_sampler_destroy(calls.holder), "dbarts_sampler_destroy");
   return 0;
 }
@@ -563,7 +573,7 @@ void testEntriesRefusedDuringRun() {
     const dbarts_status status = dbarts_sampler_run(&holder, 1, 3, &results);
     results.sigma = plain.data();
     dbarts_sampler_run(&alone, 1, 3, &results);
-    check(status == DBARTS_OK && calls.calls == 40 && calls.refused == 40 &&
+    check(status == DBARTS_OK && calls.calls == 48 && calls.refused == 48 &&
             hooked == plain,
           "capi in-run: every entry is refused in the running sampler's hook, "
           "and the draws are those of a run that asked for nothing");
