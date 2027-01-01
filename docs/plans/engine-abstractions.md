@@ -1469,7 +1469,8 @@ good on a processor without AVX2.
 - **As built,** steps 1 to 3. Where the text below and this differ, this holds
   (docs/design/kernel-vocabulary.md, "A tree's rows, many at a time").
   - Scoring takes a whole branch, rules above a split too, of up to 16 leaves whose nodes are below 32, and a kept move
-    is written by the same loops. All the map's rows go by whatever the node's share: a limit on it gained nothing.
+    is written by the same loops. All the map's rows go by, so a node with under 1 in 32 of them is left to the plain
+    loops.
   - The single pass takes the same trees. The double pass takes up to 6 leaves with nodes below 16: a row's change is
     read from a table by its two nodes, which beats looking up either leaf's place first.
   - The first tree's pass, factors, sparse columns and the variance forest's roll stay with the plain loops.

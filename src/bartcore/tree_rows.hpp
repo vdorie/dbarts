@@ -229,13 +229,22 @@ private:
   /// residuals and one column's codes stay in the nearest cache.
   static constexpr std::size_t blockRows = 2048;
 
+  /// The chosen rows are routed many at a time where they are at least one in
+  /// this many of the map's. The loops that do it go by every row of the map
+  /// whoever holds it, and for fewer the search for the rows, which reads the map
+  /// alone, and a few rows by themselves are quicker.
+  static constexpr std::size_t leastShareRouted = 32;
+
   std::size_t numRows() const { return map_.numRows(); }
 
   /// Takes the rules below the chosen rows' node into \p route and returns the
   /// tree's part of the map, for the rows to be routed many at a time; null where
-  /// they cannot be (BranchRoute::assign), or a leaf takes more than a byte.
+  /// they cannot be (BranchRoute::assign), a leaf takes more than a byte or the
+  /// rows are too few for it (leastShareRouted).
   ByteLeaf* routeOf(const ColumnStore& data, const Tree& tree,
                     BranchRoute& route) const noexcept {
+    if (tree.at(node_).numObservations * leastShareRouted < numRows())
+      return nullptr;
     return map_.withRows([&](auto rowsOf) -> ByteLeaf* {
       if constexpr (std::is_same_v<decltype(rowsOf(t_)), ByteLeaf*>)
         if (route.assign(data, tree, node_, scratch_.leaves_))
