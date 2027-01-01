@@ -2728,9 +2728,9 @@ bartcoreSamplerSetData <- function(
   dataStatus(newData) <- dataStatus(sampler$data)
 
   # a latent family's 0/1 weights name the rows in the data set: they ride
-  # the replacement, which the engine composes with any mask installed after
-  # the swap (the swap clears the one in force, n possibly changing); the
-  # bridge hands the engine none where they are all ones
+  # the replacement, which the engine composes with the mask the new data
+  # carry, the one in force going with the old rows; the bridge hands the
+  # engine none where they are all ones
   if (
     isMaskedWeightFamily(sampler$model@family) && !is.null(dataWeights(newData))
   ) {
@@ -3299,8 +3299,8 @@ warnRowsFallBack <- function(
   invisible(NULL)
 }
 
-## The mask's install for $setActiveRows, on a mask the
-## caller has checked: the engine takes it, then the data's '(active)' column,
+## The mask's install for $setActiveRows, on a mask the caller has checked:
+## the engine takes it, then the data's '(active)' column,
 ## normalized as the engine normalizes (an all-ones vector installs nothing, so
 ## it is held as no column and not as a vector to re-apply), then the record
 ## where the call re-derived. With updateScale the engine takes the response's scale or the
