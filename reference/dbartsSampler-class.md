@@ -262,26 +262,25 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   [`dbartsControl`](https://vdorie.github.io/dbarts/reference/dbartsControl.md).
   When passed to `setControl`, it cannot change the settings fixed when
   the sampler is created, `n.chains`, `storage`, `seed`,
-  `categoricalExhaustiveCap`, `testFitParallelCutoff`,
-  `predictParallelCutoff` and `sparseDensityThreshold`; the error gives
-  the sampler's value and the new one, and the way past it is to change
-  a copy of the sampler's own control, `control <- sampler$control`. A
-  `n.trees`, `useQuantiles` or `n.cuts` its caller wrote cannot differ
-  from the sampler's, and it cannot set `keepTrees = TRUE` without also
-  giving `n.samples`; each is an error. A control taken from another fit
-  that holds another of those three is taken with a warning, and a fresh
-  control silently, the sampler keeping its own. Under
-  `treeShift = "auto"` the step follows the mixture, which `setControl`
-  may freeze, on every forest that states no mixture of its own. A
-  `proposal.probs`, `n.perturb.cuts` or `treeShift` its caller wrote
-  that differs from the one in force is an error where every forest that
-  takes it states its own, since no forest would take it. The variance
-  forest takes `proposal.probs` and `n.perturb.cuts`, not `treeShift`.
-  The message names `$setForest`, and `$setVarianceForest` where the
-  sampler has a variance forest that takes the setting. A control equal
-  to the one in force, or stating none of them, is taken. A positive
-  `"rule_gibbs"` share that no forest taking it can use is an error too,
-  here and at `$setForest`; see
+  `categoricalExhaustiveCap` and `sparseDensityThreshold`; the error
+  gives the sampler's value and the new one, and the way past it is to
+  change a copy of the sampler's own control,
+  `control <- sampler$control`. A `n.trees`, `useQuantiles` or `n.cuts`
+  its caller wrote cannot differ from the sampler's, and it cannot set
+  `keepTrees = TRUE` without also giving `n.samples`; each is an error.
+  A control taken from another fit that holds another of those three is
+  taken with a warning, and a fresh control silently, the sampler
+  keeping its own. Under `treeShift = "auto"` the step follows the
+  mixture, which `setControl` may freeze, on every forest that states no
+  mixture of its own. A `proposal.probs`, `n.perturb.cuts` or
+  `treeShift` its caller wrote that differs from the one in force is an
+  error where every forest that takes it states its own, since no forest
+  would take it. The variance forest takes `proposal.probs` and
+  `n.perturb.cuts`, not `treeShift`. The message names `$setForest`, and
+  `$setVarianceForest` where the sampler has a variance forest that
+  takes the setting. A control equal to the one in force, or stating
+  none of them, is taken. A positive `"rule_gibbs"` share that no forest
+  taking it can use is an error too, here and at `$setForest`; see
   [`dbartsControl`](https://vdorie.github.io/dbarts/reference/dbartsControl.md).
 
 - newModel:

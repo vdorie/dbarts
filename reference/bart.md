@@ -1402,10 +1402,12 @@ nobs(object, ...)
   A positive integer giving a total thread budget, distinct from
   `n.chains`: chains run in parallel across it, but tree sampling itself
   uses at most one thread per chain, so a budget above `n.chains` buys
-  the sampler's own sweep nothing. The surplus still feeds the test-fit
-  pool and `predict`'s own fan-out, and a fit warns once, naming both
-  counts, when an explicit budget exceeds the chain count. Defaults to
-  the number of cores that
+  the sampler's own sweep nothing. The extra threads serve only the fits
+  at the test rows and `predict`, and only where these are large (see
+  `n.threads` in
+  [`dbartsControl`](https://vdorie.github.io/dbarts/reference/dbartsControl.md)).
+  A stated value above `n.chains` is taken, with a warning once per
+  session. Defaults to the number of cores that
   [`guessNumCores`](https://vdorie.github.io/dbarts/reference/guessNumCores.md)
   finds, or to `n.chains` if that is smaller, and to one where the cores
   cannot be counted. It is no more than two under `R CMD check`, which
@@ -1762,7 +1764,6 @@ nobs(object, ...)
   [`dbartsControl`](https://vdorie.github.io/dbarts/reference/dbartsControl.md)
   object carrying the sampler and engine settings, including the ones
   `bart` spells no flat name for: `categoricalExhaustiveCap`,
-  `testFitParallelCutoff`, `predictParallelCutoff`,
   `sparseDensityThreshold`, `treeShift`, `rescaleTrees`, and the
   tree-move mixture `proposal.probs`. Precedence, one rule: a flat
   argument named in the call wins over the control's slot of the same
@@ -2851,7 +2852,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000779
+#> total seconds in loop: 0.000938
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 2 2 1 3 3 3 2 1 2 2 3 2 3 
@@ -2888,7 +2889,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000419
+#> total seconds in loop: 0.000580
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 1 1 2 3 1 3 1 1 1 1 1 1 2 1 1 
@@ -2923,7 +2924,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001182
+#> total seconds in loop: 0.001576
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 3 3 2 3 3 1 3 2 2 3 2 2 2 2 3 2 2 
@@ -2977,7 +2978,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.000978
+#> total seconds in loop: 0.001314
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 2 3 3 2 4 3 

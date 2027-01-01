@@ -51,7 +51,6 @@ xbart(
   [`dbartsControl`](https://vdorie.github.io/dbarts/reference/dbartsControl.md)
   object carrying the sampler and engine settings, including the ones
   `xbart` spells no flat name for: `categoricalExhaustiveCap`,
-  `testFitParallelCutoff`, `predictParallelCutoff`,
   `sparseDensityThreshold`, `treeShift`, `rescaleTrees`, and the
   tree-move mixture `proposal.probs`. Precedence, one rule: a flat
   argument named in the call wins over the control's slot of the same

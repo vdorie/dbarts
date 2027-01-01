@@ -5,11 +5,10 @@ Convenience function to create a control object for use with a
 
 Every integer-valued argument here (`n.samples`, `n.cuts`, `n.burn`,
 `n.trees`, `n.chains`, `n.threads`, `n.thin`, `printEvery`,
-`printCutoffs`, `categoricalExhaustiveCap`, `testFitParallelCutoff`,
-`predictParallelCutoff`, `n.perturb.cuts`, `seed`) refuses a fractional
-double, naming the argument, rather than silently truncating it - the
-same whole-number rule every other count formal in the package follows,
-since it too is coerced through this construction.
+`printCutoffs`, `categoricalExhaustiveCap`, `n.perturb.cuts`, `seed`)
+refuses a fractional double, naming the argument, rather than silently
+truncating it - the same whole-number rule every other count formal in
+the package follows, since it too is coerced through this construction.
 
 ## Usage
 
@@ -25,8 +24,7 @@ dbartsControl(
     n.cuts = NULL, n.burn = 200L, n.trees = NULL, n.chains = 4L,
     n.threads = defaultNumThreads(n.chains), n.thin = 1L, printEvery = 100L,
     printCutoffs = 0L,
-    categoricalExhaustiveCap = 10L, testFitParallelCutoff = 65536L,
-    predictParallelCutoff = 50000L, sparseDensityThreshold = 0.2,
+    categoricalExhaustiveCap = 10L, sparseDensityThreshold = 0.2,
     proposal.probs = c(
         birth_death = 0.6, swap = 0, change = 0.4, perturb = 0,
         rule_gibbs = 0, birth = 0.5),
@@ -306,25 +304,24 @@ dbartsControl(
 
 - n.threads:
 
-  A positive integer giving a total thread budget, distinct from
-  `n.chains`: chains run in parallel across it, but tree sampling itself
-  uses at most one thread per chain, so within-chain parallelism is not
-  shipped and a budget above `n.chains` buys the sampler's own sweep
-  nothing - it was built and measured (best case about 3 percent faster
-  at four threads on one chain, and slower than serial at two and at
-  eight) and closed rather than shipped. The surplus is not wasted
-  outright: it still feeds the test-fit pool, used at or above
-  `testFitParallelCutoff` test rows, and
-  [`predict`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)'s
-  own fan-out. Defaults to the number of cores that
+  The most threads the sampler uses, a positive integer. Chains run side
+  by side, each on one thread, so threads beyond `n.chains` do not make
+  the sampling faster. They serve two other jobs: the fits at the test
+  rows, for which each chain has `n.threads / n.chains` threads, rounded
+  down, and
+  [`predict`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md).
+  A small job stays on one thread, since waking others would take longer
+  than they save. It gets about one thread for each 65536 rows times
+  trees, where `predict` counts the trees of every chain and draw: with
+  75 trees, the test rows get a second thread from about 1700 rows. The
+  results are the same, bit for bit, for any number of threads. Defaults
+  to the number of cores that
   [`guessNumCores`](https://vdorie.github.io/dbarts/reference/guessNumCores.md)
   finds, or to `n.chains` if that is smaller, and to one where the cores
   cannot be counted. It is no more than two under `R CMD check`, which
   sets the environment variable `_R_CHECK_LIMIT_CORES_`. A stated `NA`
-  is refused; a larger, explicit budget is accepted, and
-  [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md) and
-  [`bart`](https://vdorie.github.io/dbarts/reference/bart.md) warn once
-  per fit, naming both counts, that the excess goes unused for sampling.
+  is refused; a stated value above `n.chains` is taken, with a warning
+  once per session.
 
 - n.thin:
 
@@ -360,32 +357,6 @@ dbartsControl(
   that precedes the enumeration. The Metropolis-Hastings birth move
   draws its categorical rules from the prior and never enumerates, so
   this reaches only the grow-from-root path. Fixed when the sampler is
-  created.
-
-- testFitParallelCutoff:
-
-  A positive integer giving the number of test rows at or above which a
-  chain fits its test matrix across its share of the thread budget
-  instead of on its own thread. Time only: the two paths compute in the
-  same order and return bit-for-bit the same fits. The default sits past
-  the measured crossover on the machine it was measured on - four
-  threads win 1.54 times at 65536 rows and 2.97 times at 262144, while
-  the serial path already costs 16.5 msec per iteration at 32768 - so a
-  caller with large test sets and threads to spare may lower it.
-  Requires `n.threads` above `n.chains`; with no surplus budget no chain
-  has a pool to route into. Fixed when the sampler is created.
-
-- predictParallelCutoff:
-
-  A positive integer giving the number of tree traversals (rows times
-  trees times draws) at or above which
-  [`predict`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
-  spreads a replay over `n.threads` workers instead of running it
-  inline. Time only: each worker owns its own output range and nothing
-  is summed across workers, so a replay is identical however it is dealt
-  out. The default is calibrated - the crossover measures between 3e4
-  and 1e5 traversals, the fan-out reaching 1.5 times at 1e5 and
-  saturating near 3.5 times on four threads. Fixed when the sampler is
   created.
 
 - sparseDensityThreshold:
@@ -507,9 +478,9 @@ dbartsControl(
 
 ## Engine limits
 
-Eight fixed values decide what the engine will represent and where it
+Seven fixed values decide what the engine will represent and where it
 switches strategy. Each was measured on one machine (arm64 macOS, 10
-cores); the five that a workload can profitably move are settings here,
+cores); the three that a workload can profitably move are settings here,
 and the rest are limits of the representation or of a proposal family,
 with nothing found that moving would buy. A recommended range is given
 where a measurement supports one.
@@ -522,15 +493,14 @@ where a measurement supports one.
 | Ordered-factor levels | quantized predictor code | 65534 | any real factor | no; one code goes to the cut grid |
 | Exact categorical enumeration | grow-from-root scan | 10 present levels | 8 to 14 | yes, `categoricalExhaustiveCap` |
 | Perturb window | the perturb proposal | 1 grid position | 1 | yes, `n.perturb.cuts`, up to the cut cap or `Inf`; acceptance falls with width |
-| Test-fit parallel cutoff | test-set fitting | 65536 rows | 8192 to 65536 | yes, `testFitParallelCutoff` |
-| Predict parallel cutoff | [`predict`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md) | 50000 traversals | 3e4 to 1e5 | yes, `predictParallelCutoff` |
+| Work for each thread | the fits at test rows, and [`predict`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md) | 65536 rows times trees | the default | no; `n.threads` is the most threads used |
 | Sparse density threshold | `dgCMatrix` storage | 0.2 | 0.05 to 0.5 | yes, `sparseDensityThreshold` |
 
 Of the settings in this table, only the categorical enumeration cap
 changes what is sampled. The perturb window changes how a proposal
 moves, so it changes the draws, but not the posterior they target. The
-two parallel cutoffs buy time, and the density threshold buys memory;
-all three return bit-for-bit the same draws either side of themselves.
+density threshold buys memory, and the draws are the same bit for bit
+either side of it.
 
 ## Value
 

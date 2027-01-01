@@ -350,10 +350,12 @@ family(object, ...)
   A positive integer giving a total thread budget, distinct from
   `nchain`: chains run in parallel across it, but tree sampling itself
   uses at most one thread per chain, so a budget above `nchain` buys the
-  sampler's own sweep nothing. The surplus still feeds the test-fit pool
-  and `predict`'s own fan-out, and a fit warns once, naming both counts,
-  when an explicit budget exceeds the chain count. `bartBT`'s default is
-  1.
+  sampler's own sweep nothing. The extra threads serve only the fits at
+  the test rows and `predict`, and only where these are large (see
+  `n.threads` in
+  [`dbartsControl`](https://vdorie.github.io/dbarts/reference/dbartsControl.md)).
+  A stated value above `nchain` is taken, with a warning once per
+  session. `bartBT`'s default is 1.
 
   On `predict`, `n.threads` is a per-call worker count for the
   saved-tree replay, defaulting to the fit's own: the replay is
@@ -1626,7 +1628,7 @@ bartFit <- bartBT(x, y)
 #> iteration: 800 (of 1000)
 #> iteration: 900 (of 1000)
 #> iteration: 1000 (of 1000)
-#> total seconds in loop: 0.097932
+#> total seconds in loop: 0.122640
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 2 2 3 2 2 2 2 2 2 1 2 2 2 3 2 3 3 
