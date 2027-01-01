@@ -7746,7 +7746,7 @@ Reviews: LAND AFTER fixes to the code and tests; a second, fresh review of the f
 Record: src/bartcore/chain.hpp, data.hpp; inst/tinytest/test-merge-rows-out.R; docs/design/active-rows-mask.md; board 365383759; scratch/setdata-merge/report.md. See also: [dec-A799]. Marked: blank. [dec-A811]
 
 **Constant-leaf fits go over eight rows at a time on x86: the calls made**
-Builds the first three steps of S7e of the engine-abstractions plan, the loops over the leaves for processors with AVX2. On dbarts's main (SHA-PENDING, pull request SHA-PENDING). No draw moves. Timed on an i3-14100 with 75 trees, before call 1 set its limit, as a ratio of the time before: a double fit .60 at 5,000 rows, .67 at 100,000 and .76 at 1,000,000 with four chains; a single one .46, .55 and .68. Each call with its alternative:
+Builds the first three steps of S7e of the engine-abstractions plan, the loops over the leaves for processors with AVX2. On dbarts's main (4015eb950 to 3eb093eb5, pull request 284). No draw moves. Timed on an i3-14100 with 75 trees, before call 1 set its limit, as a ratio of the time before: a double fit .60 at 5,000 rows, .67 at 100,000 and .76 at 1,000,000 with four chains; a single one .46, .55 and .68. Each call with its alternative:
 1. [Builder, on the review] A node with under 1 in 32 of the rows is left to the plain loops. The alternative was 1 in 8, which by the reviewer's runs is as good in double with four chains and worse with one.
 2. [Builder] The double-precision pass takes the new loops up to 6 leaves, reading each row's change from a table by its two nodes. The alternative was the brief's loop up to 4 leaves, 2 to 3 percent slower at 100,000 rows.
 3. [Builder] A row is labeled by its node throughout, and scoring and a kept move run one routine. The alternative, the brief's, was tables of places and a second labeling and loop.
@@ -7759,7 +7759,9 @@ Builds the first three steps of S7e of the engine-abstractions plan, the loops o
 10. [Builder] No cell of its own in the kernel benchmarks, and NEWS waits for the fourth step. The alternative was both now.
 11. [Builder] Left as it is: without AVX2, weighted fits at 200 rows take 1.039 of the time before (1.034 on 10 rounds), over a bar of 1.02, 1.5 microseconds a sweep, cause not found. An early return in `applyRules` was then kept though it gains little (1.022 against 1.037). The alternative was to leave it out.
 12. [Builder] One rounded copy of the weights for all chains, .947 (.935 to .958) of the time at 1,000,000 rows and four chains in single, is not built and goes with the fourth step (board 365383831); the alternative was to build it now. The third step, the double-precision pass, gives nothing there (.997) and stays for its .756 at 5,000 rows and .867 at 100,000.
-Reviews: five findings, mended; then LAND, with two low notes on the tests.
+13. [Orchestrator, on the review] GitHub's thread-check job also runs the suites of the loops and of the cells, its only run on x86 of the loops built by gcc, the fused form included. The alternative was a later change.
+14. [Orchestrator] Two C++ tests whose outcome hung on how threads are scheduled, one of a stopped run that failed once on GitHub's Mac and one of a failed sweep, now hold the other chains until the stop; no bound is looser. The alternative was to rerun the red job.
+Reviews: five findings, mended; then LAND, with two low notes on the tests, both taken.
 Record: src/bartcore/leaf_loops.hpp; inst/tinytest/test-simd.R; docs/plans/engine-abstractions.md, S7e; board 357087444; scratch/ea-s7e/ledger.md, report.md. See also: [dec-A806]. Marked: blank. [dec-A812]
 
 ## B. Decisions with maintainer evidence
