@@ -176,7 +176,9 @@ has no such channel, so under aft each censored latent is instead redrawn at its
 ([`AFTResponse::refreshLatents`](../../src/bartcore/model.hpp)). Even under either family it refuses Student-t residuals
 (["does not support Student-t residuals"](../../R/spec.R),
 [15. Post-landing: Student-t residuals refused (2026-08-17)](heteroscedastic.md#15-post-landing-student-t-residuals-refused-2026-08-17)) and monotone constraints
-(["not supported with monotone constraints"](../../R/spec.R)). It never takes DART either
+(["not supported with monotone constraints"](../../R/spec.R)). It also refuses a `fixed()` residual prior,
+at creation and from `$setModel`: the forest gives each row its own noise level, and a held sigma
+would have no effect (["cannot be used with a variance forest"](../../R/model.R)). It never takes DART either
 ([`buildVarianceForest`](../../src/bartcore/chain.hpp) leaves `useDart` at its default false).
 
 DART is refused for both multi-forest couplings by value, with a split-probability vector that

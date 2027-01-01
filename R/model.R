@@ -1970,7 +1970,8 @@ refuseVarianceCalibration <- function(residPrior, numTrees) {
     stop(
       "sigma = fixed() cannot be used with a variance forest, which gives ",
       "each row its own noise level: leave out 'variance' to hold sigma ",
-      "fixed, or write sigma = chisq() to keep the variance forest",
+      "fixed, or give the family a chisq() prior for it, as in ",
+      "gaussian(sigma = chisq())",
       call. = FALSE
     )
   }

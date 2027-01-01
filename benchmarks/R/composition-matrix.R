@@ -113,7 +113,7 @@ matrixPath <- file.path(
 # Deliberate: update these when the matrix, or the set of checks, changes on
 # purpose. nonDash counts the non-"-" alternatives parsed per table.
 pinNonDash <- c(table1 = 50L, table2 = 24L)
-pinChecks <- c(table1 = 61L, table2 = 27L, prose = 276L)
+pinChecks <- c(table1 = 61L, table2 = 27L, prose = 279L)
 
 pinStop <- function(what, got, pinned) {
   stop(
@@ -1493,6 +1493,42 @@ addCheck(
   },
   anchor = "not supported with monotone constraints",
   msg = "a variance forest is not supported with monotone constraints"
+)
+heldAnchor <- "It also refuses a `fixed()` residual prior"
+heldText <- "sigma = fixed\\(\\) cannot be used with a variance forest"
+for (fam in c("gaussian", "aft")) {
+  local({
+    fam <- fam
+    addCheck(
+      "prose",
+      sprintf("variance= %s fixed sigma", fam),
+      "R",
+      function(s, seed) {
+        buildBase(
+          if (fam == "aft") "aft.var" else "hetero",
+          seed,
+          list(
+            family = dbartsFamilies[[fam]](sigma = dbartsPriors$fixed(0.25))
+          )
+        )
+      },
+      anchor = heldAnchor,
+      msg = heldText
+    )
+  })
+}
+addCheck(
+  "prose",
+  "variance= setModel fixed sigma",
+  "R",
+  function(s, seed) {
+    model <- s$model
+    model@resid.prior <- dbartsPriors$fixed(0.25)
+    s$setModel(model)
+  },
+  setup = function(seed) buildBase("hetero", seed),
+  anchor = heldAnchor,
+  msg = heldText
 )
 # the variance forest never takes DART itself; a DART mean forest composes
 addCheck(
