@@ -812,12 +812,14 @@ public:
                 rows + at(node.leftChild).numObservations, take);
   }
 
-  /// Takes the sums of each leaf at or below \p nodeIndex, in double whatever
-  /// the residual is held in, its rows being as forEachLeaf() has them, each
+  /// Takes the sums of each leaf at or below \p nodeIndex, in the precision of
+  /// the weights (withRowWeights), its rows being as forEachLeaf() has them, each
   /// leaf's ascending. Null rows are a root's that is a leaf: all there are.
-  template <typename ResidT>
+  /// Growing gives weights in double whatever the residual is held in, since it
+  /// holds the sums to those of a scan, which adds in double.
+  template <typename ResidT, typename Weights>
   void sumLeaves(int32_t nodeIndex, const index_t* rows, const ResidT* y,
-                 const double* weights) {
+                 const Weights& weights) {
     withRowWeights(weights, [&](auto rowWeights) {
       forEachLeaf(nodeIndex, rows,
                   [&](int32_t leaf, const index_t* its, size_t count) {

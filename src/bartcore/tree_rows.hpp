@@ -139,9 +139,9 @@ public:
   /// Gives the children of the chosen rows' node, both leaves, their counts and
   /// sums, and lists no row: what split() and Tree::sumLeaves() would, to the
   /// bit.
-  template <typename ResidT>
+  template <typename ResidT, typename Weights>
   void sumChildren(const ColumnStore& data, Tree& tree, const ResidT* y,
-                   const double* weights) {
+                   const Weights& weights) {
     const Node& node(tree.at(node_));
     const SplitSums sums = withRowWeights(weights, [&](auto rowWeights) {
       return tree.withRowTest(data, data.train, node.rule, [&](auto goesRight) {
@@ -160,33 +160,33 @@ public:
   /// their sums, many rows at a time, and lists no row: what split() and
   /// Tree::sumLeaves() would, to the bit. Returns false, and does nothing, where
   /// the rows are to be gone over by themselves (routeOf).
-  template <typename ResidT>
+  template <typename ResidT, typename Weights>
   bool sumBelow(const ColumnStore& data, Tree& tree, const ResidT* y,
-                const double* weights) {
+                const Weights& weights) {
     BranchRoute route;
     const ByteLeaf* const leafOf = routeOf(data, tree, route);
     if (leafOf == nullptr) return false;
-    BranchSums<ResidT> sums(route);
-    for (std::size_t first = 0; first < numRows(); first += blockRows) {
-      const std::size_t count = std::min(blockRows, numRows() - first);
-      std::uint8_t reached[blockRows];
-      route.route(leafOf, first, count, reached);
-      sums.add(y + first, weights == nullptr ? nullptr : weights + first,
-               reached, count);
-    }
-    route.setCounts(tree);
-    sums.setSums(tree, weights != nullptr);
+    withRowWeights(weights, [&](auto rowWeights) {
+      BranchSums sums(route, y, rowWeights);
+      for (std::size_t first = 0; first < numRows(); first += blockRows) {
+        const std::size_t count = std::min(blockRows, numRows() - first);
+        std::uint8_t reached[blockRows];
+        route.route(leafOf, first, count, reached);
+        sums.add(first, count, reached);
+      }
+      route.setCounts(tree);
+      sums.setSums(tree);
+    });
     assert(leavesHoldTheirRows(data, tree, node_, y, weights));
     return true;
   }
 
-  /// The sum of \p weights over the chosen rows, to the bit what sumRows() gives
-  /// for them beside a response held in ResidT.
-  template <typename ResidT>
-  double sumOfWeights(const double* weights) const {
+  /// The sum of \p weights, a value a row, over the chosen rows, to the bit what
+  /// sumRows() gives for them beside a response, in the weights' unit.
+  template <typename Value>
+  double sumOfWeights(const Value* weights) const {
     return withLists([&](const auto& lists) {
-      return sumRows<sumsPerNode<ResidT>>(weights, lists,
-                                          RowWeights<LeafSum::response>{})
+      return sumRows(weights, lists, RowWeights<LeafSum::response, Value>{})
         .response;
     });
   }
@@ -228,6 +228,8 @@ private:
   /// The rows of the map searched at a time: few enough that those found, their
   /// residuals and one column's codes stay in the nearest cache.
   static constexpr std::size_t blockRows = 2048;
+  static_assert(blockRows == singleSumRows,
+                "no two lists of rows share a block of the sums (OneList)");
 
   /// The chosen rows are routed many at a time where they are at least one in
   /// this many of the map's. The loops that do it go by every row of the map
@@ -296,10 +298,10 @@ private:
   /// Whether each leaf at or below \p node, the chosen rows' or one below it,
   /// has the count and, to the bit, the sums of the rows the rules send it, asked
   /// row by row without a row test.
-  template <typename ResidT>
+  template <typename ResidT, typename Weights>
   bool leavesHoldTheirRows(const ColumnStore& data, const Tree& tree,
                            std::int32_t node, const ResidT* y,
-                           const double* weights) const {
+                           const Weights& weights) const {
     const Node& at(tree.at(node));
     if (!at.isBottom())
       return leavesHoldTheirRows(data, tree, at.leftChild, y, weights) &&

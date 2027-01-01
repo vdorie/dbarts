@@ -147,44 +147,69 @@ private:
 };
 
 /// The sums of the leaves of a BranchRoute as the loops add to them, each leaf's
-/// side by side, in the order NodeSums has for a residual held in \p Held.
-template <typename Held>
+/// side by side, in the order NodeSums has for a residual held in \p Held: \p y
+/// and \p weights, a value for every row.
+template <LeafSum kind, typename Held>
 class BranchSums {
+  static_assert(kind != LeafSum::weightedResponse);
+
 public:
-  explicit BranchSums(const BranchRoute& route) : route_(route) {
-    std::fill_n(response_.begin(), numSums * route.numLeaves(), 0.0);
-    std::fill_n(weight_.begin(), numSums * route.numLeaves(), 0.0);
+  BranchSums(const BranchRoute& route, const Held* y,
+             RowWeights<kind, Held> weights)
+    : route_(route), y_(y), weights_(weights) {
+    clear();
   }
 
-  /// Adds \p count rows of \p y and \p weights, which may be null, \p leafOf
-  /// being the leaf each is in. The first row's number is a multiple of numSums.
-  void add(const Held* y, const double* weights, const std::uint8_t* leafOf,
-           std::size_t count) {
+  /// Adds the \p count rows from \p first on, \p leafOf being the leaf each of
+  /// them is in. first is a multiple of singleSumRows, and count is that unless
+  /// these are the last rows.
+  void add(std::size_t first, std::size_t count, const std::uint8_t* leafOf) {
+    const Held* w = nullptr;
+    if constexpr (kind != LeafSum::response) w = weights_.values + first;
     (leafLoops()->*LoopsFor<Held>::sum)(
-      y, weights, leafOf, count, route_.leaves(), route_.numLeaves(),
-      response_.data(), weight_.data());
+      y_ + first, w, leafOf, count, route_.leaves(), route_.numLeaves(),
+      response_.data(), w == nullptr ? nullptr : weight_.data());
+    if constexpr (sumsInSingle<Held>) endBlock();
   }
 
   /// Gives the leaves their sums, which have their counts.
-  void setSums(Tree& tree, bool weighted) const {
+  void setSums(Tree& tree) {
+    if constexpr (!sumsInSingle<Held>) endBlock();
     for (std::size_t k = 0; k < route_.numLeaves(); ++k) {
       Node& leaf(tree.at(route_.leaves()[k]));
-      const auto sumOf = [&](const auto& sums) {
-        return addInTurn<numSums>(
-          [&](std::size_t s) { return sums[numSums * k + s]; });
-      };
-      leaf.setSums({weighted ? sumOf(weight_)
-                             : static_cast<double>(leaf.numObservations),
-                    sumOf(response_)});
+      if constexpr (kind == LeafSum::response)
+        totals_[k].weight = static_cast<double>(leaf.numObservations);
+      leaf.setSums(totals_[k]);
     }
   }
 
 private:
   static constexpr std::size_t numSums = sumsPerNode<Held>;
-  using Sums = std::array<double, numSums * MISC_LEAF_LOOP_LEAVES>;
+  using Sums = std::array<Held, numSums * MISC_LEAF_LOOP_LEAVES>;
+
+  void clear() {
+    std::fill_n(response_.begin(), numSums * route_.numLeaves(), Held(0));
+    std::fill_n(weight_.begin(), numSums * route_.numLeaves(), Held(0));
+  }
+
+  /// Adds what has been summed to the leaves' totals and begins again at 0.
+  void endBlock() {
+    for (std::size_t k = 0; k < route_.numLeaves(); ++k) {
+      const auto sumOf = [&](const Sums& sums) {
+        return addInTurn<numSums>(
+          [&](std::size_t s) -> double { return sums[numSums * k + s]; });
+      };
+      totals_[k].response += weights_.unit * sumOf(response_);
+      totals_[k].weight += weights_.unit * sumOf(weight_);
+    }
+    clear();
+  }
 
   const BranchRoute& route_;
+  const Held* y_;
+  [[no_unique_address]] RowWeights<kind, Held> weights_;
   Sums response_, weight_;
+  std::array<RowSums, MISC_LEAF_LOOP_LEAVES> totals_;
 };
 
 /// The trees the loop that rolls a residual held in \p Held takes.

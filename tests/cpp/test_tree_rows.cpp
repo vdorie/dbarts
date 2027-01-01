@@ -205,9 +205,11 @@ private:
   /// they lie and holds the sums to those of their lists: many rows at a time,
   /// where the processor can and the rules allow, or the two below a split.
   void sumOrPart(std::int32_t node) {
-    const double* const w = drawWeights();
     const double how = runif01();
-    const auto sumHeld = [&](const auto& y) {
+    const auto sumHeld = [&]<typename Held>(const std::vector<Held>& y) {
+      PassWeights<Held> passWeights;
+      passWeights.assign(drawWeights(), table_.numRows());
+      const HeldWeights<Held> w = passWeights.get();
       if (how < 0.4 && rows_.sumBelow(table_.data, tree_, y.data(), w)) {
         ++numRouted_;
       } else if (how < 0.7 && tree_.childrenAreBottom(node)) {
@@ -282,11 +284,18 @@ private:
     const index_t* const list = part(node);
     const std::size_t count = tree_.at(node).numObservations;
     const std::vector<index_t> its(list, list + count);
-    weighed_ &= rows_.sumOfWeights<double>(table_.weights.data()) ==
-                sumRows(table_.y.data(), OneList{its.data(), count},
-                        RowWeights<LeafSum::weightAndResponse>{
-                          table_.weights.data()})
-                  .weight;
+    const auto weigh = [&]<typename Held>(const std::vector<Held>& y) {
+      PassWeights<Held> passWeights;
+      passWeights.assign(table_.weights.data(), table_.numRows());
+      const HeldWeights<Held> w = passWeights.get();
+      weighed_ &=
+        w.unit * rows_.sumOfWeights(w.values) ==
+        sumRows(y.data(), OneList{its.data(), count},
+                w.template as<LeafSum::weightAndResponse>())
+          .weight;
+    };
+    weigh(table_.y);
+    weigh(table_.yInSingle);
     if (taken) {
       rows_.keep(table_.data, tree_);
       tree_.releasePair(unmerged.leftChild);

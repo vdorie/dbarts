@@ -149,7 +149,7 @@ Real addedTo(Real sum, const Real* w, Real z) {
   return w == nullptr ? sum + z : addProduct(sum, *w, z);
 }
 
-/// A loop that sums z, held as \p Held, in double.
+/// A loop that sums z and its weights, all held as \p Held.
 template <typename Held, typename Loop>
 void testSums(Loop* loop, std::size_t numSums, const char* name) {
   bool sumsAgree = true, weightsAgree = true;
@@ -162,24 +162,23 @@ void testSums(Loop* loop, std::size_t numSums, const char* name) {
         drawNodes(numLeaves, below(2) == 0 ? 2 * numLeaves + 1 : 256);
       Row<std::uint8_t> leafOf(n, offset);
       Row<Held> z(n, offset);
-      Row<double> w(n, offset);
+      Row<Held> w(n, offset);
       // the sums so far, which the rows are to be added to: whatever they are
       // of, they began at 0 and so are never -0
-      std::vector<double> sums(numSums * numLeaves),
+      std::vector<Held> sums(numSums * numLeaves),
         weightSums(numSums * numLeaves);
-      for (double& sum : sums) sum = 0.0 + drawValue<double>(true);
-      for (double& sum : weightSums) sum = 0.0 + drawValue<double>(true);
-      std::vector<double> expected(sums), expectedWeights(weightSums);
+      for (Held& sum : sums) sum = Held(0) + drawValue<Held>(true);
+      for (Held& sum : weightSums) sum = Held(0) + drawValue<Held>(true);
+      std::vector<Held> expected(sums), expectedWeights(weightSums);
       for (std::size_t i = 0; i < n; ++i) {
         leafOf[i] = below(8) == 0 ? static_cast<std::uint8_t>(below(256))
                                   : leaves[below(numLeaves)];
         z[i] = drawValue<Held>(finite);
-        w[i] = std::fabs(drawValue<double>(finite));
+        w[i] = std::fabs(drawValue<Held>(finite));
         for (std::size_t k = 0; k < numLeaves; ++k) {
           if (leafOf[i] != leaves[k]) continue;
-          double& sum = expected[numSums * k + i % numSums];
-          sum = addedTo(sum, isWeighted ? &w[i] : nullptr,
-                        static_cast<double>(z[i]));
+          Held& sum = expected[numSums * k + i % numSums];
+          sum = addedTo(sum, isWeighted ? &w[i] : nullptr, z[i]);
           if (isWeighted) expectedWeights[numSums * k + i % numSums] += w[i];
         }
       }

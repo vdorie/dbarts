@@ -29,9 +29,7 @@
 ///
 /// AddToNode is the only way a row joins a node's sums, in a pass over every
 /// row, in sumRows() over the rows of one leaf and in sumSplit() over those of
-/// two alike. All of them add in double, so a node's sums are the same to the
-/// bit whichever takes them, but for a pass over a residual held in single
-/// precision, which adds in single and parts from the others by rounding. A
+/// two alike, so a node's sums are the same to the bit whichever takes them. A
 /// linear leaf's sums are other ones, with consumers of their own
 /// (linear_sums.hpp).
 ///
@@ -414,6 +412,7 @@ enum class LeafSum { response, weightAndResponse, weightedResponse };
 template <LeafSum kind, typename Value = double>
 struct RowWeights {
   const Value* values;
+  static constexpr double unit = 1.0;
 
   BARTCORE_ALWAYS_INLINE Value operator[](std::size_t i) const {
     return values[i];
@@ -439,19 +438,31 @@ struct RowWeights<kind, float> {
   }
 };
 
-/// The rows' weights as a pass over values held as Held reads them: assign()
-/// takes them whenever they may have changed, and as() gives them for a kind of
-/// sum. In double they are the weights themselves, borrowed.
+/// The rows' weights for any kind of sum (withRowWeights): a value a row, null
+/// where each counts as one, and what a value of 1 stands for, a power of two.
+template <typename Value>
+struct HeldWeights {
+  const Value* values = nullptr;
+  double unit = 1.0;
+
+  /// The same for one kind, which is LeafSum::response where they are null.
+  template <LeafSum kind>
+  RowWeights<kind, Value> as() const {
+    if constexpr (kind == LeafSum::response) return {};
+    else if constexpr (std::is_same_v<Value, float>) return {values, unit};
+    else return {values};
+  }
+};
+
+/// The rows' weights as sums of values held as Held read them: assign() takes
+/// them, null or not, whenever they may have changed. In double they are the
+/// weights themselves, borrowed.
 template <typename Held>
 class PassWeights {
 public:
   void assign(const double* weights, std::size_t) { values_ = weights; }
 
-  template <LeafSum kind>
-  RowWeights<kind, Held> as() const {
-    if constexpr (kind == LeafSum::response) return {};
-    else return {values_};
-  }
+  HeldWeights<Held> get() const { return {values_}; }
 
 private:
   const Held* values_ = nullptr;
@@ -464,6 +475,10 @@ template <>
 class PassWeights<float> {
 public:
   void assign(const double* weights, std::size_t n) {
+    if (weights == nullptr) {
+      values_.clear();
+      return;
+    }
     double largest = 0.0;
     for (std::size_t i = 0; i < n; ++i) largest = std::max(largest, weights[i]);
     int exponent = 0;
@@ -476,10 +491,8 @@ public:
                    });
   }
 
-  template <LeafSum kind>
-  RowWeights<kind, float> as() const {
-    if constexpr (kind == LeafSum::response) return {};
-    else return {values_.data(), unit_};
+  HeldWeights<float> get() const {
+    return {values_.empty() ? nullptr : values_.data(), unit_};
   }
 
 private:
@@ -488,12 +501,20 @@ private:
 };
 
 /// Calls body with the RowWeights weights names, unweighted where it is null:
-/// the one place a null pointer stands for unit weights.
+/// the one place a null pointer stands for unit weights. The sums body takes are
+/// in the precision the weights are given in.
+template <typename Value, typename Body>
+BARTCORE_ALWAYS_INLINE inline decltype(auto)
+withRowWeights(const HeldWeights<Value>& weights, Body&& body) {
+  if (weights.values == nullptr)
+    return body(weights.template as<LeafSum::response>());
+  return body(weights.template as<LeafSum::weightAndResponse>());
+}
 template <typename Body>
 BARTCORE_ALWAYS_INLINE inline decltype(auto)
 withRowWeights(const double* weights, Body&& body) {
-  if (weights == nullptr) return body(RowWeights<LeafSum::response>{});
-  return body(RowWeights<LeafSum::weightAndResponse>{weights});
+  return withRowWeights(HeldWeights<double>{weights},
+                        std::forward<Body>(body));
 }
 
 /// How many sums a node's rows are spread over, by the type z is held in.
@@ -530,12 +551,12 @@ inline constexpr std::size_t anyNumNodes = 0;
 /// rows' own noise, and enough that a tree of many leaves ends few blocks.
 inline constexpr std::size_t singleSumRows = 2048;
 
-/// Whether the sums a pass over the rows takes of values held as Held part by
-/// rounding from those sumRows() takes of a leaf's rows. In double the two are
-/// one to the bit; a pass over single-precision values adds in single. What
-/// compares sums taken both ways, or keeps one for the other, goes by this.
+/// Whether a tree's sums of values held as Held are in single precision, by
+/// blocks of singleSumRows rows. A node's then part from those of its children
+/// added together by enough to move a score, and what compares the two goes by
+/// this.
 template <typename Held>
-inline constexpr bool passSumsRoundApart = std::is_same_v<Held, float>;
+inline constexpr bool sumsInSingle = std::is_same_v<Held, float>;
 
 /// What the rows of one leaf come to: sum w and sum w z.
 struct RowSums {
@@ -563,8 +584,8 @@ double addInTurn(const SumAt& sumAt) {
 /// changes the draws.
 ///
 /// Sums held in float are of one block of rows, rows 0 to block - 1 being the
-/// first: the pass ends each (endBlock()), which adds its leaves' sums to totals
-/// in double, and a leaf's sums are those totals.
+/// first: what takes the rows ends each (endBlock()), which adds its sums to
+/// totals in double, and a node's sums are those totals.
 ///
 /// The one leaf off the rule is that of an accepted death, whose sums are its
 /// two children's added together (Tree::orphanChildren) until the next pass.
@@ -576,8 +597,7 @@ template <LeafSum kind, std::size_t numSums,
           std::size_t numFixedNodes = anyNumNodes, typename Real = double>
 class NodeSums {
   static constexpr bool anyNumber = numFixedNodes == anyNumNodes;
-  static constexpr bool inBlocks = passSumsRoundApart<Real>;
-  static_assert(anyNumber || !inBlocks);
+  static constexpr bool inBlocks = sumsInSingle<Real>;
 
 public:
   using Value = Real;
@@ -629,13 +649,17 @@ public:
   void endBlock(double unit)
     requires(inBlocks)
   {
-    for (const std::int32_t leaf : totals_.leaves) {
-      const std::size_t node = static_cast<std::size_t>(leaf);
+    const auto addToTotal = [&](std::size_t node) {
       RowSums& total = totals_.ofNode[node];
       total.response += unit * sumOf(node, &Slot::response);
       if constexpr (kind == LeafSum::weightAndResponse)
         total.weight += unit * sumOf(node, &Slot::weight);
-    }
+    };
+    if constexpr (anyNumber)
+      for (const std::int32_t leaf : totals_.leaves)
+        addToTotal(static_cast<std::size_t>(leaf));
+    else
+      for (std::size_t node = 0; node < numFixedNodes; ++node) addToTotal(node);
     std::fill(slots_.begin(), slots_.end(), Slot{});
   }
 
@@ -664,8 +688,9 @@ private:
   using Slot = std::conditional_t<kind == LeafSum::weightAndResponse,
                                   WeightedSlot, ResponseSlot>;
   struct Totals {
-    std::vector<RowSums> ofNode;
-    std::span<const std::int32_t> leaves;
+    std::conditional_t<anyNumber, std::vector<RowSums>,
+                       std::array<RowSums, numFixedNodes>> ofNode{};
+    std::span<const std::int32_t> leaves;  // unread where the number is fixed
   };
   struct NoTotals {};
 
@@ -741,8 +766,17 @@ RowSums rowSumsOf(const NodeSums<kind, numSums, numNodes, Real>& sums,
     return {sums.weight(node), sums.response(node)};
 }
 
+/// The end of those of the ascending rows from \p rows to \p end, one at least,
+/// that are in the first one's block of \p block rows.
+inline const index_t* endOfBlock(const index_t* rows, const index_t* end,
+                                 std::size_t block) {
+  const std::size_t next = (*rows / block + 1) * block;
+  return end[-1] < next ? end : std::lower_bound(rows, end, next);
+}
+
 /// Adds n rows of z to an AddToNode's sums: rows[0] to rows[n - 1], which must
-/// ascend, or 0 to n - 1 where rows is null.
+/// ascend, or 0 to n - 1 where rows is null. A consumer with a block
+/// (fixedBlock()) has each ended after the last of its rows here.
 template <typename Held, typename Add>
 BARTCORE_ALWAYS_INLINE inline void addRows(const Held* z, const index_t* rows,
                                            std::size_t n, const Add& add) {
@@ -750,17 +784,33 @@ BARTCORE_ALWAYS_INLINE inline void addRows(const Held* z, const index_t* rows,
     forEachRow<Held>(n, HeldValue{z}, add);
     return;
   }
-  assert(std::is_sorted(rows, rows + n));
-  for (std::size_t m = 0; m < n; ++m) {
-    const std::size_t i = rows[m];
-    add(i, i % Add::batch, static_cast<double>(z[i]));
+  const index_t* const end = rows + n;
+  assert(std::is_sorted(rows, end));
+  const auto addEach = [&](const index_t* first, const index_t* last)
+    BARTCORE_ALWAYS_INLINE {
+    for ( ; first != last; ++first) {
+      const std::size_t i = *first;
+      add(i, i % Add::batch, z[i]);
+    }
+  };
+  constexpr std::size_t block = fixedBlock<Add>();
+  if constexpr (block == 0) {
+    addEach(rows, end);
+  } else {
+    while (rows != end) {
+      const index_t* const next = endOfBlock(rows, end, block);
+      addEach(rows, next);
+      add.endBlock();
+      rows = next;
+    }
   }
 }
 
 /// Rows in one list, as addRows() takes them. A sum takes its rows from an
 /// object like this one, called with what is to be done with each list and
-/// each count, the lists ascending one after another: how a leaf's rows are cut
-/// into lists is nothing to its sums.
+/// each count, the lists ascending one after another. How a leaf's rows are cut
+/// into lists is nothing to its sums, but that no two lists may share a block of
+/// singleSumRows rows where the sums are in single precision.
 struct OneList {
   const index_t* rows;
   std::size_t n;
@@ -771,10 +821,13 @@ struct OneList {
   }
 };
 
-/// sum w and sum w z over the rows of \p lists, spread over numSums sums.
-template <std::size_t numSums, typename Held, LeafSum kind, typename Lists>
-RowSums sumRows(const Held* z, const Lists& lists, RowWeights<kind> weights) {
-  NodeSums<kind, numSums, 1> sums;
+/// sum w and sum w z over the rows of \p lists, spread over numSums sums, in the
+/// precision of the weights.
+template <std::size_t numSums, typename Held, LeafSum kind, typename Real,
+          typename Lists>
+RowSums sumRows(const Held* z, const Lists& lists,
+                RowWeights<kind, Real> weights) {
+  NodeSums<kind, numSums, 1, Real> sums;
   std::size_t numRows = 0;
   lists([&](const index_t* rows, std::size_t n) BARTCORE_ALWAYS_INLINE {
     addRows(z, rows, n, AddToNode{SameNode{}, weights, sums});
@@ -784,8 +837,9 @@ RowSums sumRows(const Held* z, const Lists& lists, RowWeights<kind> weights) {
 }
 
 /// sumRows() over the number of sums z's type takes.
-template <typename Held, LeafSum kind, typename Lists>
-RowSums sumRows(const Held* z, const Lists& lists, RowWeights<kind> weights) {
+template <typename Held, LeafSum kind, typename Real, typename Lists>
+RowSums sumRows(const Held* z, const Lists& lists,
+                RowWeights<kind, Real> weights) {
   return sumRows<sumsPerNode<Held>>(z, lists, weights);
 }
 
@@ -798,11 +852,11 @@ struct SplitSums {
 
 /// The SplitSums of the rows of \p lists, goesRight(i) saying whether row i
 /// goes right: to the bit what sumRows() gives for each side's rows.
-template <std::size_t numSums, typename Held, LeafSum kind, typename Lists,
-          typename GoesRight>
-SplitSums sumSplit(const Held* z, const Lists& lists, RowWeights<kind> weights,
-                   const GoesRight& goesRight) {
-  NodeSums<kind, numSums, 2> sums;
+template <std::size_t numSums, typename Held, LeafSum kind, typename Real,
+          typename Lists, typename GoesRight>
+SplitSums sumSplit(const Held* z, const Lists& lists,
+                   RowWeights<kind, Real> weights, const GoesRight& goesRight) {
+  NodeSums<kind, numSums, 2, Real> sums;
   std::size_t numRows = 0, numOnRight = 0;
   const auto side = [&](std::size_t i) BARTCORE_ALWAYS_INLINE {
     const std::size_t right = goesRight(i) ? 1 : 0;
@@ -818,9 +872,10 @@ SplitSums sumSplit(const Held* z, const Lists& lists, RowWeights<kind> weights,
 }
 
 /// sumSplit() over the number of sums z's type takes.
-template <typename Held, LeafSum kind, typename Lists, typename GoesRight>
-SplitSums sumSplit(const Held* z, const Lists& lists, RowWeights<kind> weights,
-                   const GoesRight& goesRight) {
+template <typename Held, LeafSum kind, typename Real, typename Lists,
+          typename GoesRight>
+SplitSums sumSplit(const Held* z, const Lists& lists,
+                   RowWeights<kind, Real> weights, const GoesRight& goesRight) {
   return sumSplit<sumsPerNode<Held>>(z, lists, weights, goesRight);
 }
 

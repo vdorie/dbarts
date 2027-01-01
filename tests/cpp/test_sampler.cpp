@@ -260,10 +260,9 @@ static void testGatherTailShapes(ext_rng* rng) {
 
 // Within a chain, the fused roll + suffstat pass stores the residual that
 // rollTreeResidual stores and gives every bottom the sums the gather over its
-// rows gives: to the bit, but for the rounding of a pass that adds in single
-// precision. The two run the same row pass, so this pins what the chain hands
-// it - the map, the weights, the nodes the sums go to - and test_rowpass.cpp
-// the pass itself.
+// rows gives, to the bit. The two run the same row pass, so this pins what the
+// chain hands it - the map, the weights, the nodes the sums go to - and
+// test_rowpass.cpp the pass itself.
 //
 // n sweeps the rows a pass has left after its whole batches, plus the shapes
 // too short to have one and one of several blocks (singleSumRows).
@@ -323,9 +322,8 @@ static void testFusedSuffstatMatchesStock(ext_rng* rng) {
 
 // A run of several sweeps and as many runs of one sweep draw the same to the
 // bit, weighted or not: what a sweep reads is what the first sweep of a run
-// would find, in single precision too, where a leaf's sums part in their last
-// digits by who took them. Under Student-t errors the weights are new every
-// sweep.
+// would find, whoever took a leaf's sum of the weights. Under Student-t errors
+// the weights are new every sweep.
 template <typename ResidT>
 static void checkRunsOfOneSweep(ext_rng* rng, bool weighted,
                                 bool student = false) {

@@ -99,7 +99,21 @@ struct MoveContext {
   const double* leafParams = nullptr;
   // the perturb window half-width, in grid positions; read by perturbMove only
   int32_t perturbWidth = ::bartcore::perturbWidth;
+  // the weights as sums in single precision read them, unread where there are
+  // none (weightsToSum)
+  HeldWeights<float> singleWeights{};
 };
+
+/// The weights as the sums of residuals held in \p ResidT read them.
+template <typename ResidT>
+HeldWeights<ResidT> weightsToSum(const MoveContext& ctx) {
+  if constexpr (sumsInSingle<ResidT>) {
+    assert((ctx.weights == nullptr) == (ctx.singleWeights.values == nullptr));
+    return ctx.singleWeights;
+  } else {
+    return {ctx.weights};
+  }
+}
 
 /// A branch's score: whether any of its leaves is empty (Tree::leafIsEmpty),
 /// which the moves compare FIRST, then the log-likelihood summed over its
@@ -143,11 +157,11 @@ bool readsRowsBelow(const L& leaf, Tree& tree, int32_t branchIndex, double k,
 /// branch's as Tree::forEachLeaf() takes them, or null where none of them is
 /// read (readsRowsBelow).
 ///
-/// Where a pass's sums round apart from a list's (passSumsRoundApart) it is the
-/// score over that of one leaf with the same sums, so a lone leaf scores 0. A
-/// move compares two sets of leaves over the same rows, whose sums need not add
-/// up to the same number: each set takes off its own. Left in, that leaf's
-/// score, which grows with the rows, would bring its rounding into the ratio.
+/// Where the sums are in single precision (sumsInSingle) it is the score over
+/// that of one leaf with the same sums, so a lone leaf scores 0. A move compares
+/// two sets of leaves over the same rows, whose sums need not add up to the same
+/// number: each set takes off its own. Left in, that leaf's score, which grows
+/// with the rows, would bring its rounding into the ratio.
 template <IntegrableLeafModel L, typename ResidT = double>
 BranchScore logLikelihoodForBranch(const MoveContext& ctx, const L& leaf,
                                    Tree& tree, int32_t branchIndex,
@@ -185,7 +199,7 @@ BranchScore logLikelihoodForBranch(const MoveContext& ctx, const L& leaf,
                                                          ctx.weights, ctx.k,
                                                          sigma * sigma,
                                                          ctx.leafParams)};
-  if constexpr (passSumsRoundApart<ResidT>) {
+  if constexpr (sumsInSingle<ResidT>) {
     static_assert(ScannableLeafModel<L> && !ParamScoringLeafModel<L>,
                   "only the constant leaf's score has one leaf's taken off");
     RowSums ofAll;
@@ -218,17 +232,19 @@ template <typename L, typename ResidT>
 const index_t* applyRules(const MoveContext& ctx, Tree& tree, MappedRows& rows,
                           int32_t nodeIndex, const ResidT* y) {
   const bool intoTwoLeaves = tree.childrenAreBottom(nodeIndex);
+  [[maybe_unused]] const HeldWeights<ResidT> weights =
+    weightsToSum<ResidT>(ctx);
   if constexpr (scoresFromSums<L>) {
     // asked first, so that a processor without the loops makes no call for them
     if (leafLoops() != nullptr &&
-        rows.sumBelow(ctx.data, tree, y, ctx.weights)) {
+        rows.sumBelow(ctx.data, tree, y, weights)) {
       BARTCORE_COUNT_PATH(L, intoTwoLeaves ? Path::splitInPlace
                                            : Path::branchInPlace);
       return nullptr;
     }
     if (intoTwoLeaves) {
       BARTCORE_COUNT_PATH(L, Path::splitInPlace);
-      rows.sumChildren(ctx.data, tree, y, ctx.weights);
+      rows.sumChildren(ctx.data, tree, y, weights);
       return nullptr;
     }
   }
@@ -236,7 +252,7 @@ const index_t* applyRules(const MoveContext& ctx, Tree& tree, MappedRows& rows,
                                        : Path::branchListed);
   const index_t* const list = rows.split(ctx.data, tree);
   if constexpr (scoresFromSums<L>)
-    tree.sumLeaves(nodeIndex, list, y, ctx.weights);
+    tree.sumLeaves(nodeIndex, list, y, weights);
   return list;
 }
 
@@ -1409,10 +1425,12 @@ double birthOrDeathMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
     if (accept) {
       // a later sweep may read the sum of the weights where it stands, and is
       // to find what it would sum
-      if constexpr (scoresFromSums<L>)
-        if (ctx.weights != nullptr)
+      if constexpr (scoresFromSums<L>) {
+        const HeldWeights<ResidT> weights = weightsToSum<ResidT>(ctx);
+        if (weights.values != nullptr)
           tree.at(nodeToChange).sumWeights =
-            rows.template sumOfWeights<ResidT>(ctx.weights);
+            weights.unit * rows.sumOfWeights(weights.values);
+      }
       rows.keep(ctx.data, tree);
       tree.releasePair(oldNode.leftChild);
       *stepTaken = true;

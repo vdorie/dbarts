@@ -442,9 +442,9 @@ void testCalls(std::size_t n, const char* type) {
   check(calls == expected, what);
 }
 
-/// The rows of a list held in single precision are summed in double, as they
-/// are: a third is n times the float nearest it, and ones a sum in single loses
-/// beside 2^24 are kept.
+/// The rows of a list held in single precision are summed in double beside
+/// weights in double, as they are: a third is n times the float nearest it, and
+/// ones a sum in single loses beside 2^24 are kept.
 void testFloatRows() {
   const std::size_t n = 1003;
   const std::vector<float> thirds(n, 1.0f / 3.0f);
@@ -503,6 +503,53 @@ RowSums sumsByBlocks(const std::vector<index_t>& rows,
     total.weight += unit * ofBlock.weight;
   }
   return total;
+}
+
+/// The sums of every row, those of each node's list of rows, whole and in two
+/// lists parted where a block ends, and those of the sides of a split of either,
+/// in single precision by the rule: to the bit what a pass gives the node.
+template <LeafSum kind>
+void testSingleLists(const std::vector<float>& z, const std::vector<double>& w,
+                     RowWeights<kind, float> held, double unit,
+                     const std::vector<std::uint32_t>& leafOf,
+                     const char* name) {
+  const std::size_t n = z.size();
+  const auto* const byWeight = kind == LeafSum::response ? nullptr : &w;
+  const auto byRule = [&](const std::vector<index_t>& rows) {
+    return sumsByBlocks(rows, z, byWeight, unit);
+  };
+  const auto goesRight = [](std::size_t i) { return i % 3 == 0; };
+  bool lists = true, splits = true;
+  const auto hold = [&](const auto& from, const std::vector<index_t>& rows) {
+    std::vector<index_t> sides[2];
+    for (const index_t i : rows) sides[goesRight(i) ? 1 : 0].push_back(i);
+    lists &= same(sumRows(z.data(), from, held), byRule(rows));
+    const SplitSums split = sumSplit(z.data(), from, held, goesRight);
+    splits &= split.numOnLeft == sides[0].size() &&
+              same(split.left, byRule(sides[0])) &&
+              same(split.right, byRule(sides[1]));
+  };
+  std::vector<index_t> all(n);
+  std::iota(all.begin(), all.end(), index_t{0});
+  hold(OneList{nullptr, n}, all);
+  hold(OneList{all.data(), n}, all);
+  for (std::size_t j = 0; j < numNodes; ++j) {
+    const std::vector<index_t> its = rowsOf(leafOf, j);
+    hold(OneList{its.data(), its.size()}, its);
+    const std::size_t inFirst = static_cast<std::size_t>(
+      std::lower_bound(its.begin(), its.end(), 2048u) - its.begin());
+    hold([&](const auto& take) {
+      take(its.data(), inFirst);
+      take(its.data() + inFirst, its.size() - inFirst);
+    }, its);
+  }
+  char what[160];
+  std::snprintf(what, sizeof what, "single, %s, n = %zu: lists of rows by blocks",
+                name, n);
+  check(lists, what);
+  std::snprintf(what, sizeof what, "single, %s, n = %zu: each side of a split by "
+                "blocks", name, n);
+  check(splits, what);
 }
 
 /// A later tree's pass in single precision: the residual it rolls and the sums
@@ -585,10 +632,15 @@ void testSinglePass(std::size_t n, double scale, const MapOf& mapOf,
     std::snprintf(what, sizeof what, "single, %s, %s, n = %zu: sums near those "
                   "in double", width, sumsName, n);
     check(close, what);
+    if constexpr (kind != LeafSum::weightedResponse)
+      testSingleLists(z, rows.weights, held,
+                      kind == LeafSum::response ? 1.0 : unit, rows.leafOf,
+                      sumsName);
   };
-  pass(weights.as<LeafSum::response>(), "unweighted");
-  pass(weights.as<LeafSum::weightAndResponse>(), "weighted");
-  pass(weights.as<LeafSum::weightedResponse>(), "beside weights that stand");
+  const HeldWeights<float> held = weights.get();
+  pass(held.as<LeafSum::response>(), "unweighted");
+  pass(held.as<LeafSum::weightAndResponse>(), "weighted");
+  pass(held.as<LeafSum::weightedResponse>(), "beside weights that stand");
 }
 
 /// Weights that single precision cannot hold, above its range and below it,
@@ -605,7 +657,7 @@ void testSingleWeights() {
     sums.reset(1, {&node, 1});
     forEachRow<float>(n, HeldValue{z.data()},
                       AddToNode{LeafOfRow{map.data()},
-                                weights.as<LeafSum::weightAndResponse>(),
+                                weights.get().as<LeafSum::weightAndResponse>(),
                                 sums});
     return rowSumsOf(sums, 0, n);
   };
@@ -624,6 +676,13 @@ void testSingleWeights() {
   check(std::fabs(sums.weight - 1e40) <= 1e35 &&
           std::fabs(sums.response - 0.5e40) <= 1e35,
         "single: weights of 1e-40 and 1e40 have finite sums");
+
+  PassWeights<float> weights;
+  weights.assign(mixed.data(), n);
+  const bool given = weights.get().values != nullptr;
+  weights.assign(nullptr, n);
+  check(given && weights.get().values == nullptr,
+        "single: weights that are taken away are gone");
 }
 
 /// A node's sums are added in turn. 1e-16 is below half an ulp of 1, so in

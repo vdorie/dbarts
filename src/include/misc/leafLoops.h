@@ -64,9 +64,9 @@ typedef struct {
 
   /// Adds the rows of each of \p numLeaves leaves, MISC_LEAF_LOOP_LEAVES at most, to its sums of z; or,
   /// where \p w is not null, to those of w z and of w.
-  void (*sumFloat)(const float* restrict z, const double* restrict w, const uint8_t* restrict leafOf,
+  void (*sumFloat)(const float* restrict z, const float* restrict w, const uint8_t* restrict leafOf,
                    misc_size_t length, const uint8_t* restrict leaves, misc_size_t numLeaves,
-                   double* restrict sums, double* restrict weightSums);
+                   float* restrict sums, float* restrict weightSums);
   void (*sumDouble)(const double* restrict z, const double* restrict w, const uint8_t* restrict leafOf,
                     misc_size_t length, const uint8_t* restrict leaves, misc_size_t numLeaves,
                     double* restrict sums, double* restrict weightSums);
