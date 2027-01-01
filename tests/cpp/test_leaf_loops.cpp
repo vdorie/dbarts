@@ -192,10 +192,120 @@ void testSums(Loop* loop, std::size_t numSums, const char* name) {
   check(weightsAgree, (std::string(name) + ": its sums of w").c_str());
 }
 
+/// A tree's leaves and values, and a map of rows to them.
+struct MappedTree {
+  MappedTree(std::size_t numLeaves, std::size_t numNodes, std::size_t numRows,
+             std::size_t offset)
+      : values(numNodes), leafOf(numRows, offset) {
+    for (const std::uint8_t leaf : drawNodes(numLeaves, numNodes))
+      leaves.push_back(leaf);
+    for (double& value : values) value = drawValue<double>(true);
+    for (std::size_t i = 0; i < numRows; ++i)
+      leafOf[i] = static_cast<ByteLeaf>(leaves[below(numLeaves)]);
+  }
+
+  std::vector<std::int32_t> leaves;
+  std::vector<double> values;
+  Row<ByteLeaf> leafOf;
+};
+
+/// rollAndSum() of one kind of sum against the pass it stands for, forEachRow()
+/// over trees of these leaves.
+template <LeafSum kind, typename Held>
+bool rollsAsRowByRow(std::size_t numLeaves, std::size_t numPreviousLeaves,
+                     std::size_t n) {
+  constexpr std::size_t numSums = sumsPerNode<Held>;
+  using Sums = NodeSums<kind, numSums, anyNumNodes, Held>;
+  const std::size_t numNodes = rollLimits<Held>().numNodes;
+  const std::size_t offset = below(8);
+  const bool finite = below(4) != 0;
+  const MappedTree tree(numLeaves, numNodes, n, offset),
+    previous(numPreviousLeaves, numNodes, n, offset);
+
+  Row<Held> resid(n, offset), w(n, offset);
+  for (std::size_t i = 0; i < n; ++i) {
+    resid[i] = drawValue<Held>(finite);
+    w[i] = std::fabs(drawValue<Held>(finite));
+  }
+  Row<Held> expected(resid);
+  const auto weights = [&] {
+    if constexpr (kind == LeafSum::response) return RowWeights<kind, Held>{};
+    else if constexpr (std::is_same_v<Held, float>)
+      return RowWeights<kind, Held>{w.data(), 0.25};
+    else return RowWeights<kind, Held>{w.data()};
+  }();
+
+  Sums sums, expectedSums;
+  for (Sums* const each : {&sums, &expectedSums})
+    each->reset(numNodes, spanOf(tree.leaves));
+  LeafValues fit, previousFit;
+  if (!fit.assign(tree.leaves, tree.values.data(), numLeaves, numNodes) ||
+      !previousFit.assign(previous.leaves, previous.values.data(),
+                          numPreviousLeaves, numNodes))
+    return false;
+  rollAndSum(n, resid.data(), weights, tree.leafOf.data(), fit,
+             previous.leafOf.data(), previousFit, sums);
+
+  const auto held = [](const std::vector<double>& values) {
+    return std::vector<Held>(values.begin(), values.end());
+  };
+  const std::vector<Held> values = held(tree.values),
+                          previousValues = held(previous.values);
+  const LeafOfRow leafOf{tree.leafOf.data()};
+  forEachRow<Held>(
+    n,
+    ResidualRolled{
+      expected.data(), GatheredFit{values.data(), leafOf, values.size()},
+      GatheredFit{previousValues.data(), LeafOfRow{previous.leafOf.data()},
+                  previousValues.size()}},
+    StoreRow{expected.data()}, AddToNode{leafOf, weights, expectedSums});
+
+  bool agree = std::equal(
+    resid.data(), resid.data() + n, expected.data(),
+    [](Held a, Held b) { return same(a, b); });
+  for (const std::int32_t leaf : tree.leaves) {
+    const std::size_t node = static_cast<std::size_t>(leaf);
+    agree = agree && same(sums.response(node), expectedSums.response(node));
+    if constexpr (kind == LeafSum::weightAndResponse)
+      agree = agree && same(sums.weight(node), expectedSums.weight(node));
+  }
+  return agree;
+}
+
+template <typename Held>
+void testRoll(const char* name) {
+  bool unweighted = true, weighted = true, both = true;
+  for (std::size_t numLeaves = 1; numLeaves <= rollLimits<Held>().numLeaves;
+       ++numLeaves)
+    for (const std::size_t n : lengths()) {
+      const std::size_t numPrevious = 1 + below(MISC_LEAF_LOOP_LEAVES);
+      unweighted = unweighted && rollsAsRowByRow<LeafSum::response, Held>(
+                                   numLeaves, numPrevious, n);
+      weighted = weighted && rollsAsRowByRow<LeafSum::weightedResponse, Held>(
+                               numLeaves, numPrevious, n);
+      both = both && rollsAsRowByRow<LeafSum::weightAndResponse, Held>(
+                       numLeaves, numPrevious, n);
+    }
+  const auto named = [&](const char* of) { return std::string(name) + of; };
+  check(unweighted, named(": the residual and its sums").c_str());
+  check(weighted, named(": and weighted sums").c_str());
+  check(both, named(": and those of the weights").c_str());
+}
+
+/// LeafValues takes what it is told to and no tree past it.
+void testLeafValues() {
+  const std::vector<double> values(64);
+  LeafValues taken;
+  check(taken.assign({0, 5, 31}, values.data(), 3, 32),
+        "LeafValues: the most leaves, and the last node");
+  check(!taken.assign({0, 5, 32}, values.data(), 3, 32), "and none past it");
+  check(!taken.assign({0, 5, 6, 7}, values.data(), 3, 32), "nor one more");
+}
+
 }  // namespace
 
 void runLeafLoopTests() {
-  if (misc_leafLoops == nullptr) {
+  if (leafLoops() == nullptr) {
     printf("ok: no loops over the leaves for this processor\n");
     return;
   }
@@ -204,5 +314,7 @@ void runLeafLoopTests() {
   testSplitNode(*misc_leafLoops);
   testSums<float>(misc_leafLoops->sumFloat, 8, "sumFloat");
   testSums<double>(misc_leafLoops->sumDouble, 4, "sumDouble");
+  testLeafValues();
+  testRoll<float>("rollFloat");
   printf("ok: the loops over the leaves, many rows at a time\n");
 }

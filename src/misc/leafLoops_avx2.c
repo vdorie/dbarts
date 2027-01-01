@@ -17,7 +17,7 @@ const misc_leafLoopTable* const misc_leafLoops_avx2 = NULL;
 // The loops over the leaves below are written once and compiled for each constant they are called with:
 // their sums stay in registers only where the inner loop is gone.
 #define INLINE static inline __attribute__((always_inline))
-#define UNROLL _Pragma("GCC unroll 4")
+#define UNROLL _Pragma("GCC unroll 8")
 
 static inline __m256i load(const void* from)
 {
@@ -201,9 +201,10 @@ INLINE void sumFloatOver(const float* restrict z, const double* restrict w, cons
   for ( ; i < length; ++i) addRow(z[i], w, i, leafOf[i], leaves, numLeaves, i % 8, 8, sums, weightSums);
 }
 
-// The cases of a switch over how many leaves are taken at once, no more than have sums that fit the
-// registers.
+// The cases of a switch over how many leaves are taken at once: as many as have sums that fit the
+// registers, which is four of FourSums and up to eight of a register each.
 #define UP_TO_4(_X_) _X_(1) _X_(2) _X_(3) _X_(4)
+#define UP_TO_8(_X_) UP_TO_4(_X_) _X_(5) _X_(6) _X_(7) _X_(8)
 
 INLINE size_t atMost(size_t n, size_t most)
 {
@@ -238,7 +239,169 @@ static void sumFloat(const float* restrict z, const double* restrict w, const ui
 #undef SUM
 }
 
-static const misc_leafLoopTable loops = { mergeNodes, splitNode, sumFloat, sumDouble };
+// ---- the pass over the rows, in single precision ----
+
+// addProduct() and addProducts() in float
+static inline float addProductInSingle(float sum, float w, float z)
+{
+#ifdef __FMA__
+  return fmaf(w, z, sum);
+#else
+  return sum + w * z;
+#endif
+}
+static inline __m256 addProductsInSingle(__m256 sum, __m256 w, __m256 z, __m256 mask)
+{
+#ifdef __FMA__
+  return _mm256_blendv_ps(sum, _mm256_fmadd_ps(w, z, sum), mask);
+#else
+  return _mm256_add_ps(sum, _mm256_and_ps(_mm256_mul_ps(w, z), mask));
+#endif
+}
+
+// the eight rows of z, or of w z, that are in a leaf added to its sums
+INLINE __m256 addEight(__m256 sums, __m256 z, __m256 w, __m256i isIn, bool weighted)
+{
+  const __m256 mask = _mm256_castsi256_ps(isIn);
+  return weighted ? addProductsInSingle(sums, w, z, mask) : _mm256_add_ps(sums, _mm256_and_ps(z, mask));
+}
+
+// A tree's leaves by their place among them: that of each node that is one, and the value at each.
+typedef struct {
+  uint8_t placeOf[MISC_LEAF_LOOP_NODES];
+  float values[MISC_LEAF_LOOP_LEAVES];
+  bool isWide; // whether a place takes the second half of either
+} PlacedLeaves;
+
+static PlacedLeaves placeLeaves(const misc_leafValues* from)
+{
+  PlacedLeaves result;
+  memset(&result, 0, sizeof result);
+  result.isWide = from->numLeaves > 8;
+  for (size_t k = 0; k < from->numLeaves; ++k) {
+    result.placeOf[from->leaves[k]] = (uint8_t) k;
+    result.values[k] = (float) from->values[from->leaves[k]];
+    result.isWide = result.isWide || from->leaves[k] >= 16;
+  }
+  return result;
+}
+
+INLINE __m256i placesOf(const uint8_t* leafOf, const PlacedLeaves* leaves, bool isWide)
+{
+  const __m128i at = _mm_loadl_epi64((const __m128i*) leafOf);
+  const __m128i low = _mm_loadu_si128((const __m128i*) leaves->placeOf);
+  if (!isWide) return _mm256_cvtepu8_epi32(_mm_shuffle_epi8(low, at));
+  // as in mergeNodes(), a byte of 128 or more looks up 0
+  const __m128i high = _mm_loadu_si128((const __m128i*) (leaves->placeOf + 16));
+  return _mm256_cvtepu8_epi32(_mm_or_si128(_mm_shuffle_epi8(low, _mm_add_epi8(at, _mm_set1_epi8(112))),
+                                           _mm_shuffle_epi8(high, _mm_sub_epi8(at, _mm_set1_epi8(16)))));
+}
+
+INLINE __m256 valuesAt(__m256i places, const PlacedLeaves* leaves, bool isWide)
+{
+  const __m256 low = _mm256_permutevar8x32_ps(_mm256_loadu_ps(leaves->values), places);
+  if (!isWide) return low;
+  const __m256 high = _mm256_permutevar8x32_ps(_mm256_loadu_ps(leaves->values + 8), places);
+  return _mm256_blendv_ps(low, high, _mm256_castsi256_ps(_mm256_slli_epi32(places, 28))); // by the bit for 8
+}
+
+// rolls the residual on and adds it to the sums of the first numLeaves leaves
+INLINE void rollFloatOver(float* restrict resid, const float* restrict w, const uint8_t* restrict leafOf,
+                          const uint8_t* restrict previousLeafOf, size_t length, const PlacedLeaves* fit,
+                          const PlacedLeaves* previousFit, int numLeaves, float* restrict sums, bool weighted,
+                          bool isWide)
+{
+  __m256 s[8];
+  UNROLL for (int k = 0; k < numLeaves; ++k) s[k] = _mm256_loadu_ps(sums + 8 * k);
+
+  size_t i = 0;
+  for ( ; length - i >= 8; i += 8) {
+    const __m256i at = placesOf(leafOf + i, fit, isWide);
+    const __m256i previousAt = placesOf(previousLeafOf + i, previousFit, isWide);
+    const __m256 change = _mm256_sub_ps(valuesAt(at, fit, isWide), valuesAt(previousAt, previousFit, isWide));
+    const __m256 z = _mm256_add_ps(_mm256_loadu_ps(resid + i), change), ws = weighted ? _mm256_loadu_ps(w + i) : z;
+    _mm256_storeu_ps(resid + i, z);
+    UNROLL for (int k = 0; k < numLeaves; ++k)
+      s[k] = addEight(s[k], z, ws, _mm256_cmpeq_epi32(at, _mm256_set1_epi32(k)), weighted);
+  }
+  UNROLL for (int k = 0; k < numLeaves; ++k) _mm256_storeu_ps(sums + 8 * k, s[k]);
+
+  for ( ; i < length; ++i) {
+    const int at = fit->placeOf[leafOf[i]];
+    resid[i] += fit->values[at] - previousFit->values[previousFit->placeOf[previousLeafOf[i]]];
+    if (at >= numLeaves) continue;
+    float* const sum = sums + 8 * at + i % 8;
+    *sum = weighted ? addProductInSingle(*sum, w[i], resid[i]) : *sum + resid[i];
+  }
+}
+
+// adds z, or w z, to the sums of numLeaves leaves
+INLINE void addFloatOver(const float* restrict z, const float* restrict w, const uint8_t* restrict leafOf,
+                         size_t length, const uint8_t* restrict leaves, int numLeaves, float* restrict sums,
+                         bool weighted)
+{
+  __m256 s[8];
+  UNROLL for (int k = 0; k < numLeaves; ++k) s[k] = _mm256_loadu_ps(sums + 8 * k);
+
+  size_t i = 0;
+  for ( ; length - i >= 8; i += 8) {
+    const __m256i at = _mm256_cvtepu8_epi32(_mm_loadl_epi64((const __m128i*) (leafOf + i)));
+    const __m256 zs = _mm256_loadu_ps(z + i), ws = weighted ? _mm256_loadu_ps(w + i) : zs;
+    UNROLL for (int k = 0; k < numLeaves; ++k)
+      s[k] = addEight(s[k], zs, ws, _mm256_cmpeq_epi32(at, _mm256_set1_epi32(leaves[k])), weighted);
+  }
+  UNROLL for (int k = 0; k < numLeaves; ++k) _mm256_storeu_ps(sums + 8 * k, s[k]);
+
+  for ( ; i < length; ++i)
+    for (int k = 0; k < numLeaves; ++k) {
+      if (leafOf[i] != leaves[k]) continue;
+      float* const sum = sums + 8 * k + i % 8;
+      *sum = weighted ? addProductInSingle(*sum, w[i], z[i]) : *sum + z[i];
+    }
+}
+
+static void addFloat(const float* restrict z, const float* restrict w, const uint8_t* restrict leafOf,
+                     size_t length, const uint8_t* restrict leaves, size_t numLeaves, float* restrict sums)
+{
+#define ADD(_K_)                                                                                     \
+  case _K_:                                                                                          \
+    if (w == NULL) addFloatOver(z, w, leafOf, length, leaves + k, _K_, sums + 8 * k, false);         \
+    else addFloatOver(z, w, leafOf, length, leaves + k, _K_, sums + 8 * k, true);                    \
+    break;
+  for (size_t k = 0; k < numLeaves; k += 8)
+    switch (atMost(numLeaves - k, 8)) { UP_TO_8(ADD) }
+#undef ADD
+}
+
+static void rollFloat(float* restrict resid, const float* restrict w, const uint8_t* restrict leafOf,
+                      const uint8_t* restrict previousLeafOf, size_t length, const misc_leafValues* fit,
+                      const misc_leafValues* previousFit, float* restrict sums, float* restrict weightSums)
+{
+  const PlacedLeaves f = placeLeaves(fit), p = placeLeaves(previousFit);
+#define ROLL_AS(_K_, _WEIGHTED_, _IS_WIDE_)                                                          \
+  rollFloatOver(resid, w, leafOf, previousLeafOf, length, &f, &p, _K_, sums, _WEIGHTED_, _IS_WIDE_)
+#define ROLL(_K_)                                                                                    \
+  case _K_:                                                                                          \
+    if (f.isWide || p.isWide) {                                                                      \
+      if (w == NULL) ROLL_AS(_K_, false, true);                                                      \
+      else ROLL_AS(_K_, true, true);                                                                 \
+    } else {                                                                                         \
+      if (w == NULL) ROLL_AS(_K_, false, false);                                                     \
+      else ROLL_AS(_K_, true, false);                                                                \
+    }                                                                                                \
+    break;
+  switch (atMost(fit->numLeaves, 8)) { UP_TO_8(ROLL) }
+#undef ROLL
+#undef ROLL_AS
+  if (fit->numLeaves > 8)
+    addFloat(resid, w, leafOf, length, fit->leaves + 8, fit->numLeaves - 8, sums + 8 * 8);
+  if (weightSums != NULL) addFloat(w, NULL, leafOf, length, fit->leaves, fit->numLeaves, weightSums);
+}
+
+static const misc_leafLoopTable loops = {
+  mergeNodes, splitNode, sumFloat, sumDouble,
+  rollFloat, { MISC_LEAF_LOOP_LEAVES, MISC_LEAF_LOOP_NODES }
+};
 
 const misc_leafLoopTable* const misc_leafLoops_avx2 = &loops;
 

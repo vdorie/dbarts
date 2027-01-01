@@ -28,6 +28,19 @@ extern "C" {
 #define MISC_LEAF_LOOP_LEAVES 16
 #define MISC_LEAF_LOOP_NODES 32
 
+/// The trees a pass takes: the most leaves of the one it goes to, and one past the largest node that is a
+/// leaf of either. The plain loop is as quick past them.
+typedef struct {
+  misc_size_t numLeaves, numNodes;
+} misc_leafLoopLimits;
+
+/// The leaves of a tree, as their nodes, and the value of each node that is one.
+typedef struct {
+  const uint8_t* leaves;
+  misc_size_t numLeaves;
+  const double* values;
+} misc_leafValues;
+
 typedef struct {
   /// Makes \p node of each of \p nodeOf that \p isMerged holds 255 for, and writes the others as they
   /// are. isMerged has 0 or 255 for each of MISC_LEAF_LOOP_NODES nodes, and one past them is not
@@ -49,6 +62,15 @@ typedef struct {
   void (*sumDouble)(const double* restrict z, const double* restrict w, const uint8_t* restrict leafOf,
                     misc_size_t length, const uint8_t* restrict leaves, misc_size_t numLeaves,
                     double* restrict sums, double* restrict weightSums);
+
+  /// Adds to each row of \p resid the value of its leaf in \p fit less that of its leaf in
+  /// \p previousFit, both rounded to float first, and then the row to the sums of its leaf in fit: of
+  /// resid, or where \p w is not null of w times it, and where \p weightSums is not null of w. Either
+  /// tree has MISC_LEAF_LOOP_LEAVES leaves at most and every row in one of them.
+  void (*rollFloat)(float* restrict resid, const float* restrict w, const uint8_t* restrict leafOf,
+                    const uint8_t* restrict previousLeafOf, misc_size_t length, const misc_leafValues* fit,
+                    const misc_leafValues* previousFit, float* restrict sums, float* restrict weightSums);
+  misc_leafLoopLimits rollFloatLimits;
 } misc_leafLoopTable;
 
 /// The loops of the instruction set in force (misc_simd_setSIMDInstructionSet), null where it has none.
