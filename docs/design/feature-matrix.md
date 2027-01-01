@@ -250,7 +250,7 @@ not on all; a refusal below is `M`, a thing not built, but the last rule's, whic
 
 The per-model equivalence baseline, SBC verdict and tinytest inventory are
 [9. Per-model evidence](../plans/review-2026-08-24/gate-ledger.md#9-per-model-evidence). Three canonical baselines:
-`equivalence-8c07fbdf.rds` (63 scenarios), `bcf-equivalence-26f6726d.rds` (20 scenarios) and
+`equivalence-ff0f1544.rds` (63 scenarios), `bcf-equivalence-26f6726d.rds` (20 scenarios) and
 `multinomial-equivalence-26f6726d.rds` (14 scenarios), all in benchmarks/baselines/MANIFEST.
 
 ## Gaps
