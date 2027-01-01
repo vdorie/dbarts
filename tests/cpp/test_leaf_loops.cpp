@@ -316,5 +316,6 @@ void runLeafLoopTests() {
   testSums<double>(misc_leafLoops->sumDouble, 4, "sumDouble");
   testLeafValues();
   testRoll<float>("rollFloat");
+  testRoll<double>("rollDouble");
   printf("ok: the loops over the leaves, many rows at a time\n");
 }

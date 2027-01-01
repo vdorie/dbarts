@@ -71,6 +71,11 @@ typedef struct {
                     const uint8_t* restrict previousLeafOf, misc_size_t length, const misc_leafValues* fit,
                     const misc_leafValues* previousFit, float* restrict sums, float* restrict weightSums);
   misc_leafLoopLimits rollFloatLimits;
+  /// The same in double.
+  void (*rollDouble)(double* restrict resid, const double* restrict w, const uint8_t* restrict leafOf,
+                     const uint8_t* restrict previousLeafOf, misc_size_t length, const misc_leafValues* fit,
+                     const misc_leafValues* previousFit, double* restrict sums, double* restrict weightSums);
+  misc_leafLoopLimits rollDoubleLimits;
 } misc_leafLoopTable;
 
 /// The loops of the instruction set in force (misc_simd_setSIMDInstructionSet), null where it has none.
