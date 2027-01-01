@@ -2429,14 +2429,23 @@ public:
     tree.sumLeaves(0, rows.listLeaves(data_, tree), y, weights);
   }
 
+  /// What a merge of leaves between two sweeps weighs each row by, null where
+  /// every row counts as one: the coupling's resting weights where it has its
+  /// own, else the response's. A row out of the likelihood weighs 0.
+  const double* mergeWeights() const {
+    const double* weights =
+      combiner_ ? combiner_->restingWeights() : nullptr;
+    return weights != nullptr ? weights : response_->restingWeights();
+  }
+
   /// Merges in \p tree what collapseEmptyNodes() would, each leaf weighed by
-  /// its rows under the resting weights, \p rows having them where the tree
+  /// its rows under mergeWeights(), \p rows having them where the tree
   /// does before and after. Returns whether anything was merged.
   template <typename Merge = ArithmeticMerge>
   bool collapseTree(Tree& tree, MappedRows& rows,
                     std::vector<double>& paramByNode, size_t paramStride = 1) {
     const bool merged = tree.template collapseEmptyNodes<Merge>(
-      data_, WeightOfRows{tree, rows, response_->restingWeights()},
+      data_, WeightOfRows{tree, rows, mergeWeights()},
       paramByNode, paramStride);
     if (merged) rows.place(data_, tree);
     return merged;
@@ -4635,30 +4644,34 @@ public:
 
   /// First phase of a whole-data replacement: recover every forest's leaf
   /// parameters, one set per forest in forest order, against the current
-  /// fits, before the store or any per-observation storage moves. Each leaf of
-  /// every forest takes the sum of its rows' resting weights, by which
-  /// replaceData weighs a leaf it merges when the rows are gone: one a sweep
-  /// left there is of that sweep's weights, and a restored tree has none. The
+  /// fits, before the store or any per-observation storage moves. The
   /// variance forest's leaf values stand where they are.
+  ///
+  /// Where the replacement may move the cut grid (\p gridMayMove), each leaf of
+  /// every forest also takes the sum of its rows' mergeWeights(), by which
+  /// replaceData weighs a leaf whose split loses its place when the rows are
+  /// gone: one a sweep left there is of that sweep's weights, and a restored
+  /// tree has none. On a grid that is kept no split loses its place, and the
+  /// sums would not be read.
   ///
   /// Not for a coupling that carries amplitudes, as applyNewData is not: each
   /// forest's amplitude basis is held at the observation count it was
   /// installed at, so a replacement that moves n would over-read every basis
   /// and a fixed-n one would re-pair old bases with new rows. The bases would
   /// have to arrive in the same call, so the caller refuses the shape.
-  void recoverTreeParameters(ForestParameters& params) {
+  void recoverTreeParameters(ForestParameters& params, bool gridMayMove) {
     assert(combiner_ == nullptr || combiner_->totalAmplitudes() == 0);
-    const double* weights = response_->restingWeights();
+    const double* weights = mergeWeights();
     params.resize(forests_.size());
     for (size_t f = 0; f < forests_.size(); ++f) {
       Forest<L, ResidT>& forest = forests_[f];
       params[f].resize(forest.numTrees);
       for (size_t t = 0; t < forest.numTrees; ++t) {
         recoverLeafParameters(forest, t, params[f][t]);
-        sumLeaves(forest, t, forest.treeY.data(), weights);
+        if (gridMayMove) sumLeaves(forest, t, forest.treeY.data(), weights);
       }
     }
-    if (varianceForest_)
+    if (gridMayMove && varianceForest_)
       for (size_t j = 0; j < varianceForest_->numTrees; ++j)
         sumLeaves(*varianceForest_, j, varianceForest_->scaledSquares.data(),
                   weights);
@@ -4789,14 +4802,18 @@ public:
     // the data's scale moved with the transform
     translateNamedSds();
 
-    // a coupling that owns its counts takes the new rows' buffers; the host
-    // installs their mask afterward, as on every family
+    // a coupling that owns its counts takes the new rows' buffers
     if (const CategoryCounts* rows = replacement.categoryCounts) {
       combiner_->resizeRows();
       combiner_->setCounts(rows->counts, rows->trials);
       combiner_->setWeights(weights);
       combiner_->setCategoryOffset(rows->offset);
       combiner_->setCategoryTestOffset(rows->testOffset);
+    }
+    // the new rows' mask, before a leaf merges: one out has no weight there
+    if (replacement.activeRows != nullptr) {
+      reserveRowsOut();
+      setActiveRows(replacement.activeRows);
     }
 
     // standardization constants derived over the replacement data, kept or
@@ -5167,14 +5184,14 @@ public:
   /// a donor's trees as read or relabeled onto this store's columns: each
   /// mean tree, a linear leaf's slopes merged beside its intercept, and each
   /// variance tree, its factors merged geometrically, the rows weighed by
-  /// their resting weights as a forced install's collapse weighs them.
+  /// mergeWeights() as a forced install's collapse weighs them.
   /// \p raised and \p unseen (null for none) are what
   /// drawDonorMissingDirections draws afterwards. \p cut receives the trees
   /// cut. Returns whether it cut any.
   bool cutBackDonorTrees(ChainStateData& state, const std::uint8_t* raised,
                          const UnseenCategories* unseen,
                          DonorCutBack& cut) const {
-    const double* weights = response_->restingWeights();
+    const double* weights = mergeWeights();
     bool any = false;
     cut.forests.assign(state.forests.size(), {});
     for (std::size_t f = 0; f < state.forests.size(); ++f) {
@@ -5339,8 +5356,7 @@ public:
           forest.testLeaves.markStale(t);
           MappedRows rows = treeRows(forest, t);
           rerouteTree(forest, t, rows,
-                      WeightOfRows{forest.trees[t], rows,
-                                   response_->restingWeights()},
+                      WeightOfRows{forest.trees[t], rows, mergeWeights()},
                       paramByNode, movedCutPoints, placement);
         }
         setTreeFits(forest, t, paramByNode);
@@ -6323,7 +6339,7 @@ public:
   /// - a state or a warm-start donor holding them so, or leaves a collapse or
   /// a remap merged or newly related - is merged where the order breaks
   /// (collapseMonotoneTree), each merged leaf at the mean of the leaves it
-  /// replaces weighted by their rows under the resting weights; no leaf is
+  /// replaces weighted by their rows under mergeWeights(); no leaf is
   /// set to 0. The rows are where the tree has them, before and after. A tree
   /// in order keeps its values. Returns whether the tree was changed. Compiled
   /// out off the monotone leaf.
@@ -6337,7 +6353,7 @@ public:
         auto rows = treeRows(forest, t);
         return collapseMonotoneTree(forest.trees[t], rows, data_,
                                     forest.leaf.directions.data(),
-                                    response_->restingWeights(), paramByNode);
+                                    mergeWeights(), paramByNode);
       }
     } else {
       (void) forest;
@@ -8128,7 +8144,7 @@ private:
         if (rowsAreGone)
           moveSplits(WeightHeld{tree});
         else
-          moveSplits(WeightOfRows{tree, rows, response_->restingWeights()});
+          moveSplits(WeightOfRows{tree, rows, mergeWeights()});
       }
       rows.place(data_, tree);
       collapseTree<GeometricMerge>(tree, rows, mu);

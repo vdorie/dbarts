@@ -1165,7 +1165,7 @@ public:
   /// or by position, the new position under the center of the old one's
   /// share of its grid (rescaledSplitIndex). Either is restricted to the
   /// ancestor-constrained interval; a subtree whose interval empties
-  /// collapses to a leaf with the plain mean of its leaf parameters. A column
+  /// collapses to a leaf with the mean of its leaf parameters. A column
   /// whose entry of oldCutPoints is empty keeps its rules as they are, so a
   /// caller moves only the columns it names. paramByNode is indexed by arena
   /// id, paramStride doubles per node, merged per coordinate. Merge selects

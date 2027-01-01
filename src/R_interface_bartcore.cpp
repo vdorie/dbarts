@@ -6380,13 +6380,13 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
       replacement.rangeMin = REAL(rangeExpr)[0];
       replacement.rangeMax = REAL(rangeExpr)[1];
     }
-    // the mask the caller installs once the replacement is in, read for the
-    // rows a derived range and a derived leaf standardization are taken over
+    // the new rows' mask, which goes in with them
     if (!Rf_isNull(activeExpr)) {
       if (!Rf_isReal(activeExpr) ||
           static_cast<size_t>(Rf_xlength(activeExpr)) != data.numObservations)
         Rf_error("$setData: the active-row mask must hold one number for "
                  "each observation");
+      refuseNonBinaryMask(REAL(activeExpr), data.numObservations);
       replacement.activeRows = REAL(activeExpr);
     }
     // the host's count of its units in, fewer than two (a hazard fit's

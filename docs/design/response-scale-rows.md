@@ -172,8 +172,9 @@ as 1. Three places read the mask.
   mask in `Sampler::initializeOneForestChains`. The end of every constructor, `Sampler::initializeChains`, then
   installs the mask in each chain, which re-derives nothing. `setData` goes the same way: a call that derives the
   range or the center hands the new data's mask to the response model with them
-  ([`ResponseModel::setData`](../../src/bartcore/model.hpp)), whose one read is the constructor's, and the caller
-  installs the mask after. One that keeps the range reads no row and is handed no mask. The response model rescales
+  ([`ResponseModel::setData`](../../src/bartcore/model.hpp)), whose one read is the constructor's, and
+  [`Chain::replaceData`](../../src/bartcore/chain.hpp) installs the mask after. One that keeps the range reads no row
+  for it, and the mask goes in the same way. The response model rescales
   sigma to the derived range once, so a call can differ from one that derives a second time at the mask's install,
   `setActiveRows(mask, updateScale = TRUE)`, in sigma's last digits and what is drawn after it, by rounding. For the
   same reason a `setData` can differ by rounding from a creation on the same data, with a mask or without: a creation

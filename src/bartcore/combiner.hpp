@@ -1261,6 +1261,11 @@ struct ForestCombiner {
   /// mask and the weights itself; inert otherwise.
   virtual void reserveRowsOut() {}
 
+  /// ResponseModel::restingWeights() of a coupling that owns its
+  /// per-observation precisions, null where every row counts as one; null for
+  /// one that leaves the weights to the response.
+  virtual const double* restingWeights() const { return nullptr; }
+
   /// Installs the case weights, borrowed, or clears them at a null pointer, on
   /// a coupling that owns its own per-observation precisions; inert unless a
   /// subclass carries them, an additive coupling reading the weights the
@@ -2180,6 +2185,12 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
   void setWeights(const double* weights) override {
     weights_ = weights;
     composeEffectiveRows();
+  }
+
+  /// The rows in, each as one: the categories share no precision, and their
+  /// latents are in no state.
+  const double* restingWeights() const override {
+    return effectiveRows_.empty() ? nullptr : effectiveRows_.data();
   }
 
   PolyaGammaRows* polyaGammaRows() override { return &polyaGammaRows_; }

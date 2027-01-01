@@ -2492,7 +2492,7 @@ public:
       const double* counts =
         trialCounts.empty() ? nullptr : trialCounts.data();
       // the mark reads the rows in, the old ones before anything moves and
-      // the new ones under the mask the host installs after
+      // the new ones under the mask that comes with them
       leafRows.before = leafRowsNow(false, beforeRowStorage,
                                     beforeCountStorage);
       LeafRows rowsIn = leafRowsFrom(counts != nullptr ? counts : weights,
@@ -2519,7 +2519,8 @@ public:
     std::vector<typename Chain<L, ResidT>::ForestParameters> params(
       chains_.size());
     for (size_t c = 0; c < chains_.size(); ++c)
-      chains_[c]->recoverTreeParameters(params[c]);
+      chains_[c]->recoverTreeParameters(
+        params[c], replacement.grid != DerivedValueChoice::keep);
 
     std::vector<std::vector<double>> oldCutPoints(data_.cutPoints);
     std::vector<std::uint8_t> raisedMissing(data_.hasMissing);
@@ -2549,6 +2550,8 @@ public:
         if (!data_.buildTest(xTest)) return false;
         setTestOffset(testOffset);
       }
+      // the new rows' mask in place of the old, as each chain takes it
+      keepActiveRows(replacement.activeRows);
     } catch (...) {
       // a test build part way is dropped, as are test rows quantized on the
       // grid the replacement moved
@@ -2566,9 +2569,6 @@ public:
       anyRaised = anyRaised || raisedMissing[j] != 0;
     }
 
-    // the replacement drops every chain's mask, so the sampler's copy goes
-    // with them; the host installs the new rows' mask afterward
-    activeRows_.clear();
     SavedDrawSlots kept = savedDrawSlots();
     sharedOffset_ = offset;
     // a chain that throws settles itself (Chain::applyNewData)

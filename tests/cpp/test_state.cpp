@@ -9239,14 +9239,20 @@ static void testLeafStandardizationRows() {
     check(records.leafCenters[0] == half.center &&
             records.leafScales[0] == half.scale,
           "leaf rows: a replacement derives over the rows its mask keeps");
-    // the replacement dropped the mask, so a re-derivation reads its rows
-    // and no row past them
+    // that mask is in force in place of the old, so a re-derivation reads the
+    // same rows, and every one of the new once it is cleared
+    sampler->rederiveStandardization();
+    sampler->derivedRecords(records);
+    check(records.leafCenters[0] == half.center &&
+            records.leafScales[0] == half.scale,
+          "leaf rows: the replacement's mask goes in with it");
+    sampler->setActiveRows(nullptr);
     sampler->rederiveStandardization();
     sampler->derivedRecords(records);
     half = standardizationMomentsForColumn(xHalf.data() + m, m);
     check(records.leafCenters[0] == half.center &&
             records.leafScales[0] == half.scale,
-          "leaf rows: the mask goes with the replacement");
+          "leaf rows: and the old one goes");
 
     std::unique_ptr<SamplerBase> twin =
       make(x, binary.data(), nullptr, ResponseFamily::probit,

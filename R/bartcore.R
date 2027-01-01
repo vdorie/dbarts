@@ -2787,12 +2787,9 @@ bartcoreSamplerSetData <- function(
       sampler$model,
       sampler$data
     )
-    # the swap cleared whatever mask was in force; the data's own, which a
-    # sampler's data carry, goes in after it and moves no scale, the swap
-    # having read any it derived over the rows the mask keeps
-    if (!is.null(mask)) {
-      bartcoreSamplerSetActiveRows(sampler, mask, FALSE)
-    }
+    # the engine took the data's own mask with them, in place of whatever was
+    # in force; the record holds it as $setActiveRows would
+    dataActive(sampler$dataHeld) <- maskOrNone(mask)
   })
   # a derived range and a derived standardization are read as creation reads
   # them. Whether either had too little to read, and so was read from every
@@ -3302,7 +3299,7 @@ warnRowsFallBack <- function(
   invisible(NULL)
 }
 
-## The mask's install for $setActiveRows and setData, on a mask the
+## The mask's install for $setActiveRows, on a mask the
 ## caller has checked: the engine takes it, then the data's '(active)' column,
 ## normalized as the engine normalizes (an all-ones vector installs nothing, so
 ## it is held as no column and not as a vector to re-apply), then the record
