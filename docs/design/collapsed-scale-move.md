@@ -3,8 +3,8 @@
 Status: LANDED 2026-11-11 (70f94bbbf; plan [collapsed-scale-move.md](../plans/collapsed-scale-move.md), step 0
 of k-move-pricing). This note holds the move's exactness derivation, checked by the engine review and by one
 independent referee; the rest of the note (schedule, measurements, cost) waits on pricing's reading.
-Negative binomial fits take the move since 2026-12-31 (dec-B1148): [Negative binomial counts](#negative-binomial-counts)
-says what differs, checked by a referee of its own.
+Negative binomial fits take the move too, LANDED 2027-01-01 (d8865b929 to ff0f1544b; dec-B1148, dec-A801):
+[Negative binomial counts](#negative-binomial-counts) says what differs, checked by a referee of its own.
 
 ## Exactness
 
@@ -160,4 +160,15 @@ move show only where r is held, since under a drawn r they are wrong without any
 move goes far, which the arm of four zero counts a leaf is there for (|z| over 300 with that fault).
 
 **What it buys** (dec-B1148; 5,323 fits with and without the move at equal time): on rows expecting under .01 events the 95 percent intervals went
-from 86.5 to 88.9 percent coverage in three designs and from 65.2 to 85.9 in one of extreme spread, for 3 to 4 percent more time.
+from 86.5 to 88.9 percent coverage in three designs and from 65.2 to 85.9 in one of extreme spread.
+
+**What it costs**, as built: a sweep is 2 to 4 percent slower at 200 rows and 4 to 8 at 5,000 and 100,000 (an i3-14100, shipped builds, 75 trees, one chain).
+The ratios of the medians, with the intervals over the rounds:
+
+| rows | 10 rounds | 20 rounds |
+|---|---|---|
+| 200 | 1.017 (1.018 to 1.038) | 1.040 (1.017 to 1.041) |
+| 5,000 | 1.040 (1.050 to 1.062) | 1.053 (1.055 to 1.063) |
+| 100,000 | 1.053 (1.057 to 1.097) | 1.042 (1.052 to 1.084) |
+
+The trial had said 3 to 4 percent of a fit's time, which is what the ruling was made on, and the bar of 1.05 is missed at 5,000 and 100,000 rows.

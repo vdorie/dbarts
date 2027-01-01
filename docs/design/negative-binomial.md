@@ -10,7 +10,8 @@ argument, and `family = "nbinom"` resolves to `nbinom()`'s default. The name
 shape for r is nbinom-dispersion-name ([Landing](../plans/nbinom-dispersion-name.md#landing)), LANDED 2026-10-02 (32ea44b2;
 dec-B189). Section 2 is REPLACED, and 3 to 7 amended, by negbin-real-dispersion
 ([Decision](../plans/negbin-real-dispersion.md#decision); dec-B1068, 2026-12-26): r is any positive number. Its prior is
-brms's since 2026-12-28 (dec-B1087; [2C: the prior](#2c-the-prior)).
+brms's since 2026-12-28 (dec-B1087; [2C: the prior](#2c-the-prior)). A sweep can begin by rescaling the leaves and k
+together, LANDED 2027-01-01 (d8865b929 to ff0f1544b; dec-B1148; [Negative binomial counts](collapsed-scale-move.md#negative-binomial-counts)).
 Plan: docs/plans/archive/negative-binomial.md (this is
 its step 1). Non-negative integer counts fit natively by the Polya-Gamma
 negative-binomial augmentation (Polson-Scott-Windle 2013; Zhou-Li-Dunson-Carin

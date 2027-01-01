@@ -2,7 +2,7 @@
 
 Status: FINDING, 2026-10-09, the evidence on which a fix was chosen. Both
 families now take the collapsed move it names, negative binomial since
-2026-12-31 (dec-B1148; collapsed-scale-move.md).
+2027-01-01 (dec-B1148; collapsed-scale-move.md).
 
 ## The question
 
