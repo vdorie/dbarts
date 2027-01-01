@@ -76,6 +76,7 @@ rules <- list(
     within = "src",
     files = c(
       "src/misc/simd.c",
+      "src/misc/leafLoops_avx2.c",
       "src/misc/linearAlgebra_neon.c",
       "src/misc/byteScan.c"
     ),

@@ -890,13 +890,13 @@ bitwise run only where it is not `"fast"`.
 
 Within one host, the same seed gives bitwise-identical draws whichever SIMD
 instruction set the runtime dispatch selects. That holds by construction:
-every dispatched double-precision kernel is elementwise (vector add and
-subtract, AXPY, a constant added or filled in), and the draw-path
-reductions - the per-node sufficient statistics of
-[`sumRows`](../src/bartcore/rowpass.hpp) and
-[`NodeSums`](../src/bartcore/rowpass.hpp), and the
-residual sum of squares behind the sigma draw - are scalar with a fixed
-order. The gate is
+the dispatched passes over vectors are elementwise (vector add and
+subtract, AXPY, a constant added or filled in), and a sum has a fixed order,
+whatever adds it. A leaf's rows are spread over several sums by their number
+([`NodeSums`](../src/bartcore/rowpass.hpp)), so the loops of
+[leafLoops.h](../src/include/misc/leafLoops.h), which a processor with AVX2
+takes, add a register's rows at once, each to the sum it has in the plain loop;
+the residual sum of squares behind the sigma draw is scalar. The gate is
 ["C_dbarts_getMaxSIMDInstructionSet"](../inst/tinytest/test-simd.R),
 which fits the same data at every forced dispatch level and compares at
 tolerance zero. It compares dispatch levels of one binary, so a header
@@ -930,12 +930,10 @@ requires the draws to match within a relative deviation of 1e-8
 that bound still passes if a weak statistical comparison cannot tell the
 runs apart. A cross-host bitwise mismatch is not a regression.
 
-For kernel work this means: vectorizing or FMA-contracting a draw-path
-reduction reorders its sum, which breaks the within-host property and turns
-the gates into a statistical comparison plus a re-record. Measured, it buys
-almost nothing - vector sufficient-statistics kernels gained under one
-percent and FMA nothing on the load-bound hot loops - so the performance
-lever is data layout, not SIMD reductions.
+For kernel work this means: a draw-path reduction is vectorized only in the
+order it has, each lane one of a leaf's sums. Another order, or a product fused
+on one path alone, breaks the within-host property and turns the gates into a
+statistical comparison plus a re-record.
 
 ## Further reading
 

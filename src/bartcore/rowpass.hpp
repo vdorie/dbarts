@@ -543,13 +543,22 @@ struct RowSums {
   double response = 0.0;
 };
 
+/// A node's \p numSums sums added together: ((s0 + s1) + s2) + ..., in double,
+/// sumAt(s) being sum s.
+template <std::size_t numSums, typename SumAt>
+double addInTurn(const SumAt& sumAt) {
+  double result = sumAt(0);
+  for (std::size_t s = 1; s < numSums; ++s) result += sumAt(s);
+  return result;
+}
+
 /// The sums of each node of a tree that a kind takes, each spread over numSums
 /// sums that are added together at the end.
 ///
 /// The order of summation is part of the draws, and it is one order for every
 /// loop, processor and set of leaves: row i goes to sum number i % numSums of
 /// its node, a sum takes its rows in ascending order, and a node's sums are
-/// added ((s0 + s1) + s2) + ..., in double whatever Real the sums are held in.
+/// added in turn (addInTurn), in double whatever Real the sums are held in.
 /// What takes rows in another order, or spreads them by their place in a list,
 /// changes the draws.
 ///
@@ -656,10 +665,9 @@ private:
   }
 
   double sumOf(std::size_t node, Real Slot::* sum) const {
-    double result = slots_[node].*sum;
-    for (std::size_t s = 1; s < numSums; ++s)
-      result += slots_[s * numNodes() + node].*sum;
-    return result;
+    return addInTurn<numSums>([&](std::size_t s) -> double {
+      return slots_[s * numNodes() + node].*sum;
+    });
   }
 
   std::conditional_t<anyNumber, std::vector<Slot>,

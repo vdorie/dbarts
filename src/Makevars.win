@@ -1,7 +1,13 @@
 ARCH=$(shell "${R_HOME}/bin/R" --no-echo -e 'cat(R.version$$arch)')
 ifeq "$(ARCH)" "x86_64"
   AVX_FLAG=-mavx
-  AVX2_FLAG=-mavx2
+  # gcc spills 32-byte registers to the stack by moves that fault off a 32-byte
+  # boundary, and on Windows it cannot align the stack to one (GCC bug 54412).
+  # The assembler writes them as moves that do not, where it knows the option
+  # (binutils 2.38); where it does not, as in Rtools42, the flag is empty and the
+  # loops that need it are left out. Asked for --version it assembles nothing.
+  unaligned.moves = -Wa,-muse-unaligned-vector-move
+  AVX2_FLAG=$(shell $(CC) $(unaligned.moves),--version -c -x assembler /dev/null > /dev/null 2>&1 && echo -mavx2 $(unaligned.moves))
 endif
 # Windows on ARM64 (MSVC or an aarch64 mingw toolchain); R.version$arch is
 # expected to read "aarch64" there, which a CI job running natively on

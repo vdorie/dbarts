@@ -25,8 +25,8 @@ simd.source.neon = $(simd.source.neon.$(have.neon))
 simd.sources = $(simd.source.avx) $(simd.source.neon)
 simd.objects = $(simd.sources:.c=.o)
 
-LOCAL_SOURCES=byteScan.c linearAlgebra.c logGamma.c moments.c simd.c $(simd.sources)
-LOCAL_OBJECTS=byteScan.o linearAlgebra.o logGamma.o moments.o simd.o $(simd.objects)
+LOCAL_SOURCES=byteScan.c leafLoops_avx2.c linearAlgebra.c logGamma.c moments.c simd.c $(simd.sources)
+LOCAL_OBJECTS=byteScan.o leafLoops_avx2.o linearAlgebra.o logGamma.o moments.o simd.o $(simd.objects)
 
 all : library
 
@@ -47,6 +47,7 @@ rebuild : clean all
 
 $(INCLUDE_DIR)/misc/alloca.h : $(INCLUDE_DIR)/misc/stddef.h
 $(INCLUDE_DIR)/misc/byteScan.h : $(INCLUDE_DIR)/misc/stddef.h
+$(INCLUDE_DIR)/misc/leafLoops.h : $(INCLUDE_DIR)/misc/stddef.h
 $(INCLUDE_DIR)/misc/linearAlgebra.h : $(INCLUDE_DIR)/misc/stddef.h
 $(INCLUDE_DIR)/misc/simd.h :
 $(INCLUDE_DIR)/misc/stats.h : $(INCLUDE_DIR)/misc/stddef.h
@@ -54,6 +55,10 @@ $(INCLUDE_DIR)/misc/stddef.h :
 
 byteScan.o : byteScan.c $(INCLUDE_DIR)/misc/byteScan.h
 	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c $< -o $@
+
+# without the flag it holds no loops
+leafLoops_avx2.o : leafLoops_avx2.c $(INCLUDE_DIR)/misc/leafLoops.h
+	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) $(AVX2_FLAG) -c $< -o $@
 
 linearAlgebra.o : linearAlgebra.c $(INCLUDE_DIR)/misc/linearAlgebra.h
 	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c $< -o $@
@@ -78,5 +83,5 @@ logGamma.o : logGamma.c $(INCLUDE_DIR)/misc/stats.h
 moments.o : moments.c $(INCLUDE_DIR)/misc/stats.h
 	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c $< -o $@
 
-simd.o : simd.c $(INCLUDE_DIR)/misc/simd.h
+simd.o : simd.c $(INCLUDE_DIR)/misc/simd.h $(INCLUDE_DIR)/misc/leafLoops.h
 	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c $< -o $@
