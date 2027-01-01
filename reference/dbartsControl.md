@@ -151,15 +151,16 @@ dbartsControl(
 
 - rescaleTrees:
 
-  Logical. A binary fit that draws `k` takes a step that multiplies
-  every leaf of every tree by one factor and divides `k` by it: under
-  the probit link every iteration, under the logistic link in about a
-  quarter of them. This covers
-  [`bart`](https://vdorie.github.io/dbarts/reference/bart.md),
+  Logical. A binary or negative binomial fit that draws `k` takes a step
+  that multiplies every leaf of every tree by one factor and divides `k`
+  by it: under the probit link every iteration, under the logistic link
+  and for negative binomial counts in about a quarter of them. This
+  covers [`bart`](https://vdorie.github.io/dbarts/reference/bart.md),
   [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md) and
   [`xbart`](https://vdorie.github.io/dbarts/reference/xbart.md) with
-  `family = "probit"` or `"logistic"`, the probit and logistic hazards,
-  binomial counts, a binary
+  `family = "probit"` or `"logistic"`, `bart` and `dbarts` with
+  `family = "nbinom"`, the probit and logistic hazards, binomial counts,
+  a binary
   [`rbart_vi`](https://vdorie.github.io/dbarts/reference/rbart.md) fit,
   and the binary fits of bartCause. The factor is drawn from its exact
   conditional distribution, so the posterior being sampled is the same
@@ -176,8 +177,8 @@ dbartsControl(
   [`forest`](https://vdorie.github.io/dbarts/reference/forest.md) takes
   no such argument. A fit the step does not reach ignores this setting
   without a message, as `treeShift` does: gaussian and other responses,
-  a held `k`, a fit with linear or monotone leaves, and a fit under the
-  logistic link whose `k` prior has an infinite scale.
+  a held `k`, a fit with linear or monotone leaves, and a logistic or
+  negative binomial fit whose `k` prior has an infinite scale.
   [`setControl`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
   accepts a changed value between runs, taking effect from the next
   iteration.
