@@ -2197,6 +2197,103 @@ static void testRestoredDataSwapMerge() {
   printf("ok: a restored tree's merge as the data are replaced\n");
 }
 
+// A forced change that leaves the sampler its rows merges the leaves of a
+// variance tree at the mean of their logs by their rows' weights: new
+// predictors that empty one side of a split, and a grid on which a split has no
+// place left. The expected values are formed here from the rows and the values
+// installed.
+static void testVarianceForcedMerge() {
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
+  ext_rng_setSeed(rng, 20270101u);
+  const std::size_t n = 200, p = 2;
+  const double beside = 1.2, low = 0.5, high = 3.0;
+  std::vector<double> x(n * p), y(n), weights(n);
+  for (std::size_t i = 0; i < n; ++i) {
+    x[i] = ext_rng_simulateContinuousUniform(rng);
+    x[i + n] = ext_rng_simulateContinuousUniform(rng);
+    y[i] = ext_rng_simulateStandardNormal(rng);
+    weights[i] = x[i + n] <= 0.7 ? 0.25 : 3.0;
+  }
+  SamplerOptions options;
+  options.numTrees = 5;
+  options.numVarianceTrees = 2;
+  ConstantLeafSampler sampler(x.data(), y.data(), n, p, weights.data(), nullptr,
+                              ResponseFamily::gaussian, 1.0, 3.0,
+                              0.37804942330213542, options, &rng);
+  SamplerStateData state;
+  sampler.getState(state);
+  const auto cutNear = [&](std::size_t j, double value) {
+    const std::vector<double>& cuts = state.cutPoints[j];
+    return *std::lower_bound(cuts.begin(), cuts.end(), value);
+  };
+  // a leaf of value beside at or below outer on column j, and past it leaves of
+  // values low and high about inner on column 1
+  const auto install = [&](std::size_t j, double outer, double inner) {
+    std::vector<FlatNode>& tree = state.chains[0].varianceTrees[0];
+    tree.assign(5, FlatNode());
+    tree[0].variable = static_cast<std::int32_t>(j);
+    tree[0].value = outer;
+    tree[2].variable = 1;
+    tree[2].value = inner;
+    for (std::size_t node : {0, 2}) setFlatKind(tree[node], FlatKind::ordinal);
+    tree[1].value = beside;
+    tree[3].value = low;
+    tree[4].value = high;
+    check(sampler.setState(state, nullptr),
+          "forced variance merge: the tree installs");
+  };
+  const auto variance = [&]() {
+    SamplerStateData after;
+    sampler.getState(after);
+    return after.chains[0].varianceTrees[0];
+  };
+  // the mean in logs of low and high over the rows past floor on column 1
+  const auto meanInLog = [&](double floor, double inner) {
+    double weightLow = 0.0, weightHigh = 0.0;
+    for (std::size_t i = 0; i < n; ++i)
+      if (x[i + n] > floor)
+        (x[i + n] <= inner ? weightLow : weightHigh) += weights[i];
+    return std::exp((weightLow * std::log(low) + weightHigh * std::log(high)) /
+                    (weightLow + weightHigh));
+  };
+
+  // a grid of one cut on column 1, which the outer split takes
+  const double outer = cutNear(1, 0.4), inner = cutNear(1, 0.7);
+  install(1, outer, inner);
+  const double onlyCut = 0.5;
+  const double* const newCuts[] = {&onlyCut};
+  const std::uint32_t numCuts = 1;
+  const std::size_t column = 1;
+  sampler.setCutPoints(newCuts, &numCuts, &column, 1, x.data());
+  std::vector<FlatNode> merged = variance();
+  check(merged.size() == 3, "forced variance merge: a split without a place "
+                            "goes with its leaves");
+  if (merged.size() == 3) {
+    checkNear(merged[1].value, beside, 1e-13,
+              "forced variance merge: the leaf beside keeps its value");
+    checkNear(merged[2].value, meanInLog(outer, inner), 1e-13,
+              "forced variance merge: as a grid is replaced");
+  }
+
+  // every row past the outer split on column 0, whose left leaf is left empty
+  // and has no weight
+  sampler.getState(state);
+  install(0, cutNear(0, 0.5), onlyCut);
+  std::vector<double> moved(x);
+  for (std::size_t i = 0; i < n; ++i) moved[i] = 0.75 + 0.25 * x[i];
+  check(sampler.setPredictor(moved.data(), true, false) ==
+          PredictorUpdateResult::accepted,
+        "forced variance merge: the predictors are replaced");
+  merged = variance();
+  check(merged.size() == 1,
+        "forced variance merge: a split with an empty side goes");
+  if (merged.size() == 1)
+    checkNear(merged[0].value, meanInLog(0.0, onlyCut), 1e-13,
+              "forced variance merge: as the predictors are replaced");
+  ext_rng_destroy(rng);
+  printf("ok: a variance tree's merge under a forced change\n");
+}
+
 static void testSampleFromPrior(ext_rng* rng) {
   const size_t n = 200, numTrees = 50, numReplications = 200;
   std::vector<double> x, y;
@@ -13525,6 +13622,7 @@ void runModelTests(ext_rng* rng) {
   testVarianceDataSwapReanchorIdentity();
   testVarianceDataSwapMerge();
   testRestoredDataSwapMerge();
+  testVarianceForcedMerge();
   testFlatFamilyCreatePaths();
   testOrdinalLogLikelihoodPin();
   testLogisticSettersRebuildWorking();
