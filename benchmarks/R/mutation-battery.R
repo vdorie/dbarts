@@ -42,7 +42,7 @@ repoRoot <- normalizePath(file.path(scriptDir, "..", ".."))
 # kEquiv's compare stays statistical (no --bitwise): the battery installs the
 # shipped build, which owes the reference-build baselines only the
 # statistical match, and its equivalence killers catch a posterior shift.
-equivBaseline <- "benchmarks/baselines/equivalence-26f6726d.rds"
+equivBaseline <- "benchmarks/baselines/equivalence-8c07fbdf.rds"
 
 ## ---- mutation-list constructors -------------------------------------------
 
