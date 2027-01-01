@@ -317,8 +317,8 @@ dbartsControl(
   75 trees, the test rows get a second thread from about 1700 rows. The
   results are the same, bit for bit, for any number of threads. The
   sampler starts its threads at the first run that needs them and keeps
-  them, idle between runs, until it is garbage collected; those of a
-  model fit, such as
+  them, idle between runs, until `$stopThreads()` ends them or it is
+  garbage collected; those of a model fit, such as
   [`bart`](https://vdorie.github.io/dbarts/reference/bart.md)'s, end
   when the fitting function returns. Defaults to the number of cores
   that

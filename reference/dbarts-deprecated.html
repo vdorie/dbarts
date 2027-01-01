@@ -85,8 +85,8 @@ rbart_vi and its methods are deprecated, and documented on rbart_vi."></head><bo
     <dt>A three-element <code>n.burn</code> on <code><a href="xbart.html">xbart</a></code></dt>
 <dd><p>Refused outright, naming <code>n.burn = c(fresh, warm)</code>: 0.9-x's third element was a per-replication burn-in, and a chain is never carried between replications now.</p></dd>
 
-    <dt><code>dbartsSampler</code>'s <code>$startThreads</code>/<code>$stopThreads</code></dt>
-<dd><p>No-op methods (<code><a href="dbartsSampler-class.html">dbartsSampler</a></code>): the hierarchical thread manager they drove is gone, and a sampler now starts the threads it needs, up to its control's <code>n.threads</code>, and keeps them until it is garbage collected, but a 0.9-x Gibbs loop that brackets its sweeps with them still runs.</p></dd>
+    <dt><code>dbartsSampler</code>'s <code>$startThreads</code></dt>
+<dd><p>Does nothing, after a once-per-session warning (<code><a href="dbartsSampler-class.html">dbartsSampler</a></code>): a sampler now starts the threads it needs, up to its control's <code>n.threads</code>, and keeps them until <code>$stopThreads()</code> ends them or it is garbage collected. A 0.9-x Gibbs loop that brackets its sweeps with the two still runs.</p></dd>
 
     <dt><code>dbartsSampler</code>'s <code>$sampleNodeParametersFromPrior</code></dt>
 <dd><p>Forwarded to <code>$sampleLeafParametersFromPrior</code> (<code><a href="dbartsSampler-class.html">dbartsSampler</a></code>) after a once-per-session warning.</p></dd>

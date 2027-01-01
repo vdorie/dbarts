@@ -129,14 +129,14 @@ in dbarts 1.1-0.
   element was a per-replication burn-in, and a chain is never carried
   between replications now.
 
-- `dbartsSampler`'s `$startThreads`/`$stopThreads`:
+- `dbartsSampler`'s `$startThreads`:
 
-  No-op methods
+  Does nothing, after a once-per-session warning
   ([`dbartsSampler`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)):
-  the hierarchical thread manager they drove is gone, and a sampler now
-  starts the threads it needs, up to its control's `n.threads`, and
-  keeps them until it is garbage collected, but a 0.9-x Gibbs loop that
-  brackets its sweeps with them still runs.
+  a sampler now starts the threads it needs, up to its control's
+  `n.threads`, and keeps them until `$stopThreads()` ends them or it is
+  garbage collected. A 0.9-x Gibbs loop that brackets its sweeps with
+  the two still runs.
 
 - `dbartsSampler`'s `$sampleNodeParametersFromPrior`:
 
