@@ -12,9 +12,9 @@
 ///
 /// Each loop gives what the plain loop over the same rows does, to the bit. A leaf's sum is spread over
 /// several that are added together later: the sums of leaf k begin at sums[k * S], and the row
-/// numbered i in the call adds to number i % S of them, S being 8 where what is summed is held in float
-/// and 4 where it is held in double. The rows of other leaves may add 0 to a sum, which changes none but
-/// one of -0: the sums a caller begins are to be 0.
+/// numbered i in the call adds to number i % S of them, S being MISC_LEAF_LOOP_FLOAT_SUMS where what is
+/// summed is held in float and MISC_LEAF_LOOP_DOUBLE_SUMS where it is held in double. The rows of other
+/// leaves may add 0 to a sum, which changes none but one of -0: the sums a caller begins are to be 0.
 ///
 /// A weighted row adds w * z, rounded once where the compiler may use fused multiply-adds (__FMA__) and
 /// twice where it may not.
@@ -27,6 +27,10 @@ extern "C" {
 /// them or be merged.
 #define MISC_LEAF_LOOP_LEAVES 16
 #define MISC_LEAF_LOOP_NODES 32
+
+/// How many sums a leaf's rows are spread over, where what is summed is held in float and in double.
+#define MISC_LEAF_LOOP_FLOAT_SUMS 8
+#define MISC_LEAF_LOOP_DOUBLE_SUMS 4
 
 /// The trees a pass takes: the most leaves of the one it goes to, and one past the largest node that is a
 /// leaf of either. The plain loop is as quick past them.
