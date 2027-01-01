@@ -2055,6 +2055,31 @@ static void testVarianceDataSwapReanchorIdentity() {
          "s^2 %.2g)\n", worstSurface, worstFit, worstVariance);
 }
 
+/// The first cut of column \p j's grid at or above \p value.
+static double cutNear(const SamplerStateData& state, std::size_t j,
+                      double value) {
+  const std::vector<double>& cuts = state.cutPoints[j];
+  return *std::lower_bound(cuts.begin(), cuts.end(), value);
+}
+
+/// Makes \p tree a split of column \p outerColumn at \p outer, a leaf of value
+/// \p beside on its left and on its right a split of \p innerColumn at
+/// \p inner over leaves of values \p low and \p high.
+static void setNestedSplits(std::vector<FlatNode>& tree,
+                            std::size_t outerColumn, double outer,
+                            std::size_t innerColumn, double inner,
+                            double beside, double low, double high) {
+  tree.assign(5, FlatNode());
+  tree[0].variable = static_cast<std::int32_t>(outerColumn);
+  tree[0].value = outer;
+  tree[2].variable = static_cast<std::int32_t>(innerColumn);
+  tree[2].value = inner;
+  for (std::size_t node : {0, 2}) setFlatKind(tree[node], FlatKind::ordinal);
+  tree[1].value = beside;
+  tree[3].value = low;
+  tree[4].value = high;
+}
+
 // Leaves of a variance tree that a replacement of the data merges, their rows
 // gone with the old data, are averaged in log by the weights of those rows. A
 // sweep leaves how many rows each has in the same place, under weights that
@@ -2087,21 +2112,11 @@ static void testVarianceDataSwapMerge() {
                               0.37804942330213542, options, &rng);
   SamplerStateData state;
   sampler.getState(state);
-  const auto cutNear = [&](double value) {
-    const std::vector<double>& cuts = state.cutPoints[0];
-    return *std::lower_bound(cuts.begin(), cuts.end(), value);
-  };
-  // x <= 0.6, and above it x <= 0.8: on half the values both cuts are past the
-  // last, which the first of them takes and which leaves the second no place
-  std::vector<FlatNode>& tree = state.chains[0].varianceTrees[0];
-  tree.assign(5, FlatNode());
-  for (std::size_t node : {0, 2}) {
-    tree[node].variable = 0;
-    tree[node].value = cutNear(node == 0 ? 0.6 : 0.8);
-    setFlatKind(tree[node], FlatKind::ordinal);
-  }
-  for (std::size_t node : {1, 3, 4}) tree[node].value = 1.0;
-  const double outer = tree[0].value, inner = tree[2].value;
+  // on half the values both cuts are past the last, which the first of them
+  // takes and which leaves the second no place
+  const double outer = cutNear(state, 0, 0.6), inner = cutNear(state, 0, 0.8);
+  setNestedSplits(state.chains[0].varianceTrees[0], 0, outer, 0, inner, 1.0,
+                  1.0, 1.0);
   check(sampler.setState(state, nullptr), "variance merge: the tree installs");
   Results empty;
   sampler.run(1, 0, empty);
@@ -2160,22 +2175,10 @@ static void testRestoredDataSwapMerge() {
                               0.37804942330213542, options, &rng);
   SamplerStateData state;
   sampler.getState(state);
-  const auto cutNear = [&](double value) {
-    const std::vector<double>& cuts = state.cutPoints[0];
-    return *std::lower_bound(cuts.begin(), cuts.end(), value);
-  };
   // on half the values both cuts are past the last
-  const double outer = cutNear(0.6), inner = cutNear(0.8);
-  std::vector<FlatNode>& tree = state.chains[0].forests[0].trees[0];
-  tree.assign(5, FlatNode());
-  for (std::size_t node : {0, 2}) {
-    tree[node].variable = 0;
-    tree[node].value = node == 0 ? outer : inner;
-    setFlatKind(tree[node], FlatKind::ordinal);
-  }
-  tree[1].value = beside;
-  tree[3].value = low;
-  tree[4].value = high;
+  const double outer = cutNear(state, 0, 0.6), inner = cutNear(state, 0, 0.8);
+  setNestedSplits(state.chains[0].forests[0].trees[0], 0, outer, 0, inner,
+                  beside, low, high);
   check(sampler.setState(state, nullptr), "restored merge: the tree installs");
   double weightLow = 0.0, weightHigh = 0.0;
   for (std::size_t i = 0; i < n; ++i)
@@ -2222,23 +2225,9 @@ static void testVarianceForcedMerge() {
                               0.37804942330213542, options, &rng);
   SamplerStateData state;
   sampler.getState(state);
-  const auto cutNear = [&](std::size_t j, double value) {
-    const std::vector<double>& cuts = state.cutPoints[j];
-    return *std::lower_bound(cuts.begin(), cuts.end(), value);
-  };
-  // a leaf of value beside at or below outer on column j, and past it leaves of
-  // values low and high about inner on column 1
   const auto install = [&](std::size_t j, double outer, double inner) {
-    std::vector<FlatNode>& tree = state.chains[0].varianceTrees[0];
-    tree.assign(5, FlatNode());
-    tree[0].variable = static_cast<std::int32_t>(j);
-    tree[0].value = outer;
-    tree[2].variable = 1;
-    tree[2].value = inner;
-    for (std::size_t node : {0, 2}) setFlatKind(tree[node], FlatKind::ordinal);
-    tree[1].value = beside;
-    tree[3].value = low;
-    tree[4].value = high;
+    setNestedSplits(state.chains[0].varianceTrees[0], j, outer, 1, inner,
+                    beside, low, high);
     check(sampler.setState(state, nullptr),
           "forced variance merge: the tree installs");
   };
@@ -2258,7 +2247,7 @@ static void testVarianceForcedMerge() {
   };
 
   // a grid of one cut on column 1, which the outer split takes
-  const double outer = cutNear(1, 0.4), inner = cutNear(1, 0.7);
+  const double outer = cutNear(state, 1, 0.4), inner = cutNear(state, 1, 0.7);
   install(1, outer, inner);
   const double onlyCut = 0.5;
   const double* const newCuts[] = {&onlyCut};
@@ -2278,7 +2267,7 @@ static void testVarianceForcedMerge() {
   // every row past the outer split on column 0, whose left leaf is left empty
   // and has no weight
   sampler.getState(state);
-  install(0, cutNear(0, 0.5), onlyCut);
+  install(0, cutNear(state, 0, 0.5), onlyCut);
   std::vector<double> moved(x);
   for (std::size_t i = 0; i < n; ++i) moved[i] = 0.75 + 0.25 * x[i];
   check(sampler.setPredictor(moved.data(), true, false) ==
@@ -9796,7 +9785,6 @@ static void testScaleRowsReplaced() {
       replaced.getAnchor(lo[1], hi[1]);
       check(lo[0] == lo[1] && hi[0] == hi[1], f.name);
       created.setActiveRows(mask->data());
-      replaced.setActiveRows(mask->data());
       std::vector<double> sigma[2], fits[2];
       ConstantLeafSampler* samplers[] = {&created, &replaced};
       for (std::size_t s = 0; s < 2; ++s) {

@@ -170,6 +170,13 @@ makeLatentSampler <- function(name, seed) {
   switch(
     name,
     gaussian = dbarts(x, y, control = control, n.trees = 20L),
+    variance = dbarts(
+      x,
+      y,
+      variance = varianceForest(n.trees = 10L),
+      control = control,
+      n.trees = 20L
+    ),
     logistic = dbarts(
       x,
       as.integer(y > 2.5),
@@ -273,6 +280,7 @@ xNarrow <- x
 xNarrow[, 1L] <- 0.45 + 0.05 * x[, 1L]
 newData <- list(
   gaussian = dbartsData(xNarrow, y),
+  variance = dbartsData(xNarrow, y),
   student = dbartsData(xNarrow, y),
   logistic = dbartsData(xNarrow, as.double(y > 2.5)),
   nbinom = dbartsData(xNarrow, yCount),
