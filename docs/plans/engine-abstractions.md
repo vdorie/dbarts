@@ -1,16 +1,16 @@
 # engine-abstractions: each question a row loop asks, answered once
 
 Status: PLANNED (dec-B987, with dec-B984 to dec-B986, dec-B988 to dec-B990 and dec-B994). Built in the slices below,
-each with its own board item. S0, S1b, S2, S3, S4, S4b, S5, S6, S7a, S7b, S7c, S8, S9, S10, S11a, S11b, S12 and L1 to L6 are on main; the calls
-this plan makes are dec-A630, those made building S4 dec-A663, S1b dec-A671, S4b dec-A670, S3 with S9 dec-A672, S6 dec-A680,
-L2 to L6 dec-A665, S7a dec-A698, the normal draws that landed with it dec-A699, S7b dec-A706, S7c dec-A727, S8 with S11b
-dec-A713, S10 dec-A718 and the further axes of S11b's cells dec-A719. Amended 2026-12-22 on main b9b4c0b54:
-the latent draws' slices are ruled in (dec-B1004, dec-B1009), and [Order](#order) holds one order for this plan's
-landings, sampler-core-and-family-records (dec-B1006) and host-neutral-engine. Amended 2026-12-24: S7 takes all five
-steps of the trial builds (dec-B1030) and is eight landings, S7a to S7h, whose letters no longer mean what they did (C40
-to C52; dec-B1032, dec-B1033, dec-B1035, dec-A685, dec-A686). Amended 2026-12-27: Gaussian-process leaves are out of
-the package (dec-B1098), so what a slice on main says of gp leaves below is what it built then, and no slice still to
-build has any.
+each with its own board item. S0, S1b, S2, S3, S4, S4b, S5, S6, S7a, S7b, S7c, S7f, S8, S9, S10, S11a, S11b, S12 and L1
+to L6 are on main; the calls this plan makes are dec-A630, those made building S4 dec-A663, S1b dec-A671, S4b dec-A670,
+S3 with S9 dec-A672, S6 dec-A680, L2 to L6 dec-A665, S7a dec-A698, the normal draws that landed with it dec-A699, S7b
+dec-A706, S7c dec-A727, S7f dec-A799, S8 with S11b dec-A713, S10 dec-A718 and the further axes of S11b's cells dec-A719.
+Amended 2026-12-22 on main b9b4c0b54: the latent draws' slices are ruled in (dec-B1004, dec-B1009), and [Order](#order)
+holds one order for this plan's landings, sampler-core-and-family-records (dec-B1006) and host-neutral-engine. Amended
+2026-12-24: S7 takes all five steps of the trial builds (dec-B1030) and is eight landings, S7a to S7h, whose letters no
+longer mean what they did (C40 to C52; dec-B1032, dec-B1033, dec-B1035, dec-A685, dec-A686). Amended 2026-12-27:
+Gaussian-process leaves are out of the package (dec-B1098), so what a slice on main says of gp leaves below is what it
+built then, and no slice still to build has any.
 
 agent: one opus implementer a slice; one opus reviewer a landing who runs the mutants; a sonnet reviewer for the
 R-surface and gate-only slices (S1b, S11).
@@ -424,7 +424,7 @@ code asks for.
 | I3 | S7c no stored lists | engine | none | I2 | 27-42 |
 | I4 | S7d single precision throughout | engine, shifting | single-precision fits | I1; I3 by choice | 9-14 |
 | I5 | S7e eight rows at a time, x86 | engine, build flags | none | I3, I4, C2 | 18-27 |
-| I6 | S7f the variance forest | engine, shifting | variance-forest fits | I3 | 40-59 |
+| I6 | S7f the variance forest | engine, shifting | variance-forest fits | on main | |
 | I7 | S7g eight rows at a time, arm64 | engine | none | I5; an idle laptop | 8-15 |
 | I8 | S7h `storage = "single"` for more models | engine, R surface | none that runs today | I5; I6 for fits with a variance forest; I7 for its help | 22-32 |
 | L7 | one function per family's latent draw; the shared layer | engine | none | I6, I8 | 3-6 |
@@ -1461,7 +1461,8 @@ good on a processor without AVX2.
 
 #### S7f. The variance forest
 
-Built 2026-12-31, not landed. Its own forest type (dec-B987), on S7b's map, with no list and no factor a row.
+On main 2027-01-01 (d77527719 to 60f6d0349); the calls are dec-A799. Its own forest type (dec-B987), on S7b's map, with
+no list and no factor a row.
 
 - **As built.** Where the text below and this differ, this holds.
   - The leaf table does not depend on the rows, so `setData` copies nothing: `refreshVarianceForest` works on the table
@@ -1477,6 +1478,20 @@ Built 2026-12-31, not landed. Its own forest type (dec-B987), on S7b's map, with
     original's. It is not formed again where a setter touched no variance tree.
   - The four scenarios move by about 1e-14, with the same trees on short fits. A variance tree takes 1 byte a row, 12
     before, and a sweep 24 bytes a row of scratch, 40 before.
+  - Time, as a share of the time before, with 40 variance trees beside 1, 75 or 200 mean trees: x86, the i3-14100,
+    shipped builds, one chain, 5 rounds run twice, which agree within .007 in every cell.
+
+    | | 200 rows | 1,000 | 5,000 | 100,000 |
+    |---|---|---|---|---|
+    | `variance1` | .49 | .31 | .23 | .18 |
+    | `variance75` | .70 | .51 | .44 | .40 |
+    | `variance200` | .83 | .68 | .61 | .58 |
+
+    Fits without a variance forest (`numeric`, `weighted`, `linear1`, `test` and `setPredictor`, at 200, 5,000 and
+    100,000 rows) take .989 to 1.009 of the time before. Four of these fifteen cells had intervals past the bar of 1.02
+    and were run again, 10 rounds: `numeric` at 5,000 rows 1.008 (.988 to 1.023), `weighted` at 5,000 1.017 (.998 to
+    1.029), `linear1` at 100,000 .999 (.995 to 1.005) and `test` at 100,000 1.006 (.999 to 1.021). Three ends stay a
+    little past it, which is accepted.
 
 - **States once:** a row's place in a variance tree (the map) and how its value rolls: `r[i] * (h_j(i) *
   inverseNewH_{j-1}(i))`, a multiplicative sibling of `ResidualRolled`, the second factor from a table of inverted leaf

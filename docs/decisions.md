@@ -7584,6 +7584,16 @@ Builds [dec-B1149]. On bartCause's main (pull request 82, at 2f8d533). No sample
 Reviews: a second agent checked the sd against its own formula on rows written out, seeded fits against main and coverage in simulation, and was LAND AFTER the fix in call 5. The fix round was LAND.
 Record: bartCause's R and tests; board item 363856538; scratch/bc-pate-build/ledger.md, report.md and review/report.md. See also: [dec-A793], [dec-B718]. Marked: call 8 decided by dec-B1124, a fix owed (bartcause-tmle-counts, before 1.0-0; dec-B892), 2026-12-31; the other calls kept, not flagged by either lens (dec-B871), 2026-12-31. [dec-A798]
 
+**The variance forest's rows are in the byte map and its leaf values in a table: the calls made**
+Builds S7f of engine-abstractions (dec-B987, dec-B1030). On dbarts's main (d77527719 to 60f6d0349). The draws of fits with a variance forest move in their last digits, by about 1e-14, and no other fit's do. On x86 such a fit takes .18 to .83 of the time, least with few mean trees and many rows, and a variance tree 1 byte a row where it took 12. Each call with its alternative:
+1. [Coordinator, after the review] The fitted variances are always the product of the variance trees' leaf values, from a sampler's creation on, so a copy or a reload made before any sweep draws to the last digit what its original does. It costs a pass over rows and trees at each new sampler and at each change of data that moves the scale. The alternative was to leave the starting variance as it is given, one number for every row, and such a copy off by rounding, up to 5e-11 relative.
+2. [Builder] A sweep starts with one pass that writes each row's squared residual over its fitted variance, and every variance tree then runs the same code. The alternative was a loop of its own for the first tree, which saves that pass, one of the number of variance trees plus two.
+3. [Builder] The variance leaf is a constant leaf like the mean's, which takes k and the residual variance and reads neither. The alternative was a wider interface, which is what the change takes out.
+4. [Coordinator, after the timing] Fits without a variance forest, whose time was not to move, are taken as unmoved, though three of 15 cells have an interval that ends past the bar of 1.02 at 10 rounds: 5,000 rows, plain 1.008 (.988 to 1.023) and weighted 1.017 (.998 to 1.029), and 100,000 test rows 1.006 (.999 to 1.021). The alternative was more rounds, or a search for a cost of under 2 percent.
+Reviews: LAND AFTER two C++ tests and a false passage in a document; call 1 came of it, and its second look was LAND.
+Open: no test pins that variance leaves merged by a forced change take the geometric mean of their values and not the arithmetic one, a line this change did not write.
+Record: src/bartcore; tests/cpp/test_model.cpp; docs/plans/engine-abstractions.md, S7f; benchmarks/baselines/MANIFEST, 8c07fbdf; board 357087307; scratch/ea-s7f/ledger.md (all 9 calls), report.md and review/report.md; scratch/x86-queue/out/s7f-*.txt, again-5000.txt and again-1e5.txt. See also: [dec-A727], [dec-A797]. Marked: blank. [dec-A799]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
