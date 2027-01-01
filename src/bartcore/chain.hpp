@@ -4635,10 +4635,11 @@ public:
 
   /// First phase of a whole-data replacement: recover every forest's leaf
   /// parameters, one set per forest in forest order, against the current
-  /// fits, before the store or any per-observation storage moves. Each leaf's
-  /// sum of its rows' weights, by which replaceData weighs a leaf it merges
-  /// when the rows are gone, is taken where the sweeps keep none, the variance
-  /// forest's among them; its leaf values stand where they are.
+  /// fits, before the store or any per-observation storage moves. Each leaf of
+  /// every forest takes the sum of its rows' resting weights, by which
+  /// replaceData weighs a leaf it merges when the rows are gone: one a sweep
+  /// left there is of that sweep's weights, and a restored tree has none. The
+  /// variance forest's leaf values stand where they are.
   ///
   /// Not for a coupling that carries amplitudes, as applyNewData is not: each
   /// forest's amplitude basis is held at the observation count it was
@@ -4647,21 +4648,20 @@ public:
   /// have to arrive in the same call, so the caller refuses the shape.
   void recoverTreeParameters(ForestParameters& params) {
     assert(combiner_ == nullptr || combiner_->totalAmplitudes() == 0);
+    const double* weights = response_->restingWeights();
     params.resize(forests_.size());
     for (size_t f = 0; f < forests_.size(); ++f) {
       Forest<L, ResidT>& forest = forests_[f];
       params[f].resize(forest.numTrees);
       for (size_t t = 0; t < forest.numTrees; ++t) {
         recoverLeafParameters(forest, t, params[f][t]);
-        if constexpr (L::hasVectorParams)
-          sumLeaves(forest, t, forest.treeY.data(),
-                    response_->workingWeights());
+        sumLeaves(forest, t, forest.treeY.data(), weights);
       }
     }
     if (varianceForest_)
       for (size_t j = 0; j < varianceForest_->numTrees; ++j)
         sumLeaves(*varianceForest_, j, varianceForest_->scaledSquares.data(),
-                  response_->workingWeights());
+                  weights);
   }
 
   /// Second phase, after the shared store holds the new predictors and
