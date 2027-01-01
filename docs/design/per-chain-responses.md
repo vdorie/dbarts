@@ -70,8 +70,8 @@ already rebuilds each chain's working response, restates its saved draws and re-
 forest (`Chain::setResponse`, `Chain::setOffset`). The work is the chain index on the setters, the
 per-chain buffers and the transform rule.
 
-Threads. [`Sampler::run`](../../src/bartcore/sampler.hpp) starts its worker threads at each call and
-joins them before it returns. It also advances the saved-draw cursors for every chain together. A host
+Threads. [`Sampler::run`](../../src/bartcore/sampler.hpp) waits for every thread that runs a chain before
+it returns. It also advances the saved-draw cursors for every chain together. A host
 that drives a larger sampler calls `run` for one sweep at a time, so every sweep already ends with every
 chain stopped. A transform agreed between sweeps blocks nothing that is not already blocked. Threads
 would only have to meet if each host thread drove its own chain through a per-chain run entry. That

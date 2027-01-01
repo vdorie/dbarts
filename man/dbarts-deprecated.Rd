@@ -47,7 +47,7 @@
       Refused outright, naming \code{n.burn = c(fresh, warm)}: 0.9-x's third element was a per-replication burn-in, and a chain is never carried between replications now.
     }
     \item{\code{dbartsSampler}'s \code{$startThreads}/\code{$stopThreads}}{
-      No-op methods (\code{\linkS4class{dbartsSampler}}): the hierarchical thread manager they drove is gone, threads now owned per run, but a 0.9-x Gibbs loop that brackets its sweeps with them still runs.
+      No-op methods (\code{\linkS4class{dbartsSampler}}): the hierarchical thread manager they drove is gone, and a sampler now starts the threads it needs, up to its control's \code{n.threads}, and keeps them until it is garbage collected, but a 0.9-x Gibbs loop that brackets its sweeps with them still runs.
     }
     \item{\code{dbartsSampler}'s \code{$sampleNodeParametersFromPrior}}{
       Forwarded to \code{$sampleLeafParametersFromPrior} (\code{\linkS4class{dbartsSampler}}) after a once-per-session warning.

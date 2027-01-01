@@ -672,7 +672,8 @@
             used to refuse to run.
             \code{bart} and \code{dbarts} warn when \code{n.threads} exceeds
             \code{n.chains}; the extra threads serve test fits and
-            \code{predict} only.
+            \code{predict} only. A sampler keeps its threads from one
+            \code{run} to the next, until it is garbage collected.
       \item \code{xbart}. With \code{k} not given it scores the default a
             \code{bart} fit would use: fixed 2 for a continuous response and
             \code{chi(1.5, 2)} for a binary one, where 0.9-34 used

@@ -941,10 +941,13 @@ in one at 1,716, where there is one helper. The rule's figures are in
 bars and are accepted: 100 test rows, 1.015 with an interval up to 1.026 where 1.02 was asked, and a prediction at 1,000
 rows, .85 where .65 was asked.
 
-Left out: the threads that whole chains run on, kept between runs too. Built and reviewed (scratch/ea-s13/chains,
-a7cffa61d), it was to go in if 4 chains on 4 threads took under .80 of the time of starting them at each run. They took
-1.01 in a loop of `run(0, 1)` at 100 rows, 1.98 at 1,000 and 6.2 at 10,000, and predictions, which still start theirs, 3.4
-at 1,000 rows and 4.9 at 1 row and 400 draws. Why is not known. Chains start their threads at each run, as before.
+The threads that whole chains run on, kept between runs too, were left out at that landing. They were to go in if 4
+chains on 4 threads took under .80 of the time of starting them at each run, and took 1.01 in a loop of `run(0, 1)` at
+100 rows, 1.98 at 1,000 and 6.2 at 10,000. The cause: the calling thread only waited, and still held its core as it woke
+4 others, so two of them shared one, and the processor then ran at about a quarter of its clock. Now the calling thread
+runs a share of the chains, or of a prediction, beside one thread fewer, and the same loop takes .19 at 100 rows, .29 at
+1,000 and .92 at 10,000, a prediction .53 at 1,000 rows and .67 at 1 row and 400 draws. A thread the system refuses
+costs these no error either.
 
 - **States once:** how a set of workers runs and how the first error returns: `runOnWorkers(n, body)`, at the three sites
   that start threads (run, grow-from-root, predict); and a persistent C++ pool the chain owns, for the routing of test

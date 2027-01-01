@@ -103,7 +103,10 @@
 ///   stub's first call, which finds its entry through R, is made on the main R
 ///   thread whichever entry it is. A chain view's operations
 ///   (dbarts_chain_view) are called on the thread that runs the hook they are
-///   handed to.
+///   handed to. A run uses the thread that calls it and, where numThreads asks
+///   for more, threads of the sampler's own. Those start at the first run that
+///   needs them and are kept, idle between runs, until the sampler is destroyed
+///   or dbarts_sampler_setNumThreads asks for fewer.
 /// - THE HANDLE. A dbarts_sampler* comes from one of two places.
 ///   dbarts_sampler_create makes one from a dbarts_sampler_spec, and its caller
 ///   owns it: it lives until dbarts_sampler_destroy frees it. Or it is the
@@ -462,12 +465,12 @@ typedef struct dbarts_draw_t {
 /// returns 0.
 ///
 /// CONCURRENCY. Calls for different chains may run CONCURRENTLY, on whichever
-/// worker thread owns each chain, and the engine takes NO lock around the
-/// call: one would make every chain wait on the slowest callback, which is the
-/// cost this mechanism exists to avoid. A callback touching shared state owns
-/// its own synchronization; the discipline that needs none is a write
-/// addressed by (chainIndex, drawIndex), disjoint by construction. Calls
-/// within one chain are ordered by drawIndex.
+/// thread runs each chain, and the engine takes NO lock around the call: one
+/// would make every chain wait on the slowest callback, which is the cost this
+/// mechanism exists to avoid. A callback touching shared state owns its own
+/// synchronization; the discipline that needs none is a write addressed by
+/// (chainIndex, drawIndex), disjoint by construction. Calls within one chain
+/// are ordered by drawIndex.
 ///
 /// NO R ALLOCATION INSIDE THE CALLBACK, EVER - not Rf_allocVector, not
 /// PROTECT, and in C++ not the CONSTRUCTION OR DESTRUCTION of an Rcpp proxy
@@ -486,9 +489,10 @@ typedef struct dbarts_draw_t {
 /// included) in its wrapper, keeps it in the context, returns -1, and raises it
 /// again once the run has returned DBARTS_CALLBACK_FAILED.
 ///
-/// R ERRORS. Under R the callback MAY raise an R error (Rf_error) on an INLINE
-/// run - one where the callback runs on the thread that called
-/// dbarts_sampler_run, which is any run with min(numThreads, numChains) <= 1.
+/// R ERRORS. Under R the callback MAY raise an R error (Rf_error) where it runs
+/// on the thread that called dbarts_sampler_run. Every call does in an INLINE
+/// run, which is any run with min(numThreads, numChains) <= 1; in another run
+/// the calls for some of the chains do, and which those are is not promised.
 /// That raise is the one R call the ban above admits, its own allocation
 /// included, and it must be R's error jump, not a longjmp to a setjmp of the
 /// caller's own. The run stops there, everything the library holds is freed,
@@ -496,8 +500,8 @@ typedef struct dbarts_draw_t {
 /// sampler is left as a stop leaves it and a later run or a destroy is safe.
 /// The CALLER's own frames above dbarts_sampler_run are skipped as under any R
 /// error, so a caller holding C++ objects there wraps its call in
-/// R_UnwindProtect. From a WORKER thread an R error is undefined: a callback
-/// that cannot know which run it is in returns a negative value instead.
+/// R_UnwindProtect. From any OTHER thread an R error is undefined: a callback
+/// that cannot know which thread it is on returns a negative value instead.
 ///
 /// The typedef is generated from a one-entry list, as the sweep hook's is,
 /// whose text the compile-time token folds, so a changed parameter moves it.
@@ -1065,8 +1069,8 @@ struct dbarts_chain_view_t {
 
 /// A per-sweep hook, registered with dbarts_sampler_setSweepHook and called
 /// before every sweep of every chain of a dbarts_sampler_run, burn-in
-/// included, on the thread that owns the chain: a worker, or the calling
-/// thread when the run is inline. chain is that chain's view. sweepIndex
+/// included, on the thread that runs the chain: the calling thread, or in a run
+/// of more threads another one. chain is that chain's view. sweepIndex
 /// counts this run's sweeps of the chain from 0, (numBurnIn + numSamples)
 /// times the thinning rate of them, and isBurnIn is nonzero on the first
 /// numBurnIn times the thinning rate. Calls for different chains may run

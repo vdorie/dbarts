@@ -1588,17 +1588,18 @@ resolveRenamedLeafPrior <- function(
 ## dbartsSampler$startThreads / $stopThreads
 ## ------------------------------------------------------------------
 
-## The hierarchical thread manager these drove is gone; threads are owned
-## per run. Kept as no-ops so a 0.9-x Gibbs loop that brackets its sweeps
-## with them still runs.
+## The hierarchical thread manager these drove is gone; a sampler starts its
+## threads at the first run that needs them and keeps them from run to run.
+## Kept as no-ops so a 0.9-x Gibbs loop that brackets its sweeps with them
+## still runs.
 noOpThreadMethod <- function(name) {
   warnOnce(
     paste0("tombstone.", name),
     "'$",
     name,
-    "' does nothing in dbarts 1.0-0: threads are owned by each run, which ",
-    "uses control@n.threads; $setControl changes it. The method is removed ",
-    "in dbarts ",
+    "' does nothing in dbarts 1.0-0: a sampler starts the threads it needs, ",
+    "up to control@n.threads, and keeps them until it is garbage collected; ",
+    "$setControl changes the number. The method is removed in dbarts ",
     tombstoneExpiry,
     ".",
     class = "dbartsDeprecatedWarning"

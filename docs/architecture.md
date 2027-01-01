@@ -636,8 +636,8 @@ stream, the seed of a generator made for the call.
 
 ## Threading model
 
-`Sampler::run` (sampler.hpp) runs chains on as many `std::thread` workers as
-`numThreads` and the chain count allow. While running, a chain reads the
+`Sampler::run` (sampler.hpp) runs chains on as many threads, the caller's among
+them, as `numThreads` and the chain count allow. While running, a chain reads the
 shared `ColumnStore` but never writes it, never touches another chain, and
 writes no process-wide state: of R it calls only `pnorm`, `dnorm` and
 `qnorm`, which are pure arithmetic, and no C library function that writes
@@ -667,11 +667,12 @@ it, so that neither is left with the old one.
 A prediction, `$getTrees`, the draws from the prior and `$growFromRoot` are handed
 the same poll and ask it once some 65,000 rows have been routed
 ([`InterruptPoll`](../src/bartcore/model.hpp)). Told to stop, they leave the engine
-by an exception, [`Interrupted`](../src/bartcore/interrupted.hpp), once any workers
-have joined; a run returns `true` instead, having other ways to stop early. Where
-workers do the work, all three - a run, a prediction and a grow from the root - wait
-for them in [`runWorkers`](../src/bartcore/sampler.hpp), which polls on the calling
-thread. The poll answers no on any other thread, since a flat-API prediction may be
+by an exception, [`Interrupted`](../src/bartcore/interrupted.hpp), once every thread
+is done; a run returns `true` instead, having other ways to stop early. On several
+threads all three - a run, a prediction and a grow from the root - go through
+[`runWorkers`](../src/bartcore/sampler.hpp), which polls on the calling
+thread, between pieces of its own share of the work and as it waits for the
+rest. The poll answers no on any other thread, since a flat-API prediction may be
 called from one. The two paths of a run:
 
 - **Inline** (one worker or fewer): chains run sequentially on the calling
@@ -683,7 +684,8 @@ called from one. The two paths of a run:
   ([`KeptWorkerPool`](../src/bartcore/workers.hpp)), a grow from the root using
   the same, where a prediction starts its own, since two threads may predict
   from one sampler at once. A fit's sampler lets them go once it has run
-  (`Sampler::releaseThreads`), since a session may keep many fits. The other
+  (`Sampler::releaseThreads`), since a session may keep many fits. Where the
+  system refuses a thread, the calling thread runs every chain. The other
   threads never call into R, so progress lines are queued (`QueuedProgressSink`)
   for the main thread to print, and cancellation is an atomic flag the main
   thread sets after polling for an interrupt. It does both roughly every 100ms,
@@ -729,8 +731,8 @@ block's covariates.
 
 **Per-sweep hook.** A `SweepHook`, a `SweepCallback` function pointer and its
 context, passed to `Sampler::run` as `onSweep`, fires before every sweep of
-every chain on the thread that owns the chain - a worker when chains run on
-workers - after the cancel check. It receives a `ChainView` of that chain
+every chain on the thread that runs the chain - the calling thread, or a worker
+where there are more - after the cancel check. It receives a `ChainView` of that chain
 alone, whose two writes set the chain's offset with the response transform
 held and its sigma, so the code that runs the BART sampler inside a larger
 sampler changes conditioning state between sweeps without a round trip. Its
@@ -802,8 +804,8 @@ C++ `dbarts_fit_callback`, as an external pointer from
 checks the pointer before anything is built (`checkFitCallbackPointer`) and
 wraps it for one run (`FitCallbackRun`), which hands it the draw and the
 draw's slot in a values array the run returns and the fit keeps as `callback`.
-Either fires once per kept draw, on the thread running that chain - a worker
-thread when chains run in parallel - and sees each channel the fit carries
+Either fires once per kept draw, on the thread running that chain - the calling
+thread, or a worker where there are more - and sees each channel the fit carries
 that the run stores or the registration names (`DrawHook::channels`; the R
 route names those in `callback.channels`, every one by default):
 `Sampler::run` gives each named channel the caller leaves unstored one draw
@@ -841,15 +843,16 @@ part-way, word the message) catches for itself first. A draw callback or a
 sweep hook of the C API is called inside `CallbackGuard`. A C++ exception that
 leaves it is caught at the call, on every thread, and kept for its chain, and the
 run ends with `DBARTS_CALLBACK_FAILED` and the exception's words. An R error it
-raises can be caught only where the run is inline on the thread that entered it:
-there the call is made under `R_UnwindProtect` (src/host_r.cpp), which turns the
+raises can be caught only on the thread that entered the run, which runs every
+chain of an inline run and a share of them otherwise: there the call is made under `R_UnwindProtect` (src/host_r.cpp), which turns the
 jump into a C++ unwind through the engine's frames (`PendingJump`), and the guard
 resumes the jump once they are gone, so R's own error arrives. A run's warnings
 are issued after the guard's last handler too, since a warning can be an error.
 On a worker thread the callback must not raise; it returns
 nonzero instead. The R route's fit callback may raise no R error on any
 thread: its wrapper is `noexcept`, catches what the callback throws, and
-records the first failure per chain for the run to raise after the join. A run that stops early - an error, an interrupt, a nonzero
+records the first failure per chain for the run to raise once every thread is
+done. A run that stops early - an error, an interrupt, a nonzero
 return, a sweep closure's stop - does not advance the sample cursor and
 drops the saved trees it wrote: the store keeps the earlier runs' draws in
 the slots no chain of the stopped run began writing, and the sampler stays

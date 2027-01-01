@@ -6061,11 +6061,11 @@ dbartsSampler <- setRefClass(
       if (!forceUpdate) TRUE else invisible(NULL)
     },
     startThreads = function(n.threads = control@n.threads) {
-      "Retired: threads are owned by each run. Does nothing."
+      "Retired: a sampler starts its threads itself. Does nothing."
       noOpThreadMethod("startThreads")
     },
     stopThreads = function() {
-      "Retired: threads are owned by each run. Does nothing."
+      "Retired: a sampler starts its threads itself. Does nothing."
       noOpThreadMethod("stopThreads")
     },
     storeState = function(ptr = getPointer()) {

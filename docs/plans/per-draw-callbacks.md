@@ -12,7 +12,7 @@ rng: NEUTRAL in every slice. The hook consumes no generator draw, writes
   no sampled state and moves no default, so a run with no callback
   registered is bitwise what it is today - the property
   [`SweepCallback`](../../src/bartcore/chain.hpp) and
-  [`shouldCancel`](../../src/bartcore/sampler.hpp) already carry and S1's
+  [`shouldCancel`](../../src/bartcore/chain.hpp) already carry and S1's
   own tests/cpp assertion pins directly. Gate in every slice: the
   equivalence trio IDENTICAL on every scenario - 52 gaussian, 12 BCF, 11
   multinomial, against the f0236082 baselines, on the shipped build - no
