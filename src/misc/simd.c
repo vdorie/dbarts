@@ -6,6 +6,7 @@
  * when possible.
  */
 #include "config.h"
+#include <misc/leafLoops.h>
 #include <misc/simd.h>
 
 #include <stdbool.h>
@@ -192,6 +193,9 @@ extern void (*misc_addScalarToVectorInPlace)(double* x, misc_size_t length, doub
 extern void (*misc_setVectorToConstant)(double* x, misc_size_t length, double alpha);
 
 
+// a tree's sweep over its rows
+const misc_leafLoopTable* misc_leafLoops = NULL;
+
 /* implementing functions */
 #ifdef COMPILER_SUPPORTS_AVX
 extern void misc_addVectorsInPlace_avx(const double* restrict x, misc_size_t length, double* restrict y);
@@ -200,6 +204,11 @@ extern void misc_addVectorsInPlaceWithMultiplier_avx(const double* restrict x, m
 
 extern void misc_addScalarToVectorInPlace_avx(double* x, misc_size_t length, double alpha);
 extern void misc_setVectorToConstant_avx(double* x, misc_size_t length, double alpha);
+#endif
+
+#ifdef COMPILER_SUPPORTS_AVX2
+// null where the build left the loops out
+extern const misc_leafLoopTable* const misc_leafLoops_avx2;
 #endif
 
 #ifdef COMPILER_SUPPORTS_NEON
@@ -244,6 +253,10 @@ void misc_simd_setSIMDInstructionSet(misc_simd_instructionSet i)
   misc_simd_instructionSet i_max = misc_simd_getMaxSIMDInstructionSet();
   if (i > i_max) i = i_max;
   
+#ifdef COMPILER_SUPPORTS_AVX2
+  misc_leafLoops = i >= MISC_INST_AVX2 ? misc_leafLoops_avx2 : NULL;
+#endif
+
 #ifdef COMPILER_SUPPORTS_AVX
   if (i >= MISC_INST_AVX) {
     misc_addVectorsInPlace = &misc_addVectorsInPlace_avx;

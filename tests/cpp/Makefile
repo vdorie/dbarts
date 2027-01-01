@@ -86,7 +86,8 @@ SOURCES := main.cpp assert.cpp common.cpp engine.cpp test_data.cpp test_tree.cpp
            test_sweep_check.cpp test_rowpass.cpp test_treefits.cpp \
            test_leafmap.cpp \
            test_rowtest.cpp test_bridge_core.cpp test_fit_draws.cpp \
-           test_response_facts.cpp test_byte_scan.cpp test_tree_rows.cpp
+           test_response_facts.cpp test_byte_scan.cpp test_leaf_loops.cpp \
+           test_tree_rows.cpp
 OBJECTS := $(SOURCES:.cpp=.o)
 DEPS := $(SOURCES:.cpp=.d) absent.d
 
@@ -559,7 +560,7 @@ clean:
 	rm -f suite-alloc suite-fuzz suite-nmath suite-frequency
 	rm -f suite-pgdraw suite-pgrows suite-sweep_check
 	rm -f suite-rowpass suite-treefits suite-rowtest suite-bridge_core
-	rm -f suite-leafmap suite-cells
+	rm -f suite-leafmap suite-cells suite-leaf_loops
 	rm -f assert.counted.o common.counted.o engine.counted.o test_cells.counted.o
 	rm -f assert.counted.d common.counted.d engine.counted.d test_cells.counted.d
 	rm -f suite-fit_draws
@@ -575,7 +576,7 @@ clean:
 	rm -f test_gammablock.o
 	rm -f test_sweep_check.o test_rowpass.o test_treefits.o
 	rm -f test_rowtest.o test_fit_draws.o test_leafmap.o
-	rm -f test_response_facts.o test_byte_scan.o test_tree_rows.o
+	rm -f test_response_facts.o test_byte_scan.o test_leaf_loops.o test_tree_rows.o
 	rm -f test_bridge_core.o bridge_core.o refusal.o captured_error.o
 	rm -f sampler_build.o C_interface.o host_standalone.o
 	rm -f main.d assert.d common.d engine.d test_data.d test_tree.d test_scan.d test_grow.d
@@ -588,7 +589,7 @@ clean:
 	rm -f test_gammablock.d
 	rm -f test_sweep_check.d test_rowpass.d test_treefits.d
 	rm -f test_rowtest.d test_fit_draws.d test_leafmap.d
-	rm -f test_response_facts.d test_byte_scan.d test_tree_rows.d
+	rm -f test_response_facts.d test_byte_scan.d test_leaf_loops.d test_tree_rows.d
 	rm -f test_bridge_core.d bridge_core.d refusal.d captured_error.d
 	rm -f sampler_build.d C_interface.d host_standalone.d
 	rm -rf test_bartcore.dSYM
@@ -608,7 +609,7 @@ clean:
 	rm -f build-standalone/nmath/toms708.o build-standalone/nmath/libnmath.a
 	rm -f build-standalone/misc/linearAlgebra.o build-standalone/misc/moments.o
 	rm -f build-standalone/misc/logGamma.o
-	rm -f build-standalone/misc/simd.o
+	rm -f build-standalone/misc/simd.o build-standalone/misc/leafLoops_avx2.o
 	rm -f build-standalone/misc/linearAlgebra_neon.o
 	rm -f build-standalone/misc/linearAlgebra_avx.o
 	rm -f build-standalone/misc/libmisc.a

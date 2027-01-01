@@ -150,6 +150,15 @@ jobs:
             END { if (!table) print "no table in " FILENAME ": the tests stopped early" }
           ' "$out" || true
 
+      # A 32-byte move that needs its address aligned faults on Windows' stack,
+      # which gcc aligns to 16 (src/Makevars.win), and only now and then, so no
+      # test is sure to meet one. The library must have 32-byte moves but none of
+      # those.
+      - name: No aligned 32-byte moves
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: bash
+        run: bash .github/check-stack-moves.sh check/dbarts.Rcheck/dbarts/libs/x64/dbarts.dll
+
   # Native arm64 validation of the NEON config: compile the
   # _neon kernels under Rtools-aarch64 and prove scalar-vs-NEON bitwise
   # agreement. Scoped to install + the SIMD test rather than a full check:
@@ -205,7 +214,7 @@ jobs:
 
       - name: Run the SIMD reproducibility test
         # NEON presence is proven by the prior step, so the floor is
-        # test-simd.R's exact count: two fits, three expect_equal each at the
+        # test-simd.R's exact count: four fits, three expect_equal each at the
         # one level arm64 has.
         # This is the only leg in this workflow with an R-level tinytest
         # results object to assert on - the R-CMD-check matrix above runs
@@ -214,7 +223,7 @@ jobs:
         # YAML without re-running the suite), so it does not gain a
         # whole-suite floor here. That whole-suite floor already runs on
         # every night in sanitizers.yaml.
-        run: Rscript -e 'res <- tinytest::run_test_file(system.file("tinytest", "test-simd.R", package = "dbarts")); print(res); stopifnot(length(res) >= 6L, all(sapply(res, isTRUE)))'
+        run: Rscript -e 'res <- tinytest::run_test_file(system.file("tinytest", "test-simd.R", package = "dbarts")); print(res); stopifnot(length(res) >= 12L, all(sapply(res, isTRUE)))'
 
   # dec-B111: an ABI change (the header's baked hash) with no minor-version
   # bump since the last release tag is a CI failure, not just a documented

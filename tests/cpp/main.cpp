@@ -125,6 +125,7 @@ int main(int argc, char** argv) {
   // its own generator, and draws nothing from rngState
   if (suiteSelected(filter, "byte_scan")) runByteScanTests();
   // it restores rngState
+  if (suiteSelected(filter, "leaf_loops")) runLeafLoopTests();
   if (suiteSelected(filter, "tree_rows")) runTreeRowsTests();
   // its own rngs, and draws nothing from rngState
   if (suiteSelected(filter, "response_facts")) runResponseFactsTests();
