@@ -94,8 +94,11 @@ whose nodes' numbers are below 32, over a map of bytes:
 [`BranchRoute`](../../src/bartcore/leaf_loops.hpp) hands them a branch's rules
 and [`BranchSums`](../../src/bartcore/leaf_loops.hpp) its sums;
 [`rollAndSum`](../../src/bartcore/leaf_loops.hpp) makes the pass. A branch's rows
-are not listed to score it: all the map's rows go by, which costs the same whatever share of
-them the branch holds, and a limit on that share moved no sweep by 2 percent.
+are not listed to score it: all the map's rows go by, which costs the same whatever
+share of them the branch holds. One with fewer than 1 in 32 of them is scored by
+its own rows instead ([`MappedRows`](../../src/bartcore/tree_rows.hpp)): at
+1,000,000 rows that takes 2 percent off a sweep in double, and at 100,000 rows or
+fewer it makes no difference.
 
 On Windows gcc cannot align the stack for the registers these spill, so the file
 is compiled to moves that need no alignment and left out where the assembler
