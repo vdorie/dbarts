@@ -274,19 +274,19 @@
   \item{n.threads}{
     For \code{predict}, \code{predictForests} and \code{samplePriorPredictive}, a per-call worker count that
     does not persist, defaulting to the sampler's own (the \code{n.threads} of
-    its \code{\link[=dbartsControl]{control}} object, fixed at creation). The
-    replay is partitioned by (chain, saved draw), each partition writing its
-    own rows and nothing being reduced across workers, so the result is
-    identical bit for bit at every value and only the time taken changes. A
-    replay small enough that the partition could not pay for itself runs
+    its \code{\link[=dbartsControl]{control}} object, which \code{setControl}
+    changes). The replay is partitioned by (chain, saved draw), each partition
+    writing its own rows and nothing being reduced across workers, so the
+    result is identical bit for bit at every value and only the time taken
+    changes. A replay small enough that the partition could not pay for itself runs
     inline whatever is passed.
 
     These are native threads, so \code{_R_CHECK_LIMIT_CORES_} does not govern
     them: that variable is read only by \code{parallel:::.check_ncores}, which
     counts simultaneously spawned processes and never sees a thread.
 
-    \code{run} takes no thread count: a run uses the sampler's own, which
-    \code{setControl} changes, and its draws are the same at every count.
+    \code{run} takes no thread count: a run uses the sampler's own, and its
+    draws are the same at every count.
   }
   \item{bases}{
     For \code{predict}, \code{setTestPredictor} and
@@ -916,7 +916,7 @@ sampler$setActiveRows(as.double(runif(length(y)) < plogis(logOdds)))}
 
   For \code{storeState}, \code{NULL} invisibly; it is called for its side effect of capturing the sampler's current engine state into the serializable \code{state} field, which \code{\link{save}} then writes out. See \sQuote{Saving}. What it writes is one draw's trees, about 13 bytes per node per tree per chain, which is 3.5 pct of a single draw's training predictions at 20,000 observations and 75 trees and falls like \eqn{1/n}{1/n}; it exceeds those predictions only below a few hundred observations, and it is a small fraction of a whole run's \code{yhat.train}, not a multiple of it.
 
-  For \code{stopThreads}, \code{NULL} invisibly. It ends the threads that the sampler keeps, idle, between runs, which would else end when it is garbage collected. The next run starts them again. \code{startThreads} is deprecated and does nothing (see \code{\link{dbarts-deprecated}}), as a run starts the threads it needs.
+  For \code{stopThreads}, \code{NULL} invisibly. It ends the threads the sampler keeps between runs, which otherwise end when the sampler is garbage collected. The next run starts them again. \code{startThreads} is deprecated and does nothing (see \code{\link{dbarts-deprecated}}), as a run starts the threads it needs.
 }
 \seealso{
   \code{\link{updatePredictorPerObservationJointly}} for applying a shared per-observation predictor update across several samplers at once.
