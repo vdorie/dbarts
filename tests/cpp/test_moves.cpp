@@ -1987,6 +1987,70 @@ static void testOrderedFactorMutation(ext_rng* rng) {
   printf("ok: ordered factor mutation\n");
 }
 
+/// A change's log ratio on a single-precision residual does not move with the
+/// rounding of the sums it is given. A million rows are all at 1/3, where the
+/// score of one leaf over them is 5.5e6, and the sums of the split in place are
+/// off by what a pass in single precision leaves there, 5e-7 of themselves.
+/// Every row has weight \p weight.
+static void testSingleScoreDropsSharedRounding(double weight) {
+  const size_t n = 1000000;
+  const double z = 1.0 / 3.0, sigma = 0.1, k = 2.0;
+  const ConstantGaussianLeaf leaf{0.058};
+  std::vector<double> x(4);
+  for (size_t i = 0; i < x.size(); ++i) x[i] = static_cast<double>(i);
+  ColumnStore store;
+  built(store.build(x.data(), x.size(), 1, 3));
+  CGMTreePrior prior;
+  MoveScratch scratch;
+  const MoveContext ctx{store,   prior, 0.5, 0.1, 0.0, 0.0, 0.5,
+                        nullptr, k,     scratch};
+
+  Tree tree;
+  tree.initialize(n);
+  const auto score = [&]<typename ResidT>(ResidT) {
+    return logLikelihoodForBranch(ctx, leaf, tree, 0, nullptr,
+                                  static_cast<const ResidT*>(nullptr), sigma)
+      .logLikelihood;
+  };
+  const auto marginal = [&](double count) {
+    return leaf.logIntegratedLikelihood(k, sigma * sigma, weight * count,
+                                        weight * count * z);
+  };
+  const auto sumsOf = [&](double count, double rounding) {
+    return RowSums{weight * count, weight * count * z * (1.0 + rounding)};
+  };
+
+  tree.at(0).setSums(sumsOf(n, 5e-7));
+  check(score(0.0f) == 0.0, "single: a lone leaf scores 0");
+  check(score(0.0) != 0.0, "double: a lone leaf scores its own marginal");
+
+  Rule rule;
+  rule.variableIndex = 0;
+  rule.setSplitIndex(1);
+  tree.splitLeaf(0, rule);
+  const int32_t left = tree.at(0).leftChild;
+  const auto splitAt = [&](double share, double rounding) {
+    const double onLeft = share * static_cast<double>(n);
+    tree.setChildCounts(0, static_cast<size_t>(onLeft));
+    tree.at(left).setSums(sumsOf(onLeft, rounding));
+    tree.at(left + 1).setSums(
+      sumsOf(static_cast<double>(n) - onLeft, rounding));
+  };
+  const double exact = marginal(5e5) + marginal(5e5) - marginal(3e5) -
+                       marginal(7e5);
+  const auto ratio = [&](auto type) {
+    splitAt(0.3, 5e-7);
+    const double inPlace = score(type);
+    splitAt(0.5, 0.0);
+    return score(type) - inPlace;
+  };
+  check(std::fabs(ratio(0.0f) - exact) < 1e-3,
+        "single: a change's ratio is free of its sums' shared rounding");
+  check(std::fabs(ratio(0.0) - exact) > 1.0,
+        "the fixture's rounding is one a ratio of plain scores keeps");
+  printf("ok: a single-precision score takes off its own leaves' total\n");
+}
+
 // ---------------------------------------------------------------------------
 // The empty-leaf veto counts MEMBERS, whatever weight they carry. A leaf all
 // of whose rows carry weight zero is in the design and not in the likelihood:
@@ -3988,6 +4052,8 @@ void runMovesTests(ext_rng* rng) {
   testLinearLeafMutation(rng);
   testLinearLeafSetDataConversion();
   testLinearLeafOneSidedConversion();
+  testSingleScoreDropsSharedRounding(1.0);
+  testSingleScoreDropsSharedRounding(0.5);
   testEmptyLeafVetoCountsMembers();
   testZeroWeightTreeKeepsMoving();
   testZeroWeightLeafContributesNothing();

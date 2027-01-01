@@ -109,7 +109,8 @@ struct ConstantLeafScanBin {
 /// holds the ancestor interval itself and draws on the distribution the
 /// acceptance would have applied passes true; the sentinel then marks
 /// exactly the candidates logLikelihoodForBranch would refuse, and every
-/// other entry is the sum that function forms for the same split.
+/// other entry is the sum that function forms for the same split, before what
+/// it takes off where the residual is in single precision.
 template <ScalarLeafModel L, typename ResidT = double>
 std::size_t scanOrdinalCuts(const ColumnStore& data, std::size_t variable,
                             const index_t* indices, std::size_t numMembers,
