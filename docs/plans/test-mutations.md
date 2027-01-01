@@ -439,38 +439,65 @@ sampler-wide offset, not the chain's own (the hook test with two chains); (3) ba
 delta not re-sent after `$setPredictor` changes a column an offset term reads; (7) an ordinary test set given
 `offset.test = offset` linked too.
 
-### S2: the replay over saved and current trees (engine; rng none)
+### S2: settings that go down a tree with the rows (engine; rng none)
 
-Step 1: the replay in the engine with its key grouping, tests/cpp, the bridge entry (an optional overlay argument
-on the predict entries and their per-forest and variance siblings) and the `SamplerBase` virtual (`--preclean`).
+Rechecked 2027-01-01 against the replay as S4 of engine-abstractions left it. This text replaces the slice's first
+one, and with it the S2 paragraph of [Engine and bridge](#engine-and-bridge), P13's sum by key, P18's slot table for
+this slice, and P19's statement that the period stays a base column. The shape and its figures come from a throwaway
+prototype on git tree 8406db6e8, timed on dbarts-x86 (i3-14100, 4 cores) with the machine to itself: the best of three
+calls each way, in one library.
 
-Step 2, the timing gate, before any door is switched: predict through S1's resolver with the overlay against
-predict on the materialized rows, on arm64 and on the x86 bench box, at 1 and 4 threads, 10 and 100 predictors,
-200 trees: a flip (V = 2 on a 10% column) and an 11-point grid (on a 25% column) at 1e4 rows and 1000 draws and at
-1e5 rows and 100 draws; a 20 x 20 crossed grid at 1e3 rows and 250 draws; a setting reaching several store columns
-(`ns(x, 4)`, and a factor of 5 levels under `factors = "indicators"`) at 1e4 rows; a hazard grid on its default
-period grid at 1,000 subjects; sizes chosen so no output passes 1 GB. Proceed if the overlay is no slower at V = 2
-and at least twice as fast on the 11-point grid and the crossed grid on both machines at both thread counts (P16);
-otherwise stop and report, as [Slices](#slices) says.
+The rows stay stacked, as S1 builds them. R passes one number more: the rows are V settings of the same n rows, setting after
+setting ([`PredictorSource`](../../src/bartcore/data.hpp) holds it). The engine reads from the cells which settings
+agree on a column and which hold one value in every row, so a wrong number costs time and changes no value. Then the
+settings go down each tree with a block of rows. A split on a column that no setting changes parts the rows. A split on a
+changed column parts the settings that hold one value there, with the node's own row test and
+[`partitionRows`](../../src/bartcore/rowtest.hpp), and the rows stay together; settings that differ by row take the
+rows down once for each distinct set of values. A leaf that every setting reaches adds to a total that the settings share,
+any other to the rows of its own settings. Sums are in tree order within each of the two parts, so a prediction agrees with
+predict on rows built by hand to rounding (dec-B786). Slabs, threads, layouts, offsets and the C API are as they were,
+and results are the same at any thread count. A linear leaf whose covariate a setting changes takes the plain route.
 
-Step 3: predict and survivalProbabilities switched from materializing to the overlay, and pdbart's fit routes
-(`pdbart.fitDrawsAt`, the aft and hazard averages) moved onto at() in row chunks. Tests that pinned a value
-identically against a hand-built predict, S1's and pdbart's, move to `all.equal` at a tolerance of 1e-10, a mean
-relative difference over the array, so a cell near zero where tree terms cancel does not fail falsely; the reviewer
-checks each such edit is that and nothing else.
+Step 1: the engine part with tests/cpp, and the bridge's argument on the two predict entries. No virtual changes, but a
+header does (`--preclean`).
 
-Gates (engine tier): tests/cpp: the overlay against `predictColumns` on materialized rows, each cell within 1e-12
-times the sum of its tree terms' absolute values, for the constant, linear and monotone leaves,
-multinomial, variance and per-forest replays, numeric, categorical through the code channel, sparse and missing
-cells; thread identity at 1, 2 and 7 threads; a tree whose only split on a set column sits deep in one subtree;
-dependent settings sharing a slot; sanitizers. tinytest: S1's oracle tests at the tolerance above. The full suite,
-the equivalence trio (every scenario identical), the arm64 snapshots, verify-anchors and the R chain.
+Step 2: predict, survivalProbabilities and a sampler's `$predict` pass the number, wherever no row was left out. On a
+hazard fit it is settings times periods, of the same subjects, so its survival without at() runs on the same path.
 
-Mutants: (1) a tree's key read from its root split only; (2) leaf covariates left out of the key (the linear-leaf
-case); (3) the second key's accumulator indexed by the first key's grouping (the crossed grid); (4) the softmax
-before the combine; (5) the variance combine as a sum; (6) a row-block partition across workers that reorders a
-slab's sums (thread identity); (7) the empty key's accumulator skipped for a setting with no overridden column;
-(8) `OverlayColumns` returning the base's code pointer for an overridden categorical column (the code channel).
+Step 3, the timing gate, before pdbart and before the merge. One library, each call both ways, on arm64 and on the
+x86 box, at 1 and 4 threads, 200 trees: `z = 0, 1`, two settings that differ by row and an 11-point grid, at 1e4 rows
+and 100 draws with 10 and with 100 predictors and at 1e5 rows and 10 draws; a 20 x 20 grid at 1e3 rows and 50 draws;
+`ns(x, 4)` at 11 points and a factor of 5 levels under `factors = "indicators"`, at 1e4 rows and 50 draws; the 11-point
+grid once at 1,000 draws; a hazard fit of 1,000 subjects; a formula of 1,000 columns, its `bart()` timed beside it. Go on
+if no call is slower at two settings and the 11-point and 20 x 20 grids are at least twice as fast. A hazard fit and the
+formula of 1,000 columns are held to no slower for the whole call and twice as fast in the engine, since R's own work is
+most of what is left there. Otherwise stop with the figures: the plain route stays, and S3 is not affected.
+
+On x86 the prototype gave, for the whole call at 1 and 4 threads: two settings x1.7 to 2.1, by row x1.4, 11 points x3.9
+to 6.7, 20 x 20 x9 to 10, hazard at 11 points x2.3 and x1.4, 1,000 columns x1.9 and x1.3.
+
+Step 4: pdbart's averages of a fit, the aft and hazard ones and those of a sampler with kept trees ask for a grid at a
+time, in chunks of rows under the bound the survival averages have. Its calls, arguments and results stay. `type =
+"ppd"` keeps a call a level, so its seeded draws do not move.
+
+Gates (engine tier): tests/cpp: settings against the same rows taken plainly, each cell within 1e-12 times the sum of its
+terms' absolute values, for constant, monotone and linear leaves (a covariate changed and not), multinomial, variance
+and per-forest replays, kept and live trees; doubles, codes and sparse cells, cuts and masks of one word and of several,
+missing cells; settings of one value, by row, both in one column, and equal ones; 1, 200 and 4,097 rows; 1, 2 and 7
+threads bytewise equal; a tree whose only changed split is deep on one side, its values by hand; the path counts of
+test_cells.cpp; sanitizers. tinytest: S1's and pdbart's comparisons with hand-built rows at 1e-10 where they were
+identical and fail; rows left out by `na.exclude`; a hazard fit; pdbart's `ppd` identical at a seed. The full suite, the
+equivalence trio, the arm64 snapshots, verify-anchors and the R chain.
+
+Mutants: (1) the shared total taken where V - 1 settings reach a leaf; (2) the shared total not cleared between blocks
+of rows; (3) two settings judged equal by their first cell; (4) a setting that differs by row read as one value; (5) the
+second group of settings given only the rows the first left on one side; (6) the test made at row i, not at the
+setting's own rows; (7) the variance replay's shared total started at 0 or added in; (8) a changed linear covariate not
+sent to the plain route; (9) the leaf number lost past a subtree nothing reaches (linear slopes); (10) the number of
+settings passed after rows were left out; (11) settings passed without the periods on a hazard fit (the path count);
+(12) pdbart's last chunk dropped.
+
+Cost: package code about 300 lines, tests 370, timing script 100, records 30; 14 agent-hours to build, 4 to review.
 
 ### S3: in-run test rows from the training rows (engine; rng none)
 
