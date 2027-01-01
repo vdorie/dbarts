@@ -2138,6 +2138,65 @@ static void testVarianceDataSwapMerge() {
   printf("ok: a variance tree's merge as the data are replaced\n");
 }
 
+// The same of a mean tree that a state has just put in: no sweep has summed its
+// leaves, and a replacement of the data weighs the two it merges by their rows
+// all the same.
+static void testRestoredDataSwapMerge() {
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
+  ext_rng_setSeed(rng, 20270102u);
+  const std::size_t n = 200, numKept = 193, p = 1;
+  const double beside = 0.1, low = -0.2, high = 0.3;
+  std::vector<double> x(n), y(n), weights(n), halved(n);
+  for (std::size_t i = 0; i < n; ++i) {
+    x[i] = ext_rng_simulateContinuousUniform(rng);
+    y[i] = ext_rng_simulateStandardNormal(rng);
+    weights[i] = x[i] <= 0.8 ? 0.25 : 3.0;
+    halved[i] = 0.5 * x[i];
+  }
+  SamplerOptions options;
+  options.numTrees = 5;
+  ConstantLeafSampler sampler(x.data(), y.data(), n, p, weights.data(), nullptr,
+                              ResponseFamily::gaussian, 1.0, 3.0,
+                              0.37804942330213542, options, &rng);
+  SamplerStateData state;
+  sampler.getState(state);
+  const auto cutNear = [&](double value) {
+    const std::vector<double>& cuts = state.cutPoints[0];
+    return *std::lower_bound(cuts.begin(), cuts.end(), value);
+  };
+  // on half the values both cuts are past the last
+  const double outer = cutNear(0.6), inner = cutNear(0.8);
+  std::vector<FlatNode>& tree = state.chains[0].forests[0].trees[0];
+  tree.assign(5, FlatNode());
+  for (std::size_t node : {0, 2}) {
+    tree[node].variable = 0;
+    tree[node].value = node == 0 ? outer : inner;
+    setFlatKind(tree[node], FlatKind::ordinal);
+  }
+  tree[1].value = beside;
+  tree[3].value = low;
+  tree[4].value = high;
+  check(sampler.setState(state, nullptr), "restored merge: the tree installs");
+  double weightLow = 0.0, weightHigh = 0.0;
+  for (std::size_t i = 0; i < n; ++i)
+    if (x[i] > outer) (x[i] <= inner ? weightLow : weightHigh) += weights[i];
+  check(sampler.setData(halved.data(), y.data(), numKept, weights.data(),
+                        nullptr, nullptr, 0),
+        "restored merge: the data are replaced");
+  sampler.getState(state);
+  const std::vector<FlatNode>& merged = state.chains[0].forests[0].trees[0];
+  check(merged.size() == 3, "restored merge: two leaves become one");
+  if (merged.size() == 3) {
+    checkNear(merged[1].value, beside, 1e-13,
+              "restored merge: the leaf beside them keeps its value");
+    checkNear(merged[2].value,
+              (weightLow * low + weightHigh * high) / (weightLow + weightHigh),
+              1e-13, "restored merge: they are averaged by their rows' weights");
+  }
+  ext_rng_destroy(rng);
+  printf("ok: a restored tree's merge as the data are replaced\n");
+}
+
 static void testSampleFromPrior(ext_rng* rng) {
   const size_t n = 200, numTrees = 50, numReplications = 200;
   std::vector<double> x, y;
@@ -13465,6 +13524,7 @@ void runModelTests(ext_rng* rng) {
   testVarianceScaleReanchorIdentity();
   testVarianceDataSwapReanchorIdentity();
   testVarianceDataSwapMerge();
+  testRestoredDataSwapMerge();
   testFlatFamilyCreatePaths();
   testOrdinalLogLikelihoodPin();
   testLogisticSettersRebuildWorking();

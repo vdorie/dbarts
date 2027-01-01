@@ -169,6 +169,7 @@ makeLatentSampler <- function(name, seed) {
   )
   switch(
     name,
+    gaussian = dbarts(x, y, control = control, n.trees = 20L),
     logistic = dbarts(
       x,
       as.integer(y > 2.5),
@@ -187,6 +188,14 @@ makeLatentSampler <- function(name, seed) {
       x,
       yLarge,
       family = "nbinom",
+      control = control,
+      n.trees = 20L
+    ),
+    nbinom.linear = dbarts(
+      x,
+      yLarge,
+      family = "nbinom",
+      leaf.prior = linear(2L),
       control = control,
       n.trees = 20L
     ),
@@ -255,6 +264,51 @@ for (name in c("nbinom.large", "forests.large", "multinomial.large")) {
     statesAgree(sampler$state, copied$state)
     expect_equal(treeValues(sampler$state), treeValues(copied$state))
   }
+}
+
+# new data over a narrower range leave some splits no place on the new grid, and
+# the leaves beneath are merged by the weights of the rows they had: alike in a
+# sampler and its copy, which has not been run
+xNarrow <- x
+xNarrow[, 1L] <- 0.45 + 0.05 * x[, 1L]
+newData <- list(
+  gaussian = dbartsData(xNarrow, y),
+  student = dbartsData(xNarrow, y),
+  logistic = dbartsData(xNarrow, as.double(y > 2.5)),
+  nbinom = dbartsData(xNarrow, yCount),
+  nbinom.large = dbartsData(xNarrow, yLarge),
+  nbinom.linear = dbartsData(xNarrow, yLarge),
+  multinomial.large = dbartsData(
+    xNarrow,
+    counts = cbind(yLarge, 2 * yLarge, 500)
+  )
+)
+numLeaves <- function(sampler) {
+  sum(sapply(sampler$state[[1L]]$forests, function(f) sum(f$tree.vars == -1L)))
+}
+for (name in names(newData)) {
+  numMerged <- 0L
+  for (seed in 1:6) {
+    info <- paste("setData:", name, seed)
+    sampler <- makeLatentSampler(name, seed)
+    invisible(sampler$run(40L, 3L))
+    copied <- sampler$copy()
+    sampler$storeState()
+    before <- numLeaves(sampler)
+    for (s in list(sampler, copied)) {
+      s$setData(newData[[name]])
+      s$storeState()
+    }
+    numMerged <- numMerged + (numLeaves(sampler) < before)
+    statesAgree(sampler$state, copied$state)
+    expect_identical(
+      treeValues(sampler$state),
+      treeValues(copied$state),
+      info = info
+    )
+    expect_identical(sampler$run(0L, 3L), copied$run(0L, 3L), info = info)
+  }
+  expect_true(numMerged >= 4L, info = name)
 }
 
 # a warm start whose donor leaves a leaf with no rows is declined as it
