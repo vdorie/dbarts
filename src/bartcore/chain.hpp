@@ -2858,12 +2858,11 @@ public:
     // the leaves they are summed over.
     const bool weightsStand = onSweep == nullptr && !combiner_ &&
                               !varianceForest_ && !workingWeightsVaryPerSweep();
-    // In single precision, whether a move has changed a tree since its last
-    // pass: the sums of the weights it left are not the pass's to the last
-    // digit, and a sweep that read them would draw otherwise than the first of
-    // a run, which sums them.
-    constexpr bool inSingle = std::is_same_v<ResidT, float>;
-    std::vector<bool> movedSincePass(inSingle ? forests_[0].numTrees : 0);
+    // Where a pass's sums round apart from a move's, whether a move has changed
+    // a tree since its last pass: a sweep that read the sums of the weights the
+    // move left would draw otherwise than the first of a run, which sums them.
+    constexpr bool sumsRoundApart = passSumsRoundApart<ResidT>;
+    std::vector<bool> movedSincePass(sumsRoundApart ? forests_[0].numTrees : 0);
 
     size_t totalIterations = (numBurnIn + numSamples) * numThin;
     for (size_t iteration = 0; iteration < totalIterations; ++iteration) {
@@ -3057,9 +3056,8 @@ public:
         std::optional<TreeBlock> block;
         if (isBlock) block.emplace(*this, forest);
 
-        if constexpr (inSingle)
-          if (forestWeights != nullptr && !(weightsStand && iteration > 0))
-            singleWeights_.assign(forestWeights, n);
+        if (forestWeights != nullptr && !(weightsStand && iteration > 0))
+          passWeights_.assign(forestWeights, n);
 
         // treeY carries a running residual across the sweep: entering tree
         // t's body it holds y minus every other tree's current fits (new for
@@ -3080,7 +3078,7 @@ public:
           // a run's first sweep sums the weights, whatever changed before it
           rollAndSetNodeAverages(forest, t, previous, forestY, forestWeights,
                                  weightsStand && iteration > 0 &&
-                                   !(inSingle && movedSincePass[t]));
+                                   !(sumsRoundApart && movedSincePass[t]));
           previous = t;
 
           bool stepTaken = false;
@@ -3124,7 +3122,7 @@ public:
               forest.trees[t].compactMaskPoolIfNeeded(data_);
           }
 
-          if (inSingle && weightsStand) movedSincePass[t] = stepTaken;
+          if (sumsRoundApart && weightsStand) movedSincePass[t] = stepTaken;
 
           // the constrained leaf reads muByTree through the move phase
           // (frozen neighbors) and its draw updates the block in place, so it
@@ -7012,9 +7010,8 @@ private:
       const double* forestY = response_->workingResponse();
       const double* forestWeights = response_->workingWeights();
       std::vector<ResidT> entering, stockResid;
-      if constexpr (std::is_same_v<ResidT, float>)
-        if (forestWeights != nullptr)
-          singleWeights_.assign(forestWeights, data_.numObservations);
+      if (forestWeights != nullptr)
+        passWeights_.assign(forestWeights, data_.numObservations);
 
       for (size_t t = 0; t < forest.numTrees; ++t) {
         entering = forest.treeY;
@@ -8180,22 +8177,9 @@ private:
     else
       forEachRow<ResidT>(
         n,
-        ResidualRolled{forest.treeY.data(), heldAsResidual(fit, singleMu_[0]),
-                       heldAsResidual(fitOf(previous), singleMu_[1])},
+        ResidualRolled{forest.treeY.data(), passFits_[0].of(fit),
+                       passFits_[1].of(fitOf(previous))},
         consume...);
-  }
-
-  /// A tree's fit by row, its leaf values in the residual's precision: itself
-  /// in double, and in single over a copy of them in \p table.
-  template <typename Fit>
-  BARTCORE_ALWAYS_INLINE static auto heldAsResidual(const Fit& fit,
-                                                    std::vector<float>& table) {
-    if constexpr (std::is_same_v<ResidT, double>) {
-      return fit;
-    } else {
-      table.assign(fit.mu, fit.mu + fit.numNodes);
-      return GatheredFit{table.data(), fit.leafOf, fit.numNodes};
-    }
   }
 
   /// treeY <- the residual tree t owns, \p previous drawn before it (rollPass).
@@ -8221,8 +8205,8 @@ private:
   /// take, and is read and not taken again. The linear leaf holds its own, and
   /// knows whether those of the weights stand (LinearGaussianLeaf::sumLeaves).
   ///
-  /// In single precision the weights are read from singleWeights_, filled
-  /// beforehand.
+  /// The constant leaf's pass reads the weights from passWeights_, which has
+  /// taken \p forestWeights beforehand.
   void rollAndSetNodeAverages(Forest<L, ResidT>& forest, size_t t,
                               size_t previous, const double* forestY,
                               const double* forestWeights,
@@ -8256,11 +8240,9 @@ private:
   /// rollAndSetNodeAverages() of a constant leaf, for one kind of sum.
   template <LeafSum kind>
   void rollAndSumLeaves(Forest<L, ResidT>& forest, size_t t, size_t previous,
-                        const double* forestY, RowWeights<kind> weights) {
-    const auto passWeights = [&] {
-      if constexpr (std::is_same_v<ResidT, double>) return weights;
-      else return singleWeights_.template as<kind>();
-    }();
+                        const double* forestY,
+                        [[maybe_unused]] RowWeights<kind> weights) {
+    const auto passWeights = passWeights_.template as<kind>();
     sumLeavesInPass(
       forest, t, forest.treeY.data(), passWeights,
       std::get<TreeSums<kind>>(treeSums_),
@@ -8294,10 +8276,7 @@ private:
     // The sums are reset before the map is read, and the map is read once
     // for the fit and the sums: a call between two reads of its address, or
     // two reads at all under gcc, loads each row's leaf twice.
-    if constexpr (std::is_same_v<Value, float>)
-      sums.reset(tree.nodes.size(), tree.bottomScratch);
-    else
-      sums.reset(tree.nodes.size());
+    sums.reset(tree.nodes.size(), tree.bottomScratch);
     withTreeFits(forest, [&](const auto& fitOf) {
       const auto fit = fitOf(t);
 
@@ -8323,9 +8302,9 @@ private:
   }
 
   /// Whether the sums of tree t's leaves are those of \p values over the rows
-  /// the map has in them, each leaf's gone over by itself: to the bit where the
-  /// pass adds in double, and where it adds in single within 1e-5 of what the
-  /// rows' absolute values come to.
+  /// the map has in them, each leaf's gone over by itself: to the bit, or within
+  /// 1e-5 of what the rows' absolute values come to where the pass's sums round
+  /// apart (passSumsRoundApart).
   template <typename AnyForest, typename Value, LeafSum kind>
   bool leafSumsMatchRows(AnyForest& forest, size_t t, const Value* values,
                          RowWeights<kind> weights) {
@@ -8334,10 +8313,10 @@ private:
       else return RowWeights<LeafSum::weightAndResponse>{weights.values};
     }();
     std::vector<Value> sizes;
-    if constexpr (std::is_same_v<Value, float>) {
+    if constexpr (passSumsRoundApart<Value>) {
       sizes.resize(data_.numObservations);
       std::transform(values, values + sizes.size(), sizes.begin(),
-                     [](float value) { return std::fabs(value); });
+                     [](Value value) { return std::fabs(value); });
     }
     bool match = true;
     forEachLeafOf(forest, t,
@@ -8346,7 +8325,7 @@ private:
       const OneList list{rows, count};
       const RowSums own = sumRows(values, list, fresh);
       bool same = node.holdsSums(own);
-      if constexpr (std::is_same_v<Value, float>) {
+      if constexpr (passSumsRoundApart<Value>) {
         const RowSums size = sumRows(sizes.data(), list, fresh);
         same = same || (std::fabs(node.sumWeights - own.weight) <=
                           1e-5 * size.weight &&
@@ -10042,12 +10021,11 @@ private:
   std::tuple<TreeSums<LeafSum::response>, TreeSums<LeafSum::weightAndResponse>,
              TreeSums<LeafSum::weightedResponse>>
     treeSums_;
-  // What a pass over a residual in single precision reads beside it, in single
-  // precision too: the leaf values of the tree at hand and of the one before,
-  // rounded for each pass, and the weights, where they have changed since the
-  // last sweep. Empty in double.
-  std::array<std::vector<float>, 2> singleMu_;
-  SingleWeights singleWeights_;
+  // What a pass over the residual reads beside it: the fits of the tree at hand
+  // and of the one before, taken for each pass, and the weights, where they have
+  // changed since the last sweep.
+  std::array<PassFit<ResidT>, 2> passFits_;
+  PassWeights<ResidT> passWeights_;
   // Level-fiber scratch, one entry per tree of whichever forest is being
   // shifted: the per-tree conditional variance v_t (zero marks a tree that
   // declined, which is what the projection and the apply pass skip on) and

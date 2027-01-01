@@ -142,11 +142,11 @@ bool readsRowsBelow(const L& leaf, Tree& tree, int32_t branchIndex, double k,
 /// branch's as Tree::forEachLeaf() takes them, or null where none of them is
 /// read (readsRowsBelow).
 ///
-/// Where the residual is held in single precision it is the score over that of
-/// one leaf with the same sums, so a lone leaf scores 0. A move compares two
-/// sets of leaves over the same rows, whose sums need not add up to the same
-/// number: each set takes off its own. Left in, that leaf's score, which grows
-/// with the rows, would bring its rounding into the ratio.
+/// Where a pass's sums round apart from a list's (passSumsRoundApart) it is the
+/// score over that of one leaf with the same sums, so a lone leaf scores 0. A
+/// move compares two sets of leaves over the same rows, whose sums need not add
+/// up to the same number: each set takes off its own. Left in, that leaf's
+/// score, which grows with the rows, would bring its rounding into the ratio.
 template <IntegrableLeafModel L, typename ResidT = double>
 BranchScore logLikelihoodForBranch(const MoveContext& ctx, const L& leaf,
                                    Tree& tree, int32_t branchIndex,
@@ -160,7 +160,6 @@ BranchScore logLikelihoodForBranch(const MoveContext& ctx, const L& leaf,
   // taken here for every leaf model, the branch-owning ones included.
   bool empty = false;
   double result = 0.0;
-  RowSums ofAll;  // the leaves' sums, added together
   for (int32_t i : bottoms) {
     bool leafEmpty = tree.leafIsEmpty(i);
     empty |= leafEmpty;
@@ -172,10 +171,6 @@ BranchScore logLikelihoodForBranch(const MoveContext& ctx, const L& leaf,
         if (!leafEmpty)
           result += leaf.logIntegratedLikelihoodForNode(
             tree, y, ctx.weights, ctx.k, sigma * sigma, i);
-      if constexpr (std::is_same_v<ResidT, float>) {
-        ofAll.weight += tree.at(i).sumWeights;
-        ofAll.response += tree.at(i).sumWeightedResponse;
-      }
     } else {
       if (!leafEmpty)
         result += leaf.logIntegratedLikelihoodForNode(
@@ -189,9 +184,14 @@ BranchScore logLikelihoodForBranch(const MoveContext& ctx, const L& leaf,
                                                          ctx.weights, ctx.k,
                                                          sigma * sigma,
                                                          ctx.leafParams)};
-  if constexpr (std::is_same_v<ResidT, float>) {
+  if constexpr (passSumsRoundApart<ResidT>) {
     static_assert(ScannableLeafModel<L> && !ParamScoringLeafModel<L>,
-                  "a single-precision score is the constant leaf's");
+                  "only the constant leaf's score has one leaf's taken off");
+    RowSums ofAll;
+    for (int32_t i : bottoms) {
+      ofAll.weight += tree.at(i).sumWeights;
+      ofAll.response += tree.at(i).sumWeightedResponse;
+    }
     result -= leaf.logIntegratedLikelihood(ctx.k, sigma * sigma, ofAll.weight,
                                            ofAll.response);
   }

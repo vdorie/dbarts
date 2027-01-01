@@ -256,7 +256,7 @@ void testLeafSumsOnce(const Rows<Stored>& rows, const std::vector<Leaf>& map,
 
   bool passes = true, lists = true, stored = true;
   NodeSums<LeafSum::response, numSums> response;
-  response.reset(numNodes);
+  response.reset(numNodes, {});
   forEachRow<Stored>(n, value, StoreRow{z.data()},
                      AddToNode{leafOf, noWeights, response});
   stored &= z == expected;
@@ -278,7 +278,7 @@ void testLeafSumsOnce(const Rows<Stored>& rows, const std::vector<Leaf>& map,
   }
 
   NodeSums<LeafSum::weightAndResponse, numSums> weighted;
-  weighted.reset(numNodes);
+  weighted.reset(numNodes, {});
   std::fill(z.begin(), z.end(), Stored(0));
   forEachRow<Stored>(n, value, StoreRow{z.data()},
                      AddToNode{leafOf, weights, weighted});
@@ -293,7 +293,7 @@ void testLeafSumsOnce(const Rows<Stored>& rows, const std::vector<Leaf>& map,
   }
 
   NodeSums<LeafSum::weightedResponse, numSums> beside;
-  beside.reset(numNodes);
+  beside.reset(numNodes, {});
   std::fill(z.begin(), z.end(), Stored(0));
   forEachRow<Stored>(
     n, value, StoreRow{z.data()},
@@ -530,7 +530,7 @@ void testSinglePass(std::size_t n, double scale, const MapOf& mapOf,
   const auto map = mapOf(rows.leafOf), previousMap = mapOf(rows.previousLeafOf);
   const LeafOfRow leafOf{map.data()};
   // a sweep before this one's, whose weights are not to be seen again
-  SingleWeights weights;
+  PassWeights<float> weights;
   weights.assign(std::vector<double>(n + 1, 3.0).data(), n + 1);
   weights.assign(rows.weights.data(), n);
 
@@ -598,7 +598,7 @@ void testSingleWeights() {
   const std::vector<float> z(n, 0.5f);
   const std::vector<ByteLeaf> map(n, ByteLeaf{0});
   const auto sumsOf = [&](const std::vector<double>& w) {
-    SingleWeights weights;
+    PassWeights<float> weights;
     weights.assign(w.data(), n);
     NodeSums<LeafSum::weightAndResponse, 8, anyNumNodes, float> sums;
     const std::int32_t node = 0;
@@ -631,16 +631,16 @@ void testSingleWeights() {
 /// small ones first and returns 1 + 2.2e-16.
 void testSumOrder() {
   NodeSums<LeafSum::response, 4> response;
-  response.reset(2);
+  response.reset(2, {});
   response.add(0, 1, 1.0);
   for (std::size_t s = 1; s < response.count; ++s) response.add(s, 1, 1e-16);
   check(response.response(1) == 1.0, "a node's sums are added in turn");
   check(response.response(0) == 0.0, "a node's sums are its own");
-  response.reset(3);
+  response.reset(3, {});
   check(response.response(1) == 0.0, "reset zeroes the sums");
 
   NodeSums<LeafSum::weightAndResponse, 4> weighted;
-  weighted.reset(2);
+  weighted.reset(2, {});
   weighted.add(0, 1, 0.5, 2.0);
   for (std::size_t s = 1; s < weighted.count; ++s)
     weighted.add(s, 1, 0.5, 2e-16);
@@ -648,7 +648,7 @@ void testSumOrder() {
         "a node's weighted sums are added in turn");
   check(weighted.response(0) == 0.0 && weighted.weight(0) == 0.0,
         "a node's weighted sums are its own");
-  weighted.reset(3);
+  weighted.reset(3, {});
   check(weighted.response(1) == 0.0 && weighted.weight(1) == 0.0,
         "reset zeroes the weighted sums");
 }

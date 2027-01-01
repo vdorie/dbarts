@@ -208,6 +208,28 @@ struct DenseFit {
   }
 };
 
+/// A tree's fit as a pass over values held as Held reads it: itself in double.
+template <typename Held>
+struct PassFit {
+  template <typename Fit>
+  BARTCORE_ALWAYS_INLINE Fit of(const Fit& fit) {
+    return fit;
+  }
+};
+
+/// In single precision it is read from a copy of its leaf values, made by of()
+/// and good until the next.
+template <>
+struct PassFit<float> {
+  std::vector<float> mu;
+
+  template <typename LeafOf>
+  BARTCORE_ALWAYS_INLINE auto of(const GatheredFit<LeafOf>& fit) {
+    mu.assign(fit.mu, fit.mu + fit.numNodes);
+    return GatheredFit{mu.data(), fit.leafOf, fit.numNodes};
+  }
+};
+
 /// What is held for a row, as it is.
 template <typename Held>
 struct HeldValue {
@@ -405,7 +427,7 @@ struct RowWeights<LeafSum::response, Value> {
 };
 
 /// The weights in single precision, \c unit being what a value of 1 stands for
-/// (SingleWeights).
+/// (PassWeights).
 template <LeafSum kind>
   requires(kind != LeafSum::response)
 struct RowWeights<kind, float> {
@@ -417,10 +439,29 @@ struct RowWeights<kind, float> {
   }
 };
 
-/// The rows' weights held in single precision, in units of the power of two at
-/// or below the largest: no product or sum of a block then overflows, whatever
-/// the weights' scale, and the unit itself rounds nothing.
-class SingleWeights {
+/// The rows' weights as a pass over values held as Held reads them: assign()
+/// takes them whenever they may have changed, and as() gives them for a kind of
+/// sum. In double they are the weights themselves, borrowed.
+template <typename Held>
+class PassWeights {
+public:
+  void assign(const double* weights, std::size_t) { values_ = weights; }
+
+  template <LeafSum kind>
+  RowWeights<kind, Held> as() const {
+    if constexpr (kind == LeafSum::response) return {};
+    else return {values_};
+  }
+
+private:
+  const Held* values_ = nullptr;
+};
+
+/// In single precision they are a copy, in units of the power of two at or below
+/// the largest: no product or sum of a block then overflows, whatever the
+/// weights' scale, and the unit itself rounds nothing.
+template <>
+class PassWeights<float> {
 public:
   void assign(const double* weights, std::size_t n) {
     double largest = 0.0;
@@ -435,7 +476,6 @@ public:
                    });
   }
 
-  /// The weights as a kind of sum takes them.
   template <LeafSum kind>
   RowWeights<kind, float> as() const {
     if constexpr (kind == LeafSum::response) return {};
@@ -490,6 +530,13 @@ inline constexpr std::size_t anyNumNodes = 0;
 /// rows' own noise, and enough that a tree of many leaves ends few blocks.
 inline constexpr std::size_t singleSumRows = 2048;
 
+/// Whether the sums a pass over the rows takes of values held as Held part by
+/// rounding from those sumRows() takes of a leaf's rows. In double the two are
+/// one to the bit; a pass over single-precision values adds in single. What
+/// compares sums taken both ways, or keeps one for the other, goes by this.
+template <typename Held>
+inline constexpr bool passSumsRoundApart = std::is_same_v<Held, float>;
+
 /// What the rows of one leaf come to: sum w and sum w z.
 struct RowSums {
   double weight = 0.0;
@@ -520,7 +567,7 @@ template <LeafSum kind, std::size_t numSums,
           std::size_t numFixedNodes = anyNumNodes, typename Real = double>
 class NodeSums {
   static constexpr bool anyNumber = numFixedNodes == anyNumNodes;
-  static constexpr bool inBlocks = std::is_same_v<Real, float>;
+  static constexpr bool inBlocks = passSumsRoundApart<Real>;
   static_assert(anyNumber || !inBlocks);
 
 public:
@@ -528,22 +575,18 @@ public:
   static constexpr std::size_t count = numSums;
   static constexpr std::size_t block = inBlocks ? singleSumRows : 0;
 
-  /// Zeroes the sums of a tree of numNodes nodes.
-  void reset(std::size_t numNodes)
-    requires(anyNumber && !inBlocks)
-  {
-    numNodes_ = numNodes;
-    slots_.assign(numSums * numNodes, Slot{});
-  }
   /// Zeroes the sums of a tree of numNodes nodes, \p leaves being those its rows
-  /// are in, which are to outlive the pass.
-  void reset(std::size_t numNodes, std::span<const std::int32_t> leaves)
-    requires(inBlocks)
+  /// are in, which are to outlive the pass: endBlock() goes over them.
+  void reset(std::size_t numNodes,
+             [[maybe_unused]] std::span<const std::int32_t> leaves)
+    requires(anyNumber)
   {
     numNodes_ = numNodes;
     slots_.assign(numSums * numNodes, Slot{});
-    totals_.ofNode.assign(numNodes, RowSums{});
-    totals_.leaves = leaves;
+    if constexpr (inBlocks) {
+      totals_.ofNode.assign(numNodes, RowSums{});
+      totals_.leaves = leaves;
+    }
   }
 
   /// Adds a row of response z.

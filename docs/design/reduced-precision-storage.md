@@ -536,10 +536,14 @@ Built as S7d of [engine-abstractions.md](../plans/engine-abstractions.md). Secti
 weights in double and added in double, two conversions a row, and on the i3 the whole of what single lost was there.
 
 - **The pass** is single from end to end. The leaf values of its two trees are rounded into tables as it begins
-  ([`Chain::rollPass`](../../src/bartcore/chain.hpp)); the weights are rounded where they have changed, in units of the
-  power of two at or below the largest, so that none overflows ([`SingleWeights`](../../src/bartcore/rowpass.hpp)); the eight sums a
-  node are single over 2,048 rows, then added to totals in double ([`NodeSums`](../../src/bartcore/rowpass.hpp)). A
-  sweep's first tree is still formed from the response in double and rounded.
+  ([`PassFit`](../../src/bartcore/rowpass.hpp)); the weights are rounded where they have changed, in units of the
+  power of two at or below the largest, so that none overflows
+  ([`PassWeights`](../../src/bartcore/rowpass.hpp)); the eight sums a node are single over 2,048 rows, then added
+  to totals in double ([`NodeSums`](../../src/bartcore/rowpass.hpp)). A sweep's first tree is still formed from the
+  response in double and rounded.
+- **Who asks.** What differs between the two precisions is stated once, by these types and by
+  [`passSumsRoundApart`](../../src/bartcore/rowpass.hpp), which the chain and the moves ask; neither names the residual's
+  type.
 - **What stays in double:** the sums a move compares, scores, leaf draws, the total fits and sigma.
 - **Scores.** A move compares two sets of leaves over the same rows, whose sums now come from two places and differ by
   the single pass's rounding. A score holds a term that grows with the rows, and where a leaf's residuals are all alike
