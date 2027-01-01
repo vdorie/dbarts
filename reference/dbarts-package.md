@@ -114,15 +114,13 @@ touching R's stream at all. See
 
 The sampler itself holds the leaf each observation is in, 1 byte per
 observation per tree per chain, and about 32 bytes per observation per
-chain beside it. Each tree of a variance forest takes 12 bytes per
-observation per chain. A test set adds 1 byte per test row per tree per
-chain, from the first run that records its fits on. An entry of these
-leaf arrays takes 4 bytes in place of 1 once a tree has more than about
-125 leaves, which can happen when a few trees are fitted to many rows.
-The predictor store costs 2 bytes per cell once, whatever the chain
-count, because every chain reads the same store. A test set also costs
-its own store, 2 bytes per test cell, and 8 bytes per test row per
-chain.
+chain beside it. A test set adds 1 byte per test row per tree per chain,
+from the first run that records its fits on. An entry of these leaf
+arrays takes 4 bytes in place of 1 once a tree has more than about 125
+leaves, which can happen when a few trees are fitted to many rows. The
+predictor store costs 2 bytes per cell once, whatever the chain count,
+because every chain reads the same store. A test set also costs its own
+store, 2 bytes per test cell, and 8 bytes per test row per chain.
 
 Worked examples, for the sampler alone (the engine and its predictor
 store, not the returned draws):
