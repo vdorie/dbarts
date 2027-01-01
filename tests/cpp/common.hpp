@@ -737,8 +737,9 @@ void runLeafMapTests();
 void runRowTestTests();
 // The bytes misc_findBytes finds against a plain loop's; its own generator.
 void runByteScanTests();
-// tree_rows.hpp: a tree's rows under a map and under a list
+// The loops of misc/leafLoops.h against plain ones; their own generator.
 void runLeafLoopTests();
+// tree_rows.hpp: a tree's rows under a map and under a list
 void runTreeRowsTests();
 // Each kind of response's row of facts against its class and the factories;
 // own rngs, draws nothing from the runif01 stream.

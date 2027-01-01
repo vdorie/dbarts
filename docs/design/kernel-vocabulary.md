@@ -77,19 +77,22 @@ them, a type for each statistic and number of sums.
 
 ### A tree's rows, many at a time (misc/leafLoops.h, src/misc/leafLoops_avx2.c)
 
-To the bit what the two sections above give, for trees of at most 16 leaves
-whose nodes' numbers are below 32, over a map of bytes:
+To the bit what the two sections above give, for at most 16 leaves, over a map of
+bytes:
 
-- `mergeNodes` and `splitNode`: which node each row comes to, by a table of 32
-  bytes and by a cut of one dense column of 16-bit codes. Factors and sparse
-  columns take the engine's row tests.
+- `mergeNodes` and `splitNode`: which node each row comes to. The first puts the
+  rows of a branch's old leaves in the branch's own node, by a table of 32 bytes,
+  so those leaves' nodes are below 32. The second sends a node's rows, any a byte
+  can name, to its children by a cut of one dense column of 16-bit codes. Factors
+  and sparse columns take the engine's row tests.
 - `sumFloat` and `sumDouble`: the sums of each leaf, weighted or not, 8 or 4
   rows at a time, one to each of the leaf's sums.
 - `rollFloat` and `rollDouble`: the pass over every row from one tree to the
   next, which changes the residual by the two trees' leaf values and adds it to
-  the leaves' sums. In double it is for trees of at most 6 leaves, all nodes
-  below 16, past which the plain loop is as quick. The first tree's pass, which
-  begins from the response, is the plain loop's.
+  the leaves' sums. In single precision the leaves of both trees are nodes below
+  32. In double it is for trees of at most 6 leaves, all nodes below 16, past
+  which the plain loop is as quick. The first tree's pass, which begins from the
+  response, is the plain loop's.
 
 [`BranchRoute`](../../src/bartcore/leaf_loops.hpp) hands them a branch's rules
 and [`BranchSums`](../../src/bartcore/leaf_loops.hpp) its sums;

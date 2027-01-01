@@ -23,9 +23,11 @@
 extern "C" {
 #endif
 
-/// The most leaves any of the loops takes a tree of, and one past the largest node that can be one of
-/// them or be merged.
+/// The most leaves any of the loops takes.
 #define MISC_LEAF_LOOP_LEAVES 16
+
+/// One past the largest node that mergeNodes merges or that is a leaf of a tree a pass takes. The other
+/// loops take any node a byte holds.
 #define MISC_LEAF_LOOP_NODES 32
 
 /// How many sums a leaf's rows are spread over, where what is summed is held in float and in double.
@@ -45,6 +47,8 @@ typedef struct {
   const double* values;
 } misc_leafValues;
 
+/// The loops of one instruction set: two that say which node each row comes to, two that sum the rows of
+/// some leaves, and the pass from one tree to the next, with the trees it takes.
 typedef struct {
   /// Makes \p node of each of \p nodeOf that \p isMerged holds 255 for, and writes the others as they
   /// are. isMerged has 0 or 255 for each of MISC_LEAF_LOOP_NODES nodes, and one past them is not
