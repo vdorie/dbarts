@@ -555,7 +555,9 @@ void runCell(const Cell& cell, ext_rng* rng) {
     expect((leaves.taken(Path::leafSumsManyRows) > 0) ==
              (leafLoops() != nullptr),
            "and summed many rows at a time where the processor can");
-    // the few sweeps of a cell may have no such rule
+    // the few sweeps of a cell may have no such rule, and one over a node of 4
+    // of a cell's rows or fewer, under 1 in 32 of them, is rightly listed: no
+    // cell has one
     expect(leafLoops() == nullptr || cell.sparse || cell.isFactor() ||
              leaves.taken(Path::branchListed) == 0,
            "nor is a rule above another split scored by listing its rows, where "
