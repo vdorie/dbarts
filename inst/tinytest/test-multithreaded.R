@@ -128,7 +128,7 @@ rm(fit2, fit, oldSeed)
 rm(testData)
 
 # a fit's sampler, kept for as long as the fit is, holds none of the threads that it
-# ran on; one that a caller runs holds them until it goes, all but the caller's own
+# grew its first trees or ran on; one that a caller runs holds them until it goes, all but the caller's own
 held <- function(sampler) dbarts:::releaseThreads(sampler)
 set.seed(5L)
 x <- matrix(runif(400L), 200L)
@@ -141,6 +141,7 @@ fit <- dbarts::bart(
   n.burn = 5L,
   n.chains = 2L,
   n.threads = 2L,
+  n.grow.sweeps = 1L,
   keepTrees = TRUE,
   verbose = FALSE
 )

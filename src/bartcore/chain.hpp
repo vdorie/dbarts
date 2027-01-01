@@ -7572,7 +7572,8 @@ private:
     WorkerPool& pool = testRowPool_.withHelpers(
       threadsFor(numTest, mostTreesInAForest(), most) - 1);
     pool.run(numRanges, [&](size_t k) {
-      fn(k * numTest / numRanges, (k + 1) * numTest / numRanges);
+      const Part rows = partOf(numTest, k, numRanges);
+      fn(rows.begin, rows.end);
     });
   }
 
@@ -7607,8 +7608,8 @@ private:
   /// Routes the test rows of the marked trees of \p trees, those \p map is for,
   /// and calls fold(rowsOf, begin, end) for ranges that cover the test rows
   /// once, rowsOf(t) being tree t's leaf by test row (LeafMap::withRows). The
-  /// ranges are \p pool's to run (splitTestRows), so fold must not throw. Leaves
-  /// no tree marked.
+  /// ranges may run on several threads (splitTestRows), so fold must not throw.
+  /// Leaves no tree marked.
   template <typename Fold>
   void foldOverTestRows(TestLeafMap& map, const std::vector<Tree>& trees,
                         const Fold& fold) {

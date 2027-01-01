@@ -1833,16 +1833,7 @@ dbarts <- function(
   if (control@n.threads > control@n.chains) {
     warnOnce(
       excessThreadsKey,
-      sprintf(
-        paste0(
-          "n.threads (%d) exceeds n.chains (%d); tree sampling uses at ",
-          "most one thread per chain, so the extra threads serve only the ",
-          "fits at test rows and predict(). Set n.threads to at most ",
-          "n.chains to avoid this warning, which is shown once per session."
-        ),
-        control@n.threads,
-        control@n.chains
-      )
+      excessThreadsMessage(control, "n.threads", "n.chains")
     )
   }
 

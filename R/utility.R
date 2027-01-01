@@ -337,6 +337,23 @@ warnOnce <- function(key, ..., class = NULL) {
 ## The once-per-session key of dbarts()'s thread-budget warning.
 excessThreadsKey <- "excessThreads"
 
+## That warning, for a caller who gave the control's two counts under the names
+## `threads` and `chains`.
+excessThreadsMessage <- function(control, threads, chains) {
+  sprintf(
+    paste0(
+      "%1$s (%3$d) exceeds %2$s (%4$d); tree sampling uses at most one thread ",
+      "per chain, so the extra threads serve only the fits at test rows and ",
+      "predict(). Set %1$s to at most %2$s to avoid this warning, which is ",
+      "shown once per session."
+    ),
+    threads,
+    chains,
+    control@n.threads,
+    control@n.chains
+  )
+}
+
 ## Whether a warning is dbarts()'s thread-budget one, which two doors repeat
 ## under their own argument names and which a second component of one fit
 ## mutes.

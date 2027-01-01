@@ -5643,16 +5643,7 @@ bartBT <- function(
         }
         # dbarts() warns once per session, so this re-issue is too
         warning(
-          sprintf(
-            paste0(
-              "nthread (%d) exceeds nchain (%d); tree sampling uses at ",
-              "most one thread per chain, so the extra threads serve only the ",
-              "fits at test rows and predict(). Set nthread to at most ",
-              "nchain to avoid this warning, which is shown once per session."
-            ),
-            control@n.threads,
-            control@n.chains
-          ),
+          excessThreadsMessage(control, "nthread", "nchain"),
           call. = FALSE
         )
         invokeRestart("muffleWarning")

@@ -36,6 +36,17 @@ inline std::size_t threadsFor(std::size_t numRows, std::size_t numTrees,
   return std::max(std::min(worth, most), std::size_t(1));
 }
 
+/// One of the parts a range is cut into: from \p begin up to \p end.
+struct Part {
+  std::size_t begin, end;
+};
+
+/// Part \p k of the \p numParts that [0, \p size) is cut into, in order, no two
+/// of them differing by more than one in length.
+inline Part partOf(std::size_t size, std::size_t k, std::size_t numParts) {
+  return {k * size / numParts, (k + 1) * size / numParts};
+}
+
 /// How long the thread that hands out a job goes without the work only it may
 /// do, such as asking whether the user wants it stopped.
 constexpr std::chrono::milliseconds hostPollInterval(100);

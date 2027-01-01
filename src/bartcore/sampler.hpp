@@ -963,14 +963,12 @@ public:
     const size_t numWorkers = threadsFor(numRows, numSlabs * treesPerSlab,
                                          std::min(resolved, numSlabs));
 
-    size_t base = numSlabs / numWorkers, remainder = numSlabs % numWorkers;
     partition.numWorkers = numWorkers;
-    partition.workerForSlab.assign(numSlabs, 0);
-    for (size_t w = 0, begin = 0; w < numWorkers; ++w) {
-      size_t end = begin + base + (w < remainder ? 1 : 0);
-      for (size_t slab = begin; slab < end; ++slab)
-        partition.workerForSlab[slab] = w;
-      begin = end;
+    partition.workerForSlab.resize(numSlabs);
+    for (size_t w = 0; w < numWorkers; ++w) {
+      const Part block = partOf(numSlabs, w, numWorkers);
+      std::fill(partition.workerForSlab.begin() + block.begin,
+                partition.workerForSlab.begin() + block.end, w);
     }
 
     bool canceled = pollInterrupt && pollInterrupt();
@@ -986,15 +984,12 @@ public:
     } else {
       std::vector<PredictScratch> scratch(numWorkers);
       std::atomic<bool> cancelFlag(canceled);
-      // worker w's block starts after every earlier worker's, the first
-      // `remainder` of which carry one extra slab
       auto replayBlock = [&](size_t w, const std::function<bool()>& stop) {
-        size_t begin = w * base + (w < remainder ? w : remainder);
-        size_t end = begin + base + (w < remainder ? 1 : 0);
+        const Part block = partOf(numSlabs, w, numWorkers);
         scratch[w].numWorkers = numWorkers;
-        scratch[w].lastSlab = end - 1;
+        scratch[w].lastSlab = block.end - 1;
         try {
-          for (size_t slab = begin; slab < end && !stop(); ++slab)
+          for (size_t slab = block.begin; slab < block.end && !stop(); ++slab)
             body(slab, scratch[w]);
         } catch (const std::bad_alloc&) {
           throw PredictionOutOfMemory();
