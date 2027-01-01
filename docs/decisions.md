@@ -13252,6 +13252,13 @@ Record: src/bartcore/workers.hpp (`KeptWorkerPool`), sampler.hpp (`fanOutPredict
 The rule: (b). The next run starts the threads again. `$startThreads()` keeps its warning, as a run starts what it needs. The alternative was (a). The cost is one more method to keep. Revises [dec-A03] and [dec-B76] for `$stopThreads()` alone, and replaces call 10 of [dec-A804] as to how `bcf()` ends them. Not built.
 Record: R/dbarts.R, R/tombstones.R, man/dbartsSampler-class.Rd, inst/NEWS.Rd; bartCause's `bcf()`; scratch/close-out-2027-01-01/check/C19.md. See also: [dec-A03], [dec-B76], [dec-A804]. Marked: ruled by the maintainer, 2027-01-01. [dec-B1155]
 
+**The two-part model of uneven noise is tried on the study's 13 real outcomes before 1.0-0's default for a variance forest is ruled**
+Shown three priors on 2027-01-01, the maintainer found them "pretty arbitrary", and a design from the ground up followed: an overall noise level with its usual prior, and variance trees that say only how rows differ, by one scale learned from the data. In a prototype on simulated data of 500 rows, 20 data sets a setting, the typical error in a row's noise sd was 10 percent against today's 18 under constant noise, 22 against 22 under mild and 35 against 29 under strong variation; at 5,000 rows, 2 data sets a setting, 2 against 6, 10 against 11 and 12 against 12. It had not been tried on real outcomes, all 13 of which have uneven noise.
+Shown: (a) try it on those 13 in one night of dbarts-x86, then decide, recommended; (b) ship 1.0-0 with today's prior and help that says what it assumes and that it may change; (c) keep today's prior for good and drop the new model. The maintainer, 2027-01-01: "(a)".
+The rule: (a). The alternatives were (b) and (c). The cost is the night, and that the default of 1.0-0 stays open until he has seen the result. No default and no model is ruled. Not built.
+See also: [dec-B1141], [dec-B1029], [dec-B1110].
+Record: scratch/noise-level-design/design.md; scratch/noise-level-real/; board items 326893341 and 365059528. Marked: ruled by the maintainer, 2027-01-01. [dec-B1156]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
