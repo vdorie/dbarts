@@ -718,5 +718,8 @@ Built 2027-01-01 on branch at-predict, as the slice's text above has it. Where i
 - Comparisons with rows built by hand went to 1e-10 in two more test files than the slice names, test-hazard.R and
   test-predict-na-action.R: a hazard fit's survival takes the path without at() where no subject is left out, and not
   where one is.
+- The equivalence baseline is recorded again, for its hazard scenario alone, which holds survival predicted from saved
+  trees: 506 of its 3,720 values move, by at most 3.4e-16. With the number of settings dropped the same build gives the
+  old values to the bit. The other 62 scenarios, and the two sibling baselines, do not move.
 - pdbart's aft averages have no function of their own now: they are those of any other fit, with a margin of times.
   A hazard fit's subjects are coded at every value of a grid before they are cut into chunks.
