@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <numeric>
+#include <optional>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -138,6 +139,27 @@ struct AboveCutMissingLeft {
     return static_cast<xint_t>(codes.at(i) + 1) > static_cast<xint_t>(cut + 1);
   }
 };
+
+/// A cut of a densely stored column, as a loop over many rows at a time takes
+/// it: its AboveCut or AboveCutMissingLeft.
+struct DenseCut {
+  const xint_t* codes;
+  xint_t cut;
+  bool missingGoesLeft;
+};
+
+/// The DenseCut a row test is, none where it is another test.
+template <typename Test>
+std::optional<DenseCut> denseCutOf(const Test&) {
+  return std::nullopt;
+}
+inline std::optional<DenseCut> denseCutOf(const AboveCut<DenseCodes>& test) {
+  return DenseCut{test.codes.codes, test.cut, false};
+}
+inline std::optional<DenseCut>
+denseCutOf(const AboveCutMissingLeft<DenseCodes>& test) {
+  return DenseCut{test.codes.codes, test.cut, true};
+}
 
 /// In the categories of a mask of one word, whose last bit is the missing
 /// category's. For a column whose rules hold their mask inline

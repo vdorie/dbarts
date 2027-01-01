@@ -2,8 +2,10 @@
 
 The loops over rows that the engine runs, and which of them are kernels of the
 C library `misc.a`: elementwise passes over vectors of doubles, two sums of
-squares and a log-gamma. The rows of a tree are parted and summed by loops of
-the engine's own, compiled for each kind of rule and leaf. Adding or changing a
+squares, a log-gamma and, where the processor has AVX2, loops that take a tree's
+rows many at a time. Everywhere else, and for the trees and rules those leave,
+the rows of a tree are parted and summed by loops of the engine's own, compiled
+for each kind of rule and leaf. Adding or changing a
 kernel requires updating this document and running benchmarks/kernels. For
 where the engine calls them, see docs/architecture.md.
 
@@ -15,6 +17,9 @@ where the engine calls them, see docs/architecture.md.
   linearAlgebra_avx.c on x86 with AVX and of linearAlgebra_neon.c on arm64,
   each file compiled with its own flags (src/misc/Makefile). The plain loops
   are compiled for SSE2 on x86-64 already, so there is no file for it.
+- The loops over a tree's rows are one table,
+  `misc_leafLoops` (misc/leafLoops.h), null where the processor has none: the
+  engine's own loops are what runs then. The reference build never takes them.
 - `misc_simd_setSIMDInstructionSet(i)` reinstalls pointers for a given level
   (not thread safe; benchmarking/testing use only).
   `misc_simd_getMaxSIMDInstructionSet()` reports the host's ceiling.
@@ -70,6 +75,26 @@ Not a misc.a kernel either: [`NodeSums`](../../src/bartcore/rowpass.hpp) is the
 one accumulator of a leaf's statistic, over the leaves of a tree or a few of
 them, a type for each statistic and number of sums.
 
+### A tree's rows, many at a time (misc/leafLoops.h, src/misc/leafLoops_avx2.c)
+
+To the bit what the two sections above give, for trees of at most 16 leaves
+whose nodes' numbers are below 32, over a map of bytes:
+
+- `mergeNodes` and `splitNode`: which node each row comes to, by a table of 32
+  bytes and by a cut of one dense column of 16-bit codes. Factors and sparse
+  columns take the engine's row tests.
+- `sumFloat` and `sumDouble`: the sums of each leaf, weighted or not, 8 or 4
+  rows at a time, one to each of the leaf's sums.
+
+[`BranchRoute`](../../src/bartcore/leaf_loops.hpp) hands them a branch's rules
+and [`BranchSums`](../../src/bartcore/leaf_loops.hpp) its sums. The branch's rows
+are not listed: all the map's rows go by, which costs the same whatever share of
+them the branch holds, and a limit on that share moved no sweep by 2 percent.
+
+On Windows gcc cannot align the stack for the registers these spill, so the file
+is compiled to moves that need no alignment and left out where the assembler
+cannot write them (src/Makevars.win).
+
 ### Sums of squares (misc/stats.h, src/misc/moments.c)
 
 `misc_compute[Weighted]SumOfSquaredResiduals`, over every row, for the draw of
@@ -121,8 +146,8 @@ R's `dt`, which reaches `lgamma`.
 - No kernel allocates, throws, or calls back into generic code.
 - Index arrays are `misc_index_t`; kernels never reorder anything but their
   own `indices` argument.
-- The only dispatched kernels are elementwise passes, and no reduction is, so
-  a fit is BITWISE identical across the
+- A dispatched kernel is an elementwise pass or adds in the plain loop's order,
+  so a fit is BITWISE identical across the
   instruction sets one host dispatches over (inst/tinytest/test-simd.R
   gates it) wherever multiply-adds fuse within one expression or not at
   all; a GCC build for an FMA target does not promise it (the

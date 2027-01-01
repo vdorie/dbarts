@@ -18,6 +18,7 @@
 #include <external/random.h>
 
 #include "data.hpp"
+#include "leaf_loops.hpp"
 #include "model.hpp"
 #include "paths.hpp"
 #include "scan.hpp"
@@ -217,12 +218,20 @@ template <typename L, typename ResidT>
 const index_t* applyRules(const MoveContext& ctx, Tree& tree, MappedRows& rows,
                           int32_t nodeIndex, const ResidT* y) {
   const bool intoTwoLeaves = tree.childrenAreBottom(nodeIndex);
-  if constexpr (scoresFromSums<L>)
+  if constexpr (scoresFromSums<L>) {
+    // asked first, so that a processor without the loops makes no call for them
+    if (leafLoops() != nullptr &&
+        rows.sumBelow(ctx.data, tree, y, ctx.weights)) {
+      BARTCORE_COUNT_PATH(L, intoTwoLeaves ? Path::splitInPlace
+                                           : Path::branchInPlace);
+      return nullptr;
+    }
     if (intoTwoLeaves) {
       BARTCORE_COUNT_PATH(L, Path::splitInPlace);
       rows.sumChildren(ctx.data, tree, y, ctx.weights);
       return nullptr;
     }
+  }
   BARTCORE_COUNT_PATH(L, intoTwoLeaves ? Path::splitListed
                                        : Path::branchListed);
   const index_t* const list = rows.split(ctx.data, tree);

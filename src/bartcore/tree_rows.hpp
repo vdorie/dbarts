@@ -12,6 +12,7 @@
 
 #include "compiler.hpp"
 #include "data.hpp"
+#include "leaf_loops.hpp"
 #include "leaf_map.hpp"
 #include "rowpass.hpp"
 #include "rowtest.hpp"
@@ -152,8 +153,31 @@ public:
     tree.setChildCounts(node_, sums.numOnLeft);
     tree.at(node.leftChild).setSums(sums.left);
     tree.at(node.leftChild + 1).setSums(sums.right);
-    assert(childHoldsItsRows(data, tree, false, y, weights));
-    assert(childHoldsItsRows(data, tree, true, y, weights));
+    assert(leavesHoldTheirRows(data, tree, node_, y, weights));
+  }
+
+  /// Gives the nodes below the chosen rows' node their counts and its leaves
+  /// their sums, many rows at a time, and lists no row: what split() and
+  /// Tree::sumLeaves() would, to the bit. Returns false, and does nothing, where
+  /// the rows are to be gone over by themselves (routeOf).
+  template <typename ResidT>
+  bool sumBelow(const ColumnStore& data, Tree& tree, const ResidT* y,
+                const double* weights) {
+    BranchRoute route;
+    const ByteLeaf* const leafOf = routeOf(data, tree, route);
+    if (leafOf == nullptr) return false;
+    BranchSums<ResidT> sums(route);
+    for (std::size_t first = 0; first < numRows(); first += blockRows) {
+      const std::size_t count = std::min(blockRows, numRows() - first);
+      std::uint8_t reached[blockRows];
+      route.route(leafOf, first, count, reached);
+      sums.add(y + first, weights == nullptr ? nullptr : weights + first,
+               reached, count);
+    }
+    route.setCounts(tree);
+    sums.setSums(tree, weights != nullptr);
+    assert(leavesHoldTheirRows(data, tree, node_, y, weights));
+    return true;
   }
 
   /// The sum of \p weights over the chosen rows, to the bit what sumRows() gives
@@ -171,6 +195,14 @@ public:
   /// or, where it was not asked, by the rules, a block at a time.
   void keep(const ColumnStore& data, const Tree& tree) noexcept {
     assert(map_.holds(tree.nodes.size()));
+    BranchRoute route;
+    ByteLeaf* const held = split_ ? nullptr : routeOf(data, tree, route);
+    if (held != nullptr) {
+      for (std::size_t first = 0; first < numRows(); first += blockRows)
+        route.route(held, first, std::min(blockRows, numRows() - first),
+                    reinterpret_cast<std::uint8_t*>(held + first));
+      return;
+    }
     map_.withRows([&](auto rowsOf) {
       auto* const leafOf = rowsOf(t_);
       const RecordLeaf record{leafOf};
@@ -198,6 +230,19 @@ private:
   static constexpr std::size_t blockRows = 2048;
 
   std::size_t numRows() const { return map_.numRows(); }
+
+  /// Takes the rules below the chosen rows' node into \p route and returns the
+  /// tree's part of the map, for the rows to be routed many at a time; null where
+  /// they cannot be (BranchRoute::assign), or a leaf takes more than a byte.
+  ByteLeaf* routeOf(const ColumnStore& data, const Tree& tree,
+                    BranchRoute& route) const noexcept {
+    return map_.withRows([&](auto rowsOf) -> ByteLeaf* {
+      if constexpr (std::is_same_v<decltype(rowsOf(t_)), ByteLeaf*>)
+        if (route.assign(data, tree, node_, scratch_.leaves_))
+          return rowsOf(t_);
+      return nullptr;
+    });
+  }
 
   /// Calls take(rows, count, spare) for the chosen rows in order, those of
   /// blockRows rows of the map at a time, rows holding their numbers and spare
@@ -239,28 +284,27 @@ private:
     });
   }
 
-  /// Whether a child of the chosen rows' node has the count and, to the bit,
-  /// the sums of the rows the rule sends it, asked row by row without a row
-  /// test.
+  /// Whether each leaf at or below \p node, the chosen rows' or one below it,
+  /// has the count and, to the bit, the sums of the rows the rules send it, asked
+  /// row by row without a row test.
   template <typename ResidT>
-  bool childHoldsItsRows(const ColumnStore& data, const Tree& tree,
-                         bool onRight, const ResidT* y,
-                         const double* weights) const {
-    const Node& node(tree.at(node_));
-    const Node& child(tree.at(node.leftChild + (onRight ? 1 : 0)));
-    const std::size_t variable =
-      static_cast<std::size_t>(node.rule.variableIndex);
-    std::size_t numOnSide = 0;
+  bool leavesHoldTheirRows(const ColumnStore& data, const Tree& tree,
+                           std::int32_t node, const ResidT* y,
+                           const double* weights) const {
+    const Node& at(tree.at(node));
+    if (!at.isBottom())
+      return leavesHoldTheirRows(data, tree, at.leftChild, y, weights) &&
+             leavesHoldTheirRows(data, tree, at.leftChild + 1, y, weights);
+    std::size_t numReaching = 0;
     const auto itsRows = [&](const auto& take) {
       map_.withRows([&](auto rowsOf) {
         forEachBlockOf(
           rowsOf(t_), [&](index_t* rows, std::size_t count, index_t*) {
             index_t* const end =
               std::remove_if(rows, rows + count, [&](index_t i) {
-                return tree.ruleSendsRight(data, node.rule,
-                                           data.codeAt(variable, i)) != onRight;
+                return tree.findBottomNodeForObservation(data, i) != node;
               });
-            numOnSide += static_cast<std::size_t>(end - rows);
+            numReaching += static_cast<std::size_t>(end - rows);
             take(rows, static_cast<std::size_t>(end - rows));
           });
       });
@@ -268,7 +312,7 @@ private:
     const RowSums own = withRowWeights(weights, [&](auto rowWeights) {
       return sumRows(y, itsRows, rowWeights);
     });
-    return child.numObservations == numOnSide && child.holdsSums(own);
+    return at.numObservations == numReaching && at.holdsSums(own);
   }
 
   LeafMap& map_;

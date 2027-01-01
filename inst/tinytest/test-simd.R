@@ -1,13 +1,14 @@
 # A fit's draws are the same at every SIMD level, by way of the dispatched
-# vector adds a fit takes: an offset's, and the probit latent update's.
+# vector adds a fit takes, an offset's and the probit latent update's, and of
+# the loops that take a tree's rows many at a time.
 
 architectureIsArm <- R.version$arch %in% c("aarch64", "arm", "arm64")
 
 maxSIMDLevel <- .Call(dbarts:::C_dbarts_getMaxSIMDInstructionSet)
 
 # the levels that install other kernels than the scalar ones: NEON on arm64, AVX
-# on x86, which keeps the scalar ones below it
-simdLevels <- if (architectureIsArm) 1L else 7L
+# and AVX2 on x86, which keeps the scalar ones below them
+simdLevels <- if (architectureIsArm) 1L else 7:8
 simdLevels <- simdLevels[simdLevels <= maxSIMDLevel]
 
 if (length(simdLevels) == 0L) {
@@ -24,51 +25,31 @@ if (identical(dbarts:::buildInfo()$fp.contract, "fast")) {
   exit_file("multiply-adds fuse across statements in this build")
 }
 
-# Fits x/y at every non-scalar level this host supports and pins each fit
-# against the scalar (level 0) draw, bitwise: the engine quantizes predictors
+# Fits bart(x, y, ...) at every non-scalar level this host supports and pins each
+# fit against the scalar (level 0) draw, bitwise: the engine quantizes predictors
 # to cut codes, so nothing short of a genuine kernel defect can move a draw.
-# Compares three independently-computed channels (yhat.train, sigma,
-# varcount), so a kernel defect confined to one has nowhere to hide. offset,
-# when supplied, is forwarded to bartBT()'s binaryOffset - which dbarts()
-# threads straight through as a per-observation offset regardless of family -
-# so chain.hpp's trainingFits offset-add pass routes addVectorsInPlace's
-# output into yhat.train too. That add is the ONLY addVectorsInPlace call the
-# constant-leaf backfitting loop this file otherwise exercises can reach:
-# addTreeFitsToTotal's constant-leaf arm is a scalar mu[leaf[i]] gather, so
-# without a nonzero offset that kernel is called by no fit here (and a
-# structurally-zero offset is nulled out upstream, R/spec.R, so it must be
-# genuinely nonzero, not just present).
-fitAcrossLevels <- function(
-  x,
-  y,
-  ntree,
-  n.sims = 10L,
-  n.burn = 0L,
-  offset = 0.0
-) {
-  .Call(dbarts:::C_dbarts_setSIMDInstructionSet, 0L)
-  set.seed(99L)
-  scalarFit <- dbarts::bartBT(
-    x,
-    y,
-    ndpost = n.sims,
-    nskip = n.burn,
-    ntree = ntree,
-    binaryOffset = offset,
-    verbose = FALSE
-  )
-  for (level in simdLevels) {
+# Compares three independently-computed channels (yhat.train, sigma, varcount),
+# so a kernel defect confined to one has nowhere to hide.
+fitAcrossLevels <- function(x, y, ...) {
+  fitAtLevel <- function(level) {
     .Call(dbarts:::C_dbarts_setSIMDInstructionSet, level)
-    set.seed(99L)
-    levelFit <- dbarts::bartBT(
+    on.exit(.Call(dbarts:::C_dbarts_setSIMDInstructionSet, maxSIMDLevel))
+    dbarts::bart(
       x,
       y,
-      ndpost = n.sims,
-      nskip = n.burn,
-      ntree = ntree,
-      binaryOffset = offset,
+      ...,
+      n.trees = 10L,
+      n.samples = 10L,
+      n.burn = 5L,
+      n.chains = 1L,
+      n.threads = 1L,
+      seed = 99L,
       verbose = FALSE
     )
+  }
+  scalarFit <- fitAtLevel(0L)
+  for (level in simdLevels) {
+    levelFit <- fitAtLevel(level)
     # nolint next: object_usage_linter. tinytest attaches expect_* at run time.
     expect_equal(scalarFit$yhat.train, levelFit$yhat.train, tolerance = 0)
     # nolint next: object_usage_linter. tinytest attaches expect_* at run time.
@@ -76,7 +57,6 @@ fitAcrossLevels <- function(
     # nolint next: object_usage_linter. tinytest attaches expect_* at run time.
     expect_equal(scalarFit$varcount, levelFit$varcount, tolerance = 0)
   }
-  .Call(dbarts:::C_dbarts_setSIMDInstructionSet, maxSIMDLevel)
   invisible(NULL)
 }
 
@@ -91,18 +71,42 @@ testData$x <- testData$x[1:5001L, , drop = FALSE]
 testData$y <- testData$y[1:5001L]
 
 # continuous response with a genuinely nonzero per-observation offset (every
-# element positive, strictly increasing), so the trainingFits offset-add pass
-# actually calls addVectorsInPlace and its output lands in yhat.train - see
-# fitAcrossLevels' doc comment
+# element positive, strictly increasing), so that the offset's adds reach
+# addVectorsInPlace and its output lands in yhat.train. No other fit here calls
+# it, and an offset that is zero throughout is dropped before the engine
 testOffset <- 0.1 + 0.01 * seq_len(nrow(testData$x))
-fitAcrossLevels(testData$x, testData$y, ntree = 10L, offset = testOffset)
+fitAcrossLevels(testData$x, testData$y, offset = testOffset)
 
 # binary response, same odd-length data: the probit latent-update path
 # (z <- -1 + 2*y, then the offset removed) additionally takes
 # setVectorToConstant, addVectorsInPlaceWithMultiplier and
 # subtractVectorsInPlace, none of which the continuous fits above reach
 yBinary <- as.numeric(testData$y > median(testData$y))
-fitAcrossLevels(testData$x, yBinary, ntree = 10L)
+fitAcrossLevels(testData$x, yBinary, family = "probit")
+
+# the loops that take a tree's rows many at a time, beside what they leave to
+# the plain ones: weights, a column with missing values, one of few values and a
+# factor, in either storage
+set.seed(99L)
+testFrame <- data.frame(
+  x = testData$x[, 1L],
+  missing = ifelse(runif(5001L) < 0.1, NA, rnorm(5001L)),
+  few = sample.int(4L, 5001L, TRUE),
+  factor = factor(sample(letters[1:5], 5001L, TRUE))
+)
+testFrame$y <- testData$y +
+  testFrame$few +
+  (testFrame$factor == "b") +
+  ifelse(is.na(testFrame$missing), 1, testFrame$missing)
+testWeights <- runif(5001L, 0.5, 2)
+for (storage in c("double", "single")) {
+  fitAcrossLevels(
+    y ~ x + missing + few + factor,
+    testFrame,
+    weights = testWeights,
+    storage = storage
+  )
+}
 
 rm(
   maxSIMDLevel,
@@ -111,5 +115,8 @@ rm(
   fitAcrossLevels,
   testData,
   testOffset,
-  yBinary
+  yBinary,
+  testFrame,
+  testWeights,
+  storage
 )

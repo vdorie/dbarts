@@ -18,13 +18,15 @@ namespace {
 class Table {
 public:
   explicit Table(std::size_t numRows)
-    : numRows_(numRows), x_(4 * numRows), y(numRows), weights(numRows) {
+    : numRows_(numRows), x_(4 * numRows), y(numRows), weights(numRows),
+      yInSingle(numRows) {
     for (std::size_t i = 0; i < numRows; ++i) {
       x_[i] = runif01();
       x_[numRows + i] = runif01() < 0.1 ? NA : runif01();
       x_[2 * numRows + i] = std::floor(3.0 * runif01());
       x_[3 * numRows + i] = runif01() < 0.1 ? NA : std::floor(5.0 * runif01());
       y[i] = runif01() - 0.5;
+      yInSingle[i] = static_cast<float>(y[i]);
       weights[i] = runif01() < 0.05 ? 0.0 : 0.05 + runif01();
     }
     const ColumnKind kinds[] = {ColumnKind::numeric, ColumnKind::numeric,
@@ -57,6 +59,7 @@ private:
 
 public:
   std::vector<double> y, weights;
+  std::vector<float> yInSingle;
   ColumnStore data;
 };
 
@@ -133,12 +136,14 @@ public:
     expect(held_, "each leaf has the rows a walk gives it, whatever was taken");
     expect(listed_, "the rows under a node are listed leaf after leaf");
     expect(parted_, "new rules part them as a walk does, and count them");
-    expect(summed_, "two leaves are summed as their lists are");
+    expect(summed_, "leaves are summed where they lie as their lists are");
     expect(weighed_, "the weights of a merged leaf are those of its rows");
     expect(marked_, "a mark names one set of rows, and a node let go has none");
   }
 
   std::size_t numNodes() const { return tree_.nodes.size(); }
+  /// How many branches were summed many rows at a time.
+  std::size_t numRouted() const { return numRouted_; }
 
 private:
   std::int32_t drawFrom(const std::vector<std::int32_t>& nodes) const {
@@ -196,32 +201,40 @@ private:
     });
   }
 
-  /// Parts the chosen rows between the two leaves below \p node, or sums them
-  /// where they lie and holds the sums to those of their lists.
-  void sumTwo(std::int32_t node) {
+  /// Parts the chosen rows among the leaves below \p node, or sums them where
+  /// they lie and holds the sums to those of their lists: many rows at a time,
+  /// where the processor can and the rules allow, or the two below a split.
+  void sumOrPart(std::int32_t node) {
     const double* const w = drawWeights();
-    if (runif01() < 0.5) {
-      rows_.sumChildren(table_.data, tree_, table_.y.data(), w);
-      const Node left = tree_.at(tree_.at(node).leftChild),
-                 right = tree_.at(tree_.at(node).leftChild + 1);
+    const double how = runif01();
+    const auto sumHeld = [&](const auto& y) {
+      if (how < 0.4 && rows_.sumBelow(table_.data, tree_, y.data(), w)) {
+        ++numRouted_;
+      } else if (how < 0.7 && tree_.childrenAreBottom(node)) {
+        rows_.sumChildren(table_.data, tree_, y.data(), w);
+      } else {
+        part(node);
+        return;
+      }
       // the sums' own answer comes from a holder that has split nothing, so
       // that keep() is asked to do without
       MappedRows other = room_.rows(otherScratch_);
       other.choose(before_, node);
       Tree twin(tree_);
-      twin.sumLeaves(node, other.split(table_.data, twin), table_.y.data(),
-                     w);
-      for (std::int32_t c = 0; c < 2; ++c) {
-        const Node& scored = c == 0 ? left : right;
-        const Node& listed = twin.at(twin.at(node).leftChild + c);
+      twin.sumLeaves(node, other.split(table_.data, twin), y.data(), w);
+      std::vector<std::int32_t> leaves;
+      tree_.fillBottom(node, leaves);
+      for (const std::int32_t leaf : leaves) {
+        const Node& scored = tree_.at(leaf);
+        const Node& listed = twin.at(leaf);
         summed_ &= scored.numObservations == listed.numObservations &&
                    scored.sumWeights == listed.sumWeights &&
                    scored.sumWeightedResponse == listed.sumWeightedResponse;
       }
       parted_ &= countsAreThoseOfTheirRows(node);
-      return;
-    }
-    part(node);
+    };
+    if (runif01() < 0.5) sumHeld(table_.y);
+    else sumHeld(table_.yInSingle);
   }
 
   void split(bool taken) {
@@ -231,7 +244,7 @@ private:
     choose(node);
     before_ = tree_;
     tree_.splitLeaf(node, table_.drawRule());
-    sumTwo(node);
+    sumOrPart(node);
     if (taken)
       rows_.keep(table_.data, tree_);
     else
@@ -248,10 +261,7 @@ private:
     Tree::SubtreeSnapshot snapshot;
     tree_.snapshotSubtree(node, snapshot);
     tree_.at(node).rule = table_.drawRule();
-    if (tree_.childrenAreBottom(node))
-      sumTwo(node);
-    else
-      part(node);
+    sumOrPart(node);
     if (taken)
       rows_.keep(table_.data, tree_);
     else
@@ -335,6 +345,7 @@ private:
   // a set of rows is known by the sum of its rows' numbers here
   std::vector<std::uint64_t> numberOfRow_;
   std::unordered_map<std::uint64_t, std::uint64_t> rowsOfMark_;
+  std::size_t numRouted_ = 0;
   bool held_ = true, listed_ = true, parted_ = true, summed_ = true,
        weighed_ = true, marked_ = true;
 };
@@ -425,6 +436,9 @@ void runTreeRowsTests() {
       mapped.report(maxNodes == 61 ? "a map of bytes" : "a map of four bytes");
       check(maxNodes == 61 || mapped.numNodes() > 256,
             "the tree outgrows a map of bytes");
+      check(maxNodes != 61 ||
+              (mapped.numRouted() > 0) == (leafLoops() != nullptr),
+            "branches are summed many rows at a time where they can be");
     }
   }
   testChosenAfterAListing();

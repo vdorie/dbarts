@@ -40,6 +40,8 @@ enum class Path : std::size_t {
   /// A split into two leaves scored once the rows of each were listed, its
   /// leaves being scored from their rows.
   splitListed,
+  /// A new rule above another split, scored where the rows under it lie.
+  branchInPlace,
   /// A new rule above another split, scored once the rows under it were listed
   /// leaf by leaf.
   branchListed,
