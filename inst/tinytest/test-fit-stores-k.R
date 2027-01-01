@@ -331,13 +331,12 @@ for (name in names(scenarios)) {
   )
 }
 
-# a heteroscedastic fit has no scalar sigma whatever its residual prior says:
+# a heteroscedastic fit has no scalar sigma:
 # extract returns the per-observation surface, and fixed names no sigma
 heteroscedastic <- fitOf(
   yGaussian,
   TRUE,
-  variance = varianceForest(),
-  family = dbartsFamilies$gaussian(sigma = dbartsPriors$fixed(0.09))
+  variance = varianceForest()
 )
 expect_null(heteroscedastic$fixed[["sigma"]])
 expect_null(heteroscedastic[["sigma"]])

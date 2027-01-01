@@ -1964,8 +1964,16 @@ refuseUnusableRuleGibbs <- function(control, model) {
 ## A variance forest of two or more trees gives each tree a prior chosen so
 ## that the product has the prior mean of sigma^2 under the residual prior,
 ## a mean that is finite only above df 2; one tree takes the residual prior
-## itself, at any df.
+## itself, at any df. A held sigma leaves the forest nothing to model.
 refuseVarianceCalibration <- function(residPrior, numTrees) {
+  if (is(residPrior, "dbartsFixedPrior")) {
+    stop(
+      "sigma = fixed() cannot be used with a variance forest, which gives ",
+      "each row its own noise level: leave out 'variance' to hold sigma ",
+      "fixed, or write sigma = chisq() to keep the variance forest",
+      call. = FALSE
+    )
+  }
   if (
     is(residPrior, "dbartsChiSqPrior") && numTrees >= 2L && residPrior@df <= 2
   ) {

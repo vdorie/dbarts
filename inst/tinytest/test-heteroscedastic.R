@@ -785,3 +785,49 @@ rm(
   untouched,
   newModel
 )
+
+# ---- a held sigma has no place beside a variance forest ----
+set.seed(12, sample.kind = "Rejection")
+xHeld <- cbind(runif(30), runif(30))
+yHeld <- rnorm(30)
+heldRefusal <- "sigma = fixed() cannot be used with a variance forest"
+expect_error(
+  bart(
+    xHeld,
+    yHeld,
+    family = gaussian(sigma = fixed(0.01)),
+    variance = TRUE,
+    verbose = FALSE
+  ),
+  heldRefusal,
+  fixed = TRUE
+)
+expect_error(
+  dbarts(
+    xHeld,
+    cbind(exp(yHeld), 1),
+    family = aft(sigma = fixed(0.01)),
+    variance = TRUE
+  ),
+  heldRefusal,
+  fixed = TRUE
+)
+expect_error(
+  dbartsSpec(
+    data = dbartsData(xHeld, yHeld),
+    family = gaussian(sigma = fixed(0.01)),
+    variance = TRUE
+  ),
+  heldRefusal,
+  fixed = TRUE
+)
+heldSampler <- dbarts(
+  xHeld,
+  yHeld,
+  variance = TRUE,
+  control = dbartsControl(n.chains = 1L, n.threads = 1L)
+)
+heldModel <- heldSampler$model
+heldModel@resid.prior <- dbartsPriors$fixed(0.01)
+expect_error(heldSampler$setModel(heldModel), heldRefusal, fixed = TRUE)
+rm(xHeld, yHeld, heldRefusal, heldSampler, heldModel)
