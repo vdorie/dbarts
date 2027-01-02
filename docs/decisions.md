@@ -7850,6 +7850,19 @@ On dbarts's main (65379475e to 5b2d61c08, pull request 289). R alone; no draw mo
 Reviews: one, LAND AFTER two, then LAND.
 Record: R/data.R, fitFrame.R, partialDependence.R; inst/tinytest/test-dropped-variable.R, test-formula-terms.R; scratch/dropped-variable/. Marked: blank. [dec-A818]
 
+**Settings of a linear leaf's own covariate share their way down the trees: the calls made**
+Answers call 4 of [dec-A813] as [dec-B969] directs, board 365871649. On dbarts's main (de2786ee7 to 94a2bea73, pull request 290). No draw moves. Predictions at settings of a covariate that linear leaves take a slope in move by rounding, 5.3e-15 at most in the cases compared; every other prediction keeps its bits. A user gets a faster `pdbart()` of such a variable. Timed on an i3-14100 while others used it, 10,000 rows, 75 trees, 100 draws and one thread, in CPU time: 1.17 to .38 s at 11 values and 10.5 to 2.4 at 100 where it is the one covariate, 1.36 to .32 and 12.3 to 2.1 where it is one of three. `predict()` at two settings takes .65 and .64 of the time. With the machine to itself, constant leaves take 1.014 to 1.017 of the time before, which is where the compiler puts the loops: they run no more instructions.
+Accepted: with linear leaves and two settings that differ by row in all five columns the signal is in, a prediction takes 1.1 to 1.3 times the time before (the reviewer's timing, on the laptop); in three columns 1.05, in one .79 and .68. A linear leaf's own covariate now keeps one number a row of a block for each distinct setting of it: 328 MB a thread for 10,000 settings by row, 6.6 MB for a 100 x 100 grid of two covariates (the reviewer's figures).
+Each call with its alternative:
+1. [Builder] A leaf's fit is a sum of terms: one that is the same in every setting, and one a changed covariate, its slope times the setting's value. Constant leaves have the first alone, so one walk serves both kinds and the old route for linear leaves is gone. The alternative was a second walk for linear leaves.
+2. [Builder] Where only some settings reach a leaf, each term is added in a pass of its own. The alternative was one pass over all the terms, a second form of the same sum.
+3. [Builder] A covariate's values are kept for each distinct setting and row of a block, whether or not the setting is one value. The alternative was one number for a setting of one value, with two loops.
+4. [Builder, on the review] No choice of route for the slower case above. The alternative was to go back to the plain route when many columns change by row, which needs a bound to tune and keeps both routes.
+5. [Builder, on the review] The test that counts how often rows are parted now changes a split column along with the covariate. As first written it passed on the old route too; with that route put back it now fails 14 times. The alternative was an extra condition on the old test.
+6. [Builder] NEWS and the help are unchanged, since neither speaks of the time linear leaves take here. The alternative was a line in NEWS.
+Reviews: one of the engine, LAND AFTER one mend, to a test, now made; 15 planted faults of 15 caught.
+Record: src/bartcore/chain.hpp, model.hpp, row_settings.hpp, tree.hpp; tests/cpp/test_cells.cpp, test_row_settings.cpp; inst/tinytest/test-at.R; benchmarks/R/at-settings-timing.R; docs/design/at.md, Cost; docs/plans/test-mutations.md, the landing note of S2; scratch/linear-settings/. See also: [dec-A813], [dec-B969]. Marked: blank. [dec-A819]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
