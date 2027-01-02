@@ -363,6 +363,58 @@ static void checkRunsOfOneSweep(ext_rng* rng, bool weighted,
   check(fitsOver(1) == fitsOver(numSweeps), label);
 }
 
+// Chains that share one copy of the weights draw to the bit what they draw under
+// a sweep hook, where each takes its own every sweep: with weights, others set
+// between two runs, a mask, and neither.
+template <typename ResidT>
+static void checkSharedWeights(ext_rng* rng) {
+  const size_t n = 2500, p = 3, numChains = 3, numSweeps = 15, numRuns = 4;
+  std::vector<double> x(n * p), y(n), w(n), others(n), mask(n);
+  for (double& v : x) v = runif01();
+  for (size_t i = 0; i < n; ++i) {
+    y[i] = std::sin(3.0 * x[i]) + 0.3 * (runif01() - 0.5);
+    w[i] = 0.05 + 4.0 * runif01();
+    others[i] = 0.05 + 9.0 * runif01();
+    mask[i] = runif01() < 0.8 ? 1.0 : 0.0;
+  }
+  SamplerOptions options;
+  options.numTrees = 12;
+  options.numChains = numChains;
+  options.numThreads = 2;
+  auto goOn = [](ChainView&, size_t, size_t, bool) { return false; };
+  const auto fitsOver = [&](const SweepHook& onSweep) {
+    std::vector<ext_rng*> own(numChains);
+    for (size_t c = 0; c < numChains; ++c) {
+      own[c] = cloneRng(rng);
+      for (size_t i = 0; i < c; ++i) ext_rng_simulateContinuousUniform(own[c]);
+    }
+    std::vector<double> fits(n * numSweeps * numChains * numRuns);
+    {
+      Sampler<ConstantGaussianLeaf, ResidT> sampler(
+        x.data(), y.data(), n, p, w.data(), nullptr, ResponseFamily::gaussian,
+        1.0, 3.0, 0.37804942330213542, options, own.data());
+      for (size_t run = 0; run < numRuns; ++run) {
+        if (run == 1) sampler.setWeights(others.data());
+        if (run == 2) sampler.setActiveRows(mask.data());
+        if (run == 3) {
+          sampler.setWeights(nullptr);
+          sampler.setActiveRows(nullptr);
+        }
+        Results results;
+        results.trainingFits = fits.data() + n * numSweeps * numChains * run;
+        static_cast<SamplerBase&>(sampler).run(0, numSweeps, results, {},
+                                               onSweep);
+      }
+    }
+    for (ext_rng* one : own) ext_rng_destroy(one);
+    return fits;
+  };
+  check(fitsOver(SweepHook()) == fitsOver(sweepHookOf(goOn)),
+        std::is_same_v<ResidT, float>
+          ? "fp32: chains that share their weights draw as each alone"
+          : "fp64: chains that share their weights draw as each alone");
+}
+
 // The cooperative cancellation the R interrupt handler drives: run() polls the
 // supplied predicate and returns true when it stops early, on both the
 // single-chain (inline poll) and multi-chain (worker cancel flag) paths.
@@ -20641,6 +20693,8 @@ void runSamplerTests(ext_rng* rng) {
     checkRunsOfOneSweep<float>(rng, weighted);
     checkRunsOfOneSweep<float>(rng, weighted, true);
   }
+  checkSharedWeights<double>(rng);
+  checkSharedWeights<float>(rng);
   testRunCancellation(rng);
   testDrawCallbackFiring();
   testDrawCallbackStride();

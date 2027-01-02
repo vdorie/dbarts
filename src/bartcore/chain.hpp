@@ -2315,16 +2315,21 @@ public:
   /// whole of the next one. A
   /// multinomial glue draw stops the same way ahead of its forest's tree
   /// update, its latents being per-sweep scratch (the combiner says why).
+  ///
+  /// standingWeights, if set, are this chain's weights where they stand
+  /// (weightsStand), as takeStandingWeights() gives them from any chain that
+  /// holds the same. They outlive the run.
   bool run(size_t numBurnIn, size_t numSamples, Results& results,
            ProgressSink* progress = nullptr, size_t chainIndex = 0,
            const std::function<bool()>* shouldCancel = nullptr,
            const SweepHook* onSweep = nullptr,
-           const DrawHook* onDraw = nullptr) {
+           const DrawHook* onDraw = nullptr,
+           const std::optional<HeldWeights<ResidT>>& standingWeights = {}) {
     const CancelScope scope(*this, shouldCancel);
     clearRebuildMarks();
     try {
       return runSweeps(numBurnIn, numSamples, results, progress, chainIndex,
-                       shouldCancel, onSweep, onDraw);
+                       shouldCancel, onSweep, onDraw, standingWeights);
     } catch (const RefreshCanceled&) {
       // rows already redrawn carry new precisions, which the vector leaf's
       // cross-sweep U'WU cache is stated against; the draw's own invalidation
@@ -2756,6 +2761,20 @@ public:
            facts_->latent == Augmentation::gammaMixture;
   }
 
+  /// Whether the trees see the same weights in every sweep of a run, \p hooked
+  /// where it has a sweep hook: they do where they are the data's own, not where
+  /// a draw makes them, a variance forest's or a combiner's, nor where a hook may
+  /// change them, or the leaves they are summed over.
+  bool weightsStand(bool hooked) const {
+    return !hooked && !combiner_ && !varianceForest_ &&
+           !workingWeightsVaryPerSweep();
+  }
+
+  /// Gives \p weights those the trees see, where they stand (weightsStand).
+  void takeStandingWeights(PassWeights<ResidT>& weights) const {
+    weights.assign(response_->workingWeights(), data_.numObservations);
+  }
+
   /// What draws this chain's Polya-Gamma rows: the response's, or that of a
   /// coupling that draws its own (the multinomial softmax); null for a family
   /// without such latents.
@@ -2860,16 +2879,13 @@ public:
   bool runSweeps(size_t numBurnIn, size_t numSamples, Results& results,
                  ProgressSink* progress, size_t chainIndex,
                  const std::function<bool()>* shouldCancel,
-                 const SweepHook* onSweep, const DrawHook* onDraw) {
+                 const SweepHook* onSweep, const DrawHook* onDraw,
+                 const std::optional<HeldWeights<ResidT>>& standingWeights) {
     size_t n = data_.numObservations;
     size_t numThin = options_.numThin;
-
-    // Whether the trees see the same weights in every sweep of this run, as
-    // they do where they are the data's own: not where a draw makes them, a
-    // variance forest's or a combiner's, nor where a hook may change them, or
-    // the leaves they are summed over.
-    const bool weightsStand = onSweep == nullptr && !combiner_ &&
-                              !varianceForest_ && !workingWeightsVaryPerSweep();
+    const bool weightsStand = this->weightsStand(onSweep != nullptr);
+    assert(!standingWeights || weightsStand);
+    if (standingWeights) passWeights_ = *standingWeights;
 
     size_t totalIterations = (numBurnIn + numSamples) * numThin;
     for (size_t iteration = 0; iteration < totalIterations; ++iteration) {
@@ -3032,10 +3048,9 @@ public:
                         forest.k,
                         forest.scratch};
         ctx.perturbWidth = forest.perturbWidth;
-        if (!(weightsStand && iteration > 0))
-          passWeights_.assign(forestWeights, n);
-        if constexpr (sumsInSingle<ResidT>)
-          ctx.singleWeights = passWeights_.get();
+        if (!standingWeights && !(weightsStand && iteration > 0))
+          holdPassWeights(forestWeights);
+        if constexpr (sumsInSingle<ResidT>) ctx.singleWeights = passWeights_;
         const OpenColumnsScope openColumns(forest.treePrior, forest.trees,
                                            data_);
         // an all-zero mixture freezes the structures: no move is proposed and
@@ -7022,7 +7037,7 @@ private:
       const double* forestY = response_->workingResponse();
       const double* forestWeights = response_->workingWeights();
       std::vector<ResidT> entering, stockResid;
-      passWeights_.assign(forestWeights, data_.numObservations);
+      holdPassWeights(forestWeights);
 
       for (size_t t = 0; t < forest.numTrees; ++t) {
         entering = forest.treeY;
@@ -7033,7 +7048,7 @@ private:
         rollAndSetNodeAverages(forest, t, t - 1, forestY, forestWeights, false);
         result.residualsAgreeBitwise &= forest.treeY == stockResid;
         result.sumsAgree &= leafSumsMatchRows(forest, t, forest.treeY.data(),
-                                              passWeights_.get());
+                                              passWeights_);
       }
       return result;
     }
@@ -8297,6 +8312,12 @@ private:
     });
   }
 
+  /// Has the passes read this chain's own copy of \p weights.
+  void holdPassWeights(const double* weights) {
+    ownPassWeights_.assign(weights, data_.numObservations);
+    passWeights_ = ownPassWeights_.get();
+  }
+
   /// treeY <- the residual tree t owns, \p previous drawn before it (rollPass),
   /// and its leaves' sums of it where the leaf reads them.
   ///
@@ -8309,8 +8330,8 @@ private:
   /// take, and is read and not taken again. The linear leaf holds its own, and
   /// knows whether those of the weights stand (LinearGaussianLeaf::sumLeaves).
   ///
-  /// The constant leaf's pass reads the weights from passWeights_, which has
-  /// taken \p forestWeights beforehand.
+  /// The constant leaf's pass reads the weights from passWeights_, which are
+  /// \p forestWeights.
   void rollAndSetNodeAverages(Forest<L, ResidT>& forest, size_t t,
                               size_t previous, const double* forestY,
                               const double* forestWeights,
@@ -8319,13 +8340,12 @@ private:
       if (forestWeights != nullptr && weightSumsStand)
         rollAndSumLeaves(
           forest, t, previous, forestY,
-          passWeights_.get().template as<LeafSum::weightedResponse>());
+          passWeights_.template as<LeafSum::weightedResponse>());
       else
-        withRowWeights(passWeights_.get(), [&](auto weights) {
+        withRowWeights(passWeights_, [&](auto weights) {
           rollAndSumLeaves(forest, t, previous, forestY, weights);
         });
-      assert(leafSumsMatchRows(forest, t, forest.treeY.data(),
-                               passWeights_.get()));
+      assert(leafSumsMatchRows(forest, t, forest.treeY.data(), passWeights_));
     } else {
       (void) weightSumsStand;
       Tree& tree(forest.trees[t]);
@@ -10142,10 +10162,12 @@ private:
              TreeSums<LeafSum::weightedResponse>>
     treeSums_;
   // What a pass over the residual reads beside it: the fits of the tree at hand
-  // and of the one before, taken for each pass, and the weights, where they have
-  // changed since the last sweep.
+  // and of the one before, taken for each pass, and the weights: this chain's
+  // own, taken where they may have changed since the last sweep
+  // (holdPassWeights), or the one copy for all of a sampler's.
   std::array<PassFit<ResidT>, 2> passFits_;
-  PassWeights<ResidT> passWeights_;
+  PassWeights<ResidT> ownPassWeights_;
+  HeldWeights<ResidT> passWeights_;
   // Level-fiber scratch, one entry per tree of whichever forest is being
   // shifted: the per-tree conditional variance v_t (zero marks a tree that
   // declined, which is what the projection and the apply pass skip on) and

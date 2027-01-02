@@ -653,6 +653,14 @@ public:
     std::chrono::steady_clock::time_point startTime =
       std::chrono::steady_clock::now();
 
+    // every chain holds the same weights, so where they stand one copy in the
+    // precision of the passes serves them all
+    std::optional<HeldWeights<ResidT>> standingWeights;
+    if (chains_[0]->weightsStand(onSweep.fn != nullptr)) {
+      chains_[0]->takeStandingWeights(passWeights_);
+      standingWeights = passWeights_.get();
+    }
+
     size_t numWorkers = options_.numThreads < numChains ? options_.numThreads
                                                         : numChains;
     // both hooks are forwarded to every chain on BOTH paths, unwrapped except
@@ -683,7 +691,7 @@ public:
       for (size_t c = 0; c < numChains && !canceled; ++c)
         canceled =
           chains_[c]->run(numBurnIn, numSamples, chainResults[c], &progress, c,
-                          &stop, onSweepPtr, onDrawPtr);
+                          &stop, onSweepPtr, onDrawPtr, standingWeights);
     } else {
       // helpers never call into R: progress lines queue for this thread to
       // flush, between the sweeps of its own chains and as it waits, and the
@@ -699,7 +707,7 @@ public:
         for (size_t c = w; c < numChains; c += numWorkers)
           if (chains_[c]->run(numBurnIn, numSamples, chainResults[c],
                               &progress, c, &stop, onSweepPtr,
-                              onDrawPtr))
+                              onDrawPtr, standingWeights))
             cancelFlag.store(true, std::memory_order_relaxed);
       };
       canceled =
@@ -4521,6 +4529,9 @@ private:
   // rows a leaf re-derivation and a basis rescale read beside the weights;
   // cleared by a whole-data replacement
   std::vector<double> activeRows_;
+  // the weights as the chains' passes over the rows read them, taken at the
+  // start of each run in which they stand
+  PassWeights<ResidT> passWeights_;
   size_t recordedDraws_ = 0;     // slots written since the last reset, capped
                                  // at capacity; the extent of every read
   // the offset the last sampler-wide install handed every chain (borrowed),
