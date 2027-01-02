@@ -120,7 +120,7 @@ call taken today moves a draw.
   retired: [`refuseWithoutTestSubjects`](../../R/bart.R) for a fit with no test set.
 - R, partial dependence: [`pdbart.rowSampler`](../../R/partialDependence.R), [`pdbart.frame`](../../R/partialDependence.R)
   (drops 0-weight and masked rows), [`pdbart.offsetAt`](../../R/partialDependence.R),
-  [`pdbart.gridOffset`](../../R/partialDependence.R), [`pdbart.refuseNewdataOffset`](../../R/partialDependence.R),
+  [`pdbart.refuseNewdataOffset`](../../R/partialDependence.R),
   [`pdbart.base`](../../R/partialDependence.R), [`pdbart.buildResult`](../../R/partialDependence.R).
 - Help: man/bart.Rd (the family item's hurdle paragraph, the offset item's bartHurdle sentence, the sample item, the value
   section's bartHurdle paragraph), man/dbarts.Rd's hurdle item (its sentence that weights, subset, offset and test "are all
@@ -202,8 +202,8 @@ current matrix path gets for free and a formula path must keep: a level seen onl
 the positive part's test rows. Each part's data object carries the formula's terms and its own offset record, so predict
 and the partial dependence functions re-evaluate a part's offset on new rows as they do for any fit. Under the ruling on which part a plain offset enters,
 (a) the zero part's terms drop the formula's offset() term, which is the positive part's, so neither predict(fit$zero,
-newdata) through [`predictTermOffset`](../../R/generics.R) nor [`pdbart.offsetAt`](../../R/partialDependence.R) and
-[`pdbart.gridOffset`](../../R/partialDependence.R), which read the zero part's sampler, add it to the probit; the zero part's
+newdata) through [`predictTermOffset`](../../R/generics.R) nor [`pdbart.offsetAt`](../../R/partialDependence.R),
+which reads the zero part's sampler, adds it to the probit; the zero part's
 offset record holds the zero element alone. A data object built by dbartsData is taken as a formula is, and as on every
 family it is the whole data: an argument beside it, offset, weights, subset or test, is ignored with the package's warning
 ("if data supplied as dbartsData, remaining arguments are ignored"; a01-amend.R, on a gaussian fit). Its one offset slot is
