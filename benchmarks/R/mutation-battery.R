@@ -1548,17 +1548,18 @@ mutations <- c(
         "      crossproductScratch_[a * p + a] += ridgeOf(k, residualVariance);\n",
         "    return scoreAboveSwitch(ridgeOf(k, residualVariance), residualVariance);\n"
       ),
-      c(
-        kCppSuite("moves"),
-        kScript("benchmarks/R/rule-gibbs-balance.R", "quick")
-      ),
+      kCppSuite("moves"),
       "cut scan on linear leaves: the ridge is in the slots and added again by the score"
     ),
     r3(
       "m139",
       "src/bartcore/scan.hpp",
-      "      joined[e] = side[e] + missing()[e];",
-      "      joined[e] = side[e] + (e + 1 < slotSize() ? 0.0 : missing()[e]);",
+      "      setSum(joined, side, missing());",
+      paste0(
+        "      forEachNumber([&](std::size_t e) {\n",
+        "        joined[e] = side[e] + (e + 1 < slotSize() ? 0.0 : missing()[e]);\n",
+        "      });"
+      ),
       kCppSuite("moves"),
       "cut scan: the rows with a missing value are counted on the side they go to and not summed"
     )

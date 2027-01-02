@@ -3789,7 +3789,7 @@ struct RuleGibbsFixture {
   int32_t plant(RowedTree& tree, const double* y, const double* w) const {
     Rule top, below;
     top.variableIndex = 3;
-    top.setCategoryDirections(0x3u);
+    top.setCategoryDirections(0xcu);
     below.variableIndex = 2;
     below.setSplitIndex(5);
     tree.initialize(n);
@@ -3868,6 +3868,13 @@ static void checkRuleGibbsOn(const char* name, const RuleGibbsFixture& fixture,
                       return candidate.missingDirection >= 0;
                     }),
         "the node holds rows with a missing value");
+  const std::vector<index_t> rows = tree.rowsUnder(node);
+  check(std::all_of(rows.begin(), rows.end(),
+                    [&](index_t i) {
+                      return fixture.store.codeAt(2, i) + 1u <
+                             fixture.store.numCuts[2];
+                    }),
+        "the node has cuts that leave a child empty");
   const std::vector<double> expected =
     logWeightsInstalled(ctx, leaf, tree, node, y, sigma, candidates);
   double worst = 0.0;

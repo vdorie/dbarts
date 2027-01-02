@@ -234,9 +234,11 @@ struct ScalarLeafSlots {
     for (std::size_t r = 0; r < n; ++r) {
       const std::size_t i = rows[r];
       const double weight = weights == nullptr ? 1.0 : weights[i];
+      // read before a slot is written, which the compiler cannot tell from y
+      const double response = y[i];
       double* const slot = slots + slotOf(i) * size();
       slot[0] += weight;
-      slot[1] += weight * y[i];
+      slot[1] += weight * response;
       slot[2] += 1.0;
     }
   }

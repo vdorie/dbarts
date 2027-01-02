@@ -2,10 +2,12 @@
 #define BARTCORE_SCAN_HPP
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <utility>
 #include <vector>
 
 #include "compiler.hpp"
@@ -59,37 +61,49 @@ public:
     scratch.assign((missingSlot + 1 + numOwnSlots) * slotSize(), 0.0);
     slots_ = scratch.data();
     withColumnCodes(data.train, variable, [&](auto codes) {
-      leaf.slots().addRows(
-        rows, numRows, y, weights,
-        [=](std::size_t row) BARTCORE_ALWAYS_INLINE {
+      const auto addRows = [&](auto slotOf) {
+        leaf.slots().addRows(rows, numRows, y, weights, slotOf, slots_);
+      };
+      // a column that has never held a missing value takes no test for one
+      if (data.hasMissing[variable] == 0)
+        addRows([=](std::size_t row) BARTCORE_ALWAYS_INLINE {
+          return std::size_t{codes.at(row)};
+        });
+      else
+        addRows([=](std::size_t row) BARTCORE_ALWAYS_INLINE {
           const xint_t code = codes.at(row);
           return code == naCode ? missingSlot : std::size_t{code};
-        },
-        slots_);
+        });
     });
     // in the order scoreCuts() adds up a left side, so that the right side of a
     // cut with no weight there, total - left, has a weight of exactly 0
+    double* const sumOfCodes = total();
     for (std::size_t code = 0; code <= numCuts_; ++code)
-      addSlot(total(), slot(code));
+      setSum(sumOfCodes, sumOfCodes, slot(code));
   }
 
   /// Whether the leaf model scores the sides of the cuts accurately from sums,
   /// asked of all the rows, missing ones included, and so of no one cut.
   bool sumsSuffice() {
-    return leaf_.slotsSuffice(withMissing(total()), k_, residualVariance_);
+    auto joined = ownSide(ofJoined);
+    setSum(joined, total(), missing());
+    return leaf_.slotsSuffice(&joined[0], k_, residualVariance_);
   }
 
   /// Writes the scores to \p logLikelihood and returns how many: one a cut, or
   /// two where a row is missing. scanOrdinalCuts() has what they are.
   std::size_t scoreCuts(double* logLikelihood, bool routedOccupancy) {
     const bool routesMissing = count(missing()) > 0.0;
-    const std::size_t size = slotSize();
-    double* const left = own(ofLeft);
-    double* const right = own(ofRight);
-    std::fill_n(left, size, 0.0);
+    auto left = ownSide(ofLeft), right = ownSide(ofRight),
+         joined = ownSide(ofJoined);
+    const auto scoreWithMissing = [&](const auto& side) {
+      setSum(joined, side, missing());
+      return score(joined);
+    };
+    forEachNumber([&](std::size_t e) { left[e] = 0.0; });
     for (std::size_t cut = 0; cut < numCuts_; ++cut) {
-      addSlot(left, slot(cut));  // codes 0..cut go left
-      for (std::size_t e = 0; e < size; ++e) right[e] = total()[e] - left[e];
+      setSum(left, left, slot(cut));  // codes 0..cut go left
+      forEachNumber([&](std::size_t e) { right[e] = total()[e] - left[e]; });
       // Occupancy is membership, the moves' own emptiness: a side holding none
       // but zero-weight members is a legal leaf, scored at no weight, so a
       // weight or a mask moves a candidate's score and never the candidate set.
@@ -107,9 +121,9 @@ public:
       const bool rightRoutedLegal =
         bothOccupied || (routedOccupancy && count(left) > 0.0);
       double* const entry = logLikelihood + 2 * cut;
-      entry[0] = leftRoutedLegal ? score(withMissing(left)) + score(right)
+      entry[0] = leftRoutedLegal ? scoreWithMissing(left) + score(right)
                                  : cutScanEmptySentinel;
-      entry[1] = rightRoutedLegal ? score(left) + score(withMissing(right))
+      entry[1] = rightRoutedLegal ? score(left) + scoreWithMissing(right)
                                   : cutScanEmptySentinel;
     }
     return routesMissing ? 2 * numCuts_ : numCuts_;
@@ -124,28 +138,44 @@ private:
 
   /// A constant where the leaf model's is.
   auto slotSize() const { return leaf_.slots().size(); }
+  using SlotSize = decltype(std::declval<const L&>().slots().size());
+  static constexpr bool sizeIsConstant = requires { SlotSize::value; };
 
   double* slot(std::size_t code) { return slots_ + code * slotSize(); }
   double* missing() { return slot(numCuts_ + 1); }
   double* own(OwnSlot which) { return slot(numCuts_ + 2 + which); }
   double* total() { return own(ofAllCodes); }
 
-  double count(const double* slot) const { return slot[slotSize() - 1]; }
-
-  void addSlot(double* to, const double* from) const {
-    for (std::size_t e = 0; e < slotSize(); ++e) to[e] += from[e];
-  }
-  /// A side with the missing rows added, which stands until the next is asked
-  /// for.
-  const double* withMissing(const double* side) {
-    double* const joined = own(ofJoined);
-    for (std::size_t e = 0; e < slotSize(); ++e)
-      joined[e] = side[e] + missing()[e];
-    return joined;
+  /// A slot to work in: an array where the leaf model's slots are of a constant
+  /// size, which the compiler keeps in registers, and \p which of the scan's own
+  /// elsewhere.
+  auto ownSide(OwnSlot which) {
+    if constexpr (sizeIsConstant)
+      return std::array<double, SlotSize::value>{};
+    else
+      return own(which);
   }
 
-  double score(const double* slot) const {
-    return leaf_.scoreSlot(slot, k_, residualVariance_);
+  /// Calls each(e) for every number e of a slot, with no loop left where their
+  /// count is a constant.
+  void forEachNumber(auto each) const {
+    if constexpr (sizeIsConstant) {
+      BARTCORE_UNROLL
+      for (std::size_t e = 0; e < SlotSize::value; ++e) each(e);
+    } else {
+      for (std::size_t e = 0; e < slotSize(); ++e) each(e);
+    }
+  }
+
+  // a slot these take is ownSide()'s or a pointer to one in slots_
+  double count(const auto& slot) const { return slot[slotSize() - 1]; }
+
+  void setSum(auto& to, const auto& a, const double* b) const {
+    forEachNumber([&](std::size_t e) { to[e] = a[e] + b[e]; });
+  }
+
+  double score(const auto& slot) const {
+    return leaf_.scoreSlot(&slot[0], k_, residualVariance_);
   }
 
   const L& leaf_;
