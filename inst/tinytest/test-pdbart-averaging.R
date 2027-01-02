@@ -200,34 +200,20 @@ expect_identical(
   ),
   c(20L, 0L)
 )
-# the noise is drawn a setting at a time, for the rows in turn
-set.seed(4)
-pdPpd <- dbarts::pdbart(
-  gaussianFit,
-  xind = c("a", "b"),
-  levs = list(c(1.5, 2.5), c(-1, 1)),
-  type = "ppd",
-  pl = FALSE
-)
-set.seed(4)
-expect_identical(
-  pdPpd$fd,
-  list(
-    cbind(
-      rowMeanAt(gaussianFit, df, list(a = 1.5), type = "ppd"),
-      rowMeanAt(gaussianFit, df, list(a = 2.5), type = "ppd"),
-      deparse.level = 0L
-    ),
-    cbind(
-      rowMeanAt(gaussianFit, df, list(b = -1), type = "ppd"),
-      rowMeanAt(gaussianFit, df, list(b = 1), type = "ppd"),
-      deparse.level = 0L
-    )
-  )
-)
 # the rows, and the settings, are taken in pieces where the draws at all of them
 # would be many: the averages are the same however few a piece has
-averagesAt <- function(fit, rows, bound, weights = NULL, offset = NULL) {
+averagesAt <- function(
+  fit,
+  rows,
+  bound,
+  weights = NULL,
+  offset = NULL,
+  type = "bart",
+  grids = list(
+    list(keys = "a", values = list(c(1.5, 2, 2.5))),
+    list(keys = c("a", "b"), values = list(c(1.2, 2), c(-1, 1)))
+  )
+) {
   isSampler <- inherits(fit, "dbartsSampler")
   dbarts:::pdbart.draws(
     list(
@@ -236,7 +222,7 @@ averagesAt <- function(fit, rows, bound, weights = NULL, offset = NULL) {
       isSampler = isSampler,
       hazard = FALSE,
       survival = FALSE,
-      type = "bart",
+      type = type,
       frame = list(
         rows = rows,
         source = rows,
@@ -245,10 +231,7 @@ averagesAt <- function(fit, rows, bound, weights = NULL, offset = NULL) {
         offset = offset
       )
     ),
-    list(
-      list(keys = "a", values = list(c(1.5, 2, 2.5))),
-      list(keys = c("a", "b"), values = list(c(1.2, 2), c(-1, 1)))
-    ),
+    grids,
     bound
   )$fd
 }
@@ -300,6 +283,38 @@ for (bound in c(420, 100, 1)) {
     rowMeanAt(basisFit, df, list(a = 2))
   )
 }
+# predictive draws too: what they have beside the mean response is noise, of each
+# row and setting by itself, and the same at the same seed
+grids <- list(list(keys = "a", values = list(seq(1, 3, length.out = 50L))))
+for (bound in c(5e6, 420, 100)) {
+  for (weights in list(rep(1 / n, n), rowWeights)) {
+    draw <- function(type) {
+      set.seed(4)
+      averagesAt(gaussianFit, df, bound, weights, type = type, grids = grids)
+    }
+    drawn <- draw("ppd")
+    expect_identical(draw("ppd"), drawn)
+    noise <- drawn - draw("ev")
+    noise <- noise / (gaussianFit$sigma * sqrt(sum(weights^2)))
+    expect_true(abs(mean(noise)) < 0.1)
+    expect_true(abs(sd(noise) - 1) < 0.1)
+    expect_true(sd(rowMeans(noise)) < 0.25)
+  }
+}
+rm(grids, weights, draw, drawn, noise)
+# that a weighted fit's rows are drawn with no weights is said once
+weightedFit <- fitSmall(y ~ a + b, df, weights = rep(1:2, n / 2))
+expect_equal(
+  length(captureWarnings(dbarts::pdbart(
+    weightedFit,
+    xind = c("a", "b"),
+    levs = list(c(1.5, 2.5), c(-1, 1)),
+    type = "ppd",
+    pl = FALSE
+  ))),
+  1L
+)
+rm(weightedFit)
 # and with the rows drawn of the fit's own, each of which has its own value of
 # what is outside the data: all of them give the average over the whole fit
 mixedCurves <- function(...) {

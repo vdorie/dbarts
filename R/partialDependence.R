@@ -1500,17 +1500,14 @@ pdbart.asSettings <- function(rows, n.settings) {
 
 # Per-draw averages over the frame's rows at the settings of each of 'grids',
 # draws x settings, and on a survival scale draws x times x settings. Each grid
-# is predicted in pieces that hold no more than 'bound' numbers; but predictive
-# draws at every row at once, in the order of which their noise is drawn.
+# is predicted in pieces that hold no more than 'bound' numbers, which set the
+# order of the noise of predictive draws: each row's at a setting is its own.
 pdbart.fitDrawsAt <- function(setup, grids, bound) {
   fit <- setup$fit
   frame <- setup$frame
   arguments <- list(type = setup$type)
   if (setup$survival) {
     arguments <- list(type = "survival", times = setup$times)
-  }
-  if (setup$type == "ppd") {
-    bound <- Inf
   }
   n <- pdbart.numRows(frame$rows)
   numTimes <- max(1L, length(setup$times))
@@ -2034,13 +2031,14 @@ pdbart.draws <- function(setup, grids, bound = 5e6) {
     rows <- pdbart.averagedRows(setup$sampler, setup$frame$source)
     return(pdbart.drawsAt(setup$sampler, rows, grids, bound))
   }
-  # predictive noise is drawn row after row
   keys <- unlist(lapply(grids, `[[`, "keys"))
-  if (setup$type == "ppd" || pdbart.offsetReads(setup, keys)) {
+  if (pdbart.offsetReads(setup, keys)) {
     grids <- unlist(lapply(grids, pdbart.eachSetting), recursive = FALSE)
   }
   drawsAt <- if (setup$hazard) pdbart.hazardDrawsAt else pdbart.fitDrawsAt
-  list(fd = drawsAt(setup, grids, bound), samples = NULL)
+  # each piece's prediction warns of the same rows
+  fd <- withWarningsHeld(drawsAt(setup, grids, bound))
+  list(fd = fd, samples = NULL)
 }
 
 # Assemble the returned pdbart/pd2bart result list. Identical between the two

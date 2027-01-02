@@ -20,7 +20,9 @@ replays after S2 (dec-B786), predictive draws at a seed then equal to rounding t
 equal to a materialized test set. A linked test
 offset after a training-offset change equals recomputing the offset to rounding (S1L).
 window: none owed; at() is new and 0.9-34 had nothing like it. pdbart's values move by rounding (S2), and by more
-only where rows are drawn or weighted out and the offset reads the variable being set, which was wrong.
+where the offset reads the variable being set and rows are drawn, weighted out or dropped, which was wrong
+(dec-A814). Its predictive draws at a seed move too, since their noise is drawn in the pieces of the grid; 0.9-34's
+pdbart drew none.
 budget: about 6,200 written lines over four slices, about 10,600 if they overrun as approximate-draws S1 did (1.7
 times); about 65 agent-hours; [Cost](#cost).
 
@@ -159,8 +161,9 @@ the critique (scratch/tm-crit/report.md). pdbart's design: [pdbart-on-bart.md](.
   (dec-B786); counting from 0 in C and C++ and from 1 in R (dec-B931), which binds any later C settings index; data
   slots are read-only (dec-B554); no size caps (the help states rows x settings x draws).
 - Not this plan's: stan4bart's `treatment =` and its deprecation (the maintainer's call); bartCause's adoption
-  (bartcause-data-route, a later consumer); bartc-continuous-treatment-effects (dec-B933), which at() serves through
-  shift settings such as `at(dose = list(observed = dose, plus10 = 1.1 * dose))`.
+  (the board item "Predict treatment effects at new rows without going down each tree twice");
+  bartc-continuous-treatment-effects (dec-B933), which at() serves through shift settings such as
+  `at(dose = list(observed = dose, plus10 = 1.1 * dose))`.
 
 ## Design
 
@@ -729,5 +732,7 @@ Built 2027-01-01 on branch at-predict, as the slice's text above has it. Where i
   one prediction a value. On dbarts-x86 at one thread, 10,000 rows, 20 trees and 10 draws, before and after: 11 x 11
   0.4 and 0.3 s, 50 x 50 8.1 and 5.0 s, 100 x 100 32.8 and 18.8 s, with at most 1.9 times the memory above the fit (76
   and 141 MB at 50 x 50). A hazard fit of 10,000 subjects takes no more than before.
+- pdbart's and pd2bart's predictive draws go in those pieces too, where the slice's text above keeps a prediction a
+  level. Each row's noise is still drawn by itself at each value, in another order.
 - pdbart and pd2bart also evaluate an offset that reads the variable being set at the value set where rows are drawn or
   weighted out of the fit, which kept the unset value before: their values change there by more than rounding.

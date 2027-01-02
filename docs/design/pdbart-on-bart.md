@@ -76,9 +76,10 @@ costs far less than one each (at.md, [Cost](at.md#cost)), in pieces that hold at
 most five million predictions or predictors at once
 ([`pdbart.averagePieces`](../../R/partialDependence.R)). A piece has as many rows
 as grid values where there are enough of both, which is the fastest shape, and
-memory grows with neither. `type = "ppd"` keeps one prediction each, so that its
-noise at a seed is in the order of the grid, and so does an offset that reads the
-variable beside values of the training rows
+memory grows with neither. The noise of `type = "ppd"` is drawn for each row at
+each value by itself, piece after piece, an order that the help does not promise.
+A warning that several pieces give is given once. An offset that reads the
+variable beside values of the training rows keeps one prediction a value
 ([`pdbart.offsetReads`](../../R/partialDependence.R)). A sampler passed
 in has no fit to transform through and keeps the slice-1 route on the link
 scale, with the offset it holds at every grid value. The result records the
