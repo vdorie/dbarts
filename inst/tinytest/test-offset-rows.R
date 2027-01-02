@@ -507,7 +507,7 @@ pd <- function(fit, ...) {
 }
 writeColumn <- paste0(
   "which has one value for each training row and none for the rows of ",
-  "'newdata'; write the offset as a column of the data"
+  "'newdata'; fit with a formula and the offset as a column of 'data'"
 )
 expect_error(pd(predicted$bart, newdata = xs[[1L]]), writeColumn, fixed = TRUE)
 expect_error(pd(hurdle, newdata = xs[[1L]]), writeColumn, fixed = TRUE)

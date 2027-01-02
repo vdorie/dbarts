@@ -1069,7 +1069,7 @@ stackAtRows <- function(base, settings, read = character()) {
       rows[, name] <- stackAtColumn(base, settings, name)
     }
     rownames(rows) <- NULL
-    return(structure(namedList(rows, n.settings), class = "dbartsAtRows"))
+    return(asSettings(rows, n.settings))
   }
   # what is computed of a variable set is computed again, of its variables
   again <- touchedPieces(base$pieces, settings)
@@ -1089,7 +1089,16 @@ stackAtRows <- function(base, settings, read = character()) {
     class = "data.frame",
     row.names = .set_row_names(length(index))
   )
-  structure(namedList(rows, n.settings, computed), class = "dbartsAtRows")
+  asSettings(rows, n.settings, computed = computed)
+}
+
+## Rows that this package made, each of a base's rows at every setting in turn,
+## with what it knows of them.
+asSettings <- function(rows, n.settings = NULL, ...) {
+  structure(
+    list(rows = rows, n.settings = n.settings, ...),
+    class = "dbartsAtRows"
+  )
 }
 
 atStackIndex <- function(base, settings) {
@@ -1201,13 +1210,10 @@ atOffsetChange <- function(data, base, settings, rows, pieces = base$pieces) {
     return(NULL)
   }
   argument <- if ("(offset)" %in% kinds[again]) dataWritten(data, "offset")
-  shares <- function(rows, filled = NULL) {
+  shares <- function(rows) {
     share <- evaluateOffsetArgument(argument, rows)
     if (isFALSE(share)) {
       refuseOffsetElsewhere(argument, "at()", "give an 'offset' for them")
-    }
-    if (!is.null(filled)) {
-      share <- ifelse(is.na(filled), share, filled)
     }
     terms <- if ("offset" %in% kinds[again]) {
       formulaTermOffset(dataPredictors(data), rows, "newdata")
@@ -1220,19 +1226,7 @@ atOffsetChange <- function(data, base, settings, rows, pieces = base$pieces) {
       unlist(lapply(pieces[kinds == "offset"], `[[`, "reads"))
     }
   )
-  # a row that an 'na.action' filled in has the offset that it was given there
-  filled <- argument$training[["(filled)"]]
-  filled <- atKeptRows(filled, data, NROW(filled))
-  n <- NROW(dataResponse(data))
-  if (!is.null(filled) && length(filled) < n) {
-    # of a hazard fit one for each subject, whose rows are its periods
-    filled <- filled[cumsum(seq_len(n) %in% hazardFirstRows(data))]
-  }
-  if (!is.null(base$rows)) {
-    filled <- filled[base$rows]
-  }
-  before <- shares(atBaseFrame(base, reads), filled)
-  before <- rep_len(as.double(before), base$n)
+  before <- rep_len(as.double(shares(atBaseFrame(base, reads))), base$n)
   shares(rows) - before[atStackIndex(base, settings)]
 }
 
@@ -1524,10 +1518,11 @@ atFitOffsets <- function(object, base) {
 ## A part's offset at the fit's rows. A hurdle's positive part has the training
 ## rows, which are not all its own, at the head of its test rows.
 atPartOffset <- function(part, name = NULL) {
-  if (identical(name, "positive")) {
+  held <- dataOffset(atSampler(part)$data)
+  if (identical(name, "positive") && length(held) > 0L) {
     part[["offset.test"]]
   } else {
-    dataOffset(atSampler(part)$data)
+    held
   }
 }
 

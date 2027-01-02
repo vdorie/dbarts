@@ -67,7 +67,9 @@ does not is the base row's own, a plain vector included, since the base rows are
 the training rows ([`atOwnOffset`](../../R/at.R)). What the settings do to it is
 held as a change, a number to add at each stacked row
 ([`atOffsetChange`](../../R/at.R)): an offset set later has no expression to
-evaluate again, and keeps the change. Added so, an offset that reads a variable
+evaluate again, and keeps the change, until `$setOffset(NULL)` clears the
+expression, the formula's offset terms and the change
+([`putTrainingOffset`](../../R/atTest.R)). Added so, an offset that reads a variable
 set equals the one worked out for the rows built by hand to rounding, and one that
 does not equals it exactly. With `data =` they are other rows, and a plain vector
 stops as it does for any new rows. Weights, a count response's trials and forest

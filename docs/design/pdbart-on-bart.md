@@ -80,11 +80,11 @@ memory grows with neither. The noise of `type = "ppd"` is drawn for each row at
 each value by itself, piece after piece, an order that the help does not promise.
 Where the rows have no weights, the warning that predictive draws assume weight 1 is given
 once, not by each piece. The trials of a binomial fit's predictive draws are worked out on all the rows at once
-([`pdbart.withTrials`](../../R/partialDependence.R)), since draws are of one trial only where no row has its own. An offset that reads the
-variable beside values of the training rows keeps one prediction a value
-([`pdbart.offsetReads`](../../R/partialDependence.R)). A sampler passed
+([`pdbart.withTrials`](../../R/partialDependence.R)), since draws are of one trial only where no row has its own. A sampler passed
 in has no fit to transform through and keeps the slice-1 route on the link
-scale, with the offset it holds at every grid value. The result records the
+scale. Its offset is the one it holds, with what each grid value changes in the
+written one, as under `at()` ([`pdbart.offsetChange`](../../R/partialDependence.R)).
+The variables are read back from the coded columns. The result records the
 type and the family, and the plot labels read both
 ([`pdScaleLabel`](../../R/plot.R)).
 
@@ -103,18 +103,13 @@ offset is applied once. A formula fit's own rows have it as `at()` gives it
 ([`pdbart.ownRowsAt`](../../R/partialDependence.R)). For other rows, where the
 fit's offset argument can be evaluated on the rows, `predict` evaluates it there; where it cannot, it belongs to the
 training rows, and each row averaged over takes its own share of the offset the fit holds
-([`pdbart.offsetAt`](../../R/partialDependence.R)). If it reads a variable
-that is set, it is evaluated instead on every row the fit kept, with the grid
-value set and what it reads from outside the data cut to those rows
-([`pdbart.offsetSet`](../../R/partialDependence.R)). One that does not give the
-fit's own offset on the rows as they are
-([`givesOffset`](../../R/data.R)), such as `a * rates$v` in a fit that
-dropped rows, is refused, as `at()` refuses it. The same is asked where a fit
-records its offset: one that the predictors it kept do not give, since its values
-were of something else or an `na.action` changed them, is held for the training
-rows ([`offsetNeeds`](../../R/data.R)). pd2bart's
+([`pdbart.offsetAt`](../../R/partialDependence.R)). That is so of every offset of
+a matrix or data frame fit but one number: a variable that it names is refused, since a
+column of that name need not be what it read
+([`pdbart.refuseSetOffset`](../../R/partialDependence.R)). pd2bart's
 single-row shortcut applies only on two predictors with one offset for
-every row and outside `type = "ppd"`; `newdata` still gives the grid
+every row, written as a number or not at all
+([`pdbart.isOneOffset`](../../R/partialDependence.R)), and outside `type = "ppd"`; `newdata` still gives the grid
 there, and `n.average.rows` and `average.weights` are ignored with a
 warning.
 

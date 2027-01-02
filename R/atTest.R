@@ -64,6 +64,27 @@ linkTestRows <- function(ptr, data) {
   invisible(NULL)
 }
 
+## The data with the training offset 'offset', which the engine has taken and
+## at() test rows follow. NULL leaves none: the expression it was written as, the
+## formula's offset() terms and what the test rows change in the two go with it.
+putTrainingOffset <- function(data, offset, ptr) {
+  dataOffset(data) <- offset
+  if (is.null(offset)) {
+    dataWritten(data, "offset") <- NULL
+    terms <- data@layout$coding$terms
+    if (!is.null(terms)) {
+      data@layout$coding$terms <- dropOffsetTerms(terms)
+    }
+    record <- dataAt(data)
+    if (!is.null(record$change)) {
+      record$change <- NULL
+      data <- putSlot(data, "test.at", record)
+    }
+    linkTestRows(ptr, data)
+  }
+  withFollowedOffset(data)
+}
+
 ## An at() object as test rows of 'data', a data object that holds a frame: the
 ## one place that makes the rows with all that goes beside them. 'base' is the
 ## data's rows (atBaseOfData), and 'read' names variables that the rows are to

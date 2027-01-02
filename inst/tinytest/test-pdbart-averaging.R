@@ -247,9 +247,12 @@ byHand <- cbind(
   rowMeanAt(gaussianFit, df, list(a = 2, b = 1)),
   deparse.level = 0L
 )
-# an offset that reads a column beside the training rows' values follows it
+# an offset that reads a variable of the data beside other values follows it; the
+# same of a matrix fit, which has the same draws, is given by hand
 a <- df$a
-mixedFit <- fitSmall(x, df$y, offset = a * shift)
+mixedFit <- fitSmall(y ~ a + b, df, offset = a * shift)
+mixedRows <- dbarts:::pdbart.base(mixedFit, FALSE, "pdbart")
+heldFit <- fitSmall(x, df$y, offset = a * shift)
 # a sampler whose forest has a basis of a variable that is no predictor
 basisFit <- fitSmall(y ~ forest(a + b) + forest(a, basis = count), df)
 # 20 draws at 3 settings of 60 rows: pieces of 7 rows at all of them, of 2 rows
@@ -270,11 +273,11 @@ for (bound in c(420, 100, 1)) {
     rowMeanAt(matrixFit, x, list(a = 2), offset = shift)
   )
   expect_equal(
-    averagesAt(mixedFit, x, bound, offset = a * shift)[, 1:3],
+    averagesAt(mixedFit, mixedRows, bound)[, 1:3],
     cbind(
-      rowMeanAt(mixedFit, x, list(a = 1.5), offset = 1.5 * shift),
-      rowMeanAt(mixedFit, x, list(a = 2), offset = 2 * shift),
-      rowMeanAt(mixedFit, x, list(a = 2.5), offset = 2.5 * shift),
+      rowMeanAt(heldFit, x, list(a = 1.5), offset = 1.5 * shift),
+      rowMeanAt(heldFit, x, list(a = 2), offset = 2 * shift),
+      rowMeanAt(heldFit, x, list(a = 2.5), offset = 2.5 * shift),
       deparse.level = 0L
     )
   )
@@ -371,7 +374,7 @@ mixedByHand <- function(rows) {
   at <- function(...) {
     set <- list(...)
     a <- if (is.null(set$a)) x[rows, "a"] else set$a
-    rowMeanAt(mixedFit, x[rows, ], set, offset = a * shift[rows])
+    rowMeanAt(heldFit, x[rows, ], set, offset = a * shift[rows])
   }
   list(
     cbind(at(a = 1.5), at(a = 2.5)),
@@ -390,18 +393,34 @@ set.seed(6)
 drawn <- sort(sample.int(n, 20L))
 expect_equal(mixedCurves(n.average.rows = 20L), mixedByHand(drawn))
 rm(mixedCurves, mixedByHand, drawn)
-# and of a fit that dropped rows, whose values outside the data are for every
-# row that it was given
+# an offset that reads the variable set is worked out at its value, in a fit that
+# dropped rows too, whose values outside the data are for every row it was given;
+# a matrix fit's is not of its columns, whatever their names, and is asked for
 someRows <- setdiff(seq_len(n), c(4L, 31L, 32L))
 keptRows <- list(all = seq_len(n), missing = someRows, subset = 11:50)
-mixedResponses <- list(gaussian = df$y, hurdle.lognormal = df$semi)
-fitKept <- function(family, rows, offset, ...) {
+mixedResponses <- list(gaussian = "y", hurdle.lognormal = "semi")
+dropping <- list(
+  default = dbarts::na.keepPredictors,
+  own = function(object, ...) stats::na.omit(object)
+)
+fitKept <- function(family, rows, offset, form, ...) {
   kept <- keptRows[[rows]]
   response <- mixedResponses[[family]]
-  arguments <- list(x, response, family = family, offset = offset, ...)
+  given <- df
+  if (family != "gaussian") {
+    # a hurdle fit keeps no value of a variable outside the data
+    given$shift <- shift
+  }
   if (rows == "missing") {
-    arguments[[2L]][-kept] <- NA
-  } else if (rows == "subset") {
+    given[[response]][-kept] <- NA
+  }
+  arguments <- if (form == "formula") {
+    list(stats::reformulate(c("a", "b"), response), given)
+  } else {
+    list(as.matrix(given[c("a", "b")]), given[[response]])
+  }
+  arguments <- c(arguments, list(family = family, offset = offset, ...))
+  if (rows == "subset") {
     arguments$subset <- kept
   }
   settings <- as.list(body(fitSmall)[[2L]])[-(1:2)]
@@ -412,274 +431,123 @@ curveOf <- function(fit, key = "a", values = c(1.5, 2.5), ...) {
 }
 for (family in names(mixedResponses)) {
   for (rows in names(keptRows)) {
-    kept <- keptRows[[rows]]
-    fit <- fitKept(family, rows, quote(a * shift))
-    at <- function(a) {
-      offset <- a * shift[kept]
-      rowMeanAt(fit, x[kept, ], list(a = a), offset = offset, type = "ev")
-    }
-    expect_equal(
-      curveOf(fit),
-      cbind(at(1.5), at(2.5)),
-      info = paste(family, rows)
-    )
-  }
-}
-# each part of a hurdle fit has an offset of its own to follow
-fit <- fitKept("hurdle.lognormal", "all", quote(list(zero = a * shift)))
-at <- function(a) {
-  offset <- list(zero = a * shift)
-  rowMeanAt(fit, x, list(a = a), offset = offset, type = "prob")
-}
-expect_equal(curveOf(fit, type = "prob"), cbind(at(1.5), at(2.5)))
-# so does one whose values are for the training rows however it is given others,
-# which has none to go by once rows are dropped
-byShift <- list(v = shift)
-fit <- fitKept("gaussian", "all", quote(a * byShift$v))
-at <- function(a) rowMeanAt(fit, x, list(a = a), offset = a * shift)
-expect_equal(curveOf(fit), cbind(at(1.5), at(2.5)))
-fit <- fitKept("gaussian", "subset", quote(a * byShift$v))
-expect_error(curveOf(fit), "'a * byShift$v', which cannot be", fixed = TRUE)
-expect_equal(
-  curveOf(fit, "b", 1),
-  cbind(rowMeanAt(fit, x[11:50, ], list(b = 1), offset = (a * shift)[11:50]))
-)
-# an 'na.action' of the user's own leaves the offset as it was written, for
-# pdbart and for predict
-ownAction <- function(object, ...) stats::na.omit(object)
-own <- fitKept("gaussian", "missing", quote(a * shift), na.action = ownAction)
-at <- function(a) {
-  rowMeanAt(own, x[someRows, ], list(a = a), offset = a * shift[someRows])
-}
-expect_equal(curveOf(own), cbind(at(1.5), at(2.5)))
-own <- fitKept("gaussian", "missing", quote(a), na.action = ownAction)
-fit <- fitKept("gaussian", "missing", quote(a))
-at <- rowMeanAt(fit, x[someRows, ], list(a = 2))
-expect_equal(rowMeanAt(own, x[someRows, ], list(a = 2)), at)
-expect_equal(rowMeans(predict(own, dbarts::at(a = 2))), at)
-expect_equal(curveOf(own, values = 2)[, 1L], at)
-# and where it fills in or moves a variable that the offset does not read
-missingB <- replace(x, cbind(7L, 2L), NA)
-ownAction <- function(object, ...) {
-  object$b[is.na(object$b)] <- 0
-  object
-}
-own <- fitSmall(missingB, df$y, offset = a, na.action = ownAction)
-fit <- fitSmall(replace(x, cbind(7L, 2L), 0), df$y, offset = a)
-new <- cbind(a = c(1, 2), b = 0)
-expect_equal(predict(own, new), predict(fit, new))
-expect_equal(
-  predict(own, dbarts::at(a = 2)),
-  predict(fit, dbarts::at(a = 2))
-)
-# not by transform(), which on R 4.2 renames the offset's column
-ownAction <- function(object, ...) {
-  object$b <- object$b - 2
-  object
-}
-own <- fitKept("gaussian", "all", quote(a), na.action = ownAction)
-fit <- fitSmall(cbind(a = a, b = x[, "b"] - 2), df$y, offset = a)
-expect_equal(predict(own, new), predict(fit, new))
-# a row that it filled in does not tell: its offset is not that of the value put
-# there, and is once the variable is set
-fills <- function(with) {
-  function(object, ...) {
-    for (name in names(object)) {
-      gap <- is.na(object[[name]])
-      if (any(gap)) {
-        object[[name]][gap] <- with(object[[name]][!gap])
+    for (action in dropping) {
+      kept <- keptRows[[rows]]
+      info <- paste(family, rows)
+      follows <- fitKept(
+        family,
+        rows,
+        quote(a * shift),
+        "formula",
+        na.action = action
+      )
+      asks <- fitKept(
+        family,
+        rows,
+        quote(a * shift),
+        "matrix",
+        na.action = action
+      )
+      at <- function(fit, values, offset) {
+        rowMeanAt(fit, x[kept, ], values, offset = offset, type = "ev")
       }
-    }
-    object
-  }
-}
-a[c(3L, 9L)] <- NA
-gaps <- data.frame(y = df$y, a = a, b = df$b)
-filled <- as.matrix(fills(mean)(gaps)[c("a", "b")])
-offsets <- replace(log(a), c(3L, 9L), mean(log(a), na.rm = TRUE))
-for (own in list(
-  fitSmall(y ~ a + b, gaps, offset = log(a), na.action = fills(mean)),
-  fitSmall(as.matrix(gaps[-1L]), df$y, offset = log(a), na.action = fills(mean))
-)) {
-  byHand <- function(rows, offset) {
-    t(matrix(own$fit$predict(rows, rep_len(offset, nrow(rows))), nrow(rows)))
-  }
-  isHand <- function(draws, hand) {
-    expect_equal(as.vector(draws), as.vector(hand))
-  }
-  isHand(predict(own, as.data.frame(new)), byHand(new, log(c(1, 2))))
-  hand <- byHand(cbind(a = 2, b = df$b), log(2))
-  isHand(predict(own, dbarts::at(a = 2)), hand)
-  isHand(curveOf(own, values = 2), rowMeans(hand))
-  hand <- byHand(cbind(a = filled[, "a"], b = 1), offsets)
-  isHand(predict(own, dbarts::at(b = 1)), hand)
-  isHand(curveOf(own, "b", 1), rowMeans(hand))
-}
-# so in every family, from a formula and a matrix, with rows left out before or
-# after one filled in, which the record of the filled rows is put to in turn
-given <- list(
-  gaussian = list(response = df$y, type = "ev"),
-  hurdle.lognormal = list(response = df$semi, type = "ev")
-)
-if (requireNamespace("survival", quietly = TRUE)) {
-  given$hazard <- list(
-    response = survival::Surv(rep_len(1:3, n), rep_len(c(1, 1, 0, 1), n)),
-    type = "survival",
-    times = 2
-  )
-}
-settings <- list(a = list(a = 2), b = list(b = 1), both = list(a = 2, b = 1))
-changed <- function(rows, values) {
-  rows[, names(values)] <- rep(unlist(values), each = nrow(rows))
-  rows
-}
-for (family in names(given)) {
-  asked <- given[[family]][-1L]
-  response <- given[[family]]$response
-  drawsAt <- function(fit, ...) {
-    draws <- do.call(predict, c(list(fit, ...), asked))
-    matrix(draws, ncol = dim(draws)[length(dim(draws))])
-  }
-  curve <- function(...) {
-    do.call(curveOf, c(list(...), asked[names(asked) == "times"]))
-  }
-  gaps$y <- response
-  for (left in list(integer(), 1:2, 50:55)) {
-    kept <- setdiff(seq_len(n), left)
-    action <- function(object, ...) fills(mean)(object)[kept, , drop = FALSE]
-    fitFilled <- function(...) {
-      fitSmall(..., family = family, na.action = action)
-    }
-    rows <- filled[kept, ]
-    # the same draws, with an offset that every prediction is given
-    fit <- fitSmall(
-      rows,
-      if (is.matrix(response)) response[kept, ] else response[kept],
-      family = family,
-      offset = offsets[kept]
-    )
-    offsetAt <- function(key) if (key == "b") offsets[kept] else log(2)
-    for (form in c("formula", "matrix")) {
-      info <- paste(family, form, length(left))
-      isHand <- function(draws, hand) {
-        expect_equal(as.vector(draws), as.vector(hand), info = info)
-      }
-      own <- if (form == "formula") {
-        fitFilled(y ~ a + b, gaps, offset = log(a))
-      } else {
-        fitFilled(as.matrix(gaps[c("a", "b")]), response, offset = log(a))
-      }
-      for (key in names(settings)) {
-        set <- settings[[key]]
-        hand <- drawsAt(fit, changed(rows, set), offset = offsetAt(key))
-        isHand(drawsAt(own, do.call(dbarts::at, set)), hand)
-        if (key == "both") {
-          next
-        }
-        isHand(curve(own, key, set[[1L]]), rowMeans(hand))
-        weights <- rep_len(0:1, length(kept))
-        isHand(
-          curve(own, key, set[[1L]], average.weights = weights),
-          rowMeans(hand[, weights == 1])
-        )
-        # rows of the user's own have none filled in
-        others <- changed(cbind(a = c(1, 1.5, 3), b = c(-1, 0, 1)), set)
-        hand <- drawsAt(fit, others, offset = log(others[, "a"]))
-        isHand(
-          curve(own, key, set[[1L]], newdata = as.data.frame(others)),
-          rowMeans(hand)
-        )
-      }
-    }
-  }
-}
-# and of a test set that is the rows changed, of rows left out or put in another
-# order by 'subset'
-for (family in setdiff(names(given), "hurdle.lognormal")) {
-  response <- given[[family]]$response
-  gaps$y <- response
-  for (chosen in list(seq_len(n), 50:2)) {
-    left <- if (length(chosen) == n) 1:2 else integer()
-    action <- function(object, ...) {
-      object <- fills(mean)(object)
-      object[setdiff(seq_len(nrow(object)), left), , drop = FALSE]
-    }
-    fitFilled <- function(...) {
-      fitSmall(
-        ...,
-        family = family,
-        subset = chosen,
-        na.action = action,
-        test = dbarts::at(a = 2)
+      byHand <- cbind(
+        at(asks, list(a = 1.5), 1.5 * shift[kept]),
+        at(asks, list(a = 2.5), 2.5 * shift[kept])
+      )
+      expect_equal(curveOf(follows), byHand, info = info)
+      byHand <- cbind(at(asks, list(b = 1), (a * shift)[kept]))
+      expect_equal(curveOf(follows, "b", 1), byHand, info = info)
+      expect_equal(curveOf(asks, "b", 1), byHand, info = info)
+      expect_error(
+        curveOf(asks),
+        "set 'a' in rows of your own and give predict()",
+        fixed = TRUE,
+        info = info
+      )
+      expect_error(predict(asks, x), "'a * shift', which has", fixed = TRUE)
+      expect_error(predict(asks, dbarts::at(a = 2)), "give an 'offset'")
+      expect_equal(
+        rowMeans(predict(asks, dbarts::at(a = 2), offset = 1)),
+        at(asks, list(a = 2), 1),
+        info = info
       )
     }
-    rows <- data.frame(a = a, b = df$b, offset = log(a))[chosen, ]
-    kept <- setdiff(seq_along(chosen), left)
-    rows <- as.matrix(fills(mean)(rows))[kept, ]
-    fit <- fitSmall(
-      rows[, 1:2],
-      if (is.matrix(response)) {
-        response[chosen[kept], ]
-      } else {
-        response[chosen[kept]]
-      },
-      family = family,
-      offset = rows[, "offset"],
-      test = changed(rows[, 1:2], list(a = 2)),
-      offset.test = rep_len(log(2), nrow(rows))
-    )
-    info <- paste(family, length(chosen))
-    for (own in list(
-      fitFilled(y ~ a + b, gaps, offset = log(a)),
-      fitFilled(as.matrix(gaps[c("a", "b")]), response, offset = log(a))
-    )) {
-      draws <- as.vector(own$yhat.test)
-      expect_equal(draws, as.vector(fit$yhat.test), info = info)
-    }
   }
 }
-gaps$y <- df$y
-# and with every row filled in none does
-gaps$a[1:30] <- NA
-gaps$b[31:60] <- NA
-own <- fitSmall(
-  y ~ a + b,
-  gaps,
-  offset = ifelse(is.na(a), 0, a) + ifelse(is.na(b), 0, b),
-  na.action = fills(function(v) 0)
+for (test in list(x, dbarts::at(a = 2))) {
+  expect_error(fitSmall(x, df$y, test, offset = a), "give .*offset")
+  expect_error(fitSmall(df[c("a", "b")], df$y, test, offset = a), "offset")
+}
+# as it is of each part of a hurdle fit
+fit <- fitKept(
+  "hurdle.lognormal",
+  "all",
+  quote(list(zero = a * shift)),
+  "matrix"
 )
-expect_error(predict(own, as.data.frame(new)), "one value for each training")
-a <- df$a
-# but not where it no longer gives the fit's offset: each row then has its own
-ownAction <- function(object, ...) {
-  object$a <- object$a - 2
-  object
-}
-moved <- cbind(a = a - 2, b = x[, "b"])
-for (own in list(
-  fitKept("gaussian", "all", quote(a), na.action = ownAction),
-  fitSmall(y ~ a + b, df, offset = a, na.action = ownAction),
-  fitSmall(moved, df$y, offset = a)
-)) {
-  expect_error(
-    predict(own, as.data.frame(moved)),
-    "one value for each training"
+expect_error(curveOf(fit, type = "prob"), "cannot be evaluated again")
+expect_error(predict(fit, x), "the zero part's offset")
+expect_error(predict(fit, dbarts::at(a = 2)), "give an 'offset'")
+expect_equal(
+  curveOf(fit, "b", 1, type = "prob")[, 1L],
+  rowMeanAt(fit, x, list(b = 1), offset = list(zero = a * shift), type = "prob")
+)
+# one number is every row's, and no column of the new rows
+k <- 2
+fit <- fitSmall(df[c("a", "b")], df$y, offset = k)
+new <- data.frame(a = c(1, 2), b = 0, k = 5)
+byHand <- t(matrix(fit$fit$predict(as.matrix(new[1:2]), 2), 2L))
+expect_equal(unname(predict(fit, new)), byHand)
+byHand <- rowMeanAt(fit, df[c("a", "b")], list(b = 0))
+expect_equal(curveOf(fit, "b", 0)[, 1L], byHand)
+# an offset whose values are for the training rows however it is given others
+byShift <- list(v = shift)
+fit <- fitKept("gaussian", "subset", quote(a * byShift$v), "formula")
+expect_error(curveOf(fit), "'a * byShift$v', which has", fixed = TRUE)
+byHand <- fitKept("gaussian", "subset", quote(a * shift), "matrix")
+at <- rowMeanAt(byHand, x[11:50, ], list(b = 1), offset = (a * shift)[11:50])
+expect_equal(curveOf(fit, "b", 1)[, 1L], at)
+# the offset is worked out as it was written, as lm does, whatever the
+# 'na.action' made of its variables
+ownActions <- list(
+  cap = function(object, ...) transform(object, a = pmin(a, 2)),
+  center = function(object, ...) transform(object, a = a - 2),
+  fill = function(object, ...) {
+    object[] <- lapply(object, function(v) {
+      replace(v, is.na(v), mean(v, na.rm = TRUE))
+    })
+    object
+  }
+)
+for (name in names(ownActions)) {
+  given <- df
+  if (name == "fill") {
+    given$a[c(3L, 9L)] <- NA
+  }
+  given$semi <- exp(given$y / 4) * (df$b > 0)
+  new <- data.frame(a = c(1, 2), b = 0)
+  own <- fitSmall(
+    y ~ a + b,
+    given,
+    offset = log(a),
+    na.action = ownActions[[name]]
   )
-  expect_error(predict(own, dbarts::at(a = 2)), "give an 'offset'")
   expect_equal(
-    curveOf(own, "b", 1)[, 1L],
-    rowMeanAt(own, as.data.frame(moved), list(b = 1), offset = a)
+    unname(predict(own, new)),
+    t(matrix(own$fit$predict(as.matrix(new), log(1:2)), 2L)),
+    info = name
   )
-}
-expect_error(curveOf(own), "cannot be evaluated again")
-# so in the zero part of a hurdle fit, whose offset is read beside the data
-for (moves in c(TRUE, FALSE)) {
+  if (name == "fill") {
+    next
+  }
+  # not through the dots, where a list is its numbers
   own <- dbarts::bart(
     semi ~ a + b,
-    df,
+    given,
     family = "hurdle.lognormal",
-    offset = list(zero = a),
-    na.action = if (moves) ownAction else function(object, ...) object,
+    offset = list(zero = log(a)),
+    na.action = ownActions[[name]],
     n.trees = 5L,
     n.samples = 10L,
     n.burn = 5L,
@@ -688,48 +556,93 @@ for (moves in c(TRUE, FALSE)) {
     keepTrees = TRUE,
     verbose = FALSE
   )
-  new <- data.frame(a = c(1, 2), b = 0)
-  given <- if (moves) list(zero = new$a)
-  link <- own$zero$fit$predict(as.matrix(new), new$a)
+  link <- own$zero$fit$predict(as.matrix(new), log(1:2))
   expect_equal(
-    unname(predict(own, new, offset = given, type = "prob")),
-    t(pnorm(matrix(link, 2L)))
+    unname(predict(own, new, type = "prob")),
+    t(pnorm(matrix(link, 2L))),
+    info = name
   )
-  if (moves) {
-    expect_error(predict(own, new), "the zero part's offset")
-  }
 }
-# a sampler left with no offset adds 0
-fit <- fitKept("gaussian", "all", quote(a * shift))
-fit$fit$setOffset(NULL)
-expect_equal(
-  curveOf(fit, "b", 1)[, 1L],
-  rowMeanAt(fit, x, list(b = 1), offset = 0)
-)
-expect_error(
-  curveOf(fit),
-  "set 'a' in rows of your own and give predict()",
-  fixed = TRUE
-)
-# it adds 0 to the grid of pd2bart too, where every row had one offset
-level <- rep_len(0.7, n)
-fit <- fitKept("gaussian", "all", quote(level))
-fit$fit$setOffset(NULL)
-pd <- dbarts::pd2bart(fit, xind = c("a", "b"), levs = list(1:2, 0), pl = FALSE)
-expect_equal(pd$fd, unname(predict(fit, cbind(a = 1:2, b = 0), offset = 0)))
-# the rows of a data frame are held as numbers, and not the labels it reads
-f <- df$f
-fit <- fitSmall(df[c("a", "f")], df$y, offset = (f == "u") * shift)
-expect_error(curveOf(fit, "f", "v"), "cannot be evaluated again")
-rm(someRows, keptRows, mixedResponses, fitKept, curveOf, rows, kept, at)
-rm(byShift, f, own, ownAction, missingB, new, moved, moves, level, given, link)
-rm(fills, gaps, filled, offsets, isHand, hand)
-rm(asked, response, fitFilled, drawsAt, curve, settings, changed, left)
-rm(action, offsetAt, form, info, key, set, weights, others, chosen, draws)
-rm(a, mixedFit, basisFit)
+rm(someRows, keptRows, mixedResponses, dropping, fitKept, curveOf, rows)
+rm(action, kept, info, follows, asks, at, test, k, new, byShift, ownActions)
+rm(name, given, own, link)
+rm(a, mixedFit, mixedRows, heldFit, basisFit)
 rm(averagesAt, shift, matrixFit, rowWeights, ownRows, bound, byHand)
 rm(autoTypes, family, fit, pd, pdEv, pdLink, pdProb, pdCount, pdPpd)
 rm(heteroFit, pdSigma, hurdleFit)
+
+# --- a sampler's offset follows a variable that it reads, as with at() ---
+dg <- data.frame(y = df$y, a = df$a, b = df$b)
+dg$g <- factor(rep_len(c("u", "v", "w"), n))
+shift <- 1 + df$b / 3
+control <- dbarts::dbartsControl(
+  n.chains = 1L,
+  n.threads = 1L,
+  n.burn = 5L,
+  n.samples = 10L,
+  verbose = FALSE,
+  keepTrees = TRUE
+)
+ranSampler <- function(formula, ..., with = control) {
+  set.seed(5)
+  sampler <- dbarts::dbarts(formula, dg, ..., control = with, n.trees = 5L)
+  sampler$run()
+  sampler
+}
+drawsOf <- function(sampler, key, value) {
+  levs <- list(value)
+  dbarts::pdbart(sampler, xind = key, levs = levs, pl = FALSE)$fd[[1L]][, 1L]
+}
+# the mean over the rows of the trees at 'rows', and the offset given by hand
+handOf <- function(sampler, rows, offset) {
+  trees <- sampler$predict(rows, offset.test = 0)
+  unname(colMeans(trees + offset))
+}
+sampler <- ranSampler(y ~ a + b + g, offset = a * shift)
+atA <- transform(dg, a = 1.5)
+byHand <- handOf(sampler, atA, 1.5 * shift)
+expect_equal(drawsOf(sampler, "a", 1.5), byHand)
+byHand <- handOf(sampler, transform(dg, b = 0), dg$a * shift)
+expect_equal(drawsOf(sampler, "b", 0), byHand)
+pd <- dbarts::pd2bart(
+  sampler,
+  xind = c("a", "b"),
+  levs = list(c(1.5, 2), 0),
+  pl = FALSE
+)
+byHand <- handOf(sampler, transform(dg, a = 1.5, b = 0), 1.5 * shift)
+expect_equal(pd$fd[, 1L], byHand)
+# one set later stays, with what the variable changes in the written one
+sampler$setOffset(2 * shift)
+byHand <- handOf(sampler, atA, 2 * shift + (1.5 - dg$a) * shift)
+expect_equal(drawsOf(sampler, "a", 1.5), byHand)
+# a factor by its label, and of the rows averaged over alone
+sampler <- ranSampler(y ~ a + b + g, offset = ifelse(g == "v", 3, b))
+atG <- replace(dg, "g", list(factor(rep("v", n), levels(dg$g))))
+expect_equal(drawsOf(sampler, "g", "v"), handOf(sampler, atG, 3))
+atG$g[] <- "u"
+invisible(sampler$setActiveRows(rep(c(1, 0), c(40L, n - 40L))))
+trees <- sampler$predict(atG, offset.test = 0)[1:40, ]
+expect_equal(drawsOf(sampler, "g", "u"), colMeans(trees + dg$b[1:40]))
+# an offset() term
+sampler <- ranSampler(y ~ a + b + offset(2 * a))
+expect_equal(drawsOf(sampler, "a", 1.5), handOf(sampler, atA, 3))
+# of a sampler that keeps no trees, whose rows are test rows while it runs
+control@keepTrees <- FALSE
+sampler <- ranSampler(y ~ a + b, offset = a * shift)
+invisible(sampler$setTestPredictorAndOffset(atA, 1.5 * shift))
+byHand <- colMeans(sampler$run(0L, 10L)$test)
+sampler <- ranSampler(y ~ a + b, offset = a * shift)
+expect_equal(suppressWarnings(drawsOf(sampler, "a", 1.5)), byHand)
+# one given with a matrix is for its rows, and log(a) does not say what a is
+a <- dg$a
+set.seed(5)
+sampler <- dbarts::dbarts(x, dg$y, offset = a * shift, control = control)
+expect_error(drawsOf(sampler, "a", 1.5), "cannot be evaluated again")
+sampler <- ranSampler(y ~ log(a) + b, offset = a * shift)
+expect_error(drawsOf(sampler, "log(a)", 0), "but the offset uses 'a' itself")
+rm(dg, shift, control, ranSampler, drawsOf, handOf, sampler, atA, byHand, pd)
+rm(atG, trees, a)
 
 # --- the plot labels, by scale and family ---
 label <- function(
@@ -929,7 +842,7 @@ offsetValues <- rnorm(n)
 vectorFit <- fitSmall(x, df$y, offset = offsetValues)
 expect_error(
   dbarts::pdbart(vectorFit, newdata = x[1:10, ], pl = FALSE),
-  "write the offset as a column of the data"
+  "fit with a formula and the offset as a column of 'data'"
 )
 expect_error(
   dbarts::pdbart(gaussianFit, newdata = df, n.average.rows = 5L, pl = FALSE),
@@ -1180,6 +1093,46 @@ expect_equal(
   rowMeanAt(gaussianFit, df, list(a = 2, b = 0), type = "ppd")
 )
 rm(warnings.shortcut, pdShort, pdDraw)
+# and so does an offset that reads a variable, though every row now has the same:
+# each row moves by its own change
+atBoth <- transform(df, a = 2, b = 0)
+moves <- 2 * (2 - df$a)
+surfaceOf <- function(object, ...) {
+  levs <- list(2, 0)
+  drop(dbarts::pd2bart(object, levs = levs, pl = FALSE, ...)$fd)
+}
+written <- list(
+  quote(fitSmall(y ~ a + b, df, offset = 2 * a)),
+  quote(fitSmall(y ~ a + b + offset(2 * a), df))
+)
+for (call in written) {
+  fit <- eval(call)
+  fit$fit$setOffset(rep(0, n))
+  trees <- fit$fit$predict(atBoth, offset.test = 0)
+  byHand <- as.double(apply(trees + moves, 2:3, mean))
+  expect_equal(as.double(surfaceOf(fit)), byHand)
+  expect_equal(as.double(surfaceOf(fit$fit)), byHand)
+}
+fit <- dbarts::bart(
+  semi ~ a + b,
+  df,
+  family = "hurdle.lognormal",
+  offset = list(zero = 2 * a),
+  n.trees = 5L,
+  n.samples = 10L,
+  n.burn = 5L,
+  n.chains = 1L,
+  n.threads = 1L,
+  keepTrees = TRUE,
+  verbose = FALSE
+)
+fit$zero$fit$setOffset(rep(0, n))
+trees <- fit$zero$fit$predict(atBoth, offset.test = 0)
+expect_equal(
+  as.double(surfaceOf(fit, type = "prob")),
+  unname(colMeans(pnorm(trees + moves)))
+)
+rm(atBoth, moves, surfaceOf, written, call, fit, trees, byHand)
 
 # --- a formula fit with no data argument ---
 # its rows are those it holds, wherever its variables are now

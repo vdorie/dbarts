@@ -76,7 +76,9 @@ fitData <- function(object, env) {
     data@model.frame <- setFrameColumn(
       data@model.frame,
       "(offset)",
-      object[["offset"]]
+      if (length(dataOffset(object$positive$fit$data)) > 0L) {
+        object[["offset"]]
+      }
     )
   }
   data

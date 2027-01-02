@@ -165,3 +165,97 @@ expect_error(
 )
 expect_silent(naSampler$setTestOffset(NULL))
 rm(naSampler, naX, testData)
+
+# $setOffset(NULL) leaves no offset: what was written of it is gone too, from new
+# rows, from at() rows and from pdbart. By hand, the trees' sums alone
+set.seed(12)
+n <- 30L
+df <- data.frame(a = rnorm(n), b = rnorm(n))
+df$y <- 2 * df$a + df$b + rnorm(n)
+df$semi <- ifelse(df$b > 0, exp(df$y / 4), 0)
+new <- data.frame(a = 1:2, b = 0)
+atTwo <- dbarts::at(a = 2)
+keepsTrees <- dbarts::dbartsControl(
+  n.chains = 1L,
+  n.threads = 1L,
+  n.burn = 0L,
+  n.samples = 4L,
+  keepTrees = TRUE,
+  verbose = FALSE
+)
+written <- list(
+  argument = quote(dbarts::dbarts(y ~ a + b, df, atTwo, offset = 2 * a)),
+  term = quote(dbarts::dbarts(y ~ a + b + offset(2 * a), df, atTwo)),
+  both = quote(dbarts::dbarts(y ~ b + offset(a), df, atTwo, offset = a)),
+  matrix = quote(dbarts::dbarts(df["b"], df$y, offset = 2 * df$a))
+)
+for (name in names(written)) {
+  call <- written[[name]]
+  call[c("n.trees", "control")] <- list(3L, keepsTrees)
+  sampler <- eval(call)
+  invisible(sampler$run())
+  sampler$setOffset(NULL)
+  draws <- sampler$run()
+  expect_null(dbarts:::dataWritten(sampler$data, "offset"))
+  expect_null(model.offset(model.frame(sampler$data)))
+  rows <- new[name != "matrix" | names(new) == "b"]
+  trees <- sampler$predict(rows, offset.test = 0)
+  expect_silent(expect_equal(sampler$predict(rows), trees))
+  # a reload and a copy have none either
+  reloaded <- unserialize(serialize(sampler, NULL))
+  expect_equal(reloaded$predict(rows), trees)
+  expect_equal(sampler$copy()$predict(rows), trees)
+  if (name != "matrix") {
+    trees <- sampler$predict(transform(df, a = 2), offset.test = 0)
+    expect_equal(as.double(draws$test), as.double(trees))
+    expect_null(sampler$data@offset.test)
+  }
+  if (name %in% c("argument", "term")) {
+    expect_equal(unname(drop(sampler$predict(atTwo))), unname(trees))
+  }
+  key <- if (name %in% c("argument", "term")) "a" else "b"
+  trees <- sampler$predict(replace(df, key, 2), offset.test = 0)
+  pd <- dbarts::pdbart(sampler, xind = key, levs = list(2), pl = FALSE)
+  expect_equal(pd$fd[[1L]][, 1L], unname(colMeans(trees)))
+  # one set after is the rows' own, with nothing of the first
+  sampler$setOffset(df$b)
+  if (name != "matrix") {
+    expect_equal(sampler$data@offset.test, df$b)
+  }
+  pd <- dbarts::pdbart(sampler, xind = key, levs = list(2), pl = FALSE)
+  expect_equal(pd$fd[[1L]][, 1L], unname(colMeans(trees + df$b)))
+}
+
+# of a finished fit, and of each part of a hurdle fit
+fitted <- function(call) {
+  call[c("n.trees", "n.samples", "n.chains", "n.threads")] <- list(
+    3L,
+    4L,
+    1L,
+    1L
+  )
+  call[c("n.burn", "keepTrees", "verbose")] <- list(0L, TRUE, FALSE)
+  eval(call)
+}
+fit <- fitted(quote(dbarts::bart(y ~ a + b + offset(a), df, offset = a)))
+fit$fit$setOffset(NULL)
+trees <- t(fit$fit$predict(new, offset.test = 0))
+expect_equal(unname(predict(fit, new)), unname(trees))
+fit <- fitted(quote(dbarts::bart(
+  semi ~ a + b,
+  df,
+  family = "hurdle.lognormal",
+  offset = list(zero = a, positive = 2 * a)
+)))
+fit$positive$fit$setOffset(NULL)
+trees <- t(fit$positive$fit$predict(new, offset.test = 0))
+expect_equal(unname(predict(fit, new, type = "bart")), unname(trees))
+draws <- predict(fit, dbarts::at(a = 2), type = "bart")
+trees <- t(fit$positive$fit$predict(transform(df, a = 2), offset.test = 0))
+expect_equal(as.double(draws), as.double(trees))
+fit$zero$fit$setOffset(NULL)
+trees <- t(fit$zero$fit$predict(new, offset.test = 0))
+expect_equal(unname(predict(fit, new, type = "prob")), unname(pnorm(trees)))
+expect_null(model.offset(model.frame(fit)))
+rm(n, df, new, atTwo, keepsTrees, written, name, call, sampler, draws, rows)
+rm(trees, reloaded, key, pd, fitted, fit)

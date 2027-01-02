@@ -71,11 +71,12 @@ expectSame <- function(byAt, byHand, info = "") {
     info = info
   )
 }
-# a new training offset for both, and for the rows by hand the test offset
+# a new training offset for both, and for the rows by hand the test offset; NULL
+# leaves no offset, nor anything that the settings change in one
 moveBoth <- function(byAt, byHand, offset, change, ...) {
   expect_silent(byAt$setOffset(offset, ...))
   byHand$setOffset(offset, ...)
-  byHand$setTestOffset(if (is.null(offset)) change else offset + change)
+  byHand$setTestOffset(if (!is.null(offset)) offset + change)
 }
 
 # --- the families -------------------------------------------------------------
@@ -101,8 +102,12 @@ for (name in names(formulas)) {
   byAt <- do.call(sampler, arguments)
   byHand <- do.call(sampler, byRows)
   expectSame(byAt, byHand, info = name)
-  for (offset in list(moved, 0.5, NULL, d$o)) {
+  for (offset in list(moved, 0.5, d$o)) {
     moveBoth(byAt, byHand, offset, changeOf(d))
+    expectSame(byAt, byHand, info = name)
+  }
+  for (offset in list(NULL, moved)) {
+    moveBoth(byAt, byHand, offset, numeric(2L * n))
     expectSame(byAt, byHand, info = name)
   }
 }

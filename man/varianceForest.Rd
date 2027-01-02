@@ -93,11 +93,8 @@ varianceForest(
   about 8, with \code{quant} chosen to keep the center or to raise it to
   \code{sigest}, estimated the noise better than 3 where the noise was
   constant. Where it varied strongly it did worse, and its intervals for
-  \eqn{s(x)} were too narrow. If you expect the noise to be nearly constant, you
-  may want a larger value, such as
-  \code{family = gaussian(sigma = chisq(10, 0.9))}, or
-  \code{aft(sigma = chisq(10, 0.9))} under \code{"aft"}; we have not tested that
-  one. The default may change in a
+  \eqn{s(x)} were too narrow. If you expect the noise to be constant, leave
+  out \code{variance}. The default may change in a
   later version; write the prior out where a result must not move with it.
 }
 \value{
