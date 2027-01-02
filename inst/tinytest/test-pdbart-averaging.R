@@ -651,7 +651,10 @@ own <- fitSmall(
 expect_error(predict(own, as.data.frame(new)), "one value for each training")
 a <- df$a
 # but not where it no longer gives the fit's offset: each row then has its own
-ownAction <- function(object, ...) transform(object, a = a - 2)
+ownAction <- function(object, ...) {
+  object$a <- object$a - 2
+  object
+}
 moved <- cbind(a = a - 2, b = x[, "b"])
 for (own in list(
   fitKept("gaussian", "all", quote(a), na.action = ownAction),
