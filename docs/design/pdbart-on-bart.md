@@ -73,7 +73,7 @@ first and averaged last ([`pdbart.fitDrawsAt`](../../R/partialDependence.R)).
 fit ([`pdbart.resolveType`](../../R/partialDependence.R)). Every value of a
 variable, or every pair of pd2bart's, is asked for in one prediction, which
 costs far less than one each (at.md, [Cost](at.md#cost)), in pieces that hold at
-most a million predictions or predictors at once
+most five million predictions or predictors at once
 ([`pdbart.averagePieces`](../../R/partialDependence.R)). A piece has as many rows
 as grid values where there are enough of both, which is the fastest shape, and
 memory grows with neither. `type = "ppd"` keeps one prediction each, so that its

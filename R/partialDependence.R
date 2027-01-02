@@ -2024,8 +2024,10 @@ pdbart.hazardDrawsAt <- function(setup, grids, bound) {
 }
 
 # Per-draw averages at the settings of each of 'grids', draws x settings, and
-# the samples of a sampler run without saved trees.
-pdbart.draws <- function(setup, grids, bound = 1e6) {
+# the samples of a sampler run without saved trees. A piece of a grid costs R some
+# time whatever its size, and at 1,000 columns or draws five million numbers are
+# only 5,000 rows.
+pdbart.draws <- function(setup, grids, bound = 5e6) {
   # a column whose values are all missing has a grid of none
   grids <- Filter(pdbart.numSettings, grids)
   if (setup$isSampler) {
