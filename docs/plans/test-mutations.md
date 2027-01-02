@@ -741,9 +741,11 @@ Built 2027-01-01 on branch at-predict, as the slice's text above has it. Where i
   has a leaf's fit as a sum of terms, one for each changed covariate beside the part that is the same in all. On
   dbarts-x86, the machine to itself, 10,000 rows, 75 trees, 100 draws, one thread, CPU time, best of three rounds in
   turn: pdbart at 11 values x3.6 with one covariate and x4.6 with three, at 100 values x4.4 and x6.8, predict at two
-  settings x1.5 and x1.6, by row x1.3 and x1.5. The timing script's lines all pass; those of 11 points with linear
-  leaves are x4.2 and x4.7 at one thread, x3.2 and x3.6 at four. Values move by at most 5.3e-15, since a row's slopes
-  are added before they are multiplied; those of other settings and of plain predict do not move.
+  settings x1.5 and x1.6, by row x1.3 and x1.5. Those of pdbart had pieces of one million numbers; with five million, on
+  the same machine while others used it, they are x3.1 and x4.3, and x4.3 and x6.0. The timing script's lines all pass;
+  those of 11 points with linear leaves are x4.2 and x4.7 at one thread, x3.2 and x3.6 at four. Values move by at most
+  5.3e-15, since a row's slopes are added before they are multiplied; those of other settings and of plain predict do
+  not move.
 - A constant leaf's settings, whose code that mend shares, take 1.014 to 1.017 of their time before, as shipped, and
   another variable with linear leaves 0.999 to 1.007 (at two settings, by row and at 11 values, four calls a timing).
   A constant leaf's run no more instructions than before (45.9 million and 45.9, 74.7 and 74.7, 47.0 and 47.0), and

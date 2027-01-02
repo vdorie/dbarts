@@ -250,7 +250,7 @@ take a sixth of the time they took as rows of no relation at one thread and a
 fifth at four, and two settings half to two thirds
 ([at-settings-timing.R](../../benchmarks/R/at-settings-timing.R)). `pdbart` and
 `pd2bart` predict a grid in the same way. With 75 trees and one thread, `pdbart`
-of the variable that linear leaves fit their line in takes 0.29 s, where it took
-1.03, at 11 values, and 0.27 for 1.22 where it is one of three; at 100 values 2.2
-for 9.5 and 1.7 for 11.3. A run's test rows do not go down together: each
-setting's rows are routed after every tree.
+of the variable that linear leaves fit their line in takes a third of the time it
+took as rows of no relation at 11 values, and a quarter where it is one of three;
+at 100 values it takes a quarter and a sixth. A run's test rows do not go down
+together: each setting's rows are routed after every tree.
