@@ -78,22 +78,26 @@ varianceForest(
   residual variance is split over the variance trees, so that their product has
   the same prior mean. The prior that is split is the residual prior of
   the family, \code{gaussian(sigma = chisq(df = 3, quant = 0.9))} unless you
-  say otherwise. Those two numbers are the defaults of Chipman, George,
+  say otherwise (\code{aft(sigma = )} under \code{"aft"}). Those two numbers are the defaults of Chipman, George,
   and McCulloch (2010) for \emph{constant} noise, carried over here; they were
   not derived for noise that varies. HBART's authors use \code{df = 10} in
   their examples, and center the prior on the standard deviation of the
   response.
 
-  With a variance forest \code{df} also says how far the noise may differ
-  between rows. At the default of 40 trees, the prior puts a row's \eqn{s(x)}
+  With a variance forest \code{df} also says how far the prior lets the noise
+  move, both as a whole and from row to row. At the default of 40 trees, the prior puts a row's \eqn{s(x)}
   within a factor of 2.8 of its center with probability 0.95 at \code{df = 3},
   and within a factor of 1.6 at \code{df = 10}. The center, the prior median of
   \eqn{s(x)}, is 0.58 times \code{sigest} at \code{df = 3} and 0.74 times at
   \code{df = 10}, both with \code{quant = 0.9}. In our simulations a \code{df} of
-  about 8 estimated the noise better than 3 where it was constant, and worse
-  where it varied strongly, with intervals for \eqn{s(x)} that were too narrow.
-  So if you expect the noise to vary little, consider a larger value:
-  \code{family = gaussian(sigma = chisq(10, 0.9))}. The default may change in a
+  about 8, with \code{quant} chosen to keep the center or to raise it to
+  \code{sigest}, estimated the noise better than 3 where the noise was
+  constant. Where it varied strongly it did worse, and its intervals for
+  \eqn{s(x)} were too narrow. If you expect the noise to be nearly constant, you
+  may want a larger value, such as
+  \code{family = gaussian(sigma = chisq(10, 0.9))}, or
+  \code{aft(sigma = chisq(10, 0.9))} under \code{"aft"}; we have not tested that
+  one. The default may change in a
   later version; write the prior out where a result must not move with it.
 }
 \value{
