@@ -227,7 +227,7 @@ expect_identical(
 )
 # the rows, and the settings, are taken in pieces where the draws at all of them
 # would be many: the averages are the same however few a piece has
-averagesAt <- function(fit, rows, bound, weights = NULL, offset = NULL) {
+averagesAt <- function(fit, rows, bound, weights = NULL) {
   isSampler <- inherits(fit, "dbartsSampler")
   dbarts:::pdbart.draws(
     list(
@@ -241,7 +241,7 @@ averagesAt <- function(fit, rows, bound, weights = NULL, offset = NULL) {
         rows = rows,
         source = rows,
         weights = weights,
-        offset = offset
+        index = seq_len(n)
       )
     ),
     list(
@@ -278,7 +278,7 @@ for (bound in c(420, 100, 1)) {
     averagesAt(gaussianFit, ownRows, 5e6, rowWeights)
   )
   expect_equal(
-    averagesAt(matrixFit, x, bound, offset = shift)[, 2L],
+    averagesAt(matrixFit, x, bound)[, 2L],
     rowMeanAt(matrixFit, x, list(a = 2), offset = shift)
   )
   expect_equal(
@@ -299,6 +299,44 @@ for (bound in c(420, 100, 1)) {
     rowMeanAt(basisFit, df, list(a = 2))
   )
 }
+# and with the rows drawn of the fit's own, each of which has its own value of
+# what is outside the data: all of them give the average over the whole fit
+mixedCurves <- function(...) {
+  arguments <- list(
+    mixedFit,
+    xind = c("a", "b"),
+    levs = list(c(1.5, 2.5), c(-1, 1)),
+    pl = FALSE,
+    ...
+  )
+  set.seed(6)
+  one <- do.call(dbarts::pdbart, arguments)$fd
+  set.seed(6)
+  c(one, list(do.call(dbarts::pd2bart, arguments)$fd))
+}
+mixedByHand <- function(rows) {
+  at <- function(...) {
+    set <- list(...)
+    a <- if (is.null(set$a)) x[rows, "a"] else set$a
+    rowMeanAt(mixedFit, x[rows, ], set, offset = a * shift[rows])
+  }
+  list(
+    cbind(at(a = 1.5), at(a = 2.5)),
+    cbind(at(b = -1), at(b = 1)),
+    cbind(
+      at(a = 1.5, b = -1),
+      at(a = 2.5, b = -1),
+      at(a = 1.5, b = 1),
+      at(a = 2.5, b = 1)
+    )
+  )
+}
+expect_equal(mixedCurves(), mixedByHand(seq_len(n)))
+expect_equal(mixedCurves(n.average.rows = n), mixedByHand(seq_len(n)))
+set.seed(6)
+drawn <- sort(sample.int(n, 20L))
+expect_equal(mixedCurves(n.average.rows = 20L), mixedByHand(drawn))
+rm(mixedCurves, mixedByHand, drawn)
 rm(a, mixedFit, basisFit)
 rm(averagesAt, shift, matrixFit, rowWeights, ownRows, bound, byHand)
 rm(autoTypes, family, fit, pd, pdEv, pdLink, pdProb, pdCount, pdPpd)

@@ -97,9 +97,9 @@ fit's order, before the grid loop
 `average.weights` weight the average, renormalized over a sample. Each row's
 offset is applied once. A formula fit's own rows have it as `at()` gives it
 ([`pdbart.ownRowsAt`](../../R/partialDependence.R)). For other rows, where the
-fit's offset argument can be evaluated on the rows, `predict` evaluates it there; where it cannot, it was a plain
-vector for the training rows, and each row passes its own stored share
-([`pdbart.storedOffset`](../../R/partialDependence.R)). pd2bart's
+fit's offset argument can be evaluated on the rows, `predict` evaluates it there; where it cannot, it belongs to the
+training rows, and is evaluated on all of them with the grid value set, each row averaged over taking its own
+([`pdbart.offsetAt`](../../R/partialDependence.R)). pd2bart's
 single-row shortcut applies only on two predictors with one offset for
 every row and outside `type = "ppd"`; `newdata` still gives the grid
 there, and `n.average.rows` and `average.weights` are ignored with a

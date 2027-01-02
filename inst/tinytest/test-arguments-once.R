@@ -484,7 +484,7 @@ for (name in c("pdbart", "pd2bart")) {
       # rows of the grid's settings, as predict reads it
       counts = list(
         plquants = 0L,
-        offset = if (iface == "formula") 1L else c(3L, 3L, 3L, 1L),
+        offset = if (iface == "formula") 1L else c(2L, 2L, 2L, 1L),
         weights = if (iface == "formula") c(4L, 4L, 4L, 1L) else 1L
       ),
       formalValues = qualified[setdiff(names(qualified), "offset")],

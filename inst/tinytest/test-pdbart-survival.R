@@ -108,8 +108,7 @@ curvesAt <- function(
   rows,
   bound,
   type = "survival",
-  weights = NULL,
-  offset = NULL
+  weights = NULL
 ) {
   isHazard <- inherits(fit, "bart") && startsWith(fit$family, "hazard")
   dbarts:::pdbart.draws(
@@ -124,8 +123,9 @@ curvesAt <- function(
       times = times,
       frame = list(
         rows = rows,
+        source = rows,
         weights = weights,
-        offset = offset,
+        index = seq_len(n),
         raw = !is.matrix(rows)
       )
     ),
@@ -482,13 +482,11 @@ byHand <- simplify2array(lapply(atValues, function(a) {
   ))
 }))
 for (bound in c(5e6, 5 * predictions)) {
-  for (offset in list(NULL, offsetValues)) {
-    expect_equal(
-      curvesAt(offsetHazard, xHazard, bound, offset = offset),
-      byHand,
-      check.attributes = FALSE
-    )
-  }
+  expect_equal(
+    curvesAt(offsetHazard, xHazard, bound),
+    byHand,
+    check.attributes = FALSE
+  )
 }
 # and one that reads a column beside the training rows' values follows it
 a <- df$a
@@ -515,7 +513,28 @@ for (bound in c(5e6, 5 * predictions)) {
     check.attributes = FALSE
   )
 }
-rm(a, mixedHazard, byHand, bound, offset, curvesAt, atValues, predictions)
+# of the subjects drawn as well
+set.seed(8)
+pdMixed <- dbarts::pdbart(
+  mixedHazard,
+  xind = "a",
+  levs = list(0.7),
+  times = times,
+  n.average.rows = 20L,
+  pl = FALSE
+)
+expect_equal(
+  pdMixed$fd[[1L]][,, 1L],
+  subjectMean(predict(
+    mixedHazard,
+    xAt[sampled, ],
+    type = "survival",
+    times = times,
+    offset = 0.7 * offsetValues[sampled]
+  )),
+  check.attributes = FALSE
+)
+rm(a, mixedHazard, pdMixed, byHand, bound, curvesAt, atValues, predictions)
 # averaging weights, on both families
 subjectWeights <- runif(n)
 weightedMean <- function(survival) {

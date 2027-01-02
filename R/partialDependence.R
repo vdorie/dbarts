@@ -968,44 +968,26 @@ pdbart.averageWeights <- function(weights, n, rows) {
   as.double(weights)
 }
 
-# The offset predict is to add to a subset of the fit's rows, or NULL when the
-# fit's own is evaluated on them (pdbart.offsetAt). An offset argument that
-# belongs to the training rows, as a plain vector does, has each of a
-# subset's rows take its own. 'offset' is the part's offset at all the rows of
-# a fit made from a matrix.
-pdbart.storedOffset <- function(
-  sampler,
-  all,
-  rows,
-  index,
-  offset = dataOffset(sampler$data)
-) {
+# The offset predict is to add to a frame's rows at the first setting of a grid,
+# NULL where predict evaluates the fit's own on them, as it does at 'newdata'. An
+# offset argument that belongs to the training rows is evaluated at the setting
+# on every row of the fit, and each of the frame's takes its own. 'stored' is the
+# fit's offset at every row, for an argument that has no value there.
+pdbart.offsetAt <- function(sampler, frame, stored, grid) {
   argument <- dataWritten(sampler$data, "offset")
-  whole <- length(index) == NROW(all)
-  if (
-    is.null(argument) ||
-      !isFALSE(evaluateOffsetArgument(argument, rows, training = whole))
-  ) {
+  atFirst <- function(rows, training) {
+    values <- lapply(grid$values, `[`, 1L)
+    rows <- pdbart.setVariables(rows, grid$keys, values)
+    evaluateOffsetArgument(argument, rows, training)
+  }
+  if (is.null(argument) || !isFALSE(atFirst(frame$rows, FALSE))) {
     return(NULL)
   }
-  share <- evaluateOffsetArgument(argument, all, training = TRUE)
+  share <- atFirst(frame$source, TRUE)
   if (isFALSE(share)) {
-    share <- offset
+    share <- stored
   }
-  if (length(share) == 1L) share else share[index]
-}
-
-# The offset predict is to add to a frame's rows with a grid value set in
-# them: the frame's where it holds one, and NULL where predict evaluates the
-# fit's own. A frame that holds none has every row of the fit, or rows of
-# 'newdata' the fit's offset can be evaluated on, so an argument belonging to
-# the training rows is evaluated here, which predict does not do.
-pdbart.offsetAt <- function(sampler, held, rows) {
-  argument <- dataWritten(sampler$data, "offset")
-  if (!is.null(held) || !isFALSE(evaluateOffsetArgument(argument, rows))) {
-    return(held)
-  }
-  evaluateOffsetArgument(argument, rows, training = TRUE)
+  if (length(share) == 1L) share else share[frame$index]
 }
 
 # The offset predict is to add to pd2bart's grid rows when every row has one
@@ -1034,24 +1016,12 @@ pdbart.hurdleParts <- function(fit) {
   )
 }
 
-# What predict is to add to each part on a subset of the fit's rows, as the list
-# predict takes: a part whose offset argument cannot be evaluated on the rows
-# (a plain vector given for the training rows) has each row's own stored share;
-# any other part's is evaluated by predict. NULL when neither part needs one.
-pdbart.hurdleStoredOffset <- function(fit, all, rows, index) {
+# pdbart.offsetAt of each part, as the list predict takes, or NULL when neither
+# part needs one.
+pdbart.hurdleOffsetAt <- function(fit, frame, grid) {
   shares <- lapply(pdbart.hurdleParts(fit), function(part) {
-    pdbart.storedOffset(part$sampler, all, rows, index, part$offset)
+    pdbart.offsetAt(part$sampler, frame, part$offset, grid)
   })
-  if (all(vapply(shares, is.null, NA))) NULL else shares
-}
-
-# Each part's offset with a grid value set, as pdbart.offsetAt.
-pdbart.hurdleOffsetAt <- function(fit, held, rows) {
-  parts <- pdbart.hurdleParts(fit)
-  shares <- lapply(names(parts), function(name) {
-    pdbart.offsetAt(parts[[name]]$sampler, held[[name]], rows)
-  })
-  names(shares) <- names(parts)
   if (all(vapply(shares, is.null, NA))) NULL else shares
 }
 
@@ -1148,7 +1118,8 @@ pdbart.base <- function(fit, subjects, caller) {
 # The rows averaged over and the weight each gets (NULL for equal weights):
 # 'newdata' as given, or the fit's own rows less those it weights 0 or masks
 # out, subsampled when asked. 'source' is where the default grid is read:
-# 'newdata', or every row the fit was made on.
+# 'newdata', or every row the fit was made on. Of a matrix fit 'index' has the
+# places of the rows averaged over among those, and 'offset' the offset of them all.
 pdbart.frame <- function(
   sampler,
   formulaFit,
@@ -1176,7 +1147,6 @@ pdbart.frame <- function(
     return(list(
       rows = newdata,
       weights = if (!is.null(weights)) weights / sum(weights),
-      offset = NULL,
       source = newdata
     ))
   }
@@ -1204,17 +1174,13 @@ pdbart.frame <- function(
   if (formulaFit) {
     # its offset goes with the rows
     rows <- atBaseCut(all, index)
-    return(list(rows = rows, weights = weights, offset = NULL, source = all))
+    return(list(rows = rows, weights = weights, source = all))
   }
-  rows <- all[index, , drop = FALSE]
   list(
-    rows = rows,
+    rows = all[index, , drop = FALSE],
     weights = weights,
-    offset = if (hurdle) {
-      pdbart.hurdleStoredOffset(fit, all, rows, index)
-    } else {
-      pdbart.storedOffset(sampler, all, rows, index)
-    },
+    index = index,
+    offset = dataOffset(sampler$data),
     source = all
   )
 }
@@ -1269,7 +1235,6 @@ pdbart.hazardFrame <- function(
     return(list(
       rows = rows,
       weights = if (!is.null(weights)) weights / sum(weights),
-      offset = NULL,
       raw = formulaFit,
       source = rows
     ))
@@ -1295,17 +1260,11 @@ pdbart.hazardFrame <- function(
       source = all
     ))
   }
-  rows <- all[index, , drop = FALSE]
   list(
-    rows = rows,
+    rows = all[index, , drop = FALSE],
     weights = drawn$weights,
-    offset = pdbart.storedOffset(
-      sampler,
-      all,
-      rows,
-      index,
-      dataOffset(sampler$data)[first]
-    ),
+    index = index,
+    offset = dataOffset(sampler$data)[first],
     raw = FALSE,
     source = all
   )
@@ -1469,11 +1428,10 @@ pdbart.rowsAtGrid <- function(fit, frame, type, grid) {
       pdbart.ownGridRows(fit, base, type, piece)
     })
   }
-  first <- pdbart.setVariables(rows, grid$keys, lapply(grid$values, `[`, 1L))
   offset <- if (inherits(fit, "bartHurdle")) {
-    pdbart.hurdleOffsetAt(fit, frame$offset, first)
+    pdbart.hurdleOffsetAt(fit, frame, grid)
   } else {
-    pdbart.offsetAt(fit$fit, frame$offset, first)
+    pdbart.offsetAt(fit$fit, frame, frame$offset, grid)
   }
   function(chunk, piece) {
     n.settings <- pdbart.numSettings(piece)
