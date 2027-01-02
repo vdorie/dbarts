@@ -745,6 +745,6 @@ Built 2027-01-01 on branch at-predict, as the slice's text above has it. Where i
   leaves are x4.2 and x4.7 at one thread, x3.2 and x3.6 at four. Values move by at most 5.3e-15, since a row's slopes
   are added before they are multiplied; those of other settings and of plain predict do not move.
 - A constant leaf's settings, whose code that mend shares, take 1.014 to 1.017 of their time before, as shipped, and
-  another variable with linear leaves 1.004 to 1.007 (at two settings, by row and at 11 values, four calls a timing).
+  another variable with linear leaves 0.999 to 1.007 (at two settings, by row and at 11 values, four calls a timing).
   A constant leaf's run no more instructions than before (45.9 million and 45.9, 74.7 and 74.7, 47.0 and 47.0), and
-  with functions and loops aligned in both builds they take 0.995 to 1.005: where the compiler puts the loops, not work.
+  with functions and loops aligned in both builds they are within 1.01: where the compiler puts the loops, not work.
