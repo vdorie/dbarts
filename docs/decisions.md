@@ -7801,6 +7801,21 @@ Revises calls 13 to 15 of [dec-A813]. On dbarts's main (7eba8b226 to 515f85ce8, 
 Reviews: six rounds, each LAND AFTER one or two mends; the last, LAND with the mend of call 11 in.
 Record: R/data.R, partialDependence.R, at.R, bart.R; inst/tinytest/test-pdbart-averaging.R; scratch/pdbart-offsets/; board 357640742 and 357640854 (the same gap for `weights`). See also: [dec-A813], [dec-B1052]. Marked: blank. [dec-A814]
 
+**A fit with `storage = "single"` scores its moves in single precision too: the calls made**
+Builds the fourth step of S7e of the engine-abstractions plan, board 365383831. On dbarts's main (f2f31a941 to bee66dbca, pull request 287). Single fits alone move: the recorded values of the two single-precision scenarios by at most 3.0e-6 relative, with every split count the same, and every double fit is the same to the bit. A user gets a faster single fit. Timed on an i3-14100 with 75 trees, as a ratio of the time before: .85 at 5,000 rows and .83 at 100,000 with one chain, .82 and .82 with weights, and .98 and .74 at 1,000,000 rows with four chains. Against double's time it is now .69 at 5,000 rows, .71 at 100,000, .78 at 1,000,000 with one chain and .56 with four; with weights .71, .68, .72 and .56.
+Accepted: a weighted double fit of 1,000,000 rows takes 1.009 [1.003, 1.013] of the time before. On a processor without AVX2, single gains nothing at 100,000 rows or fewer and can take a few percent longer.
+200 chains in single on five designs are no further from 400 in double of other seeds than 200 in double from single's own seeds are, by a rule written before the first chain ran: largest |z| 3.05, against 3.09. From one seed a single fit keeps double's trees in 45 of 45 pairs.
+Each call with its alternative:
+1. [Builder] The sampler rounds the weights once as a run begins and lends the copy to all its chains, so no setter has to keep it: .832 [.813, .833] of the time at 1,000,000 weighted rows with four chains. Where the weights change from sweep to sweep, each chain rounds its own. The alternative was a copy for each chain always, the cost accepted in [dec-A806].
+2. [Builder] Growing from the root, and merging leaves after a change of data, still sum in double, since their scans do. The alternative was to move those scans to single.
+3. [Builder] An accepted death still sums its weights, and the next pass uses that sum. The alternative was to leave it out and sum the weights again in that pass.
+4. [Builder, on the review] The help and NEWS give the gain for the Intel processor timed. The help adds that a processor without AVX2 can take a few percent longer and that AMD was not timed, and for Macs it keeps December's figures. The alternative was to wait for timings on an AMD processor and a Mac, which are owed.
+5. [Builder, on the review] The design note gives the error that rounding leaves in a log ratio by case, 4e-2 at most with residuals whose mean is within the response's range, in place of "under 1e-3 in every case tried", which was false. The alternative was a bound alone.
+6. [Builder, on the search for repeated code] The rule for adding up a block's sums stays written twice, for the pass and for the vector loops. One shared form was built and moved no draw, but it saved two lines and took 1.012 [1.004, 1.014] of the time in weighted single fits at 5,000 rows, against a bar of 1.01. The alternatives were to take it, or to tune it, which adds back the lines.
+7. [Builder] The review's optional note is left: `Chain::run` allows weights that stand with no shared copy lent, which only tests use. The alternative takes out two or three lines and needs its own draws and times.
+Reviews: one of the engine, LAND AFTER four wordings, ten planted faults of ten caught; the wordings are made, and no engine line has changed since but a comment.
+Record: src/bartcore/rowpass.hpp, moves.hpp, tree_rows.hpp, leaf_loops.hpp, chain.hpp, sampler.hpp; src/misc/leafLoops_avx2.c; docs/design/reduced-precision-storage.md, section 9; docs/plans/engine-abstractions.md, S7e; benchmarks/baselines/MANIFEST, 18a92b39; scratch/single-scores/. See also: [dec-A806], [dec-A812], [dec-B1030]. Marked: blank. [dec-A815]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
