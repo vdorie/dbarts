@@ -2507,8 +2507,7 @@ bartcoreSamplerSetOffset <- function(
   # sampler holds, which a save and load re-creates from
   holdInterrupts(sampler = sampler, store = store, {
     scaleKept <- .Call(C_dbarts_bartcore_setOffset, ptr, offset, updateScale)
-    dataOffset(held) <- offset
-    putHeldData(sampler, withFollowedOffset(held))
+    putHeldData(sampler, putTrainingOffset(held, offset, ptr))
     if (updateScale) {
       recordResponseRange(sampler, ptr)
     }

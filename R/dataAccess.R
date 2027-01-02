@@ -789,14 +789,11 @@ takeFlatSets <- function(sampler, pointer) {
   if ("response" %in% names(sets)) {
     dataResponse(data) <- sets[["response"]]
   }
-  if ("offset" %in% names(sets)) {
-    dataOffset(data) <- sets[["offset"]]
-  }
   if ("offset.test" %in% names(sets)) {
     data <- atOffsetGiven(putTestOffset(data, sets[["offset.test"]]))
   }
   if ("offset" %in% names(sets)) {
-    data <- withFollowedOffset(data)
+    data <- putTrainingOffset(data, sets[["offset"]], pointer)
   }
   putHeldData(sampler, data)
   recordResponseRange(sampler, pointer)

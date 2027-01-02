@@ -1509,10 +1509,11 @@ atFitOffsets <- function(object, base) {
 ## A part's offset at the fit's rows. A hurdle's positive part has the training
 ## rows, which are not all its own, at the head of its test rows.
 atPartOffset <- function(part, name = NULL) {
-  if (identical(name, "positive")) {
+  held <- dataOffset(atSampler(part)$data)
+  if (identical(name, "positive") && length(held) > 0L) {
     part[["offset.test"]]
   } else {
-    dataOffset(atSampler(part)$data)
+    held
   }
 }
 
