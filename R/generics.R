@@ -2482,7 +2482,8 @@ warnPredictiveWeightOne <- function(
   columns = character(),
   advice = NULL
 ) {
-  warning(
+  warnClassed(
+    "dbartsWeightOneWarning",
     "predictive draws at rows with no weights assume weight 1",
     if (length(columns) > 0L) {
       paste0(
@@ -2495,8 +2496,7 @@ warnPredictiveWeightOne <- function(
         "'"
       )
     },
-    advice,
-    call. = FALSE
+    advice
   )
 }
 

@@ -635,7 +635,9 @@ BART and bartMachine class none. These warnings carry a class, signaled as
 - the rows in the likelihood leaving nothing to read a scale from, so every row is used or the scale in force
   is kept: `dbartsScaleFallbackWarning` (creation, `setData`, a hazard fit's periods, and a
   `setResponse` or `setOffset` re-derivation that keeps the scale, once per sampler;
-  [`scaleRowsFallBack`](../../R/spec.R)).
+  [`scaleRowsFallBack`](../../R/spec.R));
+- predictive draws at rows with no weights, which take weight 1: `dbartsWeightOneWarning`, whose class lets
+  a caller that predicts in pieces give it once.
 
 Every other warning is a plain `warning()`, or a plain `warnOnce()` with a
 string, matched by its text; a test checks that such a warning fires by
@@ -661,6 +663,7 @@ Inventory, one representative site per class:
 | `dbartsSlowCountWarning` | [`warnOnSlowCount`](../../R/bartcore.R) |
 | `dbartsFallbackWarning` | [`pdbart.prologue`](../../R/partialDependence.R) |
 | `dbartsScaleFallbackWarning` | [`scaleRowsFallBack`](../../R/spec.R), [`hazardGridTimes`](../../R/dbarts.R), [`warnScaleKept`](../../R/bartcore.R) |
+| `dbartsWeightOneWarning` | [`warnPredictiveWeightOne`](../../R/generics.R) |
 
 ---
 

@@ -2066,8 +2066,8 @@ pdbart.draws <- function(setup, grids, bound = 5e6) {
     grids <- unlist(lapply(grids, pdbart.eachSetting), recursive = FALSE)
   }
   drawsAt <- if (setup$hazard) pdbart.hazardDrawsAt else pdbart.fitDrawsAt
-  # each piece's prediction warns of the same rows
-  fd <- withWarningsHeld(drawsAt(setup, grids, bound))
+  # each piece's prediction says that its rows have no weights
+  fd <- withWarningsHeld(drawsAt(setup, grids, bound), "dbartsWeightOneWarning")
   list(fd = fd, samples = NULL)
 }
 

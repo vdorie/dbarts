@@ -340,7 +340,18 @@ expect_equal(
   ))),
   1L
 )
-rm(weightedFit)
+# and any other warning comes as it is raised, with its call
+gaps <- transform(df, a = replace(a, 1:3, -1))
+gapsFit <- suppressWarnings(fitSmall(y ~ log(a) + b, gaps))
+warned <- captureWarnings(dbarts::pdbart(
+  gapsFit,
+  xind = "a",
+  levs = list(c(-1, 2)),
+  pl = FALSE
+))
+expect_true(length(warned) > 0L)
+expect_identical(conditionCall(warned[[1L]]), quote(log(a)))
+rm(weightedFit, gaps, gapsFit, warned)
 # and with the rows drawn of the fit's own, each of which has its own value of
 # what is outside the data: all of them give the average over the whole fit
 mixedCurves <- function(...) {

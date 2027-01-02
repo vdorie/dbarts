@@ -78,7 +78,9 @@ most five million predictions or predictors at once
 as grid values where there are enough of both, which is the fastest shape, and
 memory grows with neither. The noise of `type = "ppd"` is drawn for each row at
 each value by itself, piece after piece, an order that the help does not promise.
-A warning that several pieces give is given once. An offset that reads the
+Where the rows have no weights, the warning that predictive draws assume weight 1 is given
+once, not by each piece. The trials of a binomial fit's predictive draws are worked out on all the rows at once
+([`pdbart.withTrials`](../../R/partialDependence.R)), since draws are of one trial only where no row has its own. An offset that reads the
 variable beside values of the training rows keeps one prediction a value
 ([`pdbart.offsetReads`](../../R/partialDependence.R)). A sampler passed
 in has no fit to transform through and keeps the slice-1 route on the link
