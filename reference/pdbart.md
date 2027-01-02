@@ -261,10 +261,13 @@ They are as they were when it was fit, whatever has become of its data
 since. Each row's offset is added to its prediction once: the fit's
 offset expression or [`offset()`](https://rdrr.io/r/stats/offset.html)
 term evaluated on the row with the variable set, or, for an offset given
-as a plain vector, the row's own value. A value is therefore the
-(weighted) row mean of
+as a plain vector, the row's own value. An offset that cannot be
+evaluated again with the variable set is an error. A value is therefore
+the (weighted) row mean of
 [`predict`](https://vdorie.github.io/dbarts/reference/bartBT.md)`(fit, rows, type = type)`
-with the variable set.
+with the variable set. A sampler passed in adds the offset it holds, the
+same numbers at every value of the variable. If the offset depends on
+the variable, give the fit.
 
 On a hurdle fit the rows averaged over leave out the rows the fit gave a
 weight of 0, and each part adds its own offset: the zero part's to
