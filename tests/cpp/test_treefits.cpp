@@ -941,8 +941,11 @@ void testSchedule(const std::string& model, std::size_t offsetLength,
 /// next to nothing, as where a forest's basis is near 0. The response and the
 /// leaf values are in \p unit, a power of two, the rows off the fits at even
 /// steps from half of \p far to all of it, on both sides, and the others weigh
-/// \p weight.
+/// \p weight. With \p hasBasis the response is in units of 1 and the forest read
+/// is the second of two, whose basis is 1 / \p unit in size and of either sign:
+/// its leaf values and its residual are then in \p unit.
 struct FarRows {
+  using Single = Sampler<ConstantGaussianLeaf, float>;
   static constexpr std::size_t n = 1001, p = 3, numTrees = 21, every = 20;
   static constexpr double leafScale = 0.5, sigma = 0.1;
   std::vector<double> x, y, w, totals, sums;
@@ -950,7 +953,7 @@ struct FarRows {
   double worst = 0.0;
   bool othersFromResidual = true;
 
-  FarRows(double far, double unit, double weight = 1.0)
+  FarRows(double far, double unit, double weight = 1.0, bool hasBasis = false)
       : x(n * p), y(n), w(n, weight) {
     ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
     ext_rng_setSeed(rng, 41);
@@ -963,23 +966,48 @@ struct FarRows {
     options.numTrees = numTrees;
     options.nodeScale = leafScale * unit;
     options.sigmaIsFixed = true;
+    std::vector<double> basis(n);
+    for (std::size_t i = 0; i < n; ++i)
+      basis[i] = (i % 2 == 0 ? 1.0 : -1.0) / unit;
+    AmplitudeSpec two;
+    two.forests.resize(2);
+    two.forests[0].forest.numTrees = 5;
+    two.forests[1].forest.numTrees = numTrees;
+    two.forests[1].kind = ForestKind::numeric;
+    two.forests[1].basis = basis.data();
+    for (ForestSpec& forest : two.forests) forest.updateAmplitude = false;
     {
       // the response is mapped as one within range, then put in its unit
-      Sampler<ConstantGaussianLeaf, float> sampler(
-        x.data(), y.data(), n, p, nullptr, nullptr, ResponseFamily::gaussian,
-        0.1, 3.0, 0.1, options, &rng);
+      auto sampler = hasBasis
+        ? std::make_unique<Single>(x.data(), y.data(), n, p, nullptr, nullptr,
+                                   0.1, 3.0, 0.1, options, two, &rng)
+        : std::make_unique<Single>(x.data(), y.data(), n, p, nullptr, nullptr,
+                                   ResponseFamily::gaussian, 0.1, 3.0, 0.1,
+                                   options, &rng);
+      if (hasBasis) {
+        ForestAmplitudePrior held;
+        held.update = false;
+        TestPeer::setForestUnits(sampler->chain(0), 1,
+                                 leafScale * unit / std::sqrt(21.0), held,
+                                 {1.0});
+      }
       for (std::size_t i = 0; i < n; i += every) {
         const double size = far * (0.5 + 0.5 * static_cast<double>(i) / n);
         y[i] = i % (2 * every) == 0 ? size : -size;
         w[i] = weight * std::min(1e-6, 1.0 / (far * far));
       }
-      for (double& v : y) v *= unit;
-      sampler.setResponse(y.data(), false);
-      sampler.setWeights(w.data());
-      sampler.setSigma(sigma * unit);
+      const double responseUnit = hasBasis ? 1.0 : unit;
+      for (double& v : y) v *= responseUnit;
+      sampler->setResponse(y.data(), false);
+      sampler->setWeights(w.data());
+      sampler->setSigma(sigma * responseUnit);
       Results results;
-      sampler.run(30, 0, results);
-      read(sampler.chain(0), unit);
+      sampler->run(30, 0, results);
+      auto& chain = sampler->chain(0);
+      if (hasBasis)
+        read(chain, 1, TestPeer::lastForestResponse(chain).data(), unit);
+      else
+        read(chain, 0, TestPeer::workingResponse(chain), unit);
     }
     ext_rng_destroy(rng);
   }
@@ -1000,15 +1028,14 @@ struct FarRows {
   /// Each row's total beside the sum of its trees in tree order, and whether
   /// the rows within the limit take theirs from the residual.
   template <typename C>
-  void read(C& chain, double unit) {
+  void read(C& chain, std::size_t f, const double* response, double unit) {
     const double past = limit(unit);
-    totals = TestPeer::totalFitsInForest(chain, 0);
+    totals = TestPeer::totalFitsInForest(chain, f);
     sums.assign(n, 0.0);
-    const double* response = TestPeer::workingResponse(chain);
     for (std::size_t i = 0; i < n; ++i) {
       for (std::size_t t = 0; t < numTrees; ++t)
-        sums[i] += TestPeer::heldTreeFit(chain, 0, t, i);
-      const double residual = TestPeer::residual(chain)[i];
+        sums[i] += TestPeer::heldTreeFit(chain, f, t, i);
+      const double residual = TestPeer::residual(chain, f)[i];
       const bool isFar = std::fabs(residual) > past;
       numOff += i % every == 0;
       numPast += isFar;
@@ -1016,7 +1043,7 @@ struct FarRows {
       if (!isFar)
         othersFromResidual &=
           totals[i] == response[i] - residual +
-                         TestPeer::heldTreeFit(chain, 0, numTrees - 1, i);
+                         TestPeer::heldTreeFit(chain, f, numTrees - 1, i);
       worst = std::max(worst,
                        std::fabs(totals[i] - sums[i]) / (leafScale * unit));
     }
@@ -1067,6 +1094,15 @@ void testFarRowsAreSummed() {
   const FarRows nothingLeft(1.0, 1.0, 1e8);
   check(nothingLeft.limit(1.0) < 0.0 && nothingLeft.numSummed == FarRows::n,
         "far rows by the data: where it leaves nothing every row is summed");
+  // the weights are the forest's own, in its units: the response's in their
+  // place would sum every row
+  const FarRows underBasis(1.0, 1024.0, 5e4, true);
+  check(underBasis.numPast > 0 && underBasis.numPast < underBasis.numOff,
+        "far rows of a forest with a basis: the fixture has rows on both sides");
+  check(underBasis.numSummed == underBasis.numPast &&
+          underBasis.othersFromResidual,
+        "far rows of a forest with a basis: those past the limit are summed "
+        "and no others");
   printf("ok: single precision sums the trees of far rows\n");
 }
 

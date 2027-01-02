@@ -8531,14 +8531,15 @@ private:
   ///
   /// The other keeps the rounding under totalRoundingShare of the posterior
   /// standard deviation of the row's fit:
-  /// - That deviation is at least sigma / sqrt(W), W the sum of the weights,
-  ///   which is what it would be if every row measured this one fit. sigma and
-  ///   the weights are those the trees were drawn under: case weights, times
-  ///   Student-t draws, or over the variance forest's s^2(x) with sigma 1, or
-  ///   the Polya-Gamma draws with sigma 1, and times the square of the row's
-  ///   multiplier where there are several forests. What is given here, those
-  ///   draws and the other forests, varies as well, which only adds. A
-  ///   monotone leaf held by its neighbors can vary less.
+  /// - Where the data say more than the prior, that deviation is at least
+  ///   sigma / sqrt(W), W the sum of the weights, which is what it would be if
+  ///   every row measured this one fit. Where they do not, the first size
+  ///   holds. sigma and the weights are those the trees were drawn under: case
+  ///   weights, times Student-t draws, or over the variance forest's s^2(x)
+  ///   with sigma 1, or the Polya-Gamma draws with sigma 1, and times the
+  ///   square of the row's multiplier where there are several forests. What is
+  ///   given here, those draws and the other forests, varies as well, which
+  ///   only adds. A monotone leaf held by its neighbors can vary less.
   /// - A roll to the next tree rounds a residual r by at most u |r|, u half the
   ///   type's epsilon. Taken as independent and uniform, the rolls of every
   ///   tree over the sweeps from one sum of the trees to the next come to

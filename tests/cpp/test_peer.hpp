@@ -477,6 +477,14 @@ struct TestPeer {
   static const double* combinedFits(Chain<L, R>& chain) {
     return chain.combinedFits();
   }
+  /// What the last forest's trees were drawn against in the last sweep of a
+  /// chain whose forests are added up, in that forest's units.
+  template <IntegrableLeafModel L, typename R>
+  static const std::vector<double>& lastForestResponse(
+      const Chain<L, R>& chain) {
+    return dynamic_cast<const AmplitudeForestCombiner<L, R>&>(*chain.combiner_)
+      .glue_.forestResponse;
+  }
   /// The per-observation precisions the chain's trees and sigma draw read.
   template <IntegrableLeafModel L, typename R>
   static const double* workingWeights(const Chain<L, R>& chain) {
