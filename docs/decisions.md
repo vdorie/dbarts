@@ -7863,6 +7863,24 @@ Each call with its alternative:
 Reviews: one of the engine, LAND AFTER one mend, to a test, now made; 15 planted faults of 15 caught.
 Record: src/bartcore/chain.hpp, model.hpp, row_settings.hpp, tree.hpp; tests/cpp/test_cells.cpp, test_row_settings.cpp; inst/tinytest/test-at.R; benchmarks/R/at-settings-timing.R; docs/design/at.md, Cost; docs/plans/test-mutations.md, the landing note of S2; scratch/linear-settings/. See also: [dec-A813], [dec-B969]. Marked: blank. [dec-A819]
 
+**`rule_gibbs` moves the trees of a variance forest and trees with linear leaves: the calls made**
+Builds board 351177091, after [dec-B1001]. Branch rule-gibbs-leaves, 3d2c1bcc1, 77032e462, 3df9eafc3, c75662508 and f35f22a6e, on a9b803a17, landed by pull request 291. No fit without the move changes, nor one with it on constant leaves: both are the same to the bit. A share of `proposal.probs` was refused on linear leaves and on a variance forest; it now works there. The move takes one split above two leaves and draws its rule from every cut of every numeric or ordered variable, each with its probability given the rest. The share stays 0 by default, and no gain is claimed.
+Checked against the exact posterior of a one-tree fit on each kind of leaf (largest |z| 1.84 of 7 states on a variance tree, 1.50 of 7 on linear leaves, where the prior is 31 to 46 standard errors away in the quick run), and rule by rule against the tree's own score at 0, 1, 2 and 5 covariates, with missing values, uneven weights and rows taken out.
+Time: the scan, which only the move and growing a forest from its roots use, is no slower on constant leaves (dbarts-x86, ten runs each in turn, 200,000 rows). With weights a row takes .76 ns for .87 at 100 cuts and 2.45 for 2.48 at 65,000, and a candidate cut 12.7 for 13.0 and 12.9 for 13.0. Where three values in ten are missing a row at 100 cuts takes .83 for 2.79, and a candidate 25.2 for 23.3. The first version was 15 percent slower a row at 100 cuts and 13 percent a candidate, which 3df9eafc3 mended.
+A row and a candidate at 65,000 cuts, with weights: 2.4 and 13 ns on constant leaves, 3.8 and 41 on variance leaves, 6.7 and 59 on linear leaves of one covariate, 29 and 166 of four.
+Each call with its alternative:
+1. [Planner] Linear leaves: where the ridge is under 1e-9 of the largest diagonal entry of the split's sums, the move leaves the rule as it is. At default settings with 75 trees and 1,000,000 rows that is noise of about 1/200 of sd(y). The alternatives were to stop at the leaf's own switch, which loses the move on large data, or to keep a triangular factor a code, 100 more lines and slower.
+2. [Planner] One scan, in which the leaf says what it sums. The alternative was a second scan for linear leaves, 90 copied lines.
+3. [Planner] A share on the control also moves the variance trees, unless `varianceForest()` states its own mixture. The alternative was that only `varianceForest()`'s share does.
+4. [Planner] The help claims no gain and says that the move is slow with many variables. The alternative was to quote the gains on constant leaves.
+5. [Planner] The exact check is two more arms of rule-gibbs-balance.R. The alternative was heteroscedastic-exact.R, whose predictor has one cut.
+6. [Builder] The monotone leaf tells the scan what it sums too, since growing a forest from its roots scans for it, and the move leaves it out by another test. The alternative was a second, narrower concept for growing.
+7. [Builder] sbc.R takes a share of the move from an environment variable, SBC_RULE_GIBBS, as its other options do. The alternative was three more named arms.
+8. [Builder] The planted fault of a ridge added to each slot is one of a ridge added twice to each side, since a slot does not know the ridge. The alternative was a fault in two files, which the battery cannot plant.
+SBC with a share of .3, 1,000 fits an arm, passes on every quantity: the variance forest (8), linear leaves (7) and linear leaves with missing split values (10). sbc.R's chi-square, a secondary number, takes its 20 bins for equal where they hold 7 or 8 of the 151 ranks, which puts it under .05 in 17 percent of uniform samples; with the right counts 1 of the 25 is under .05 (.010).
+Reviews: the plan's critique; the engine review (scratch/rule-gibbs-leaves/review/report.md), LAND AFTER five items, then LAND.
+Record: src/bartcore/scan.hpp, model.hpp, moves.hpp, linear_sums.hpp; R/model.R; docs/design/nog-gibbs.md, sections 2.4 and 3; benchmarks/R/rule-gibbs-balance.R, mutation-battery.R m133 to m139; scratch/rule-gibbs-leaves/. Marked: blank. [dec-A820]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
@@ -13408,6 +13426,13 @@ Shown: (a) try it on those 13 in one night of dbarts-x86, then decide, recommend
 The rule: (a). The alternatives were (b) and (c). The cost is the night, and that the default of 1.0-0 stays open until he has seen the result. No default and no model is ruled. Not built.
 See also: [dec-B1141], [dec-B1029], [dec-B1110].
 Record: scratch/noise-level-design/design.md; scratch/noise-level-real/; board items 326893341 and 365059528. Marked: ruled by the maintainer, 2027-01-01; no calls (dec-B893), 2027-01-01. [dec-B1156]
+
+**A variance forest keeps chisq(3, 0.9) as its default prior in 1.0-0, and the help says where it comes from**
+The 3 and the 0.9 are Chipman, George and McCulloch's defaults for constant noise, carried over; HBART and nftbart use 10. After the trial of [dec-B1156], which its main measure did not settle, shown: (a) today's prior, with help that says what it assumes and that it may change, recommended; (b) hold 1.0-0 for the two-part model; (c) today's for good. The maintainer, 2027-01-02: "I agree that a new prior can wait until after 1.0.0, but I think the arbitrariness I objected to was the "The 3 is ours alone. Both of them use 10, which makes noisy rows about 1.6 times as noisy as quiet ones." If you think we should continue to iterate on your new prior, we can do so later."
+The study of 30 priors had run a value near 10 (8.4, with a higher center). Against 3, a row's noise sd was off by 10 percent for 18 where noise was constant and by 32 for 27 where it varied strongly, its 95 percent intervals there held 56 to 93 percent of rows for 91 to 97, and new outcomes were forecast worse on 11 of 13 real outcomes, by 1.5 percent of density at the median. Shown then: (a) keep 3, recommended; (b) 10. The maintainer: "OK, use (a) but be clear in the docs where it comes from."
+The rule: (a), and the help says where the numbers come from. The alternative was (b). The cost is differences between rows found where there are none. The two-part model waits until after 1.0-0 (board 365059528). The help is written on branch variance-prior-help and not landed.
+See also: [dec-B1156], [dec-B1141], [dec-B1110].
+Record: man/varianceForest.Rd; scratch/noise-prior/paper/report.pdf; scratch/noise-level-real/result.md; scratch/rulings-2027-01-01.md; board 326893341. Marked: ruled by the maintainer, 2027-01-02. [dec-B1157]
 
 ## C. Agent-made decisions with no identified cost
 
