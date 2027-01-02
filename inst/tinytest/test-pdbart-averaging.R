@@ -343,10 +343,10 @@ rm(mixedCurves, mixedByHand, drawn)
 someRows <- setdiff(seq_len(n), c(4L, 31L, 32L))
 keptRows <- list(all = seq_len(n), missing = someRows, subset = 11:50)
 mixedResponses <- list(gaussian = df$y, hurdle.lognormal = df$semi)
-fitKept <- function(family, rows, offset) {
+fitKept <- function(family, rows, offset, ...) {
   kept <- keptRows[[rows]]
   response <- mixedResponses[[family]]
-  arguments <- list(x, response, family = family, offset = offset)
+  arguments <- list(x, response, family = family, offset = offset, ...)
   if (rows == "missing") {
     arguments[[2L]][-kept] <- NA
   } else if (rows == "subset") {
@@ -392,12 +392,45 @@ expect_equal(
   curveOf(fit, "b", 1),
   cbind(rowMeanAt(fit, x[11:50, ], list(b = 1), offset = (a * shift)[11:50]))
 )
+# an 'na.action' of the user's own leaves the offset as it was written, for
+# pdbart and for predict
+ownAction <- function(object, ...) stats::na.omit(object)
+own <- fitKept("gaussian", "missing", quote(a * shift), na.action = ownAction)
+at <- function(a) {
+  rowMeanAt(own, x[someRows, ], list(a = a), offset = a * shift[someRows])
+}
+expect_equal(curveOf(own), cbind(at(1.5), at(2.5)))
+own <- fitKept("gaussian", "missing", quote(a), na.action = ownAction)
+fit <- fitKept("gaussian", "missing", quote(a))
+at <- rowMeanAt(fit, x[someRows, ], list(a = 2))
+expect_equal(rowMeanAt(own, x[someRows, ], list(a = 2)), at)
+expect_equal(rowMeans(predict(own, dbarts::at(a = 2))), at)
+expect_equal(curveOf(own, values = 2)[, 1L], at)
+# but where it changes what the offset was made of, each row keeps its own
+ownAction <- function(object, ...) transform(object, a = a - 2)
+own <- fitKept("gaussian", "all", quote(a), na.action = ownAction)
+at <- rowMeans(predict(own, dbarts::at(b = 1)))
+expect_equal(curveOf(own, "b", 1)[, 1L], at)
+expect_error(predict(own, dbarts::at(a = 2)), "give an 'offset'")
+expect_error(curveOf(own), "cannot be evaluated again")
+# a sampler left with no offset adds 0
+fit <- fitKept("gaussian", "all", quote(a * shift))
+fit$fit$setOffset(NULL)
+expect_equal(
+  curveOf(fit, "b", 1)[, 1L],
+  rowMeanAt(fit, x, list(b = 1), offset = 0)
+)
+expect_error(
+  curveOf(fit),
+  "set 'a' in rows of your own and give predict()",
+  fixed = TRUE
+)
 # the rows of a data frame are held as numbers, and not the labels it reads
 f <- df$f
 fit <- fitSmall(df[c("a", "f")], df$y, offset = (f == "u") * shift)
 expect_error(curveOf(fit, "f", "v"), "cannot be evaluated again")
 rm(someRows, keptRows, mixedResponses, fitKept, curveOf, rows, kept, at)
-rm(byShift, f)
+rm(byShift, f, own, ownAction)
 rm(a, mixedFit, basisFit)
 rm(averagesAt, shift, matrixFit, rowWeights, ownRows, bound, byHand)
 rm(autoTypes, family, fit, pd, pdEv, pdLink, pdProb, pdCount, pdPpd)

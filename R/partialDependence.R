@@ -972,13 +972,17 @@ pdbart.averageWeights <- function(weights, n, rows) {
 # NULL where predict evaluates the fit's own on them, as it does at 'newdata'.
 # Where the offset argument belongs to the training rows it is 'stored', the fit's
 # offset at every row, or, for one that reads a variable set, its value there. Each
-# of the frame's rows takes its own.
+# of the frame's rows takes its own. No offset, as $setOffset(NULL) leaves, is one
+# of 0: NULL would have predict evaluate the argument.
 pdbart.offsetAt <- function(sampler, frame, stored, grid) {
   argument <- dataWritten(sampler$data, "offset")
   if (
     is.null(argument) || !isFALSE(evaluateOffsetArgument(argument, frame$rows))
   ) {
     return(NULL)
+  }
+  if (is.null(stored)) {
+    stored <- 0
   }
   if (any(grid$keys %in% columnsNamed(argument$needs)[[1L]])) {
     stored <- pdbart.offsetSet(argument, frame, stored, grid)
@@ -1004,12 +1008,15 @@ pdbart.offsetSet <- function(argument, frame, stored, grid) {
     FALSE
   }
   if (isFALSE(share)) {
+    key <- intersect(grid$keys, columnsNamed(argument$needs)[[1L]])[1L]
     stop(
       "the fit's 'offset' was given as ",
       describeOffsetArgument(argument),
       ", which cannot be evaluated again with another '",
-      intersect(grid$keys, columnsNamed(argument$needs)[[1L]])[1L],
-      "'; write it with vectors that have one value for each row",
+      key,
+      "'; set '",
+      key,
+      "' in rows of your own and give predict() those rows and their 'offset'",
       call. = FALSE
     )
   }

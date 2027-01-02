@@ -548,6 +548,14 @@ droppedHazards <- list(
     subset = 11:50
   ),
   fitSmall(
+    xHazard,
+    Surv(someTimes, df$s),
+    family = "hazard",
+    offset = a * offsetValues,
+    subset = 11:50,
+    na.action = function(object, ...) stats::na.omit(object)
+  ),
+  fitSmall(
     Surv(someTimes, s) ~ a + b,
     df,
     family = "hazard",

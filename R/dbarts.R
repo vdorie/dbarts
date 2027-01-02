@@ -1596,7 +1596,8 @@ dbarts <- function(
         evalEnv,
         NULL,
         offset,
-        as.character(colnames(formula))
+        as.character(colnames(formula)),
+        settled
       )
       matchedCall$offset <- expansion$offset
     }
