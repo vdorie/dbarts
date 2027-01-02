@@ -116,7 +116,10 @@ for (name in c("nbinom, far rows", "dose")) {
 
 # and where weights up to 1e11 leave next to nothing unknown, the fits at a row
 # are the predictions there, beside the posterior's own standard deviation
-cells <- cbind(rep(0:1, length.out = 60L), rep(0:1, each = 2L, length.out = 60L))
+cells <- cbind(
+  rep(0:1, length.out = 60L),
+  rep(0:1, each = 2L, length.out = 60L)
+)
 weights <- rep(10^c(0, 9, 2, 11, 1), each = 12L)
 sampler <- dbarts::dbarts(
   cells,
