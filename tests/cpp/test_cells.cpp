@@ -37,6 +37,7 @@
 
 #include "common.hpp"
 
+#include <algorithm>
 #include <array>
 #include <utility>
 
@@ -499,33 +500,14 @@ public:
     });
   }
 
-  /// Predicts \p dense, rows in a matrix, at two values of their first column.
+  /// Predicts \p dense, rows in a matrix, at two values of their first column,
+  /// and with linear leaves of their first covariate too, which gives each leaf
+  /// another fit in the two.
   void runSettings(const std::vector<double>& dense) {
-    const std::vector<double> low(numRows, 0.0), high(numRows, 1.0);
-    predictSettings(dense, 0, {low, high}, [&](bool ofVariance) {
-      // every leaf of a tree has rows, so those of its uppermost splits on the
-      // first column do
-      const bool splitsFirst =
-        ofVariance ? variancesSplitFirst_ : meansSplitFirst_;
-      expect(ofVariance, "two settings",
-             flatTrees.taken(Path::flatRowsParted) <=
-                 (ofVariance ? numVarianceSplits_ : numMeanSplits_) &&
-               (flatTrees.taken(Path::settingsParted) > 0) == splitsFirst,
-             "the settings are parted in place of the rows, once a split");
-    });
-  }
-
-  /// Predicts \p dense, rows in a matrix, at two values of a linear leaf's first
-  /// covariate, which has another fit in each: the settings go down a tree
-  /// together all the same.
-  void runSettingsOfCovariate(const std::vector<double>& dense) {
-    const std::vector<double> low(numRows, 0.0), high(numRows, 1.0);
-    predictSettings(dense, numColumns, {low, high}, [&](bool ofVariance) {
-      expect(ofVariance, "two settings of a leaf's covariate",
-             flatTrees.taken(Path::flatRowsParted) <=
-               (ofVariance ? numVarianceSplits_ : numMeanSplits_),
-             "the rows are parted once a split at most");
-    });
+    expectSettingsParted(dense, {0}, "two settings");
+    if (cell_.leaf == LeafKind::linear)
+      expectSettingsParted(dense, {0, numColumns},
+                           "two settings of a leaf's covariate too");
   }
 
   /// Predicts \p dense with its first column as it is and turned around, and
@@ -535,10 +517,10 @@ public:
     const std::vector<double> given(dense.begin(), dense.begin() + numRows);
     const std::vector<double> turned(given.rbegin(), given.rend());
     std::size_t numParted[2];
-    predictSettings(dense, 0, {given, turned}, [&](bool ofVariance) {
+    predictSettings(dense, {0}, {given, turned}, [&](bool ofVariance) {
       numParted[ofVariance] = flatTrees.taken(Path::flatRowsParted);
     });
-    predictSettings(dense, 0, {given, turned, given}, [&](bool ofVariance) {
+    predictSettings(dense, {0}, {given, turned, given}, [&](bool ofVariance) {
       expect(ofVariance, "settings by row, two of them alike",
              flatTrees.taken(Path::flatRowsParted) == numParted[ofVariance],
              "those alike are parted once");
@@ -546,10 +528,30 @@ public:
   }
 
 private:
+  /// Predicts \p dense at two values of its columns \p changed, the first among
+  /// them, and holds the trees to parting the settings there.
+  void expectSettingsParted(const std::vector<double>& dense,
+                            const std::vector<std::size_t>& changed,
+                            const char* layout) {
+    const std::vector<double> low(numRows, 0.0), high(numRows, 1.0);
+    predictSettings(dense, changed, {low, high}, [&](bool ofVariance) {
+      // every leaf of a tree has rows, so those of its uppermost splits on the
+      // first column do
+      const bool splitsFirst =
+        ofVariance ? variancesSplitFirst_ : meansSplitFirst_;
+      expect(ofVariance, layout,
+             flatTrees.taken(Path::flatRowsParted) <=
+                 (ofVariance ? numVarianceSplits_ : numMeanSplits_) &&
+               (flatTrees.taken(Path::settingsParted) > 0) == splitsFirst,
+             "the settings are parted in place of the rows, once a split");
+    });
+  }
+
   /// predict() of \p dense at a setting for each of \p inPlace, which stand in
-  /// place of its column \p changed.
+  /// place of each of its columns \p changed.
   template <typename Look>
-  void predictSettings(const std::vector<double>& dense, std::size_t changed,
+  void predictSettings(const std::vector<double>& dense,
+                       const std::vector<std::size_t>& changed,
                        const std::vector<std::vector<double>>& inPlace,
                        const Look& look) {
     const std::size_t numSettings = inPlace.size();
@@ -557,8 +559,10 @@ private:
     stacked.reserve(numSettings * dense.size());
     for (std::size_t j = 0; j < dense.size() / numRows; ++j)
       for (const std::vector<double>& values : inPlace) {
+        const bool isChanged =
+          std::find(changed.begin(), changed.end(), j) != changed.end();
         const double* const column =
-          j == changed ? values.data() : dense.data() + j * numRows;
+          isChanged ? values.data() : dense.data() + j * numRows;
         stacked.insert(stacked.end(), column, column + numRows);
       }
     PredictorSource source = densePredictorSource(
@@ -734,8 +738,6 @@ void runCell(const Cell& cell, ext_rng* rng) {
   }
   prediction.runSettings(rows.dense);
   prediction.runSettingsAlike(rows.dense);
-  if (cell.leaf == LeafKind::linear)
-    prediction.runSettingsOfCovariate(rows.dense);
 }
 
 /// The cells of every grid, each once.
