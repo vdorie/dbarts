@@ -7764,6 +7764,26 @@ Builds the first three steps of S7e of the engine-abstractions plan, the loops o
 Reviews: five findings, mended; then LAND, with two low notes on the tests, both taken.
 Record: src/bartcore/leaf_loops.hpp; inst/tinytest/test-simd.R; docs/plans/engine-abstractions.md, S7e; board 357087444; scratch/ea-s7e/ledger.md, report.md. See also: [dec-A806]. Marked: blank. [dec-A812]
 
+**Predictions at at() settings, pdbart's and pd2bart's among them, take the settings down a tree together: the calls made**
+Builds S2 of docs/plans/test-mutations.md, the third part of `at()` ([dec-B1055]), with pdbart and pd2bart moved onto it. On dbarts's main (952a1eea7 to 79f959799, pull request 285). No draw moves; predictions move by rounding only, but for the fault of calls 14 and 15. Timed on dbarts-x86. Predictions of 10,000 rows at two settings are about 2 times as fast, and at 11 values of one variable 6.6 and 5.4 times at 1 and 4 threads. A 100 x 100 grid of pd2bart on 10,000 rows takes 18.8 s for 32.8 at 1 thread, and 155 MB of memory above the fit for 110. The one slower case the second review found is pdbart at 11 values of one variable on a formula fit of 10,000 rows, 1,000 columns and 100 draws: 3.56 s for 2.42, with a peak of 143 MB for 561. Each call with its alternative:
+1. [Orchestrator] The plan's timing gate, set by an agent, asks twice the speed of numeric grids for the whole call. Of hazard fits and a formula of 1,000 columns it asks no slower for the whole call and twice the speed in the compiled code, since R's own work is what is left. The alternative was twice the speed for every whole call, which a hazard fit misses at 4 threads (1.4 times).
+2. [Orchestrator] A hazard fit's survival without `at()` takes the same path (2.4 and 1.4 times as fast at 1 and 4 threads; values move by rounding). The alternative was `at()` calls alone.
+3. [Planner] The rows stay stacked in R, and the compiled code is told how many settings they are. The alternative was the plan's table of where each setting differs and sums by key, which in a trial before the build was 2.5 times as fast at 11 values where this was 7.4.
+4. [Planner] A linear leaf whose covariate the settings change takes the plain route, one setting after another. The alternative was to share its routing.
+5. [Planner] pdbart's "ppd" keeps one prediction a value, so that its draws at a seed stay. The alternative was pieces of rows.
+6. [Builder] The equivalence baseline is recorded again for one scenario, a hazard fit's survival: 506 of its 3,720 values move, by at most 3.4e-16. The alternative was to leave hazard fits without `at()` on the plain route.
+7. [Builder] `$samplePriorPredictive()` at `at()` takes the new path, as it goes through `$predict()`. The alternative was the plain route.
+8. [Builder] pdbart's separate function for the averages of an aft fit is merged into the general one. The alternative was two.
+9. [Orchestrator, on the review] A hazard fit's subjects are coded a piece of the grid at a time, and each one's offset is worked out once and repeated by piece, so that pdbart's memory stays bounded, as the help says. The alternative, first built, coded them all at once (3,116 MB for main's 114 at a 40 x 40 grid).
+10. [Builder] Four comparisons with rows built by hand, in test-hazard.R and test-predict-na-action.R, go from identical to 1e-10. The alternative was that of call 6.
+11. [Builder] The new C++ tests also run in CI's thread-check job. The alternative was not there.
+12. [Builder] pdbart cuts a grid into pieces with as many rows as settings, each of at most a million numbers. The alternative was two million (18.2 s for 19.1 and 229 MB for 153 at 100 x 100).
+13. [Builder] Where an offset given from outside the data reads the variable being set, those values are predicted one at a time, as before this change. The alternative, the reviewer's patch, worked the offset out once for the grid and so kept the variable's unset value.
+14. [Orchestrator] An older fault, that with `n.average.rows` such an offset kept the unset value, is mended in the same pull request as a commit of its own (79f959799). The alternative was a board item.
+15. [Builder] The same mend covers `average.weights` with zeros, fit weights of 0, and hurdle and hazard fits, which share the code. The alternative was `n.average.rows` alone, keeping the faulty function for the rest.
+Reviews: LAND AFTER with six findings, all mended; then LAND. Still open: the timing on arm64; and the offset of pdbart where a fit dropped rows (missing responses or `subset`), which keeps the unset value and is being mended on branch pdbart-offsets.
+Record: docs/plans/test-mutations.md, Landing note, S2; src/bartcore/tree.hpp; R/partialDependence.R; benchmarks/R/at-settings-timing.R; board 357087503; scratch/at-predict/. See also: [dec-A760], [dec-B786], [dec-B1055]. Marked: blank. [dec-A813]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
@@ -12961,7 +12981,7 @@ Record: scratch/retro-2026-12-25/SF.md. Marked: ruled by the maintainer, 2026-12
 The design of `at()` (dec-B906 to dec-B909, dec-B941 to dec-B944) is finished and nothing is built. Its plan left the release to the maintainer; the board had it in 1.0-0 on the orchestrator's proposal. It takes about 65 agent hours in four landings; the first two, 27 hours, are the whole feature at about the speed of rows built by hand, the others the speed.
 Shown: (a) after 1.0-0, recommended; (b) the first two landings in 1.0-0; (c) all of it in 1.0-0. He was told that 1.0-0 is now estimated at about 610 agent hours, one agent's figures, not checked item by item, against 315 to 535 when he ruled dec-B1046. The maintainer, 2026-12-25: "(c)".
 The rule: (c). The alternatives were (a) and (b). The cost is about 65 agent hours before the release.
-Not built; four board items, the first two landing together. See also: [dec-B906], [dec-B1046], [dec-B1048].
+Built in part, of four board items: the first two together (3a5690748, [dec-A760]) and the third, the speed of predictions (952a1eea7 to 79f959799, [dec-A813]); the fourth is not built. See also: [dec-B906], [dec-B1046], [dec-B1048].
 Record: docs/plans/test-mutations.md on branch tm-plan; board item test-mutations. Marked: ruled by the maintainer, 2026-12-25. [dec-B1055]
 
 **Faults are planted by the reviewers of engine changes alone; Mull is tried once on a finished engine review**

@@ -1,6 +1,6 @@
 # test-mutations: at(), test rows stated as the training rows with a difference
 
-Status: S1 and S1L LANDED 2026-12-28 (3a5690748, dec-A760); S2 built 2027-01-01 ([Landing note, S2](#landing-note-s2)); S3 open. The surface rule as built is in
+Status: S1 and S1L LANDED 2026-12-28 (3a5690748, dec-A760); S2 LANDED 2027-01-01 (79f959799, dec-A813; [Landing note, S2](#landing-note-s2)); S3 open. The surface rule as built is in
 [at.md](../design/at.md), which holds where this plan differs from it.
 
 Planned 2026-12-13 on main 0db6eb9cb; revised the same day from its blind critique (sound with
@@ -19,7 +19,8 @@ Values for an at() object equal predict on the hand-built stacked rows: bitwise 
 replays after S2 (dec-B786), predictive draws at a seed then equal to rounding too; S3's in-run test fits bitwise
 equal to a materialized test set. A linked test
 offset after a training-offset change equals recomputing the offset to rounding (S1L).
-window: none owed; at() is new and 0.9-34 had nothing like it. pdbart's values move by rounding only (S2).
+window: none owed; at() is new and 0.9-34 had nothing like it. pdbart's values move by rounding (S2), and by more
+only where rows are drawn or weighted out and the offset reads the variable being set, which was wrong.
 budget: about 6,200 written lines over four slices, about 10,600 if they overrun as approximate-draws S1 did (1.7
 times); about 65 agent-hours; [Cost](#cost).
 
@@ -728,3 +729,5 @@ Built 2027-01-01 on branch at-predict, as the slice's text above has it. Where i
   at one thread, 10,000 rows, 20 trees and 10 draws, before and after: 11 x 11 0.4 and 0.3 s, 50 x 50 8.1 and 5.0 s,
   100 x 100 32.8 and 18.8 s, with at most 1.9 times the memory above the fit (76 and 141 MB at 50 x 50). A hazard fit
   of 10,000 subjects takes no more than before.
+- pdbart and pd2bart also evaluate an offset that reads the variable being set at the value set where rows are drawn or
+  weighted out of the fit, which kept the unset value before: their values change there by more than rounding.
