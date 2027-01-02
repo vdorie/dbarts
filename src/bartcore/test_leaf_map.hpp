@@ -11,6 +11,7 @@
 #include "leaf_map.hpp"
 #include "paths.hpp"
 #include "rowtest.hpp"
+#include "test_settings.hpp"
 #include "tree.hpp"
 
 /// \file
@@ -72,6 +73,35 @@ public:
         forEachRowBlock(begin, end, [&](index_t* rows, std::size_t count,
                                         index_t* spare) {
           trees[t].routeRows(data, data.test, rows, count, spare, record);
+        });
+      }
+    });
+  }
+
+  /// Finds for each marked tree which settings it tells apart.
+  void part(const ColumnStore& data, const RowSettings& settings,
+            const std::vector<Tree>& trees, SettingSums& sums) const {
+    for (std::size_t t = 0; t < trees.size(); ++t)
+      if (stale_[t] != 0) sums.part(data, settings, trees[t], t);
+  }
+
+  /// route() for rows [\p begin, \p end) of each setting that \p sums holds a
+  /// marked tree's leaves for. The map's other rows hold nothing.
+  void routeSettings(const ColumnStore& data, const std::vector<Tree>& trees,
+                     const SettingSums& sums, std::size_t begin,
+                     std::size_t end) {
+    const std::size_t n = data.numObservations;
+    leafOf_.withRows([&](auto rowsOf) {
+      for (std::size_t t = 0; t < trees.size(); ++t) {
+        if (stale_[t] == 0) continue;
+        const RecordLeaf record{rowsOf(t)};
+        sums.forEachHeld(t, [&](std::size_t s) {
+          const std::size_t start = (s - 1) * n;
+          forEachRowBlock(start + begin, start + end,
+                          [&](index_t* rows, std::size_t count,
+                              index_t* spare) {
+            trees[t].routeRows(data, data.test, rows, count, spare, record);
+          });
         });
       }
     });

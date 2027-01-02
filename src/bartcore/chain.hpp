@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <limits>
@@ -42,6 +43,7 @@
 #include "slice.hpp"
 #include "sweep_check.hpp"
 #include "test_leaf_map.hpp"
+#include "test_settings.hpp"
 #include "tree.hpp"
 #include "workers.hpp"
 
@@ -2256,7 +2258,10 @@ public:
   /// their room from provideTestLeaves().
   void resizeTestStorage() {
     const size_t numTest = data_.numTestObservations;
+    findTestSettings();
     for (Forest<L, ResidT>& forest : forests_) {
+      if (testSettings_)
+        forest.settingSums.resize(forest.numTrees, testSettings_->numSettings());
       forest.totalTestFits.assign(numTest, 0.0);
       forest.testLeaves.resize(numTest, forest.numTrees);
       if constexpr (L::hasVectorParams)
@@ -2266,6 +2271,18 @@ public:
       varianceForest_->combinedVarianceTest.assign(numTest, 1.0);
       varianceForest_->testLeaves.resize(numTest, varianceForest_->numTrees);
     }
+  }
+
+  /// Prototype: takes the test rows as settings of the training rows where
+  /// BARTCORE_TEST_SETTINGS is set and they are a whole number of times as many.
+  /// Settings are not compared again after a change of the training rows alone
+  /// or of the cut points.
+  void findTestSettings() {
+    const size_t n = data_.numObservations, numTest = data_.numTestObservations;
+    testSettings_.reset();
+    if (!L::hasVectorParams && numTest > 0 && numTest % n == 0 &&
+        std::getenv("BARTCORE_TEST_SETTINGS") != nullptr)
+      testSettings_.emplace(settingsOfTrainingRows(data_));
   }
 
   /// Gives the maps of the test rows' leaves their room where a run recording
@@ -7703,18 +7720,30 @@ private:
   /// it is. fn must not throw.
   template <typename F>
   void splitTestRows(size_t numTrees, const F& fn) {
-    const size_t numTest = data_.numTestObservations;
-    const size_t most = std::min(
-      options_.numThreads / std::max(options_.numChains, size_t(1)), numTest);
-    const size_t numRanges = threadsFor(numTest, numTrees, most);
+    splitRows(data_.numTestObservations, numTrees,
+              threadsFor(data_.numTestObservations, mostTreesInAForest(),
+                         mostTestThreads()) - 1, fn);
+  }
+
+  /// The most threads that the test rows may take.
+  size_t mostTestThreads() const {
+    return std::min(options_.numThreads /
+                      std::max(options_.numChains, size_t(1)),
+                    data_.numTestObservations);
+  }
+
+  /// splitTestRows() for \p numTest rows, by a pool of \p numHelpers.
+  template <typename F>
+  void splitRows(size_t numTest, size_t numTrees, size_t numHelpers,
+                 const F& fn) {
+    const size_t numRanges = threadsFor(numTest, numTrees, mostTestThreads());
     testFitPartition.numRows.store(numTest, std::memory_order_relaxed);
     testFitPartition.numWorkers.store(numRanges, std::memory_order_relaxed);
     if (numRanges == 1) {
       fn(0, numTest);
       return;
     }
-    WorkerPool& pool = testRowPool_.withHelpers(
-      threadsFor(numTest, mostTreesInAForest(), most) - 1);
+    WorkerPool& pool = testRowPool_.withHelpers(numHelpers);
     pool.run(numRanges, [&](size_t k) {
       const Part rows = partOf(numTest, k, numRanges);
       fn(rows.begin, rows.end);
@@ -7724,6 +7753,11 @@ private:
   /// Adds the fits at the test rows of forest's trees into its test total, in
   /// tree order, once the rows of those marked are routed again.
   void addTestFits(Forest<L, ResidT>& forest) {
+    if constexpr (leafIsConstant)
+      if (testSettings_) {
+        addSettingFits(forest);
+        return;
+      }
     BARTCORE_COUNT_PATH(L, Path::testFitsGathered);
     foldOverTestRows(
       forest.testLeaves, forest.trees,
@@ -7747,6 +7781,50 @@ private:
                                forest.muByTree[t].size()};
           });
       });
+  }
+
+  /// addTestFits() where the test rows are settings of the training rows. The
+  /// sums are in another order than a tree at a time, so they agree with its to
+  /// rounding.
+  void addSettingFits(Forest<L, ResidT>& forest)
+    requires(leafIsConstant)
+  {
+    const size_t n = data_.numObservations, numTest = data_.numTestObservations;
+    TestLeafMap& map = forest.testLeaves;
+    SettingSums& sums = forest.settingSums;
+    map.provideFor(numTest, forest.trees);
+    map.part(data_, *testSettings_, forest.trees, sums);
+    const size_t numFits = sums.plan();
+    // the pool is as large for every draw, whatever the trees of one need
+    const size_t numHelpers =
+      threadsFor(numTest, forest.numTrees, mostTestThreads()) - 1;
+    splitRows(n, numFits, numHelpers, [&](size_t begin, size_t end) {
+      map.routeSettings(data_, forest.trees, sums, begin, end);
+      const auto fold = [&]<typename Op>(Op,
+                                         const std::vector<SettingSums::Term>&
+                                           terms,
+                                         size_t first, size_t last,
+                                         double* held) {
+        foldSettingFits<Op>(terms, forest.leafOf, map.leafOf(),
+                            forest.muByTree, first, last, held);
+      };
+      double unchanged[routeBlock];
+      for (size_t first = begin; first < end; first += routeBlock) {
+        const size_t last = std::min(first + routeBlock, end);
+        std::fill_n(unchanged, last - first, 0.0);
+        fold(std::plus<>{}, sums.unchanged(), first, last, unchanged);
+        for (size_t s = 1; s < testSettings_->numSettings(); ++s) {
+          const SettingSums::Sum& sum = sums.sum(s);
+          double* const held =
+            forest.totalTestFits.data() + (s - 1) * n + first;
+          std::copy_n(sum.fromPrevious ? held - n : unchanged, last - first,
+                      held);
+          fold(std::plus<>{}, sum.added, first, last, held);
+          fold(std::minus<>{}, sum.removed, first, last, held);
+        }
+      }
+    });
+    map.clearMarks();
   }
 
   /// Routes the test rows of the marked trees of \p trees, those \p map is for,
@@ -8563,7 +8641,7 @@ private:
   /// that a change made between runs or in a sweep hook is seen before a move
   /// marks the tree over it, and with assertForestCachesMatchLeaves().
   void assertTestLeavesMatchTrees() const {
-    if (data_.numTestObservations == 0) return;
+    if (data_.numTestObservations == 0 || testSettings_) return;
     for (const Forest<L, ResidT>& forest : forests_)
       assert(forest.testLeaves.matches(data_, forest.trees));
     assert(!varianceForest_ ||
@@ -10208,6 +10286,8 @@ private:
   // (leavesAreZero), read there too and only for a family whose rows may take
   // gamma latents.
   std::vector<unsigned char> startsAtZeroByForest_;
+  // The training rows and the test rows, where these are settings of them.
+  std::optional<RowSettings> testSettings_;
   // The threads that splitTestRows shares the test rows with, kept from run to
   // run: a caller may run a sweep at a time.
   KeptWorkerPool testRowPool_;

@@ -22,6 +22,7 @@
 #include "model.hpp"
 #include "moves.hpp"
 #include "test_leaf_map.hpp"
+#include "test_settings.hpp"
 #include "tree.hpp"
 
 // The multi-forest coupling: the per-forest ensemble Forest<L, ResidT>, the (response,
@@ -275,6 +276,8 @@ struct Forest {
   std::vector<double> totalFits, totalTestFits;
   // which leaf each test row reaches in each live tree
   TestLeafMap testLeaves;
+  // how its fits are summed at test rows that are settings of the training rows
+  SettingSums settingSums;
   // the running per-tree residual; fp64 by default, fp32 under the opt-in
   // storage axis
   std::vector<ResidT> treeY;
