@@ -1596,7 +1596,7 @@ dbarts <- function(
         evalEnv,
         NULL,
         offset,
-        as.character(colnames(formula)),
+        formula,
         settled
       )
       matchedCall$offset <- expansion$offset
@@ -1953,11 +1953,6 @@ dbarts <- function(
     # what na.action returned is read over the subjects, and repeated
     basisRows <- settled$rows
     basisExpansion <- expansion$subject
-    hazardOffsetArgument <- argumentAtRows(
-      hazardOffsetArgument,
-      settled$rows,
-      settled$total
-    )
   } else if (hazardExpandedFirst) {
     subjects <- seq_len(NROW(formula))
     if (!missing(subset)) {
@@ -1968,11 +1963,7 @@ dbarts <- function(
       subjectOf <- subjectOf[data@rows]
     }
     basisRows <- subjects[subjectOf]
-    hazardOffsetArgument <- argumentAtRows(
-      hazardOffsetArgument,
-      subjects[unique(subjectOf)],
-      NROW(formula)
-    )
+    subjects <- subjects[unique(subjectOf)]
   }
 
   if (!is.null(multinomialCounts)) {
@@ -2087,7 +2078,11 @@ dbarts <- function(
   # type = "survival" form it, never the person-period vector the
   # expansion turned it into
   if (!is.null(hazardOffsetArgument)) {
-    dataWritten(data, "offset") <- hazardOffsetArgument
+    dataWritten(data, "offset") <- argumentAtRows(
+      hazardOffsetArgument,
+      if (is.null(settled)) subjects else settled$rows,
+      if (is.null(settled)) NROW(formula) else settled$total
+    )
   }
   if (!is.null(hazardAtSubjects)) {
     # each subject's rows, before the periods are put to them

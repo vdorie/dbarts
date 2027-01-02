@@ -406,12 +406,42 @@ at <- rowMeanAt(fit, x[someRows, ], list(a = 2))
 expect_equal(rowMeanAt(own, x[someRows, ], list(a = 2)), at)
 expect_equal(rowMeans(predict(own, dbarts::at(a = 2))), at)
 expect_equal(curveOf(own, values = 2)[, 1L], at)
-# but where it changes what the offset was made of, each row keeps its own
-ownAction <- function(object, ...) transform(object, a = a - 2)
+# and where it fills in or moves a variable that the offset does not read
+missingB <- replace(x, cbind(7L, 2L), NA)
+ownAction <- function(object, ...) {
+  object$b[is.na(object$b)] <- 0
+  object
+}
+own <- fitSmall(missingB, df$y, offset = a, na.action = ownAction)
+fit <- fitSmall(replace(x, cbind(7L, 2L), 0), df$y, offset = a)
+new <- cbind(a = c(1, 2), b = 0)
+expect_equal(predict(own, new), predict(fit, new))
+expect_equal(
+  predict(own, dbarts::at(a = 2)),
+  predict(fit, dbarts::at(a = 2))
+)
+ownAction <- function(object, ...) transform(object, b = b - 2)
 own <- fitKept("gaussian", "all", quote(a), na.action = ownAction)
-at <- rowMeans(predict(own, dbarts::at(b = 1)))
-expect_equal(curveOf(own, "b", 1)[, 1L], at)
-expect_error(predict(own, dbarts::at(a = 2)), "give an 'offset'")
+fit <- fitSmall(cbind(a = a, b = x[, "b"] - 2), df$y, offset = a)
+expect_equal(predict(own, new), predict(fit, new))
+# but not where it no longer gives the fit's offset: each row then has its own
+ownAction <- function(object, ...) transform(object, a = a - 2)
+moved <- cbind(a = a - 2, b = x[, "b"])
+for (own in list(
+  fitKept("gaussian", "all", quote(a), na.action = ownAction),
+  fitSmall(y ~ a + b, df, offset = a, na.action = ownAction),
+  fitSmall(moved, df$y, offset = a)
+)) {
+  expect_error(
+    predict(own, as.data.frame(moved)),
+    "one value for each training"
+  )
+  expect_error(predict(own, dbarts::at(a = 2)), "give an 'offset'")
+  expect_equal(
+    curveOf(own, "b", 1)[, 1L],
+    rowMeanAt(own, as.data.frame(moved), list(b = 1), offset = a)
+  )
+}
 expect_error(curveOf(own), "cannot be evaluated again")
 # a sampler left with no offset adds 0
 fit <- fitKept("gaussian", "all", quote(a * shift))
@@ -430,7 +460,7 @@ f <- df$f
 fit <- fitSmall(df[c("a", "f")], df$y, offset = (f == "u") * shift)
 expect_error(curveOf(fit, "f", "v"), "cannot be evaluated again")
 rm(someRows, keptRows, mixedResponses, fitKept, curveOf, rows, kept, at)
-rm(byShift, f, own, ownAction)
+rm(byShift, f, own, ownAction, missingB, new, moved)
 rm(a, mixedFit, basisFit)
 rm(averagesAt, shift, matrixFit, rowWeights, ownRows, bound, byHand)
 rm(autoTypes, family, fit, pd, pdEv, pdLink, pdProb, pdCount, pdPpd)

@@ -247,10 +247,6 @@ takeOwnNaAction <- function(matched) {
   kept <- as.list(taken$frame)
 
   at <- if (is.null(taken$at)) rep_len(NA_integer_, taken$n) else rows[taken$at]
-  isSame <- function(name) {
-    identical(rowsOf(table[[name]], taken$at), kept[[name]])
-  }
-  read <- intersect(c(names(shown$columns), "(offset)"), names(table))
   handed <- list(
     formula = predictorsReturned(shown, taken),
     na.action = settledNaAction(
@@ -258,9 +254,7 @@ takeOwnNaAction <- function(matched) {
       n,
       attr(taken$frame, "na.action"),
       as.matrix(table$y)[, 1L],
-      x,
-      if (!outside) offset,
-      is.null(taken$at) || !all(vapply(read, isSame, NA))
+      x
     )
   )
   handed[[response]] <- kept$y
@@ -344,17 +338,8 @@ predictorsReturned <- function(shown, taken) {
 ## The 'na.action' that stands for one that has been applied: it keeps every
 ## row, and says which of the `total` rows handed over the rows are, `rows`, each
 ## NA where nothing tells, the record of those left out, `omitted`, the first
-## column of the response it was given, `response`, the predictors, `x`, the
-## offset at every row, `offset`, and whether it `changed` a value of these two.
-settledNaAction <- function(
-  rows,
-  total,
-  omitted,
-  response = NULL,
-  x = NULL,
-  offset = NULL,
-  changed = FALSE
-) {
+## column of the response it was given, `response`, and the predictors, `x`.
+settledNaAction <- function(rows, total, omitted, response = NULL, x = NULL) {
   structure(
     function(object, ...) object,
     dbartsSettled = list(
@@ -362,9 +347,7 @@ settledNaAction <- function(
       total = total,
       omitted = omitted,
       response = response,
-      x = x,
-      offset = offset,
-      changed = changed
+      x = x
     )
   )
 }
@@ -2521,21 +2504,17 @@ argumentRecord <- function(
 }
 
 ## The record of an 'offset' argument. One forwarded through a wrapper's dots is
-## recovered as written. `value` is its value on the training rows, which a
-## caller's own 'na.action', `settled`, may have cut already: what it reads has
-## those of every row. Where that changed a value, of the predictors or of the
-## offset, the expression no longer gives the one from the other, and is held.
+## recovered as written. `value` is its value on the training rows, in `data` or
+## beside the predictors `x`. Where a caller's own 'na.action' has been applied to
+## it and to `x`, `settled`, the expression has another, on the rows it was given.
 offsetArgumentRecord <- function(
   expr,
   env,
   data,
   value,
-  columns = names(data),
+  x = NULL,
   settled = NULL
 ) {
-  if (!is.null(settled$offset)) {
-    value <- settled$offset
-  }
   if (isDotsReference(expr)) {
     written <- recoverForwardedArgument(expr, env)
     expr <- written$expr
@@ -2546,15 +2525,40 @@ offsetArgumentRecord <- function(
     expr,
     env,
     data,
-    columns = columns,
-    known = value
+    columns = if (is.null(x)) names(data) else as.character(colnames(x)),
+    known = if (is.null(settled)) value
   )
-  if (isTRUE(settled$changed)) {
-    record$needs$named <- columnsNamed(record$needs)
-    record$needs$columns <- list(offset = "offset")
-    record$needs$held <- "offset"
+  if (!is.null(x)) {
+    again <- argumentAtRows(record, settled$rows, settled$total)
+    record$needs <- offsetNeeds(again, x, value)
   }
   record
+}
+
+## An 'offset' argument is evaluated again on other rows where its expression, on
+## the predictors that the fit kept, gives the fit's own offset, and elsewhere is
+## held for the training rows: its values may be of something other than the
+## predictors of the same names. Returns what other rows need for it, where `rows`
+## are those predictors and `offset` is the fit's.
+offsetNeeds <- function(argument, rows, offset) {
+  needs <- argument$needs
+  read <- colnames(rows) %in% expressionDataNames(argument$formula[[2L]])
+  if (any(read) && !givesOffset(argument, rows[, read, drop = FALSE], offset)) {
+    needs$named <- columnsNamed(needs)
+    needs$columns <- list(offset = "offset")
+    needs$held <- "offset"
+  }
+  needs
+}
+
+## Whether an 'offset' argument gives `offset` on `rows`, the training rows.
+givesOffset <- function(argument, rows, offset) {
+  restoreSeed <- protectRandomSeed()
+  on.exit(restoreSeed())
+  # what it reads that has no value for each of them may be of another length
+  again <- suppressWarnings(evaluateOffsetArgument(argument, rows, TRUE))
+  n <- NROW(rows)
+  isTRUE(all.equal(rep_len(again, n), rep_len(as.double(offset), n)))
 }
 
 ## A multinomial fit's offset matrix as an offset argument: one row for each
@@ -5940,7 +5944,7 @@ dbartsData <- function(
         parent.frame(),
         NULL,
         offset,
-        as.character(colnames(formula)),
+        formula,
         attr(na.action, "dbartsSettled")
       )
     }
@@ -6026,6 +6030,14 @@ dbartsData <- function(
     environment(formula)
   } else {
     frameData
+  }
+  if (is.formula(formula) && ownAction && !is.null(offsetArgument)) {
+    # the frame has variables as they were returned, and the data the others
+    again <- offsetArgument
+    others <- setdiff(columnsNamed(again$needs)[[1L]], names(modelFrame))
+    again$training <- c(again$training, valuesFrom(source, others))
+    again <- argumentAtRows(again, framePositions, rowsTotal)
+    offsetArgument$needs <- offsetNeeds(again, modelFrame, argumentOffset)
   }
   trials <- if (!is.formula(formula)) {
     attr(formula, "dbartsTrials")

@@ -994,13 +994,8 @@ pdbart.offsetAt <- function(sampler, frame, stored, grid) {
 # refused, as at() refuses it, where it cannot be evaluated again: on the fit's
 # rows as they are it then does not give the offset 'stored'.
 pdbart.offsetSet <- function(argument, frame, stored, grid) {
-  n <- NROW(frame$source)
   argument <- argumentAtRows(argument, frame$kept$rows, frame$kept$total)
-  # what it reads that has no value for each row kept may be of another length
-  own <- suppressWarnings(
-    evaluateOffsetArgument(argument, frame$source, training = TRUE)
-  )
-  share <- if (isTRUE(all.equal(rep_len(own, n), rep_len(stored, n)))) {
+  share <- if (givesOffset(argument, frame$source, stored)) {
     values <- lapply(grid$values, `[`, 1L)
     rows <- pdbart.setVariables(frame$source, grid$keys, values)
     evaluateOffsetArgument(argument, rows, training = TRUE)

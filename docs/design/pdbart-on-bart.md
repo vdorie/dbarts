@@ -104,8 +104,12 @@ training rows, and each row averaged over takes its own share of the offset the 
 that is set, it is evaluated instead on every row the fit kept, with the grid
 value set and what it reads from outside the data cut to those rows
 ([`pdbart.offsetSet`](../../R/partialDependence.R)). One that does not give the
-fit's own offset on the rows as they are, such as `a * rates$v` in a fit that
-dropped rows, is refused, as `at()` refuses it. pd2bart's
+fit's own offset on the rows as they are
+([`givesOffset`](../../R/data.R)), such as `a * rates$v` in a fit that
+dropped rows, is refused, as `at()` refuses it. The same is asked where a fit
+records its offset: one that the predictors it kept do not give, since its values
+were of something else or an `na.action` changed them, is held for the training
+rows ([`offsetNeeds`](../../R/data.R)). pd2bart's
 single-row shortcut applies only on two predictors with one offset for
 every row and outside `type = "ppd"`; `newdata` still gives the grid
 there, and `n.average.rows` and `average.weights` are ignored with a
