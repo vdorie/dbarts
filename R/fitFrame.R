@@ -275,8 +275,13 @@ fitFrame <- function(object, env, dots = list(), generic = NULL) {
       )
     )
   }
-  # those of them that the rows have
-  had <- vapply(leftOut, function(x) all(all.vars(x) %in% names(rows)), NA)
+  # those of them that the rows have; with no 'data' they are read where the
+  # formula was written, as its other variables are
+  had <- vapply(
+    leftOut,
+    function(x) is.null(rows) || all(all.vars(x) %in% names(rows)),
+    NA
+  )
   call[sprintf("dbartsLeftOut%d", seq_along(leftOut))[had]] <- leftOut[had]
   if (length(sparse) > 0L) {
     call$dbartsRowIndex <- seq_len(NROW(sparse[[1L]]))

@@ -111,3 +111,27 @@ expect_identical(
   names(attr(dbarts:::dropOffsetTerms(terms), "dataClasses")),
   c("y", "a", "z")
 )
+
+# the same for a fit made from vectors with no 'data'
+va <- d$a
+vy <- d$y
+vz <- replace(d$z, 3L, NA)
+f <- bart(
+  vy ~ va + vz - vz,
+  na.action = na.omit,
+  n.trees = 3L,
+  n.burn = 2L,
+  n.samples = 2L,
+  n.chains = 1L,
+  n.threads = 1L,
+  keepTrees = TRUE,
+  verbose = FALSE
+)
+expect_identical(
+  c(
+    nrow(model.frame(f)),
+    nrow(model.frame(f, subset = seq_len(n) > 0L)),
+    nrow(model.frame(f, na.action = na.omit))
+  ),
+  rep(n - 1L, 3L)
+)
