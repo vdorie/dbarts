@@ -137,6 +137,8 @@ the periods up to the largest time only and replayed through the sampler, and
 their hazards are cumulated into survival per subject
 ([`pdbart.hazardDrawsAt`](../../R/partialDependence.R)). A hazard fit of several forests has its survival from
 `predict(type = "survival")`, as an aft fit has, which gives each forest its subjects' bases.
+Survival changes at the periods alone, so it is worked out at one time of those between two periods ([`pdbart.draws`](../../R/partialDependence.R)). A column `period` of `newdata`
+that the fit does not read is dropped under `predict`'s warning, once.
 The period is the
 time axis, never a predictor, and a hazard sampler, whose rows are
 person-period rows, is refused.

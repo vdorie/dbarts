@@ -5,6 +5,11 @@
 
 suppressMessages(library(survival))
 
+source(
+  system.file("common", "captureWarnings.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(20261110L)
 n <- 40L
 d <- data.frame(x = rnorm(n), z = rnorm(n), w = runif(n))
@@ -229,6 +234,68 @@ for (basis in c("w", "period", "x")) {
   }
 }
 d$period <- NULL
+
+# survival at many times is that of each time by itself. A column 'period' that
+# no basis reads is not used, as in predict, and one warning says so: it is gone
+# before the rows are taken in pieces.
+rowsSeen <- integer()
+seen <- function(x) {
+  rowsSeen <<- c(rowsSeen, length(x))
+  x
+}
+dense <- c(0.5, seq(1, K, length.out = 30L), K + 1)
+withPeriod <- transform(d, period = 1)
+for (formula in c(
+  Surv(time, status) ~ x + seen(z),
+  Surv(time, status) ~ x + seen(z) + forest(z, basis = w)
+)) {
+  curves <- do.call(bart, c(list(formula, d), fitArgs))
+  byHand <- simplify2array(lapply(c(-1, 1), function(value) {
+    rows <- transform(d, x = value)
+    drawn <- predict(curves, rows, type = "survival", times = dense)
+    rowMeans(drawn, dims = 2L)
+  }))
+  args <- list(curves, xind = "x", levs = list(c(-1, 1)), times = dense)
+  warned <- captureWarnings(
+    observed <- do.call(pdbart, c(args, list(newdata = withPeriod, pl = FALSE)))
+  )
+  expect_equal(observed$fd[[1L]], byHand, check.attributes = FALSE)
+  expect_identical(
+    vapply(warned, conditionMessage, ""),
+    paste0(
+      "the column 'period' of 'newdata' is not used: type = \"survival\" ",
+      "gives a curve for each row"
+    )
+  )
+  frame <- suppressWarnings(dbarts:::pdbart.hazardFrame(
+    curves,
+    curves$fit,
+    TRUE,
+    withPeriod,
+    NULL,
+    NULL,
+    "pdbart"
+  ))
+  expect_false("period" %in% names(frame$rows))
+
+  # and no piece has more than 'bound' draws, of 12 at each time worked out
+  setup <- list(
+    fit = curves,
+    sampler = curves$fit,
+    isSampler = FALSE,
+    hazard = TRUE,
+    survival = TRUE,
+    type = "survival",
+    times = dense,
+    frame = frame
+  )
+  grids <- list(list(keys = "x", values = list(c(-1, 1))))
+  rowsSeen <- integer()
+  drawsAt <- dbarts:::pdbart.fitDrawsAt(setup, grids, 4000)
+  expect_equal(drawsAt, byHand, check.attributes = FALSE)
+  # the term is worked out at each of the K periods
+  expect_true(max(rowsSeen) / K * 12L * length(dense) <= 4000)
+}
 
 # a fit made with keepFits = FALSE replays its trees at the training subjects
 # and at new ones as the fit that kept its fits does, its bases read from the

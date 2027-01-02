@@ -740,3 +740,23 @@ expect_true(any(grepl(
   fixed = TRUE
 )))
 expect_false(any(grepl("e+", printedRound, fixed = TRUE)))
+
+# a fit of one draw has its effects too: that draw's
+for (response in list(y, z)) {
+  one <- bart(
+    response ~ forest(x1 + x2) + forest(x1 + x3, basis = g),
+    cbind(d, response = response),
+    n.chains = 1L,
+    n.samples = 1L,
+    n.burn = 5L,
+    n.trees = 5L,
+    n.threads = 1L,
+    verbose = FALSE
+  )
+  steps <- one$glue[, 3L] - one$glue[, 2L]
+  effects <- steps * one$forestFits[1L, , 2L]
+  summarized <- dbarts:::fitForestEffects(one)
+  expect_equal(summarized$average, mean(effects))
+  expect_equal(summarized$spread, sd(effects))
+  expect_inherits(summary(one), "summary.bart")
+}

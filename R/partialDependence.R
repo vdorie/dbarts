@@ -1268,6 +1268,7 @@ pdbart.hazardFrame <- function(
       stop("'newdata' for a formula fit must be a data frame", call. = FALSE)
     }
     pdbart.refuseNewdataOffset(sampler, newdata)
+    newdata <- withoutPeriod(fit, newdata)
     rows <- if (formulaFit) newdata else pdbart.codeSubjects(sampler, newdata)
     weights <- pdbart.averageWeights(average.weights, NROW(rows), "'newdata'")
     return(list(
@@ -1537,7 +1538,9 @@ pdbart.fitDrawsAt <- function(setup, grids, bound) {
   }
   n <- pdbart.numRows(frame$rows)
   size <- if (setup$hazard) {
-    numPeriods <- max(1L, sum(fit$periods <= max(setup$times)))
+    # the trees are read at each period, and survival is returned at each time
+    numPeriods <- sum(fit$periods <= max(setup$times))
+    numPeriods <- max(1L, numPeriods, length(setup$times))
     pdbart.pieceSize(setup$sampler, bound, numPeriods = numPeriods)
   } else {
     pdbart.pieceSize(setup$sampler, bound, max(1L, length(setup$times)))
@@ -2065,6 +2068,11 @@ pdbart.draws <- function(setup, grids, bound = 5e6) {
   if (pdbart.offsetReads(setup, keys) || pdbart.trialsRead(setup, keys)) {
     grids <- unlist(lapply(grids, pdbart.eachSetting), recursive = FALSE)
   }
+  if (setup$hazard) {
+    # survival is the same at every time between two periods: one is worked out
+    step <- findInterval(setup$times, setup$fit$periods)
+    setup$times <- setup$times[!duplicated(step)]
+  }
   # several forests are combined, with the bases of each row, by predict alone
   drawsAt <- if (setup$hazard && !fitIsCoupled(setup$fit)) {
     pdbart.hazardDrawsAt
@@ -2073,6 +2081,9 @@ pdbart.draws <- function(setup, grids, bound = 5e6) {
   }
   # each piece's prediction says that its rows have no weights
   fd <- withWarningsHeld(drawsAt(setup, grids, bound), "dbartsWeightOneWarning")
+  if (setup$hazard) {
+    fd <- fd[, match(step, unique(step)), , drop = FALSE]
+  }
   list(fd = fd, samples = NULL)
 }
 

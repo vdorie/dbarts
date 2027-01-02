@@ -649,8 +649,10 @@ fitForestEffects <- function(fit) {
   }
   rows <- lapply(has, function(k) {
     own <- glue[, glueForest == forestNames[k], drop = FALSE]
+    # draws by rows, of one draw too
+    forestFits <- array(fits[,, k], dim(fits)[1:2])
     effects <- forestEffectDraws(
-      fits[,, k],
+      forestFits,
       own,
       multipliers[k],
       fit$bases[[k]]
@@ -658,7 +660,7 @@ fitForestEffects <- function(fit) {
     probabilities <- if (!is.null(eta)) {
       forestProbabilityDraws(
         eta,
-        fits[,, k],
+        forestFits,
         own,
         multipliers[k],
         fit$bases[[k]],
