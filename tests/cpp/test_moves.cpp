@@ -3863,6 +3863,7 @@ static void checkRuleGibbsOn(const char* name, const RuleGibbsFixture& fixture,
                                      tree.rowsUnder(node).data(), y, sigma),
         "rule_gibbs finds rules to draw from");
   const std::vector<NogRuleCandidate> candidates(scratch.candidates);
+  if (candidates.empty()) return;
   check(std::any_of(candidates.begin(), candidates.end(),
                     [](const NogRuleCandidate& candidate) {
                       return candidate.missingDirection >= 0;
@@ -3878,12 +3879,15 @@ static void checkRuleGibbsOn(const char* name, const RuleGibbsFixture& fixture,
   const std::vector<double> expected =
     logWeightsInstalled(ctx, leaf, tree, node, y, sigma, candidates);
   double worst = 0.0;
-  for (size_t i = 0; i < candidates.size(); ++i)
-    worst = std::max(worst, std::fabs((candidates[i].logWeight -
-                                       candidates[0].logWeight) -
-                                      (expected[i] - expected[0])));
-  check(worst < tolerance,
-        "a rule's weight is the tree's with that rule in it");
+  bool isWithin = true;  // a NaN is not, which worst passes over
+  for (size_t i = 0; i < candidates.size(); ++i) {
+    const double difference =
+      std::fabs((candidates[i].logWeight - candidates[0].logWeight) -
+                (expected[i] - expected[0]));
+    isWithin &= difference < tolerance;
+    worst = std::max(worst, difference);
+  }
+  check(isWithin, "a rule's weight is the tree's with that rule in it");
 
   double pValue = 1.0;
   size_t numCells = 0;

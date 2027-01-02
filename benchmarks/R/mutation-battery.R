@@ -1521,7 +1521,8 @@ mutations <- c(
         "  };\n",
         "  Slots slots() const { return {*this}; }\n",
         "  double scoreSlot(const double* slot, double k, double residualVariance) const {\n",
-        "    if (!relativeRidgeIsAtLeast(minSlotRelativeRidge, slot + numParams(),\n",
+        "    if (!pinsCoefficientsAtZero((k / scale) * std::sqrt(residualVariance)) &&\n",
+        "        !relativeRidgeIsAtLeast(minSlotRelativeRidge, slot + numParams(),\n",
         "                                numParams(), ridgeOf(k, residualVariance)))\n",
         "      return -std::numeric_limits<double>::infinity();\n"
       ),
