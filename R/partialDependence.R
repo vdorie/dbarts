@@ -1002,16 +1002,6 @@ pdbart.refuseSetOffset <- function(argument, keys) {
   }
 }
 
-# The offset predict is to add to pd2bart's grid rows when every row has one
-# offset, the first of 'stored': NULL when predict evaluates the fit's own on them.
-pdbart.gridOffset <- function(sampler, rows, stored) {
-  argument <- dataWritten(sampler$data, "offset")
-  if (is.null(argument) || !isFALSE(evaluateOffsetArgument(argument, rows))) {
-    return(NULL)
-  }
-  if (is.null(stored)) 0 else stored[1L]
-}
-
 # A hurdle fit's parts as (name, sampler, offset at the fit's n rows): each
 # part's offset is its own. The positive part's sampler holds the positive rows
 # alone, so the fit keeps that part's n-row offset itself.
@@ -1037,23 +1027,12 @@ pdbart.hurdleOffsetAt <- function(fit, frame, keys) {
   if (all(vapply(shares, is.null, NA))) NULL else shares
 }
 
-# The same for pd2bart's grid rows when every row has one offset.
-pdbart.hurdleGridOffset <- function(fit, rows) {
-  shares <- lapply(pdbart.hurdleParts(fit), function(part) {
-    pdbart.gridOffset(part$sampler, rows, part$offset)
-  })
-  if (all(vapply(shares, is.null, NA))) NULL else shares
-}
-
-# Whether both parts of a hurdle fit have one offset for every row.
-pdbart.hurdleConstantOffset <- function(fit) {
-  all(vapply(
-    pdbart.hurdleParts(fit),
-    function(part) {
-      length(part$offset) == 0L || all(part$offset == part$offset[1L])
-    },
-    NA
-  ))
+# Whether every row has one offset, 'offset', whatever the variables are set to.
+pdbart.isOneOffset <- function(sampler, offset) {
+  data <- sampler$data
+  all(offset == offset[1L]) &&
+    length(pdbart.offsetReads(data)) == 0L &&
+    length(dataWritten(data, "offset")$needs$held) == 0L
 }
 
 # A part's offset that cannot be evaluated on 'newdata' is refused naming the
@@ -2321,9 +2300,13 @@ pd2bart <- function(
         numPredictors == 2L &&
         !samplerIsCoupled(sampler) &&
         (if (hurdleFit) {
-          pdbart.hurdleConstantOffset(prologue$fit)
+          all(vapply(
+            pdbart.hurdleParts(prologue$fit),
+            function(part) pdbart.isOneOffset(part$sampler, part$offset),
+            NA
+          ))
         } else {
-          length(offset) == 0L || all(offset == offset[1L])
+          pdbart.isOneOffset(sampler, offset)
         }) &&
         foldTypeAliases(type) != "ppd"
       if (shortcut) {
@@ -2396,18 +2379,12 @@ pd2bart <- function(
             rownames(at$newdata$rows) <- make.unique(as.character(names))
             at
           } else {
-            gridRows <- pdbart.setVariables(
-              frame$rows[first, , drop = FALSE],
-              keys,
-              grid
-            )
             list(
-              newdata = gridRows,
-              offset = if (hurdleFit) {
-                pdbart.hurdleGridOffset(setup$fit, gridRows)
-              } else {
-                pdbart.gridOffset(sampler, gridRows, dataOffset(sampler$data))
-              }
+              newdata = pdbart.setVariables(
+                frame$rows[first, , drop = FALSE],
+                keys,
+                grid
+              )
             )
           }
           fdr <- pdbart.predictDraws(setup$fit, at, setup$type, nrow(grid))

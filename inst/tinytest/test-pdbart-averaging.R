@@ -1093,6 +1093,46 @@ expect_equal(
   rowMeanAt(gaussianFit, df, list(a = 2, b = 0), type = "ppd")
 )
 rm(warnings.shortcut, pdShort, pdDraw)
+# and so does an offset that reads a variable, though every row now has the same:
+# each row moves by its own change
+atBoth <- transform(df, a = 2, b = 0)
+moves <- 2 * (2 - df$a)
+surfaceOf <- function(object, ...) {
+  levs <- list(2, 0)
+  drop(dbarts::pd2bart(object, levs = levs, pl = FALSE, ...)$fd)
+}
+written <- list(
+  quote(fitSmall(y ~ a + b, df, offset = 2 * a)),
+  quote(fitSmall(y ~ a + b + offset(2 * a), df))
+)
+for (call in written) {
+  fit <- eval(call)
+  fit$fit$setOffset(rep(0, n))
+  trees <- fit$fit$predict(atBoth, offset.test = 0)
+  byHand <- as.double(apply(trees + moves, 2:3, mean))
+  expect_equal(as.double(surfaceOf(fit)), byHand)
+  expect_equal(as.double(surfaceOf(fit$fit)), byHand)
+}
+fit <- dbarts::bart(
+  semi ~ a + b,
+  df,
+  family = "hurdle.lognormal",
+  offset = list(zero = 2 * a),
+  n.trees = 5L,
+  n.samples = 10L,
+  n.burn = 5L,
+  n.chains = 1L,
+  n.threads = 1L,
+  keepTrees = TRUE,
+  verbose = FALSE
+)
+fit$zero$fit$setOffset(rep(0, n))
+trees <- fit$zero$fit$predict(atBoth, offset.test = 0)
+expect_equal(
+  as.double(surfaceOf(fit, type = "prob")),
+  unname(colMeans(pnorm(trees + moves)))
+)
+rm(atBoth, moves, surfaceOf, written, call, fit, trees, byHand)
 
 # --- a formula fit with no data argument ---
 # its rows are those it holds, wherever its variables are now

@@ -108,7 +108,8 @@ a matrix or data frame fit but one number: a variable that it names is refused, 
 column of that name need not be what it read
 ([`pdbart.refuseSetOffset`](../../R/partialDependence.R)). pd2bart's
 single-row shortcut applies only on two predictors with one offset for
-every row and outside `type = "ppd"`; `newdata` still gives the grid
+every row, written as a number or not at all
+([`pdbart.isOneOffset`](../../R/partialDependence.R)), and outside `type = "ppd"`; `newdata` still gives the grid
 there, and `n.average.rows` and `average.weights` are ignored with a
 warning.
 
