@@ -9,8 +9,9 @@
 #
 # 'threads' is "1,4" unless given. It takes about 5 minutes, of a machine with
 # nothing else to do. The last column is the gate: a prediction at two settings
-# is no slower, a grid of a number is twice as fast, and a hazard fit's or one of
-# 1,000 columns is no slower and twice as fast in the engine.
+# is no slower, a grid of a number is twice as fast, one that linear leaves fit
+# a line in among them, and a hazard fit's or one of 1,000 columns is no slower
+# and twice as fast in the engine.
 
 suppressPackageStartupMessages(library(dbarts))
 
@@ -154,6 +155,28 @@ compare(
   predict(fit, at(x1 = grid(11L)), n.threads = n.threads),
   repeats = 1L
 )
+
+data <- makeData(1e4, 10)
+for (leafPrior in list(
+  quote(linear("x1")),
+  quote(linear(c("x1", "x3", "x4")))
+)) {
+  fit <- do.call(
+    fitTo,
+    list(y ~ ., quote(data), 100L, n.trees = 75L, leaf.prior = leafPrior)
+  )
+  says <- paste0(deparse(leafPrior), ": 1e+04 rows")
+  compare(
+    paste("two points,", says),
+    "no slower",
+    predict(fit, at(x1 = list(0.2, 0.8)), n.threads = n.threads)
+  )
+  compare(
+    paste("11 points,", says),
+    "twice",
+    predict(fit, at(x1 = grid(11L)), n.threads = n.threads)
+  )
+}
 
 data <- makeData(1e3, 10)
 fit <- fitTo(y ~ ., data, 50L)
