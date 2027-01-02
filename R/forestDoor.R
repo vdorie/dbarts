@@ -696,7 +696,6 @@ writeForestDoor <- function(sampler, forest, given, supplied, updateState) {
   movesChanged <- any(forestMoveNames %in% names(changed))
   if (movesChanged) {
     written <- modelWithMoves(written, index, changed)
-    refuseUnusableRuleGibbs(sampler$control, written)
   }
   coefficientChanged <- !is.null(changed$amplitude)
   if (coefficientChanged) {

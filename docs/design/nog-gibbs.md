@@ -183,6 +183,12 @@ the full change share and 676 at `d = 0.16`, so a sweep at the dosage section 6 
 absent because its treatment forest refused a non-default `proposal.probs` when this ran; that refusal has
 since been removed - [The tree-move mixture reaches every forest of a coupling (2026-09-13)](../plans/release-candidate-review.md#the-tree-move-mixture-reaches-every-forest-of-a-coupling-2026-09-13).
 
+**The other leaves.** A row costs 3 adds on constant and variance leaves and m(m + 3)/2 + 1 on linear ones, m being the number of
+coefficients; a candidate costs two scores, a log each on constant leaves, a log and a log gamma on variance leaves, and a
+factorization of order m on linear ones. On a laptop that was 1.3 ns a row on the first two and 5.9 and 15 at one and four
+covariates, and 12, 50, 69 and 174 ns a candidate. A linear slot is m + m^2 + 1 numbers, so a column of 65,533 cuts at four covariates
+takes 16 MB a chain.
+
 **Two restricted variants, both priced by the same probe.** *Cut-only Gibbs* holds the incumbent variable and enumerates its cuts: ONE
 scan, the pass change already makes, acceptance still one - the variable is a deterministic function of the state and the restricted
 set is again ancestor-determined. *Randomized variable* draws `v` from the split-variable prior as `changeMove` does and then draws
@@ -217,7 +223,20 @@ forest takes the move on its own share or the control's. Its score is 0 where a 
 the terms free of the data are a candidate's too, and taken once for the node they would favor the cuts that leave a side only
 masked rows.
 
-[`LinearGaussianLeaf`](../../src/bartcore/model.hpp) does not say what it sums, and its forest refuses a share.
+[`LinearGaussianLeaf`](../../src/bartcore/model.hpp) sums U'Wz and U'WU, added to a slot by what sums its leaves
+([`AddToSlots`](../../src/bartcore/linear_sums.hpp)). The right side of a cut is the total less the left, and that costs accuracy as
+1 / theta, theta being the ridge over the largest diagonal entry of U'WU + ridge I over the whole node. Measured against exact sums
+on covariates constant on one side, nearly equal or heavy-tailed, on outliers, on weights of 1e6 and on the split's own column with
+its powers, which was the worst, a candidate's score erred by at most 2e-6 nats at theta 1e-7, 2e-4 at 1e-9 and 2e-2 at 1e-11. A
+leaf scores from its own sums down to 5.5e-6 and reads its rows below, which here would be a pass over them a candidate; stopping
+there would lose the move on ordinary large data, a noise of a third of sd(y) at 1,000,000 rows and 75 trees. So
+[`LinearGaussianLeaf::slotsSuffice`](../../src/bartcore/model.hpp) goes down to 1e-9, where a candidate's probability moves by at most
+.04 percent of itself, and a node below it keeps its rule.
+
+**The limit is asked of the node, once, before a candidate is scored.** It reads a sum over every row the node holds, missing ones
+included, so it is the same from every rule the node could hold, and a node below the limit is a fixed point that stays among those
+the kernel picks from. Asked of each candidate it could drop the rule the node holds, and the step would leave a state it could not
+come back to.
 
 **The monotone leaf needs a guard of its own.**
 [`MonotoneConstantGaussianLeaf`](../../src/bartcore/model.hpp) meets `CutScanLeafModel`, which growing a forest from its roots reads,
@@ -348,7 +367,8 @@ statistic 3's conditioning, not the run, is what has to be paid for.
 
 **The confirmation arm** runs the same grid with positive weights and no mask, scored against `change-balance.R`'s region dynamic
 program ([The gate](change-move-balance.md#the-gate)), and it is what tests the scan entries themselves. A variance arm runs the same
-grid and the same program on the tree of a one-tree variance forest, the mean held at the midrange of the response.
+grid and the same program on the tree of a one-tree variance forest, the mean held at the midrange of the response, and a linear arm
+on leaves with a slope in the first column.
 
 **The census identity, as a tests/cpp assertion rather than a script.** Assemble the neighborhood twice at a fixed tree: once by the
 kernel, once by a reference that installs each candidate rule, calls retired: [`Tree::refreshSubtree`](../../src/bartcore/tree.hpp) - without

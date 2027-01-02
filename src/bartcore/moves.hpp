@@ -887,7 +887,7 @@ void nogProbe(const MoveContext& ctx, const L& leaf, Tree& tree,
   bool scanned = false;
   Neighborhood joint, cut;
 
-  if constexpr (CutScanLeafModel<L> && !ParamScoringLeafModel<L>) {
+  if constexpr (!ParamScoringLeafModel<L>) {
     const ColumnStore& data(ctx.data);
     static thread_local std::vector<std::uint8_t> available;
     static thread_local std::vector<double> logWeight;
@@ -2176,11 +2176,10 @@ double perturbMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
 /// rule is a fixed point of this component - the restricted candidate set is
 /// still ancestor-determined, so the draw is a Gibbs step on the rule
 /// conditional on the rule being ordinal - and the move is inert on an
-/// all-categorical design, exactly as perturb is. The leaf model must meet
-/// CutScanLeafModel, which linear leaves do not, and must not score against the
-/// leaf-parameter vector: the monotone leaf's branch score is a constrained
-/// joint over the touched leaves given frozen neighbors and NOT the sum of two
-/// unconstrained scan entries. Both are a no-op here that consumes no draw.
+/// all-categorical design, exactly as perturb is. A leaf model that scores
+/// against the leaf-parameter vector is a no-op here that consumes no draw: the
+/// monotone leaf's branch score is a constrained joint over the touched leaves
+/// given frozen neighbors and NOT the sum of two unconstrained scan entries.
 ///
 /// A node whose cuts the leaf model does not score accurately from sums keeps
 /// its rule. It is one of the eligible nodes all the same, and is left alone
@@ -2197,7 +2196,7 @@ double ruleGibbsMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
                      int32_t* changedNode = nullptr) {
   *stepTaken = false;
 
-  if constexpr (!CutScanLeafModel<L> || ParamScoringLeafModel<L>) {
+  if constexpr (ParamScoringLeafModel<L>) {
     (void)ctx;
     (void)leaf;
     (void)rng;

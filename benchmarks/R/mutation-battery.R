@@ -327,8 +327,8 @@ mutations <- list(
   mk(
     "m15",
     "src/bartcore/model.hpp",
-    "    if (pinsCoefficientsAtZero(rho0)) return 0.0;\n    const double ridge = ridgeOf(k, residualVariance);",
-    "    if (pinsCoefficientsAtZero(rho0)) return 0.0;\n    const double ridge = ridgeOf(k, 1.0);",
+    "    if (scoresZero(crossproduct, rho0)) return 0.0;\n    const double ridge = ridgeOf(k, residualVariance);",
+    "    if (scoresZero(crossproduct, rho0)) return 0.0;\n    const double ridge = ridgeOf(k, 1.0);",
     "KILL_EXPECTED",
     kScript("benchmarks/R/linear-exact.R"),
     "poison 15: linear leaf's branch marginal (score side only) drops sigma^2 from the ridge (was model.hpp:304, then anchored on the zero-weight guard until the leaf gained its Cholesky switch); gate-hardening-1.0 sub-item 4 added linear-exact.R for exactly this"
@@ -1497,6 +1497,70 @@ mutations <- c(
       ),
       kCppSuite("moves"),
       "cut scan on variance leaves: the score's terms free of the data are left off, which favors the cuts that leave a child only masked rows; the other cuts all lose the same"
+    ),
+    r3(
+      "m135",
+      mh,
+      paste0(
+        "    return pinsCoefficientsAtZero((k / scale) * std::sqrt(residualVariance)) ||\n",
+        "           relativeRidgeIsAtLeast(minSlotRelativeRidge, total + numParams(),\n",
+        "                                  numParams(), ridgeOf(k, residualVariance));\n",
+        "  }\n",
+        "\n",
+        "  /// The score of \\p slot by Cholesky, at any ridge: the scan asks\n",
+        "  /// slotsSuffice() first.\n",
+        "  double scoreSlot(const double* slot, double k, double residualVariance) const {\n"
+      ),
+      paste0(
+        "    (void)total, (void)k, (void)residualVariance;\n",
+        "    return true;\n",
+        "  }\n",
+        "  double scoreSlot(const double* slot, double k, double residualVariance) const {\n",
+        "    if (!relativeRidgeIsAtLeast(minSlotRelativeRidge, slot + numParams(),\n",
+        "                                numParams(), ridgeOf(k, residualVariance)))\n",
+        "      return -std::numeric_limits<double>::infinity();\n"
+      ),
+      kCppSuite("moves"),
+      "cut scan on linear leaves: whether sums are accurate enough is asked of each side of a cut and not of the node, so a rule the node holds can be no candidate"
+    ),
+    r3(
+      "m136",
+      "src/bartcore/scan.hpp",
+      "right[e] = total()[e] - left[e];",
+      "right[e] = total()[e] - (e == 0 ? 0.0 : left[e]);",
+      kCppSuite("moves"),
+      "cut scan: the first sum of the right side, a linear leaf's of the weighted responses, is that of both sides"
+    ),
+    r3(
+      "m137",
+      mh,
+      "    fillLowerTriangle(crossproductScratch_.data());\n",
+      "",
+      kCppSuite("moves"),
+      "cut scan on linear leaves: U'WU is read below its diagonal, where a slot holds 0"
+    ),
+    r3(
+      "m138",
+      mh,
+      "    return scoreAboveSwitch(ridgeOf(k, residualVariance), residualVariance);\n",
+      paste0(
+        "    for (std::size_t a = 0; a < p; ++a)\n",
+        "      crossproductScratch_[a * p + a] += ridgeOf(k, residualVariance);\n",
+        "    return scoreAboveSwitch(ridgeOf(k, residualVariance), residualVariance);\n"
+      ),
+      c(
+        kCppSuite("moves"),
+        kScript("benchmarks/R/rule-gibbs-balance.R", "quick")
+      ),
+      "cut scan on linear leaves: the ridge is in the slots and added again by the score"
+    ),
+    r3(
+      "m139",
+      "src/bartcore/scan.hpp",
+      "      joined[e] = side[e] + missing()[e];",
+      "      joined[e] = side[e] + (e + 1 < slotSize() ? 0.0 : missing()[e]);",
+      kCppSuite("moves"),
+      "cut scan: the rows with a missing value are counted on the side they go to and not summed"
     )
   )
 )

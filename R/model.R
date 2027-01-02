@@ -1908,37 +1908,6 @@ refuseMonotoneForestMixture <- function(probs, label) {
   invisible(NULL)
 }
 
-## A positive rule_gibbs share on linear leaves, where the move draws nothing.
-## Each forest takes its own mixture, else the control's. A mixture that no
-## forest takes is left to the refusals of an unread control setting.
-refuseUnusableRuleGibbs <- function(control, model) {
-  if (!inherits(model@leaf.prior, "dbartsLinearPrior")) {
-    return(invisible(NULL))
-  }
-  own <- lapply(model@forests, function(record) record@moves$proposal.probs)
-  if (length(own) == 0L) {
-    own <- list(NULL)
-  }
-  taken <- vapply(
-    own,
-    function(probs) {
-      if (is.null(probs)) {
-        probs <- control@proposal.probs
-      }
-      isTRUE(probs[["rule_gibbs"]] > 0)
-    },
-    NA
-  )
-  if (any(taken)) {
-    stop(
-      "'rule_gibbs' does nothing with linear leaves; give it 0 and its ",
-      "share to another move",
-      call. = FALSE
-    )
-  }
-  invisible(NULL)
-}
-
 ## A variance forest of two or more trees gives each tree a prior chosen so
 ## that the product has the prior mean of sigma^2 under the residual prior,
 ## a mean that is finite only above df 2; one tree takes the residual prior

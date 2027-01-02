@@ -3740,24 +3740,28 @@ static void testRuleGibbsMove() {
 
 /// The node rule_gibbs is tried at on the leaves that are not the constant one:
 /// the left child of a split on a factor, over a numeric column with missing
-/// values, one of six values and one more, which splits it at first and whose
-/// last cuts leave none of the node's rows on the right.
+/// values, one of six values and three more, the first of which splits it at
+/// first and has last cuts that leave none of the node's rows on the right.
 struct RuleGibbsFixture {
-  static constexpr size_t n = 600, p = 4;
+  static constexpr size_t n = 600, p = 6;
+  std::vector<double> x = std::vector<double>(n * p);
   ColumnStore store;
   std::vector<double> residuals;
   std::vector<double> weights, counts;  // uneven, some counts 0
   std::vector<double> none = std::vector<double>(n, 0.0);
+  /// Those of a linear leaf: the first few of these.
+  static constexpr size_t covariates[] = {2, 0, 1, 4, 5};
 
   RuleGibbsFixture() : residuals(n), weights(n), counts(n) {
     const uint64_t savedRngState = rngState;
     rngState = 20270102u;
-    std::vector<double> x(n * p);
     for (size_t i = 0; i < n; ++i) {
       x[i] = i % 9 == 0 ? std::nan("") : runif01();
       x[i + n] = std::floor(6.0 * runif01());
       x[i + 3 * n] = std::floor(4.0 * runif01());
       x[i + 2 * n] = (x[i + 3 * n] < 2.0 ? 0.8 : 1.0) * runif01();
+      x[i + 4 * n] = runif01();
+      x[i + 5 * n] = runif01();
       // the noise level and the slope in the third column change with the second
       const bool isHigh = x[i + n] > 2.0;
       residuals[i] = (isHigh ? 0.21 : 0.18) * (2.0 * runif01() - 1.0) +
@@ -3767,9 +3771,9 @@ struct RuleGibbsFixture {
     }
     rngState = savedRngState;
     const ColumnKind kinds[] = {ColumnKind::numeric, ColumnKind::numeric,
-                                ColumnKind::numeric, ColumnKind::categorical};
-    const size_t gathered[] = {0, 1, 2};
-    built(store.build(x.data(), n, p, 12u, false, kinds, gathered, 3));
+                                ColumnKind::numeric, ColumnKind::categorical,
+                                ColumnKind::numeric, ColumnKind::numeric};
+    built(store.build(x.data(), n, p, 12u, false, kinds, covariates, 5));
   }
 
   /// \p given with the rows out that have the least value of the second column,
@@ -3797,6 +3801,15 @@ struct RuleGibbsFixture {
   }
 };
 
+static Rule ruleOf(const NogRuleCandidate& candidate) {
+  Rule rule;
+  rule.variableIndex = candidate.variableIndex;
+  rule.setSplitIndex(candidate.splitIndex);
+  if (candidate.missingDirection >= 0)
+    rule.setMissingGoesRight(candidate.missingDirection == 1);
+  return rule;
+}
+
 /// The log weight of each rule \p candidates lists at \p node, from the tree
 /// with that rule in it: the prior of the node and of its children and the score
 /// of the branch.
@@ -3809,12 +3822,7 @@ static std::vector<double> logWeightsInstalled(
   const int32_t child = tree.at(node).leftChild;
   std::vector<double> result;
   for (const NogRuleCandidate& candidate : candidates) {
-    Rule rule;
-    rule.variableIndex = candidate.variableIndex;
-    rule.setSplitIndex(candidate.splitIndex);
-    if (candidate.missingDirection >= 0)
-      rule.setMissingGoesRight(candidate.missingDirection == 1);
-    tree.at(node).rule = rule;
+    tree.at(node).rule = ruleOf(candidate);
     tree.refresh(ctx.data, y, ctx.weights);
     const BranchScore score = logLikelihoodForBranch(
       ctx, leaf, tree, node, tree.rowsAt(node), y, sigma);
@@ -3935,17 +3943,18 @@ static void checkRuleGibbsOn(const char* name, const RuleGibbsFixture& fixture,
 
 /// checkRuleGibbsOn() with every row counted, with a child that has no counted
 /// row, and with none counted at all, where a leaf's score is 0 and not what
-/// its formula leaves of it.
+/// its formula leaves of it. Each takes a copy of \p leaf, which may hold sums
+/// under the weights it is used with.
 template <typename L>
 static void checkRuleGibbsUnderMasks(const char* name,
                                      const RuleGibbsFixture& fixture,
                                      const L& leaf, const double* y,
                                      const std::vector<double>& weights,
                                      double sigma) {
-  checkRuleGibbsOn(name, fixture, leaf, y, weights, sigma, 20000, 1e-10);
-  checkRuleGibbsOn(name, fixture, leaf, y, fixture.masked(weights), sigma,
+  checkRuleGibbsOn(name, fixture, L(leaf), y, weights, sigma, 20000, 1e-10);
+  checkRuleGibbsOn(name, fixture, L(leaf), y, fixture.masked(weights), sigma,
                    20000, 1e-10);
-  checkRuleGibbsOn(name, fixture, leaf, y, fixture.none, sigma, 0, 1e-10);
+  checkRuleGibbsOn(name, fixture, L(leaf), y, fixture.none, sigma, 0, 1e-10);
 }
 
 static void testRuleGibbsOnVarianceLeaves() {
@@ -3957,6 +3966,91 @@ static void testRuleGibbsOnVarianceLeaves() {
   leaf.scale = 0.9;
   checkRuleGibbsUnderMasks("variance leaves", fixture, leaf, squares.data(),
                            fixture.counts, 1.0);
+}
+
+/// The leaf with the first \p q covariates of \p fixture.
+static LinearGaussianLeaf linearLeafOf(const RuleGibbsFixture& fixture,
+                                       size_t q) {
+  LinearGaussianLeaf leaf;
+  leaf.scale = 0.1;
+  leaf.initialize(fixture.store, fixture.covariates, q);
+  return leaf;
+}
+
+static void testRuleGibbsOnLinearLeaves() {
+  const RuleGibbsFixture fixture;
+  // 2 and 5 covariates are summed by loops of other kinds
+  for (size_t q : {size_t{1}, size_t{2}, size_t{5}}) {
+    char name[32];
+    std::snprintf(name, sizeof(name), "linear leaves, q = %zu", q);
+    checkRuleGibbsUnderMasks(name, fixture, linearLeafOf(fixture, q),
+                             fixture.residuals.data(), fixture.weights, 0.12);
+  }
+}
+
+/// A node of linear leaves whose ridge is too small for sums keeps its rule,
+/// whichever it is: a cut near the middle has sides that would pass by
+/// themselves, and a rule that could be left and not be drawn would be lost.
+static void testRuleGibbsBelowTheSums() {
+  const RuleGibbsFixture fixture;
+  LinearGaussianLeaf leaf = linearLeafOf(fixture, 1);
+  const double k = 2.0, sigma = 0.12;
+  MoveScratch scratch;
+  CGMTreePrior prior;
+  MoveContext ctx{fixture.store, prior, 0.0, 0.0, 0.0, 1.0, 0.5, nullptr, k,
+                  scratch};
+  RowedTree tree;
+  const double* const y = fixture.residuals.data();
+  const int32_t node = fixture.plant(tree, y, nullptr);
+  const int32_t child = tree.at(node).leftChild;
+
+  // the largest diagonal entry of U'U over a node's rows
+  const size_t covariate = fixture.covariates[0];
+  auto largestSquare = [&](int32_t of) {
+    double sum = 0.0;
+    const std::vector<index_t> rows = tree.rowsUnder(of);
+    for (index_t i : rows) {
+      const double u = (fixture.x[i + covariate * fixture.n] -
+                        leaf.covariateMeans()[0]) /
+                       leaf.covariateSds()[0];
+      sum += u * u;
+    }
+    return std::max(sum, static_cast<double>(rows.size()));
+  };
+  const double ofAll = largestSquare(node);
+  auto setRelativeRidge = [&](double theta) {
+    leaf.scale = k * sigma / std::sqrt(theta * ofAll);
+  };
+  auto hasCandidates = [&] {
+    return enumerateNogRuleNeighborhood(ctx, leaf, tree, node,
+                                        tree.rowsUnder(node).data(), y, sigma);
+  };
+
+  setRelativeRidge(1.1e-9);
+  check(hasCandidates(), "a node just above the limit has rules to draw from");
+  const std::vector<NogRuleCandidate> candidates(scratch.candidates);
+
+  setRelativeRidge(0.7e-9);
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 20270102u);
+  bool isKept = true, sidesPass = false;
+  for (const NogRuleCandidate& candidate : candidates) {
+    const Rule rule = ruleOf(candidate);
+    tree.at(node).rule = rule;
+    tree.refresh(fixture.store, y, nullptr);
+    sidesPass |= largestSquare(child) < 0.69 * ofAll &&
+                 largestSquare(child + 1) < 0.69 * ofAll;
+    bool stepTaken = true;
+    isKept &= !hasCandidates() &&
+              ruleGibbsMove(ctx, leaf, rng, tree, tree.rows(), y, sigma,
+                            &stepTaken) == -1.0 &&
+              !stepTaken && tree.at(node).rule.equals(rule);
+  }
+  ext_rng_destroy(rng);
+  check(sidesPass, "a cut has sides that are above the limit by themselves");
+  check(isKept, "a node below the limit keeps whichever rule it holds");
+  printf("ok: rule_gibbs below the limit of the sums (%zu rules kept)\n",
+         candidates.size());
 }
 
 // The weighted kernels against the exact posterior. A root and its left child
@@ -4272,5 +4366,7 @@ void runMovesTests(ext_rng* rng) {
   testPerturbMove();
   testRuleGibbsMove();
   testRuleGibbsOnVarianceLeaves();
+  testRuleGibbsOnLinearLeaves();
+  testRuleGibbsBelowTheSums();
   testWeightedCutKernels();
 }

@@ -167,16 +167,16 @@ private:
 ///
 /// Constraint the two layouts exist to hold: a candidate's children must
 /// partition the SAME member set the caller's no-split term covers. Under MIA a
-/// missing row is routed by the rule's own missing direction, so the
-/// direction belongs to the candidate wherever it moves a statistic, and
-/// the missing rows' sums join the child that direction names - the rule
+/// missing row is routed by the rule's own missing direction, so the direction
+/// belongs to the candidate wherever it moves a statistic, and the missing
+/// rows' sums join the child that direction names - the rule
 /// scanCategoricalPartitions already follows, a missing value there being the
 /// column's reserved pseudo-category and a real histogram bin the partition
-/// routes like any other. Scoring a cut over the non-missing members alone leaves every split
-/// score short the missing rows' leaf marginal, which then no longer cancels
-/// against the no-split term. Where the node holds NO missing member the
-/// direction moves nothing, the plain layout stands, and the caller draws the
-/// direction from the prior after the fact.
+/// routes like any other. Scoring a cut over the non-missing members alone
+/// leaves every split score short the missing rows' leaf marginal, which then
+/// no longer cancels against the no-split term. Where the node holds NO missing
+/// member the direction moves nothing, the plain layout stands, and the caller
+/// draws the direction from the prior after the fact.
 ///
 /// Occupancy is read off the NON-MISSING members of both sides rather than
 /// the children's totals. That is what keeps a cut every non-missing member

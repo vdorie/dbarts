@@ -4378,7 +4378,6 @@ dbartsSampler <- setRefClass(
       }
       handedControl <- control
       control <- mirrorControl(control, model, data)
-      refuseUnusableRuleGibbs(control, model)
       .self$control <- control
       .self$model <- model
       .self$dataHeld <- data
@@ -4843,7 +4842,6 @@ dbartsSampler <- setRefClass(
       if (!is.null(refusal)) {
         stop(refusal, call. = FALSE)
       }
-      refuseUnusableRuleGibbs(newControl, modelHeld)
 
       # the perturb window rides the mixture's install
       mixtureMoved <- !identical(
@@ -4976,8 +4974,6 @@ dbartsSampler <- setRefClass(
       newModel <- putSlot(newModel, "weights.type", held@weights.type)
       # what the sampler holds for its life stays the sampler's
       newModel <- keepModelRecords(newModel, held)
-      # the given model's records state the move settings the install takes
-      refuseUnusableRuleGibbs(control, newModel)
       # a negative-binomial shape the model's family states is a parameter,
       # recorded on the model, which a copy reads
       familySpec <- newModel@family.spec

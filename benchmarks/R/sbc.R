@@ -62,6 +62,8 @@
 # SBC_TRUTH_START (env var, opt-in) starts each BCF chain at theta0 entire,
 # keeping its trees and leaves instead of redrawing them from the prior: a
 # stationary start, so a burn too short shows as an inverted U, never a U.
+# SBC_RULE_GIBBS (env var, opt-in) gives an arm of sbcMakeSampler, or a
+# heteroscedastic one, that share of rule_gibbs out of the change move's.
 # SBC_RANKS_OUT (env var, opt-in) names an .rds file the run's ranks are saved
 # to, with its arm, seed, sizes and library, for the pooled read. SBC_UNSCALED_TREES
 # (env var, opt-in) draws a BCF arm's glue for a library whose trees draw at unit
@@ -491,6 +493,22 @@ sbcAddBCF <- function(
   config
 }
 
+# The control of an arm's one chain, with the arm's own mixture of tree moves
+# where it has one: the unconstrained monotone twin's, or SBC_RULE_GIBBS's.
+sbcControl <- function(config, thin, ...) {
+  args <- list(
+    n.chains = 1L,
+    n.threads = 1L,
+    n.thin = thin,
+    updateState = FALSE,
+    verbose = FALSE,
+    keepTrainingFits = TRUE,
+    ...
+  )
+  args$proposal.probs <- config$proposalProbs
+  do.call(dbartsControl, args)
+}
+
 # Build the reusable sampler for a configuration. One sampler serves all
 # replications: the prior draw advances its internal RNG, setResponse swaps y
 # in place, and the fixed build scale is never disturbed. `y` overrides the
@@ -499,22 +517,7 @@ sbcAddBCF <- function(
 # setResponse, which would break rank iid-ness); those families run at a fixed
 # unit scale, so a rebuild re-anchors nothing.
 sbcMakeSampler <- function(config, L, thin, seed, y = NULL) {
-  ctrlArgs <- list(
-    n.trees = config$nTrees,
-    n.chains = 1L,
-    n.threads = 1L,
-    n.samples = L,
-    n.thin = thin,
-    updateState = FALSE,
-    verbose = FALSE,
-    keepTrainingFits = TRUE
-  )
-  # the unconstrained monotone twin's birth/death-only mixture; every other
-  # arm keeps the default
-  if (!is.null(config$proposalProbs)) {
-    ctrlArgs$proposal.probs <- config$proposalProbs
-  }
-  ctrl <- do.call(dbartsControl, ctrlArgs)
+  ctrl <- sbcControl(config, thin, n.trees = config$nTrees, n.samples = L)
   family <- sbcSamplerFamily(config)
   # Student-t errors are a residual DISTRIBUTION on a gaussian response, not a
   # family; the constructor vocabulary is unexported, so reach it by namespace
@@ -1129,15 +1132,7 @@ sbcConfigHeteroAft <- function(n = 150L, nTrees = 50L, nVarianceTrees = 20L) {
 # reused arms want anyway, and setSigma is refused, which is why no branch
 # here calls it.
 sbcMakeHeteroSampler <- function(config, thin) {
-  ctrl <- dbartsControl(
-    n.chains = 1L,
-    n.threads = 1L,
-    n.samples = 1L,
-    n.thin = thin,
-    updateState = FALSE,
-    verbose = FALSE,
-    keepTrainingFits = TRUE
-  )
+  ctrl <- sbcControl(config, thin, n.samples = 1L)
   isAft <- config$family == "hetero-aft"
   y <- if (isAft) {
     cbind(exp(config$yBuild), rep_len(1, config$n))
@@ -3951,6 +3946,15 @@ if (sys.nframe() == 0L) {
     sbcConfigProbitK()
   } else {
     sbcConfig(family = which)
+  }
+
+  ruleGibbs <- as.double(Sys.getenv("SBC_RULE_GIBBS", "0"))
+  if (ruleGibbs > 0) {
+    config$proposalProbs <- c(
+      birth_death = 0.6,
+      change = 0.4 - ruleGibbs,
+      rule_gibbs = ruleGibbs
+    )
   }
 
   # The BCF arms' two by-hand controls, both opt-in and both off by default.

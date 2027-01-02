@@ -2384,7 +2384,8 @@ static_assert(ParamScoringLeafModel<MonotoneConstantGaussianLeaf>);
 /// In-place lower Cholesky of a symmetric positive-definite matrix; callers
 /// guarantee definiteness - the linear leaf's ridge is large enough against
 /// the leaf's sums of squares that rounding cannot cancel it
-/// (LinearGaussianLeaf::choleskyIsAccurate) - so there is no failure path.
+/// (LinearGaussianLeaf::choleskyIsAccurate and slotsSuffice) - so there is no
+/// failure path.
 inline void choleskyDecompose(double* m, std::size_t p) {
   for (std::size_t j = 0; j < p; ++j) {
     double diagonal = m[j * p + j];
@@ -3194,18 +3195,59 @@ struct LinearGaussianLeaf {
     double* projection = projectionScratch_.data();
     accumulateNodeStatistics(tree, rows, y, weights, nodeIndex, crossproduct,
                              projection);
-    // the leading entry of U'WU is the members' total weight: with none, no
-    // likelihood term reaches the leaf and its marginal is exactly 0, which
-    // Cholesky reaches only to rounding and neither factor reaches at k = 0
-    if (!(crossproduct[0] > 0.0)) return 0.0;
-
-    double rho0 = (k / scale) * std::sqrt(residualVariance);
-    if (pinsCoefficientsAtZero(rho0)) return 0.0;
+    const double rho0 = (k / scale) * std::sqrt(residualVariance);
+    if (scoresZero(crossproduct, rho0)) return 0.0;
     const double ridge = ridgeOf(k, residualVariance);
     if (!choleskyIsAccurate(crossproduct, p, ridge))
       return scoreBelowSwitch(rows, numObs, y, weights, residualVariance, rho0);
-    for (std::size_t a = 0; a < p; ++a) crossproduct[a * p + a] += ridge;
     return scoreAboveSwitch(ridge, residualVariance);
+  }
+
+  /// What a cut scan sums of rows (CutScanLeafModel): U'Wz, U'WU and their
+  /// number.
+  struct Slots {
+    const LinearGaussianLeaf& leaf;
+
+    std::size_t size() const { return leaf.numHeldValues() + 1; }
+
+    void addRows(const index_t* rows, std::size_t n, const double* y,
+                 const double* weights, auto slotOf, double* slots) const {
+      leaf.withCovariateCount([&](auto count) {
+        const std::size_t slotSize = size();
+        const AddToSlots<true, decltype(count), decltype(slotOf)> add{
+          slotOf, leaf.linearRows(weights), count, slotSize, slots};
+        for (std::size_t r = 0; r < n; ++r) {
+          const std::size_t i = rows[r];
+          add(i, r, y[i]);
+          slots[slotOf(i) * slotSize + slotSize - 1] += 1.0;
+        }
+      });
+    }
+  };
+  Slots slots() const { return {*this}; }
+
+  /// Whether the sides of a cut, the right one being \p total less the left, are
+  /// scored accurately: where theta of \p total (minCholeskyRelativeRidge) is at
+  /// least minSlotRelativeRidge. A side's is no smaller, its diagonal being no
+  /// larger.
+  bool slotsSuffice(const double* total, double k,
+                    double residualVariance) const {
+    return pinsCoefficientsAtZero((k / scale) * std::sqrt(residualVariance)) ||
+           relativeRidgeIsAtLeast(minSlotRelativeRidge, total + numParams(),
+                                  numParams(), ridgeOf(k, residualVariance));
+  }
+
+  /// The score of \p slot by Cholesky, at any ridge: the scan asks
+  /// slotsSuffice() first.
+  double scoreSlot(const double* slot, double k, double residualVariance) const {
+    const std::size_t p = numParams();
+    const double* const crossproduct = slot + p;
+    if (scoresZero(crossproduct, (k / scale) * std::sqrt(residualVariance)))
+      return 0.0;
+    std::copy_n(slot, p, projectionScratch_.data());
+    std::copy_n(crossproduct, p * p, crossproductScratch_.data());
+    fillLowerTriangle(crossproductScratch_.data());
+    return scoreAboveSwitch(ridgeOf(k, residualVariance), residualVariance);
   }
 
   /// (b0, b) | z ~ N(M^-1 b, sigma^2 M^-1): with M = LL' and v = L^-1 b, the
@@ -3282,22 +3324,36 @@ private:
   /// leaf of twelve ordinary fits came within twenty times of it.
   static constexpr double minCholeskyRelativeRidge = 25.0 * DBL_EPSILON / 1e-9;
 
+  /// The same for a score from sums taken by subtraction. Against exact sums
+  /// over designs with covariates constant on one side of the cut, nearly equal
+  /// or heavy-tailed, outliers and weights of 1e6, a score erred by at most 2e-4
+  /// at 1e-9, which moves a rule's probability by at most .04 percent of itself,
+  /// and by 2e-2 at 1e-11. It lies below the switch since there is no other way
+  /// to take here: the square-root factor would read the rows again at each cut.
+  static constexpr double minSlotRelativeRidge = 1e-9;
+
   /// tau sigma^2, what the prior adds to U'WU's diagonal.
   double ridgeOf(double k, double residualVariance) const {
     return (k / scale) * (k / scale) * residualVariance;
   }
 
-  /// Whether M = U'WU + \p ridge I is factored by Cholesky, \p crossproduct
-  /// being U'WU, row-major p x p: where the ridge is finite and theta = ridge /
-  /// max_a M_aa is at least minCholeskyRelativeRidge. Elsewhere the leaf
-  /// takes the square-root factor, which a NaN k or sigma reaches too and
-  /// propagates through.
-  static bool choleskyIsAccurate(const double* crossproduct, std::size_t p,
-                                 double ridge) {
+  /// Whether \p ridge is finite and theta = ridge / max_a M_aa at least
+  /// \p least, where M = U'WU + ridge I and \p crossproduct is U'WU, row-major
+  /// p x p. Not met by a NaN.
+  static bool relativeRidgeIsAtLeast(double least, const double* crossproduct,
+                                     std::size_t p, double ridge) {
     double largest = 0.0;
     for (std::size_t a = 0; a < p; ++a)
       largest = std::max(largest, crossproduct[a * p + a] + ridge);
-    return ridge <= DBL_MAX && ridge / largest >= minCholeskyRelativeRidge;
+    return ridge <= DBL_MAX && ridge / largest >= least;
+  }
+
+  /// Whether M is factored by Cholesky. Elsewhere the leaf takes the square-root
+  /// factor, which a NaN k or sigma reaches too and propagates through.
+  static bool choleskyIsAccurate(const double* crossproduct, std::size_t p,
+                                 double ridge) {
+    return relativeRidgeIsAtLeast(minCholeskyRelativeRidge, crossproduct, p,
+                                  ridge);
   }
 
   /// c eps, isSetByRounding's bound on R_jj / sqrt(M_jj), with c = 256 set by
@@ -3340,6 +3396,14 @@ private:
   /// and the draw is 0. A NaN rho0 is not, and propagates.
   static bool pinsCoefficientsAtZero(double rho0) { return std::isinf(rho0); }
 
+  /// Whether a leaf's score is exactly 0: its rows, whose total weight leads
+  /// \p crossproduct, have none, so that no likelihood term reaches it, which
+  /// Cholesky has only to rounding and neither factor has at k = 0, or the prior
+  /// pins it.
+  static bool scoresZero(const double* crossproduct, double rho0) {
+    return !(crossproduct[0] > 0.0) || pinsCoefficientsAtZero(rho0);
+  }
+
   /// Above the switch, L and v = L^-1 b in place of M, \p m (row-major
   /// p x p), and b, \p b: Cholesky and the forward half-solve.
   void factorAboveSwitch(double* m, double* b) const {
@@ -3348,13 +3412,14 @@ private:
     solveLowerTriangular(m, p, b);
   }
 
-  /// The score above the switch from M in crossproductScratch_ and b in
+  /// The score above the switch from U'WU in crossproductScratch_ and b in
   /// projectionScratch_, both overwritten: 0.5 p log(ridge) - log det L
   /// + 0.5 |v|^2 / sigma^2 from factorAboveSwitch.
   double scoreAboveSwitch(double ridge, double residualVariance) const {
     std::size_t p = numParams();
     double* crossproduct = crossproductScratch_.data();
     double* projection = projectionScratch_.data();
+    for (std::size_t a = 0; a < p; ++a) crossproduct[a * p + a] += ridge;
     factorAboveSwitch(crossproduct, projection);
 
     double halfLogDet = 0.0;
@@ -3635,7 +3700,8 @@ private:
   mutable bool drewInaccurateLeaf_ = false;
 };
 
-static_assert(VectorLeafModel<LinearGaussianLeaf>);
+static_assert(VectorLeafModel<LinearGaussianLeaf> &&
+              CutScanLeafModel<LinearGaussianLeaf>);
 
 /// A cut position of column \p variableIndex in [left, right], each with its
 /// weight's share of the range (ColumnStore::cutMass): one integer draw where

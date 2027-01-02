@@ -333,6 +333,10 @@ layout alone gives. theta falls about as
 1 / rows, so at the default k a gaussian leaf crosses near 240,000 rows and a
 logistic one near 7 million (extrapolated, not run).
 
+The rule_gibbs move scores every cut of a column from sums by code, a side's
+U'WU and U'Wz being the node's less the other side's, and stops lower, at theta
+1e-9 over the node ([3. Leaf models and families](nog-gibbs.md#3-leaf-models-and-families)).
+
 ## Gates
 
 Constant-leaf behavior must be bitwise unchanged: full suite, the

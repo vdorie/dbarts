@@ -2,7 +2,6 @@
 #define BARTCORE_LINEAR_SUMS_HPP
 
 #include <cstddef>
-#include <type_traits>
 #include <vector>
 
 #include "compiler.hpp"
@@ -18,7 +17,8 @@
 /// A leaf has one sum a quantity, which takes its rows in ascending order, each
 /// row's w u_a, rounded, times z or u_b by addProduct(). Both consumers do
 /// that, over the rows of one leaf or over those of a whole tree, so a leaf's
-/// sums are the same to the bit whichever takes them.
+/// sums are the same to the bit whichever takes them. The sums of a cut scan
+/// (LinearGaussianLeaf::Slots), of rows in no order, serve its scores alone.
 ///
 /// Both fix a batch of one row: the sums of a row are more than there are
 /// registers for four rows of them.
@@ -149,13 +149,12 @@ AddToLanes(LanesOf, LinearRows, LinearLanes<q, numLanes, withCrossproduct>&)
   -> AddToLanes<q, numLanes, withCrossproduct, LanesOf>;
 
 /// Adds a row to its leaf's sums in memory, for any number of covariates and of
-/// leaves: node slotOf(i) has the \p numPerSlot values from there on, U'Wz and
-/// then the upper triangle of the row-major U'WU, which is summed for one leaf
-/// at a time (LinearLanes). Count is a std::integral_constant where the number
-/// of covariates is known as the loop is compiled.
+/// leaves: leaf slotOf(i) has the \p numPerSlot values from there on, U'Wz and
+/// then the upper triangle of the row-major U'WU. Count is a
+/// std::integral_constant where the number of covariates is known as the loop
+/// is compiled.
 template <bool withCrossproduct, typename Count, typename SlotOf>
 struct AddToSlots {
-  static_assert(std::is_same_v<SlotOf, SameNode> || !withCrossproduct);
   static constexpr std::size_t batch = 1;
 
   SlotOf slotOf;

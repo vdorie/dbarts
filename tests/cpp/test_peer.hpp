@@ -1087,20 +1087,18 @@ struct TestPeer {
     return LinearGaussianLeaf::choleskyIsAccurate(crossproduct, p, ridge);
   }
   /// The linear leaf's M for a node, U'WU + ridge I, into its crossproduct
-  /// scratch and b into \p b, as the score and the draw form them; returns
-  /// the ridge.
-  static double linearNodeSystem(const LinearGaussianLeaf& leaf,
-                                 const RowedTree& tree, const double* y,
-                                 const double* weights, double k,
-                                 double residualVariance, int32_t nodeIndex,
-                                 double* b) {
+  /// scratch and b into \p b, as the draw forms them.
+  static void linearNodeSystem(const LinearGaussianLeaf& leaf,
+                               const RowedTree& tree, const double* y,
+                               const double* weights, double k,
+                               double residualVariance, int32_t nodeIndex,
+                               double* b) {
     std::size_t p = leaf.numParams();
     double* crossproduct = leaf.crossproductScratch_.data();
     leaf.accumulateNodeStatistics(tree, tree.rowsAt(nodeIndex), y, weights,
                                   nodeIndex, crossproduct, b);
     const double ridge = leaf.ridgeOf(k, residualVariance);
     for (std::size_t a = 0; a < p; ++a) crossproduct[a * p + a] += ridge;
-    return ridge;
   }
   /// Which side of the switch a node's M falls on.
   static bool linearTakesCholesky(const LinearGaussianLeaf& leaf,
@@ -1121,11 +1119,12 @@ struct TestPeer {
                                   const double* weights, double k,
                                   double residualVariance, int32_t nodeIndex,
                                   bool cholesky) {
-    double ridge = linearNodeSystem(leaf, tree, y, weights, k,
-                                    residualVariance, nodeIndex,
-                                    leaf.projectionScratch_.data());
+    leaf.accumulateNodeStatistics(tree, tree.rowsAt(nodeIndex), y, weights,
+                                  nodeIndex, leaf.crossproductScratch_.data(),
+                                  leaf.projectionScratch_.data());
     double rho0 = (k / leaf.scale) * std::sqrt(residualVariance);
-    return cholesky ? leaf.scoreAboveSwitch(ridge, residualVariance)
+    return cholesky ? leaf.scoreAboveSwitch(leaf.ridgeOf(k, residualVariance),
+                                            residualVariance)
                     : leaf.scoreBelowSwitch(tree.rowsAt(nodeIndex),
                                             tree.at(nodeIndex).numObservations,
                                             y, weights, residualVariance, rho0);

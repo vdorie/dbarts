@@ -782,13 +782,9 @@ expectRedrawn(
 )
 rm(beside, grown)
 
-# ---- a rule_gibbs share linear leaves cannot use ----
-
-onLinear <- paste0(
-  "'rule_gibbs' does nothing with linear leaves; give it 0 and its share to ",
-  "another move"
-)
+# linear leaves, of a plain split prior and of dart()
 linearFit <- function(control = ctl(), ...) {
+  set.seed(23L)
   dbarts::dbarts(
     y ~ a + b + c,
     dat,
@@ -798,89 +794,54 @@ linearFit <- function(control = ctl(), ...) {
     ...
   )
 }
-expect_error(linearFit(ctl(proposal.probs = gibbs)), onLinear, fixed = TRUE)
-expect_error(
-  linearFit(forests = list(forest(proposal.probs = gibbs))),
-  onLinear,
-  fixed = TRUE
-)
-sampler <- linearFit()
-before <- sampler$control
-expect_error(
-  sampler$setControl(ctl(proposal.probs = gibbs)),
-  onLinear,
-  fixed = TRUE
-)
-expect_identical(sampler$control, before)
-expect_error(
-  sampler$setForest(1L, proposal.probs = gibbs),
-  onLinear,
-  fixed = TRUE
-)
-expect_identical(sampler$getForest(1L)$proposal.probs, before@proposal.probs)
-expect_error(
-  new(
-    "dbartsSampler",
-    ctl(proposal.probs = gibbs),
-    sampler$model,
-    sampler$data
+meanRules <- function(sampler) {
+  trees <- sampler$getTrees()
+  ifelse(trees$var == -1L, NA, paste(trees$var, trees$value))
+}
+expectRedrawn(
+  list(
+    control = linearFit(ctl(proposal.probs = gibbs)),
+    dart = linearFit(ctl(proposal.probs = gibbs), split.probs = dart()),
+    forest = linearFit(forests = list(forest(proposal.probs = gibbs))),
+    new = new(
+      "dbartsSampler",
+      ctl(proposal.probs = gibbs),
+      linearFit()$model,
+      linearFit()$data
+    )
   ),
-  onLinear,
-  fixed = TRUE
+  linearFit,
+  list(
+    setControl = function(sampler) {
+      sampler$setControl(ctl(proposal.probs = onlyGibbs))
+    },
+    setForest = function(sampler) {
+      sampler$setForest(1L, proposal.probs = onlyGibbs)
+    },
+    setModel = function(sampler) {
+      model <- sampler$model
+      model@forests[[1L]]@moves$proposal.probs <- ctl(
+        proposal.probs = onlyGibbs
+      )@proposal.probs
+      sampler$setModel(model)
+    }
+  ),
+  meanRules
 )
-record <- sampler$model
-record@forests[[1L]]@moves <- list(
-  proposal.probs = dbarts::dbartsControl(
-    proposal.probs = gibbs
-  )@proposal.probs
-)
-expect_error(sampler$setModel(record), onLinear, fixed = TRUE)
-expect_error(
+lossWith <- function(proposal.probs) {
+  set.seed(23L)
   dbarts::xbart(
     y ~ a + b + c,
     dat,
     leaf.prior = linear("a"),
-    control = ctl(proposal.probs = gibbs),
+    control = ctl(proposal.probs = proposal.probs),
     n.reps = 2L,
     n.trees = 3L,
     n.threads = 1L
-  ),
-  onLinear,
-  fixed = TRUE
-)
-
-# ---- the remedy each refusal names, at each door that prints it ----
-
-# "give it 0 and its share to another move": birth_death takes it
-zeroed <- c(birth_death = 0.7, change = 0.3, rule_gibbs = 0)
-expect_silent(linearFit(ctl(proposal.probs = zeroed)))
-expect_silent(linearFit(forests = list(forest(proposal.probs = zeroed))))
-sampler <- linearFit()
-expect_silent(sampler$setControl(ctl(proposal.probs = zeroed)))
-expect_silent(sampler$setForest(1L, proposal.probs = zeroed))
-expect_silent(new(
-  "dbartsSampler",
-  ctl(proposal.probs = zeroed),
-  linearFit()$model,
-  sampler$data
-))
-record <- sampler$model
-record@forests[[1L]]@moves <- list(
-  proposal.probs = dbarts::dbartsControl(
-    proposal.probs = zeroed
-  )@proposal.probs
-)
-expect_silent(sampler$setModel(record))
-expect_silent(invisible(dbarts::xbart(
-  y ~ a + b + c,
-  dat,
-  leaf.prior = linear("a"),
-  control = ctl(proposal.probs = zeroed),
-  n.reps = 2L,
-  n.trees = 3L,
-  n.threads = 1L
-)))
-rm(linearFit, record, sampler)
+  )
+}
+expect_false(identical(lossWith(gibbs), lossWith(c(birth_death = 1))))
+rm(changesOf, varianceRules, expectRedrawn, linearFit, meanRules, lossWith)
 
 # ---- a treeShift nothing reads ----
 

@@ -118,14 +118,15 @@
 # family, and the distance to the PRIOR marginal is reported as the arm's
 # power: a kernel that dropped S would sit there.
 #
-# ---- the variance arm ----
+# ---- the variance and the linear arm ----
 #
 # The confirmation arm again on other leaves, with a marginal of their own in
-# the same recursion. One variance tree, the mean held at the midrange of y by a
-# single frozen leaf of prior sd 1e-9, so that the tree's rows are squared
-# distances from there and its leaves integrate out in closed form; y's scale
-# changes with both columns. The tree's prior is the residual prior, at the
-# sampler's own estimate of sigma.
+# the same recursion. Variance: one variance tree, the mean held at the midrange
+# of y by a single frozen leaf of prior sd 1e-9, so that the tree's rows are
+# squared distances from there and its leaves integrate out in closed form; y's
+# scale changes with both columns. The tree's prior is the residual prior, at the
+# sampler's own estimate of sigma. Linear: x1 in the leaves, an intercept and a
+# slope of one ridge; y's slope in x1 changes with x2 and y steps within x1.
 #
 # ---- the poison arms ----
 #
@@ -224,6 +225,10 @@ varianceSignal2 <- 0.3
 varianceSeed <- 20270102L
 residualDf <- 3
 residualQuantile <- 0.9
+
+linearSlope <- 0.3 # in x1, at x2's first value and its opposite at the second
+linearStep <- 1 # past x1's third value
+linearSeed <- 20270103L
 
 cuts1 <- (seq_len(K1)[-K1] + seq_len(K1)[-1L]) / 2
 cuts2 <- (seq_len(K2)[-K2] + seq_len(K2)[-1L]) / 2
@@ -894,6 +899,19 @@ varianceMarginal <- function(e, df, scale) {
   }
 }
 
+# and for a linear leaf's, of a covariate u the sampler has standardized
+linearMarginal <- function(z, u, residVar) {
+  ridge <- (kLeaf / nodeScale)^2 * residVar
+  function(rows) {
+    design <- cbind(1, u[rows])
+    factor <- chol(crossprod(design) + diag(ridge, 2L))
+    half <- backsolve(factor, crossprod(design, z[rows]), transpose = TRUE)
+    log(ridge) -
+      sum(log(diag(factor))) -
+      0.5 * (sum(z[rows]^2) - sum(half^2)) / residVar
+  }
+}
+
 # The root's (variable, cut) posterior, the leaves' marginal being
 # logMarginal(rows).
 exactRootMarginal <- function(x1, x2, logMarginal) {
@@ -1074,6 +1092,33 @@ if (poison == 0L) {
       )
     },
     readTrees = varianceTrees
+  )
+
+  linearY <- linearSlope *
+    (confirmX1 - mean(confirmX1)) *
+    ifelse(confirmX2 > 1, -1, 1) +
+    linearStep * (confirmX1 > 3) +
+    rnorm(length(confirmX1))
+  confirmed[["linear arm"]] <- confirmArm(
+    "linear arm",
+    confirmX1,
+    confirmX2,
+    linearY,
+    function(sigest) {
+      linearMarginal(
+        scaled(linearY),
+        (confirmX1 - mean(confirmX1)) / sd(confirmX1),
+        1 / diff(range(linearY))^2
+      )
+    },
+    linearSeed,
+    build = function(...) {
+      dbarts(
+        ...,
+        leaf.prior = linear("x1", k = kLeaf),
+        family = gaussian(sigma = fixed(1))
+      )
+    }
   )
 } else {
   cat(
