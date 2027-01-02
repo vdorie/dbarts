@@ -724,4 +724,7 @@ Built 2027-01-01 on branch at-predict, as the slice's text above has it. Where i
 - pdbart's aft averages have no function of their own now: they are those of any other fit, with a margin of times.
 - pdbart and pd2bart take a grid in pieces of as many rows as values, each of at most a million predictions or
   predictors. The review found the whole grid held at once, of a hazard fit's coded subjects and of an offset, which took
-  3.1 GB where main took 0.1, and thin chunks at 100 x 100 that were slower than one prediction a value.
+  3.1 GB where main took 0.1, and thin chunks at 100 x 100 that were slower than one prediction a value. On dbarts-x86
+  at one thread, 10,000 rows, 20 trees and 10 draws, before and after: 11 x 11 0.4 and 0.3 s, 50 x 50 8.1 and 5.0 s,
+  100 x 100 32.8 and 18.8 s, with at most 1.9 times the memory above the fit (76 and 141 MB at 50 x 50). A hazard fit
+  of 10,000 subjects takes no more than before.

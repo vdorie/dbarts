@@ -1409,8 +1409,8 @@ pdbart.runs <- function(n, size) {
 }
 
 # The averages over 'n' rows at the settings of a grid, a column each: those of a
-# piece of the grid are the sum of 'average', a function of the piece and of a
-# chunk of the rows, over the chunks. A chunk at a piece is at most 'size' rows,
+# piece of the grid are the sum of 'average', a function of a chunk of the rows
+# and of the piece, over the chunks. A chunk at a piece is at most 'size' rows,
 # as many of the 'n' as settings where there are enough of both: a tree parts
 # the ones and the others once each.
 pdbart.averagePieces <- function(grid, n, size, average) {
