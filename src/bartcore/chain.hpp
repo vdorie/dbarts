@@ -957,9 +957,11 @@ struct PredictScratch {
   /// row.
   std::vector<double> covariates;
   /// Where the rows are several settings, the settings as a descent parts them,
-  /// and the total of the leaves a block's rows reach in all of them.
+  /// the totals of the leaves a block's rows reach in all of them, and the
+  /// covariates of linear leaves that the settings change.
   std::vector<index_t> settings, spareSettings;
-  std::vector<double> sharedTotal;
+  std::vector<double> sharedTotals;
+  SettingCovariates changedCovariates;
   /// The live-tree flatten channels; unused by a saved-tree replay.
   std::vector<double> slopes;
   std::vector<std::uint32_t> counts;
@@ -7543,56 +7545,76 @@ private:
   /// Combine::identity, at rows that are settings, Combine being one of
   /// rowtest.hpp's. What the settings do not change is routed once for all.
   ///
-  /// fitsOfBlock(begin, end) gives what a block's leaves are asked for, a
-  /// function of a tree and a leaf's place that returns the fit there by row
-  /// counted from \c begin: the same in every setting.
+  /// A leaf's fit is a sum of terms. Term 0 is the same in every setting. Term
+  /// c + 1 is a coefficient, the same in every setting too, times the values of
+  /// changed covariate \c c in the setting: a slope of a linear leaf. \p changed
+  /// is empty for constant leaves. termsOfBlock(begin, end) gives what a block's
+  /// leaves are asked for, a function (tree, leaf, use) that calls
+  /// use(term, coefficient) for each term of the leaf at a place, the
+  /// coefficient by row counted from \c begin.
   ///
-  /// A leaf that the rows reach in every setting goes into a total that the
-  /// settings share, added in at the block's end, and any other into the rows
-  /// of its own settings. Each of the two is in the order of the trees, so a
-  /// value does not depend on the threads and is the plain replay's to rounding.
+  /// The coefficients of a leaf that the rows reach in every setting go into
+  /// totals that the settings share, one a term, which each setting takes at the
+  /// block's end. Those of any other leaf go to the rows of its own settings.
+  /// Each of the two is in the order of the trees, so a value does not depend on
+  /// the threads and is the plain replay's to rounding.
   template <typename Combine, typename Self, typename Source,
-            typename AnyForest, typename Columns, typename FitsOfBlock>
+            typename AnyForest, typename Columns, typename TermsOfBlock>
   static void replaySettings(Self& self, Source source, AnyForest& forest,
                              const Columns& columns,
                              const RowSettings& settings,
                              PredictScratch& scratch, double* out,
-                             const FitsOfBlock& fitsOfBlock) {
+                             const SettingCovariates& changed,
+                             const TermsOfBlock& termsOfBlock) {
     const size_t numSettings = settings.numSettings();
     const size_t numRows = settings.rowsPerSetting();
+    const size_t numTerms = 1 + changed.count();
+    const size_t blockSize = std::min(numRows, routeBlock);
     scratch.settings.resize(numSettings);
     scratch.spareSettings.resize(numSettings);
-    scratch.sharedTotal.resize(std::min(numRows, routeBlock));
-    double* const sharedTotal = scratch.sharedTotal.data();
+    scratch.sharedTotals.resize(numTerms * blockSize);
+    double* const sharedTotals = scratch.sharedTotals.data();
     const RouteList everySetting{scratch.settings.data(), numSettings,
                                  scratch.spareSettings.data()};
     forEachRowBlock(0, numRows, [&](index_t* held, size_t count,
                                     index_t* spare) {
       const size_t begin = held[0];
       const RouteList block{held, count, spare};
-      const auto ofSetting = [&](size_t s) {
-        return Combine{out + s * numRows + begin};
+      const auto combineTerm = [&](size_t s, size_t term,
+                                   const auto& coefficient, RouteList rows) {
+        const Combine ofSetting{out + s * numRows + begin};
+        if (term == 0) {
+          ofSetting(coefficient, rows.numbers, rows.count);
+          return;
+        }
+        const double* const values = changed.values(term - 1, s);
+        ofSetting([=](size_t i) { return coefficient(i) * values[i]; },
+                  rows.numbers, rows.count);
       };
-      std::fill_n(sharedTotal, count, Combine::identity);
-      const auto fitAt = fitsOfBlock(begin, begin + count);
+      std::fill_n(sharedTotals, numTerms * blockSize, Combine::identity);
+      const auto forEachTerm = termsOfBlock(begin, begin + count);
       forEachTree(self, source, forest, scratch, [&](const FlatTree& tree) {
         block.restart();
         everySetting.restart();
         routeSettingsBelow(
           tree, columns, settings, begin, {}, block, everySetting,
           [&](FlatPlace leaf, RouteList rows, RouteList which) {
-            const auto fit = fitAt(tree, leaf);
-            if (which.count == numSettings) {
-              Combine{sharedTotal}(fit, rows.numbers, rows.count);
-              return;
-            }
-            for (size_t k = 0; k < which.count; ++k)
-              ofSetting(which.numbers[k])(fit, rows.numbers, rows.count);
+            forEachTerm(tree, leaf, [&](size_t term, const auto& coefficient) {
+              if (which.count == numSettings) {
+                Combine{sharedTotals + term * blockSize}(
+                  coefficient, rows.numbers, rows.count);
+                return;
+              }
+              for (size_t k = 0; k < which.count; ++k)
+                combineTerm(which.numbers[k], term, coefficient, rows);
+            });
           });
       });
       block.restart();
       for (size_t s = 0; s < numSettings; ++s)
-        ofSetting(s)([=](size_t i) { return sharedTotal[i]; }, held, count);
+        for (size_t term = 0; term < numTerms; ++term)
+          combineTerm(s, term, HeldValue{sharedTotals + term * blockSize},
+                      block);
     });
   }
 
@@ -7606,8 +7628,13 @@ private:
                                    PredictScratch& scratch, double* out) {
     misc_setVectorToConstant(out, rows.numRows(), Combine::identity);
     if (rows.numSettings() > 1)
-      replaySettings<Combine>(self, source, forest, columns, rows, scratch, out,
-                              [](size_t, size_t) { return constantFitAt; });
+      replaySettings<Combine>(
+        self, source, forest, columns, rows, scratch, out, {},
+        [](size_t, size_t) {
+          return [](const FlatTree& tree, FlatPlace leaf, const auto& use) {
+            use(0, constantFitAt(tree, leaf));
+          };
+        });
     else
       forEachTree(self, source, forest, scratch, [&](const FlatTree& tree) {
         replayConstantLeaves(tree, columns, rows.numRows(), Combine{out});
@@ -7616,9 +7643,7 @@ private:
 
   /// The total of one mean forest's trees at new rows, on its internal scale.
   /// Linear leaves take the rows a block at a time, so that only a block's
-  /// standardized covariates are held. Where a setting changes one of those
-  /// every tree's fits differ between the settings, and they are routed as rows
-  /// that are no settings.
+  /// standardized covariates are held.
   template <typename Self, typename Source, typename AnyForest,
             typename Columns>
   static void predictForest(Self& self, Source source, AnyForest& forest,
@@ -7631,21 +7656,21 @@ private:
       const size_t numRows = rows.numRows();
       misc_setVectorToConstant(out, numRows, Add::identity);
       const Add add{out};
-      const std::vector<size_t>& covariates = forest.leaf.covariateColumns();
-      const bool fitsAreShared =
-        rows.numSettings() > 1 &&
-        std::none_of(covariates.begin(), covariates.end(), [&](size_t j) {
-          return rows.changed(j) != nullptr;
-        });
       forest.leaf.withCovariateCount([&](auto count) {
-        if (fitsAreShared) {
+        if (rows.numSettings() > 1) {
+          SettingCovariates& changed = scratch.changedCovariates;
+          changed.start(rows, forest.leaf.covariateColumns());
           replaySettings<Add>(
-            self, source, forest, columns, rows, scratch, out,
+            self, source, forest, columns, rows, scratch, out, changed,
             [&](size_t begin, size_t end) {
-              forest.leaf.standardizeRows(columns, begin, end,
-                                          scratch.covariates);
-              return [&](const FlatTree& tree, FlatPlace leaf) {
-                return linearFitAt(tree, leaf, scratch.covariates, 0, count);
+              forest.leaf.standardizeSettings(columns, rows, begin, end,
+                                              scratch.covariates, changed);
+              return [&](const FlatTree& tree, FlatPlace leaf,
+                         const auto& use) {
+                use(0, linearFitAt(tree, leaf, scratch.covariates, 0, count));
+                const double* const slopes = slopesAt(tree, leaf, count);
+                for (size_t c = 0; c < changed.count(); ++c)
+                  use(c + 1, ConstantFit{slopes[changed.index(c)]});
               };
             });
           return;

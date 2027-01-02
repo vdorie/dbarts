@@ -3001,6 +3001,33 @@ struct LinearGaussianLeaf {
                         numCovariates_, u.data() + j);
   }
 
+  /// standardizeRows() of rows [\p begin, \p end) of each of \p settings: to
+  /// \p u the covariates that are the same in all of them, zero in the place of
+  /// any other, and to \p changed, started on them, the others.
+  template <typename Columns>
+  void standardizeSettings(const Columns& x, const RowSettings& settings,
+                           std::size_t begin, std::size_t end,
+                           std::vector<double>& u,
+                           SettingCovariates& changed) const {
+    standardizeRows(x, begin, end, u);
+    for (std::size_t c = 0; c < changed.count(); ++c) {
+      const std::size_t j = changed.index(c);
+      for (std::size_t i = begin; i < end; ++i)
+        u[(i - begin) * numCovariates_ + j] = 0.0;
+      const RowSettings::ChangedColumn& column = *settings.changed(columns_[j]);
+      for (std::size_t s = 0; s < settings.numSettings(); ++s) {
+        const std::size_t start = s * settings.rowsPerSetting();
+        if (column.firstRow[s] != start) continue;
+        double* const values = changed.values(c, s);
+        const bool byRow = column.differsByRow[s] != 0;
+        standardizeColumn(x.column(columns_[j]), start + begin,
+                          byRow ? start + end : start + begin + 1, means_[j],
+                          sds_[j], 1, values);
+        if (!byRow) std::fill_n(values, end - begin, values[0]);
+      }
+    }
+  }
+
   /// Writes every training row's fit in one tree to \p fits, \p leafOf(i) being
   /// row i's node and \p paramsByNode having numParams() values a node.
   template <typename LeafOf>

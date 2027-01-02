@@ -116,6 +116,61 @@ private:
   std::vector<ChangedColumn> columns_;
 };
 
+/// The covariates of linear leaves that settings change, and room for their
+/// values in each setting, standardized, a block of rows at a time
+/// (LinearGaussianLeaf::standardizeSettings). There are none before start(), as
+/// for leaves that read no covariate.
+class SettingCovariates {
+public:
+  /// Finds which of a leaf's covariates, whose columns are \p columns, some
+  /// setting of \p settings changes, and makes room for a block of their values.
+  void start(const RowSettings& settings,
+             const std::vector<std::size_t>& columns) {
+    blockSize_ = std::min(settings.rowsPerSetting(), routeBlock);
+    covariates_.clear();
+    std::size_t numHeld = 0;
+    for (std::size_t j = 0; j < columns.size(); ++j) {
+      const RowSettings::ChangedColumn* const column =
+        settings.changed(columns[j]);
+      if (column == nullptr) continue;
+      Covariate& covariate = covariates_.emplace_back();
+      covariate.index = j;
+      for (std::size_t s = 0; s < settings.numSettings(); ++s) {
+        const std::size_t first =
+          column->firstRow[s] / settings.rowsPerSetting();
+        covariate.heldAt.push_back(first == s ? blockSize_ * numHeld++
+                                              : covariate.heldAt[first]);
+      }
+    }
+    values_.resize(blockSize_ * numHeld);
+  }
+
+  /// How many covariates the settings change.
+  std::size_t count() const { return covariates_.size(); }
+  /// The place of changed covariate \p c among the leaf's.
+  std::size_t index(std::size_t c) const { return covariates_[c].index; }
+
+  /// The values of changed covariate \p c in setting \p s, by row of the block.
+  /// Settings in which it is the same have them in one place.
+  const double* values(std::size_t c, std::size_t s) const {
+    return values_.data() + covariates_[c].heldAt[s];
+  }
+  double* values(std::size_t c, std::size_t s) {
+    return values_.data() + covariates_[c].heldAt[s];
+  }
+
+private:
+  struct Covariate {
+    std::size_t index;
+    /// By setting, where its values start.
+    std::vector<std::size_t> heldAt;
+  };
+
+  std::size_t blockSize_ = 0;
+  std::vector<Covariate> covariates_;
+  std::vector<double> values_;
+};
+
 }  // namespace bartcore
 
 #endif  // BARTCORE_ROW_SETTINGS_HPP

@@ -2246,17 +2246,22 @@ inline ConstantFit constantFitAt(const FlatTree& tree, FlatPlace leaf) {
   return {tree.nodes[leaf.node].value};
 }
 
+/// The slopes of a linear leaf, one for each of \p numCovariates: the side
+/// channel has those of each leaf in pre-order.
+inline const double* slopesAt(const FlatTree& tree, FlatPlace leaf,
+                              size_t numCovariates) {
+  return tree.sideChannel.data() + leaf.leaf * numCovariates;
+}
+
 /// The fit by row at a linear leaf: its intercept, the record's value, plus its
-/// slopes, \p numCovariates of them a leaf in pre-order in the side channel,
-/// dotted with the row's \p covariates, which are standardized and row after
-/// row from row \p begin. Count is as AddToSlots has it.
+/// slopes dotted with the row's \p covariates, which are standardized and row
+/// after row from row \p begin. Count is as AddToSlots has it.
 template <typename Count>
 auto linearFitAt(const FlatTree& tree, FlatPlace leaf,
                  const std::vector<double>& covariates, size_t begin,
                  Count numCovariates) {
   const double intercept = tree.nodes[leaf.node].value;
-  const double* const slopes =
-    tree.sideChannel.data() + leaf.leaf * numCovariates;
+  const double* const slopes = slopesAt(tree, leaf, numCovariates);
   return [=, &covariates](size_t row) {
     return linearRowFit(intercept, slopes, covariates,
                         (row - begin) * numCovariates, numCovariates);

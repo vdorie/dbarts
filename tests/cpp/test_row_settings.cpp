@@ -13,8 +13,8 @@ namespace {
 
 // ---- rows ------------------------------------------------------------------
 
-/// The columns the rows here have: one of each way a cell is read, and last the
-/// covariate of the linear leaves.
+/// The columns the rows here have: one of each way a cell is read, and last one
+/// that is a covariate of every linear leaf.
 enum Which : std::size_t {
   number,
   numberOrMissing,
@@ -172,6 +172,12 @@ constexpr Settings everySettings[] = {
      return j == covariate || j == number ? base + static_cast<double>(s)
                                           : base;
    }},
+  {"a changed covariate crossed with a factor", 6,
+   [](std::size_t s, std::size_t j, double base) {
+     if (j == covariate) return 0.1 + 0.4 * static_cast<double>(s % 3);
+     if (j == factor) return s < 3 ? 1.0 : 4.0;
+     return base;
+   }},
   {"nothing changed", 3,
    [](std::size_t, std::size_t, double base) { return base; }},
 };
@@ -208,6 +214,21 @@ void testReadsSettings() {
   check(undivided.numSettings() == 1 && undivided.numRows() == 8 &&
           undivided.changed(1) == nullptr,
         "rows that do not divide into the settings are one");
+
+  SettingCovariates covariates;
+  check(covariates.count() == 0, "no covariate is changed before a start");
+  covariates.start(settings, {2, 0, 1});
+  check(covariates.count() == 2 && covariates.index(0) == 0 &&
+          covariates.index(1) == 2,
+        "the changed covariates are found, by their place among the leaf's");
+  // columns 2 and 1, the settings' values two rows each
+  const std::ptrdiff_t places[2][4] = {{0, 0, 2, 4}, {6, 8, 6, 10}};
+  bool inPlace = true;
+  for (std::size_t c = 0; c < 2; ++c)
+    for (std::size_t s = 0; s < 4; ++s)
+      inPlace = inPlace && covariates.values(c, s) - covariates.values(0, 0) ==
+                             places[c][s];
+  check(inPlace, "settings with the same cells share the room for them");
 }
 
 // ---- a tree by hand --------------------------------------------------------
@@ -394,6 +415,7 @@ enum class Model {
   constantWithVariance,
   monotone,
   linear,
+  linearOfThree,
   amplitudes,
   categories
 };
@@ -402,6 +424,7 @@ constexpr std::pair<Model, const char*> models[] = {
   {Model::constantWithVariance, "constant leaves and a variance forest"},
   {Model::monotone, "monotone leaves"},
   {Model::linear, "linear leaves"},
+  {Model::linearOfThree, "linear leaves of three covariates"},
   {Model::amplitudes, "the forests of an amplitude model"},
   {Model::categories, "a multinomial"}};
 
@@ -420,12 +443,25 @@ struct AddAbsolute {
   }
 };
 
+/// The columns that the leaves of a model read, none but for linear ones.
+std::vector<std::size_t> leafColumnsOf(Model model) {
+  switch (model) {
+  case Model::linear:
+    return {covariate};
+  case Model::linearOfThree:
+    return {number, covariate, numberOrMissing};
+  default:
+    return {};
+  }
+}
+
 /// A fitted sampler and what it was fitted to, whose response spans 1 about 0,
 /// so that its fits are the sums of its trees.
 class Fitted {
 public:
   Fitted(Model model, bool keepTrees)
-    : model_(model), keepTrees_(keepTrees), x_(drawRows(numTrain)),
+    : model_(model), keepTrees_(keepTrees),
+      leafColumns_(leafColumnsOf(model)), x_(drawRows(numTrain)),
       held_(x_, Layout::values) {
     for (std::size_t i = 0; i < numTrain; ++i) {
       const auto at = [&](std::size_t j) { return x_[j * numTrain + i]; };
@@ -494,6 +530,7 @@ public:
     sampler_->getState(state);
     const PredictorSourceColumns columns(source, source.columnTypes);
     const std::vector<double> standardized = covariates(source);
+    const std::size_t q = leafColumns_.size();
     std::vector<double> sizes;
     for (const ChainStateData& chain : state.chains)
       for (std::size_t d = 0; d < numSlabs() / numChains; ++d) {
@@ -512,13 +549,22 @@ public:
             const std::size_t at = d * numInForest + t;
             FlatTree tree{{trees[at].data(), trees[at].size()},
                           masks[at].data()};
-            if (model_ != Model::linear) {
+            if (q == 0) {
               replayConstantLeaves(tree, columns, source.numRows, add);
               continue;
             }
             tree.sideChannel = {slopes[at].data(), slopes[at].size()};
-            replayLinearLeaves(tree, columns, standardized, std::size_t(1), 0,
-                               source.numRows, add);
+            routeFlatRows(tree, columns, 0, source.numRows,
+                          [&](FlatPlace leaf, const index_t* rows,
+                              std::size_t count) {
+              add(constantFitAt(tree, leaf), rows, count);
+              const double* const ofLeaf = slopesAt(tree, leaf, q);
+              for (std::size_t j = 0; j < q; ++j)
+                add([&](std::size_t i) {
+                      return ofLeaf[j] * standardized[i * q + j];
+                    },
+                    rows, count);
+            });
           }
         }
         if (model_ == Model::categories)
@@ -554,13 +600,12 @@ private:
     options.numVarianceTrees = hasVariance() ? 10 : 0;
     options.predictors = held_.source(1);
     std::vector<std::int8_t> directions(numColumns);
-    const std::size_t leafColumn = covariate;
     if (model_ == Model::monotone) {
       directions[number] = 1;
       options.monotoneDirections = directions.data();
-    } else if (model_ == Model::linear) {
-      options.leafCovariateColumns = &leafColumn;
-      options.numLeafCovariates = 1;
+    } else if (!leafColumns_.empty()) {
+      options.leafCovariateColumns = leafColumns_.data();
+      options.numLeafCovariates = leafColumns_.size();
     }
     if (model_ == Model::amplitudes) {
       AmplitudeSpec spec;
@@ -586,23 +631,32 @@ private:
                          options, rngs_.data());
   }
 
-  /// The covariate of \p source's rows, standardized near enough for a size.
+  /// The leaves' covariates at \p source's rows, row after row, standardized
+  /// near enough for a size: a missing one is zero.
   std::vector<double> covariates(const PredictorSource& source) const {
-    const double* const train = x_.data() + covariate * numTrain;
-    const double mean = std::accumulate(train, train + numTrain, 0.0) /
-                        static_cast<double>(numTrain);
-    double squares = 0.0;
-    for (std::size_t i = 0; i < numTrain; ++i)
-      squares += (train[i] - mean) * (train[i] - mean);
-    std::vector<double> u(source.numRows);
-    standardizeColumn(
-      PredictorSourceColumns(source, source.columnTypes).column(covariate), 0,
-      source.numRows, mean, std::sqrt(squares / (numTrain - 1)), 1, u.data());
+    const std::size_t q = leafColumns_.size();
+    const PredictorSourceColumns columns(source, source.columnTypes);
+    std::vector<double> u(source.numRows * q);
+    for (std::size_t j = 0; j < q; ++j) {
+      double sum = 0.0, squares = 0.0, count = 0.0;
+      for (std::size_t i = 0; i < numTrain; ++i) {
+        const double value = x_[leafColumns_[j] * numTrain + i];
+        if (isNA(value)) continue;
+        sum += value;
+        squares += value * value;
+        count += 1.0;
+      }
+      const double mean = sum / count;
+      standardizeColumn(columns.column(leafColumns_[j]), 0, source.numRows,
+                        mean, std::sqrt(squares / count - mean * mean), q,
+                        u.data() + j);
+    }
     return u;
   }
 
   Model model_;
   bool keepTrees_;
+  std::vector<std::size_t> leafColumns_;
   std::vector<double> x_, y_, basis_, trials_;
   std::vector<int> counts_;
   Held held_;
