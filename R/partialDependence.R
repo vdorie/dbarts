@@ -2002,11 +2002,12 @@ pdbart.hazardDrawsAt <- function(setup, grids, bound) {
           pdbart.asSettings(x, n.settings * numPeriods),
           if (length(offset) > 1L) rep(offset, numPeriods) else offset
         ))
-        survival <- 1 - link(t(matrix(latent, nrow = nrow(x))))
-        dim(survival) <- c(numDraws, numSubjects, numPeriods)
-        for (k in seq_len(numPeriods)[-1L]) {
-          survival[,, k] <- survival[,, k - 1L] * survival[,, k]
-        }
+        survival <- survivalThroughPeriods(
+          link(t(matrix(latent, nrow = nrow(x)))),
+          numDraws,
+          numSubjects,
+          numPeriods
+        )
       }
       averages <- lapply(numBefore, function(k) {
         value <- if (k == 0L) 1 else survival[,, k]

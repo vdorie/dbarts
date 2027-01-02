@@ -710,8 +710,8 @@ mutations <- c(
     r3(
       "m51",
       "R/bart.R",
-      "m <- sum(periods <= times[j])",
-      "m <- sum(periods < times[j])",
+      "numBefore <- vapply(times, function(t) sum(periods <= t), 0L)",
+      "numBefore <- vapply(times, function(t) sum(periods < t), 0L)",
       c(
         kTests(
           "test-hazard-grid-horizon.R",

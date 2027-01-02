@@ -4778,7 +4778,9 @@ answerSurvivalSubjects <- function(result, rows) {
 # ragged (subject i has only its at-risk rows), so a stored per-subject fit
 # cannot supply hazards past its own event/censoring period - and therefore
 # requires keepTrees, where aft's training path never does. Requested `times`
-# are horizons (default: the grid periods); S cumulates (1 - h) through each.
+# are horizons (default: the grid periods); S cumulates (1 - h) through each, so
+# the trees are replayed for the periods up to the last of them alone, or for the
+# first where none is.
 # Returns draws per the package's three-tier convention, in the shape an aft
 # fit's have (draws x times x observations, a chain margin under
 # combineChains = FALSE).
@@ -4797,6 +4799,7 @@ hazardSurvivalProbabilities <- function(
   periods <- object$periods
   K <- length(periods)
   times <- readSurvivalTimes(if (is.null(times)) periods else times)
+  numBefore <- vapply(times, function(t) sum(periods <= t), 0L)
   if (!is.null(newdata)) {
     newdata <- withoutPeriod(object, newdata)
   }
@@ -4851,6 +4854,7 @@ hazardSurvivalProbabilities <- function(
       )
     }
     n.threads <- validatePredictThreads(n.threads)
+    K <- max(1L, numBefore)
     periodCol <- ncol(dataPredictors(object$fit$data))
     if (is.null(newdata)) {
       # reconstruct the per-subject covariates from the coded expanded
@@ -4967,18 +4971,10 @@ hazardSurvivalProbabilities <- function(
   D <- prod(drawDims)
   numTimes <- length(times)
 
-  # split the (n * K) obs margin into (n fast, K slow) - the period-major order
-  # bigX was built in - and cumulate (1 - h) across the period margin
-  surv <- 1 - haz
-  dim(surv) <- c(D, n, K)
-  if (K >= 2L) {
-    for (k in 2:K) {
-      surv[,, k] <- surv[,, k - 1L] * surv[,, k]
-    }
-  }
+  surv <- survivalThroughPeriods(haz, D, n, K)
   out <- array(0, c(D, numTimes, n))
   for (j in seq_len(numTimes)) {
-    m <- sum(periods <= times[j])
+    m <- numBefore[j]
     out[, j, ] <- if (m == 0L) 1 else surv[,, m]
   }
 
@@ -4996,6 +4992,22 @@ hazardSurvivalProbabilities <- function(
     ))
   }
   padPredictedRows(nameObservationMargin(out, rows$keptNames), rows)
+}
+
+# The probability of surviving through each period, draws x subjects x periods,
+# of 'hazards', whose last margin has the subjects at one period after another.
+survivalThroughPeriods <- function(
+  hazards,
+  numDraws,
+  numSubjects,
+  numPeriods
+) {
+  survival <- 1 - hazards
+  dim(survival) <- c(numDraws, numSubjects, numPeriods)
+  for (k in seq_len(numPeriods)[-1L]) {
+    survival[,, k] <- survival[,, k - 1L] * survival[,, k]
+  }
+  survival
 }
 
 # The new subjects of a hazard fit less a column 'period', which an offset or a

@@ -52,6 +52,10 @@ nd <- d[1:5, ]
 curves <- predict(fit, nd, type = "survival", combineChains = FALSE)
 expect_equal(dim(curves), c(1L, 12L, K, 5L))
 expect_equal(curves, byPredict(fit, nd), check.attributes = FALSE)
+expect_equal(
+  predict(fit, nd, type = "survival", times = 2, combineChains = FALSE),
+  curves[,, 2L, , drop = FALSE]
+)
 
 # a value basis, one per subject
 shifted <- nd$z + 1
