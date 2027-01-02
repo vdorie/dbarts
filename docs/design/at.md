@@ -231,12 +231,24 @@ and its leaves are added once to a total that the settings share
 changed column the settings part and the rows stay together, if each setting has
 one value there; settings that differ by row go down once for each distinct
 set of values. So the order of a sum is not that of the rows built by hand, and
-the two agree to rounding. A linear leaf whose covariate a setting changes has
-another fit in every tree, and takes each row by itself.
+the two agree to rounding.
+
+A linear leaf whose covariate a setting changes has another fit in each setting,
+and the settings go down a tree together all the same. Its fit is a part that
+they share, the intercept and the slopes of the covariates that none changes,
+and a slope times the covariate's value for each that one does. A slope is the
+same in every setting, so the slopes of a row's leaves have a total too, and each
+setting multiplies it by its own values
+([`SettingCovariates`](../../src/bartcore/row_settings.hpp)) once a block of
+rows, not once a tree. That keeps, for each such covariate, one number a row of a
+block for each distinct setting of it.
 
 On a 4-core x86 machine with 200 trees and 10,000 rows, 11 values of a number
 take a sixth of the time they took as rows of no relation at one thread and a
 fifth at four, and two settings half to two thirds
-([at-settings-timing.R](../../benchmarks/R/at-settings-timing.R)). `pdbart` and
+([at-settings-timing.R](../../benchmarks/R/at-settings-timing.R)). On the same
+machine beside other jobs, with 75 trees, `pdbart` of the variable that linear
+leaves fit their line in takes 0.31 s for 1.10 at 11 values, and 0.29 for 1.30
+where it is one of three; at 100 values 2.3 for 10.1 and 1.8 for 11.9. `pdbart` and
 `pd2bart` predict a grid in the same way. A run's test rows do not: each
 setting's rows are routed after every tree.
