@@ -1069,7 +1069,7 @@ stackAtRows <- function(base, settings, read = character()) {
       rows[, name] <- stackAtColumn(base, settings, name)
     }
     rownames(rows) <- NULL
-    return(structure(namedList(rows, n.settings), class = "dbartsAtRows"))
+    return(asSettings(rows, n.settings))
   }
   # what is computed of a variable set is computed again, of its variables
   again <- touchedPieces(base$pieces, settings)
@@ -1089,7 +1089,16 @@ stackAtRows <- function(base, settings, read = character()) {
     class = "data.frame",
     row.names = .set_row_names(length(index))
   )
-  structure(namedList(rows, n.settings, computed), class = "dbartsAtRows")
+  asSettings(rows, n.settings, computed = computed)
+}
+
+## Rows that this package made, each of a base's rows at every setting in turn,
+## with what it knows of them.
+asSettings <- function(rows, n.settings = NULL, ...) {
+  structure(
+    list(rows = rows, n.settings = n.settings, ...),
+    class = "dbartsAtRows"
+  )
 }
 
 atStackIndex <- function(base, settings) {

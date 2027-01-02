@@ -1399,7 +1399,7 @@ pdbart.rowsAtGrid <- function(fit, frame, type, grid) {
   function(chunk, piece) {
     n.settings <- pdbart.numSettings(piece)
     list(
-      newdata = pdbart.asSettings(
+      newdata = asSettings(
         pdbart.stackGrid(rows, piece, chunk),
         n.settings
       ),
@@ -1442,11 +1442,6 @@ pdbart.trialsRead <- function(setup, keys) {
 # settings.
 pdbart.repeatOffset <- function(offset, chunk, n.settings) {
   if (length(offset) > 1L) rep(offset[chunk], n.settings) else offset
-}
-
-# Stacked rows, said to be so many settings of the same rows (stackAtRows).
-pdbart.asSettings <- function(rows, n.settings) {
-  structure(namedList(rows, n.settings), class = "dbartsAtRows")
 }
 
 # Per-draw averages over the frame's rows at the settings of each of 'grids',
@@ -2003,7 +1998,7 @@ pdbart.hazardDrawsAt <- function(setup, grids, bound) {
         )
         colnames(x) <- columns
         latent <- withCodedPredictors(sampler$predict(
-          pdbart.asSettings(x, n.settings * numPeriods),
+          asSettings(x, n.settings * numPeriods),
           if (length(offset) > 1L) rep(offset, numPeriods) else offset
         ))
         survival <- survivalThroughPeriods(

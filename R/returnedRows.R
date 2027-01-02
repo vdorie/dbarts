@@ -166,7 +166,7 @@ predictReturnedRows <- function(method, frame) {
     cut$placeholder <- FALSE
     arguments$bases <- subsetPredictBases(arguments$bases, cut)
   }
-  rows <- list(rows = rows, computed = computed)
+  rows <- asSettings(rows, computed = computed)
   if (is.null(arguments$weights)) {
     rows$weights <- list(beside[["(weights)"]])
     rows$trials <- list(beside[["(trials)"]])
@@ -189,7 +189,7 @@ predictReturnedRows <- function(method, frame) {
     )
     arguments["offset"] <- list(NULL)
   }
-  arguments$newdata <- structure(rows, class = "dbartsAtRows")
+  arguments$newdata <- rows
   arguments$na.action <- na.keepPredictors
   result <- do.call(method, arguments, quote = TRUE)
   if (!inherits(attr(taken$frame, "na.action"), "exclude")) {
