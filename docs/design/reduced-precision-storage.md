@@ -479,7 +479,7 @@ of the engine's passes describes the code as it landed in July and no longer hol
   which section 6 gives the whole of the gain to, now runs only where a leaf map is stale and inside the tree moves.
 - The float-input kernels are gone, and with them a defect: the one for an unweighted root added five values in
   single before widening the sum. Every sum is in double, over residuals as they are stored (until section 9, which
-  takes the pass's in single).
+  takes the pass's and the moves' in single).
 - The bitwise gates hold two single-precision fits, unweighted and weighted.
 
 The speeds of section 6 were measured against a double without the combined pass, and no longer hold. Timed again on
@@ -545,14 +545,19 @@ weights in double and added in double, two conversions a row, and on the i3 the 
   ten sweeps draws as ten runs of one.
 - **Who asks.** A sum is in the precision of the weights it is given
   ([`HeldWeights`](../../src/bartcore/rowpass.hpp)). What else differs between the two is stated once, by these types and
-  by [`sumsInSingle`](../../src/bartcore/rowpass.hpp); neither the chain nor the moves name the residual's type.
+  by [`sumsInSingle`](../../src/bartcore/rowpass.hpp). Single is named outside them once: `MoveContext::singleWeights`
+  lends a move the rounded weights.
 - **What stays in double:** totals, scores, leaf draws, the total fits and sigma; and the scans and sums of growing from
   the root and of merging leaves after a change of data.
 - **Scores.** A move compares two sets of leaves over the same rows, whose sums come from rows grouped in two ways and
   differ by the rounding of single sums. A score holds a term that grows with the rows, and where a leaf's residuals are
   all alike that rounding moved a log ratio by up to 8 in 1,000,000 rows. Each set is therefore scored less one leaf of its own
   total ([`logLikelihoodForBranch`](../../src/bartcore/moves.hpp)). In exact arithmetic the term is the same on both
-  sides, so nothing else changes; the error left was under 1e-3 in every case tried. This is the project's own device.
+  sides, so nothing else changes. The error left in a log ratio is largest where weights are very uneven. With
+  weights a million to one apart and residuals whose mean is within the response's range, it was at most 1.7e-2 at
+  100,000 rows, 2.0e-3 at 1,000,000 and 3.8e-3 at 10,000,000. With one weight of 1e9 among ones it was 4e-3 at 1,000,000
+  and .04 at 10,000,000, measured while the scores' sums were in double. All are small beside 1, which the error passed
+  only with very uneven weights and residuals 50 ranges from 0. This is the project's own device.
 - **One copy of the weights.** Every chain holds the same weights, so where they stand through a run the sampler rounds
   them as it begins and lends all its chains that copy
   ([`Chain::takeStandingWeights`](../../src/bartcore/chain.hpp)). No setter has to keep it. Where they change from sweep

@@ -346,11 +346,10 @@ struct SamplerOptions {
   bool verbose = false;
   size_t printEvery = 100;
 
-  // opt-in fp32 running residual: stores Forest::treeY in fp32, halving the
-  // memory a sweep's passes over it move, while every value is computed and
-  // every sum taken in double. It runs the fp64 engine's own passes. The
-  // factory mints the fp32 instantiation only for a gaussian response with
-  // constant leaves.
+  // opt-in fp32 running residual: stores Forest::treeY in fp32, and the
+  // passes and the moves sum it in fp32 by blocks of rows, added to totals in
+  // double (NodeSums). It runs the fp64 engine's own passes. The factory mints
+  // the fp32 instantiation only for a gaussian response with constant leaves.
   bool fp32Residual = false;
 };
 
