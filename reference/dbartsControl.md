@@ -202,22 +202,25 @@ dbartsControl(
 
 - storage:
 
-  The precision in which a fit keeps its running residual: `"double"`
-  (the default) or `"single"`, which takes half the memory for the
-  residual. Leaf draws stay in double precision. `"single"` changes the
-  sampled values slightly, and how much time it saves depends on the
-  machine. On the Intel processor where we timed it, a fit took about
-  0.7 of the time from 5,000 to a million observations, a little over
-  half at a million with four chains running at the same time (see
-  `n.threads`), and the same time at 200. An older processor without
-  AVX2 instructions gains nothing at 100,000 observations or fewer, and
-  can take a few percent longer. AMD processors were not timed. On Apple
+  The precision in which a fit does the arithmetic of its trees:
+  `"double"` (the default) or `"single"`. With the same seed `"single"`
+  gives other draws than `"double"`, from the same posterior to within
+  rounding. It can be faster, most with many observations and several
+  chains at the same time, and least for counts. On the Intel processor
+  where we timed it, a fit to 100,000 observations took about 0.7 of the
+  time for a continuous or `"probit"` response, 0.8 for a `"logistic"`
+  one or with a
+  [`monotone`](https://vdorie.github.io/dbarts/reference/monotone.md)
+  constraint, and 0.9 for an `"nbinom"` one. With a million observations
+  and four chains running at the same time (see `n.threads`), a
+  continuous or `"probit"` fit took a little over half the time. At 200
+  observations there was no gain. An older processor without AVX2
+  instructions gains nothing at 100,000 observations or fewer, and can
+  take a few percent longer. AMD processors were not timed. On Apple
   silicon one chain was no faster at any size, and four chains at a
   million observations took about nine tenths of the time; that was not
-  timed again for this version. It is supported only for continuous
-  responses with the default constant leaves and no
-  [`monotone`](https://vdorie.github.io/dbarts/reference/monotone.md)
-  constraint; other models signal an error. Fixed when the sampler is
+  timed again for this version. It works for every model but a
+  multinomial one and one with linear leaves. Fixed when the sampler is
   created.
 
 - n.samples:

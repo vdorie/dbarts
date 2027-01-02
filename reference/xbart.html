@@ -177,7 +177,7 @@
 <dd><p>A positive integer; as in <code><a href="dbartsControl.html">dbartsControl</a></code>, thins each cell's chain against serial correlation. <code>n.samples</code> are still returned regardless.</p></dd>
 
    <dt id="arg-storage">storage<a class="anchor" aria-label="anchor" href="#arg-storage"></a></dt>
-<dd><p>The precision in which each fit keeps its running residual, <code>"double"</code> (the default) or <code>"single"</code>; see <code><a href="dbartsControl.html">dbartsControl</a></code>'s <code>storage</code>. <code>"single"</code> is supported only for continuous responses with constant leaves and no <code>monotone</code> constraint, and changes the losses slightly.</p></dd>
+<dd><p>The precision in which each fit does the arithmetic of its trees, <code>"double"</code> (the default) or <code>"single"</code>; see <code><a href="dbartsControl.html">dbartsControl</a></code>'s <code>storage</code>. <code>"single"</code> works for every model but a multinomial one and one with linear leaves, and changes the losses slightly.</p></dd>
 
 </dl></div>
     <div class="section level2">

@@ -547,12 +547,11 @@ xbart(
 
 - storage:
 
-  The precision in which each fit keeps its running residual, `"double"`
-  (the default) or `"single"`; see
+  The precision in which each fit does the arithmetic of its trees,
+  `"double"` (the default) or `"single"`; see
   [`dbartsControl`](https://vdorie.github.io/dbarts/reference/dbartsControl.md)'s
-  `storage`. `"single"` is supported only for continuous responses with
-  constant leaves and no `monotone` constraint, and changes the losses
-  slightly.
+  `storage`. `"single"` works for every model but a multinomial one and
+  one with linear leaves, and changes the losses slightly.
 
 ## Details
 

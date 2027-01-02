@@ -1648,12 +1648,12 @@ nobs(object, ...)
 
   Passed through to
   [`dbartsControl`](https://vdorie.github.io/dbarts/reference/dbartsControl.md);
-  a `bart` formal. The precision in which a fit keeps its running
-  residual, `"double"` (the default) or `"single"`. `"single"` changes
-  the sampled values slightly and can be faster, depending on the
-  machine; see `dbartsControl`'s `storage`. It is supported only for
-  continuous responses with constant leaves and no `monotone`
-  constraint.
+  a `bart` formal. The precision in which a fit does the arithmetic of
+  its trees, `"double"` (the default) or `"single"`. `"single"` can be
+  faster, depending on the data and the machine, and gives other draws
+  from the same posterior, to within rounding. It works for every model
+  but a multinomial one and one with linear leaves; see
+  `dbartsControl`'s `storage`.
 
 - updateState:
 
@@ -2859,7 +2859,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001003
+#> total seconds in loop: 0.001149
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 2 2 1 3 3 3 2 1 2 2 3 2 3 
@@ -2896,7 +2896,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000595
+#> total seconds in loop: 0.000584
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 1 1 2 3 1 3 1 1 1 1 1 1 2 1 1 
@@ -2931,7 +2931,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001695
+#> total seconds in loop: 0.001536
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 3 3 2 3 3 1 3 2 2 3 2 2 2 2 3 2 2 
@@ -2985,7 +2985,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001425
+#> total seconds in loop: 0.001388
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 2 3 3 2 4 3 
