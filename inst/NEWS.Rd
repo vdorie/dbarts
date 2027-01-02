@@ -702,7 +702,8 @@
             at every level by default, take and report its levels by name
             in \code{levs}, and plot one point per level.
       \item \code{pdbart}'s and \code{pd2bart}'s \code{fd} includes the
-            fit's offset, as BayesTree's included \code{binaryOffset}; rows
+            fit's offset, as BayesTree's included \code{binaryOffset},
+            worked out at each value of a variable it uses; rows
             a fit gives a 0 weight are left out of the average. The result
             carries \code{n.chains} and its \code{type}, and
             \code{combineChains = FALSE} gives \code{fd} a chain margin.

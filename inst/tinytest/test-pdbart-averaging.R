@@ -571,6 +571,79 @@ rm(averagesAt, shift, matrixFit, rowWeights, ownRows, bound, byHand)
 rm(autoTypes, family, fit, pd, pdEv, pdLink, pdProb, pdCount, pdPpd)
 rm(heteroFit, pdSigma, hurdleFit)
 
+# --- a sampler's offset follows a variable that it reads, as with at() ---
+dg <- data.frame(y = df$y, a = df$a, b = df$b)
+dg$g <- factor(rep_len(c("u", "v", "w"), n))
+shift <- 1 + df$b / 3
+control <- dbarts::dbartsControl(
+  n.chains = 1L,
+  n.threads = 1L,
+  n.burn = 5L,
+  n.samples = 10L,
+  verbose = FALSE,
+  keepTrees = TRUE
+)
+ranSampler <- function(formula, ..., with = control) {
+  set.seed(5)
+  sampler <- dbarts::dbarts(formula, dg, ..., control = with, n.trees = 5L)
+  sampler$run()
+  sampler
+}
+drawsOf <- function(sampler, key, value) {
+  levs <- list(value)
+  dbarts::pdbart(sampler, xind = key, levs = levs, pl = FALSE)$fd[[1L]][, 1L]
+}
+# the mean over the rows of the trees at 'rows', and the offset given by hand
+handOf <- function(sampler, rows, offset) {
+  trees <- sampler$predict(rows, offset.test = 0)
+  unname(colMeans(trees + offset))
+}
+sampler <- ranSampler(y ~ a + b + g, offset = a * shift)
+atA <- transform(dg, a = 1.5)
+byHand <- handOf(sampler, atA, 1.5 * shift)
+expect_equal(drawsOf(sampler, "a", 1.5), byHand)
+byHand <- handOf(sampler, transform(dg, b = 0), dg$a * shift)
+expect_equal(drawsOf(sampler, "b", 0), byHand)
+pd <- dbarts::pd2bart(
+  sampler,
+  xind = c("a", "b"),
+  levs = list(c(1.5, 2), 0),
+  pl = FALSE
+)
+byHand <- handOf(sampler, transform(dg, a = 1.5, b = 0), 1.5 * shift)
+expect_equal(pd$fd[, 1L], byHand)
+# one set later stays, with what the variable changes in the written one
+sampler$setOffset(2 * shift)
+byHand <- handOf(sampler, atA, 2 * shift + (1.5 - dg$a) * shift)
+expect_equal(drawsOf(sampler, "a", 1.5), byHand)
+# a factor by its label, and of the rows averaged over alone
+sampler <- ranSampler(y ~ a + b + g, offset = ifelse(g == "v", 3, b))
+atG <- replace(dg, "g", list(factor(rep("v", n), levels(dg$g))))
+expect_equal(drawsOf(sampler, "g", "v"), handOf(sampler, atG, 3))
+atG$g[] <- "u"
+invisible(sampler$setActiveRows(rep(c(1, 0), c(40L, n - 40L))))
+trees <- sampler$predict(atG, offset.test = 0)[1:40, ]
+expect_equal(drawsOf(sampler, "g", "u"), colMeans(trees + dg$b[1:40]))
+# an offset() term
+sampler <- ranSampler(y ~ a + b + offset(2 * a))
+expect_equal(drawsOf(sampler, "a", 1.5), handOf(sampler, atA, 3))
+# of a sampler that keeps no trees, whose rows are test rows while it runs
+control@keepTrees <- FALSE
+sampler <- ranSampler(y ~ a + b, offset = a * shift)
+invisible(sampler$setTestPredictorAndOffset(atA, 1.5 * shift))
+byHand <- colMeans(sampler$run(0L, 10L)$test)
+sampler <- ranSampler(y ~ a + b, offset = a * shift)
+expect_equal(suppressWarnings(drawsOf(sampler, "a", 1.5)), byHand)
+# one given with a matrix is for its rows, and log(a) does not say what a is
+a <- dg$a
+set.seed(5)
+sampler <- dbarts::dbarts(x, dg$y, offset = a * shift, control = control)
+expect_error(drawsOf(sampler, "a", 1.5), "cannot be evaluated again")
+sampler <- ranSampler(y ~ log(a) + b, offset = a * shift)
+expect_error(drawsOf(sampler, "log(a)", 0), "but the offset uses 'a' itself")
+rm(dg, shift, control, ranSampler, drawsOf, handOf, sampler, atA, byHand, pd)
+rm(atG, trees, a)
+
 # --- the plot labels, by scale and family ---
 label <- function(
   type,

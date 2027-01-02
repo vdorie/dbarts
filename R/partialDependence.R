@@ -1623,22 +1623,32 @@ pdbart.basisRows <- function(sampler, x.test, index, keys) {
   refuseBasisOfValues(samplerForests(sampler), "use $predict(x.new, bases = )")
   data <- currentData(sampler)
   values <- decodedVariables(x.test, data)
-  if (is.character(keys)) {
-    keys <- match(keys, colnames(dataPredictors(data)))
-  }
-  # x where log(x) is set
-  unknown <- setdiff(computedReads(data, keys), names(values))
-  others <- recordedSlot(data, "read.values")
-  others <- others[!names(others) %in% c(names(values), unknown)]
+  keys <- pdbart.keyColumns(data, keys)
   read <- modelBasisReads(samplerFields(sampler)$modelHeld)
-  unknown <- intersect(unknown, read)
-  if (length(unknown) > 0L) {
-    name <- unknown[1L]
-    key <- Find(function(key) name %in% computedReads(data, key), keys)
+  pdbart.refuseComputed(data, keys, values, read, "the basis of a forest")
+  others <- recordedSlot(data, "read.values")
+  others <- others[
+    !names(others) %in% c(names(values), computedReads(data, keys))
+  ]
+  valuesAsRows(c(values, lapply(others, rowsOf, index)), nrow(x.test))
+}
+
+pdbart.keyColumns <- function(data, keys) {
+  if (is.character(keys)) match(keys, colnames(dataPredictors(data))) else keys
+}
+
+# Setting log(x) says nothing of x, which a basis or an offset may read.
+pdbart.refuseComputed <- function(data, columns, values, read, reader) {
+  lost <- intersect(setdiff(computedReads(data, columns), names(values)), read)
+  if (length(lost) > 0L) {
+    name <- lost[1L]
+    key <- Find(function(j) name %in% computedReads(data, j), columns)
     stop(
       "pdbart sets '",
       colnames(dataPredictors(data))[key],
-      "', but the basis of a forest uses '",
+      "', but ",
+      reader,
+      " uses '",
       name,
       "' itself; set '",
       name,
@@ -1648,7 +1658,45 @@ pdbart.basisRows <- function(sampler, x.test, index, keys) {
       call. = FALSE
     )
   }
-  valuesAsRows(c(values, lapply(others, rowsOf, index)), nrow(x.test))
+}
+
+# The variables that a fit's offset argument and its offset() terms read.
+pdbart.offsetReads <- function(data) {
+  pieces <- atPieces(data, list(), NULL)
+  kinds <- vapply(pieces, `[[`, "", "kind")
+  unique(unlist(lapply(
+    pieces[kinds %in% c("offset", "(offset)")],
+    `[[`,
+    "reads"
+  )))
+}
+
+# What each setting of a grid adds to the mean offset of the rows 'index' of a
+# sampler, whose predictors are 'x': the offset that it holds stays, as with at().
+pdbart.offsetChange <- function(grid, sampler, x, index) {
+  change <- numeric(pdbart.numSettings(grid))
+  data <- currentData(sampler)
+  reads <- pdbart.offsetReads(data)
+  if (length(reads) == 0L) {
+    return(change)
+  }
+  own <- decodedVariables(x, data)
+  columns <- pdbart.keyColumns(data, grid$keys)
+  pdbart.refuseComputed(data, columns, own, reads, "the offset")
+  base <- atBaseOfData(data)
+  rows <- atBaseFrame(base, reads)
+  own <- own[names(own) %in% reads]
+  for (k in if (length(own) > 0L) seq_along(change)) {
+    values <- lapply(grid$values, `[`, k)
+    set <- decodedVariables(pdbart.setVariables(x, grid$keys, values), data)
+    set <- set[names(own)]
+    set <- set[!mapply(identical, set, own)]
+    pdbart.refuseSetOffset(dataWritten(data, "offset"), names(set))
+    settings <- list(slots = set, table = matrix(1L))
+    by <- atOffsetChange(data, base, settings, replace(rows, names(set), set))
+    change[k] <- if (is.null(by)) 0 else mean(by[index])
+  }
+  change
 }
 
 # Per-draw averages of a sampler's predictions over 'rows' at the settings of
@@ -2006,8 +2054,13 @@ pdbart.draws <- function(setup, grids, bound = 5e6) {
   # a column whose values are all missing has a grid of none
   grids <- Filter(pdbart.numSettings, grids)
   if (setup$isSampler) {
-    rows <- pdbart.averagedRows(setup$sampler, setup$frame$source)
-    return(pdbart.drawsAt(setup$sampler, rows, grids, bound))
+    x <- setup$frame$source
+    rows <- pdbart.averagedRows(setup$sampler, x)
+    # before any run, as it may stop
+    change <- lapply(grids, pdbart.offsetChange, setup$sampler, x, rows$index)
+    draws <- pdbart.drawsAt(setup$sampler, rows, grids, bound)
+    draws$fd <- draws$fd + rep(unlist(change), each = nrow(draws$fd))
+    return(draws)
   }
   if (pdbart.trialsRead(setup, unlist(lapply(grids, `[[`, "keys")))) {
     grids <- unlist(lapply(grids, pdbart.eachSetting), recursive = FALSE)

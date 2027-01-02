@@ -82,7 +82,9 @@ Where the rows have no weights, the warning that predictive draws assume weight 
 once, not by each piece. The trials of a binomial fit's predictive draws are worked out on all the rows at once
 ([`pdbart.withTrials`](../../R/partialDependence.R)), since draws are of one trial only where no row has its own. A sampler passed
 in has no fit to transform through and keeps the slice-1 route on the link
-scale, with the offset it holds at every grid value. The result records the
+scale. Its offset is the one it holds, with what each grid value changes in the
+written one, as under `at()` ([`pdbart.offsetChange`](../../R/partialDependence.R)).
+The variables are read back from the coded columns. The result records the
 type and the family, and the plot labels read both
 ([`pdScaleLabel`](../../R/plot.R)).
 
