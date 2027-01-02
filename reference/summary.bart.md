@@ -92,7 +92,9 @@ print(x, ...)
   absent from `object` are silently dropped. `sigma`, `k` and
   `leaf.prior.sd` contribute one summarized variable each; any other
   field (`varcount`, `varprobs`, `yhat.train`, `yhat.test`) contributes
-  one variable per column, named `"field[column]"`.
+  one variable per column, named `"field[column]"`. The `varcount` of a
+  fit of several forests has one for each predictor in each forest,
+  named `"varcount[predictor,forest]"`.
 
   On a heteroscedastic fit the `sigma` token resolves to `mean.s`: the
   mean over the training observations of that draw's variance surface

@@ -217,7 +217,8 @@ bart's four own-class fits (&quot;bartMultinomial&quot;,
     <code>object</code> are silently dropped. <code>sigma</code>, <code>k</code> and
     <code>leaf.prior.sd</code> contribute one summarized variable each; any other field (<code>varcount</code>, <code>varprobs</code>,
     <code>yhat.train</code>, <code>yhat.test</code>) contributes one variable per
-    column, named <code>"field[column]"</code>.</p>
+    column, named <code>"field[column]"</code>. The <code>varcount</code> of a fit of several forests has one for each
+    predictor in each forest, named <code>"varcount[predictor,forest]"</code>.</p>
 <p>On a heteroscedastic fit the <code>sigma</code> token resolves to
     <code>mean.s</code>: the mean over the training observations of that
     draw's variance surface \(s(x)\), one value per draw, since
