@@ -205,29 +205,26 @@ draw's 2.21, and about half of Trig+poly's gain with all of Single index's - the
 
 ## 3. Leaf models and families
 
-The scan is templated on [`ScalarLeafModel`](../../src/bartcore/model.hpp) and the probe gates on
-[`ScannableLeafModel`](../../src/bartcore/moves.hpp), a scalar leaf carrying the four-argument `(k, sigma^2, sum w, sum wz)` marginal.
-That admits [`ConstantGaussianLeaf`](../../src/bartcore/model.hpp) and, because it forwards the same four-argument marginal,
-[`MonotoneConstantGaussianLeaf`](../../src/bartcore/model.hpp), which the guard below excludes on a different conjunct and not on the
-scan predicate. So the move is available for every response family whose mean forest carries a constant leaf: gaussian directly,
-the latent families (probit, logistic, ordinal, nbinom, multinomial, aft, hazard) through the working response and weights the scan
-reads exactly as `computeLeafStats` does, and heteroscedastic through the composed weights.
+The scan is templated on [`CutScanLeafModel`](../../src/bartcore/model.hpp): the leaf says what it sums of its rows, a slot of a few
+numbers that add and subtract and end in the number of rows, and scores a slot. [`CutScan`](../../src/bartcore/scan.hpp) sums one
+slot per code, folds them into the two sides of every cut and knows nothing else of the leaf.
+[`ConstantGaussianLeaf`](../../src/bartcore/model.hpp) sums the weights and the weighted responses, which serves every response family
+whose mean forest carries a constant leaf: gaussian directly, the latent families (probit, logistic, ordinal, nbinom, multinomial,
+aft, hazard) through the working response and weights, and heteroscedastic through the composed weights.
 
-Three fallbacks, all of which `changeMove` serves today and must keep serving - it is templated on `IntegrableLeafModel` and runs
-for all of them. [`LinearGaussianLeaf`](../../src/bartcore/model.hpp) is a vector leaf
-and does not carry the scan's scalar marginal.
-[`ConstantVarianceLeaf`](../../src/bartcore/model.hpp) takes two sums and not the scan's four numbers, so the variance forest cannot
-run this move - a difference from perturb, which reaches [`sweepVarianceForest`](../../src/bartcore/chain.hpp) free. The variance
-forest reads the mean forest's mixture, so at a nonzero share it would spend that share on a no-op; at the shipped default of zero
-nothing is spent, and folding the share into change for the variance forest alone is a door, not this design's business.
+[`ConstantVarianceLeaf`](../../src/bartcore/model.hpp) is a slot of the same two sums, of counts and squared residuals, so a variance
+forest takes the move on its own share or the control's. Its score is 0 where a side counts no row, as the leaf's own marginal is:
+the terms free of the data are a candidate's too, and taken once for the node they would favor the cuts that leave a side only
+masked rows.
 
-**The monotone leaf needs an explicit guard the probe does not have.**
-[`MonotoneConstantGaussianLeaf`](../../src/bartcore/model.hpp) satisfies `ScalarLeafModel` - it forwards the constant leaf's marginal
-- and therefore satisfies `ScannableLeafModel`, but it is also a [`ParamScoringLeafModel`](../../src/bartcore/model.hpp), so the
-branch score is the constrained joint over the touched leaves given frozen neighbors and NOT the sum of two unconstrained scan
-entries. The kernel's predicate must be `ScannableLeafModel<L> && !ParamScoringLeafModel<L>`. In practice
-[`resolveSamplerSpec`](../../R/spec.R) rewrites a monotone fit to birth/death-only before this can fire, which is why the probe never
-saw it; the guard is what makes that a convenience rather than the correctness argument.
+[`LinearGaussianLeaf`](../../src/bartcore/model.hpp) does not say what it sums, and its forest refuses a share.
+
+**The monotone leaf needs a guard of its own.**
+[`MonotoneConstantGaussianLeaf`](../../src/bartcore/model.hpp) meets `CutScanLeafModel`, which growing a forest from its roots reads,
+but it is also a [`ParamScoringLeafModel`](../../src/bartcore/model.hpp), so the branch score is the constrained joint over the
+touched leaves given frozen neighbors and NOT the sum of two unconstrained scan entries. The kernel leaves every
+`ParamScoringLeafModel` alone. In practice [`resolveSamplerSpec`](../../R/spec.R) rewrites a monotone fit to birth/death-only before
+this can fire, which is why the probe never saw it; the guard is what makes that a convenience rather than the correctness argument.
 
 ## 4. The mixture, and the surface
 
@@ -350,7 +347,8 @@ effective count clears ten times its floor. The masked sweep costs the move mach
 statistic 3's conditioning, not the run, is what has to be paid for.
 
 **The confirmation arm** runs the same grid with positive weights and no mask, scored against `change-balance.R`'s region dynamic
-program ([The gate](change-move-balance.md#the-gate)), and it is what tests the scan entries themselves.
+program ([The gate](change-move-balance.md#the-gate)), and it is what tests the scan entries themselves. A variance arm runs the same
+grid and the same program on the tree of a one-tree variance forest, the mean held at the midrange of the response.
 
 **The census identity, as a tests/cpp assertion rather than a script.** Assemble the neighborhood twice at a fixed tree: once by the
 kernel, once by a reference that installs each candidate rule, calls retired: [`Tree::refreshSubtree`](../../src/bartcore/tree.hpp) - without
@@ -361,7 +359,8 @@ candidate as it stands. The `- log 2` for a missing direction is the column's in
 the kernel, so on a column declaring missing values at a node holding none the two differ by `log 2` per variable. **The assertion's
 fixture is therefore a design with no missing values**, where the identity holds candidate by candidate at 1e-12, with no mask and
 again under one that leaves a candidate's child no weight; the missing-data convention is asserted separately, PER CUT summed over its two directions, which is the form
-in which it is exact. That is stronger than agreeing with `census::nogProbe`, which the census build's own 3.7e-13 already records,
+in which it is exact. The leaves that are not the constant one are held to the same identity at a node that routes missing rows, and
+the rules drawn there to the weights. That is stronger than agreeing with `census::nogProbe`, which the census build's own 3.7e-13 already records,
 and it does not need the census build to run.
 
 ## 6. Benefit, pre-registered

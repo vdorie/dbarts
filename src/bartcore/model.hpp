@@ -199,6 +199,49 @@ concept NormalizedLeafModel =
     { mutableLeaf.resetSlowCountTally() } -> std::same_as<void>;
   };
 
+/// What a scan over a column's cuts (CutScan) asks of a leaf model. The sums of
+/// some rows that the leaf scores them by are a slot: slots().size() numbers, the
+/// last of them the number of rows, whatever their weights. slots().addRows()
+/// adds each row to the slot slotOf(row) names, in an array of slots. Slots add
+/// and subtract element by element, which is how the scan has the two sides of
+/// a cut.
+///
+/// scoreSlot() is then logIntegratedLikelihoodForNode() of a leaf with those
+/// rows. slotsSuffice() says of the slot of all a node's rows whether slots
+/// taken from it by subtraction score the sides of its cuts accurately.
+template <typename L>
+concept CutScanLeafModel =
+  requires(const L leaf, const index_t* rows, std::size_t n, const double* y,
+           const double* weights, std::size_t (*slotOf)(std::size_t),
+           double* slots, const double* slot, double k, double sigma2) {
+    { leaf.slots().size() } -> std::convertible_to<std::size_t>;
+    { leaf.slots().addRows(rows, n, y, weights, slotOf, slots) }
+      -> std::same_as<void>;
+    { leaf.slotsSuffice(slot, k, sigma2) } -> std::same_as<bool>;
+    { leaf.scoreSlot(slot, k, sigma2) } -> std::same_as<double>;
+  };
+
+/// The slots of a leaf that scores its rows by sum w and sum w y: those two and
+/// the number of rows.
+struct ScalarLeafSlots {
+  static constexpr std::integral_constant<std::size_t, 3> size() { return {}; }
+
+  /// Adds the \p n rows \p rows lists, in any order, to their slots, each of
+  /// weight 1 where \p weights is null.
+  template <typename ResidT, typename SlotOf>
+  static void addRows(const index_t* rows, std::size_t n, const ResidT* y,
+                      const double* weights, SlotOf slotOf, double* slots) {
+    for (std::size_t r = 0; r < n; ++r) {
+      const std::size_t i = rows[r];
+      const double weight = weights == nullptr ? 1.0 : weights[i];
+      double* const slot = slots + slotOf(i) * size();
+      slot[0] += weight;
+      slot[1] += weight * y[i];
+      slot[2] += 1.0;
+    }
+  }
+};
+
 /// Constant Gaussian leaf: mu ~ N(0, (scale / k)^2), Gaussian likelihood.
 struct ConstantGaussianLeaf {
   static constexpr bool hasVectorParams = false;
@@ -233,6 +276,15 @@ struct ConstantGaussianLeaf {
     result -= 0.5 * ((priorPrecision * mean) * (posteriorPrecision * mean)) /
               (priorPrecision + posteriorPrecision);
     return result;
+  }
+
+  /// What a cut scan asks (CutScanLeafModel).
+  static constexpr ScalarLeafSlots slots() { return {}; }
+  static constexpr bool slotsSuffice(const double*, double, double) {
+    return true;
+  }
+  double scoreSlot(const double* slot, double k, double residualVariance) const {
+    return logIntegratedLikelihood(k, residualVariance, slot[0], slot[1]);
   }
 
   double drawFromPosterior(ext_rng* rng, double k, double sumWeights,
@@ -274,7 +326,8 @@ struct ConstantGaussianLeaf {
   }
 };
 
-static_assert(ScalarLeafModel<ConstantGaussianLeaf>);
+static_assert(ScalarLeafModel<ConstantGaussianLeaf> &&
+              CutScanLeafModel<ConstantGaussianLeaf>);
 
 /// Constant variance (scale) leaf for the heteroscedastic variance forest
 /// (HBART; Pratola, Chipman, George, McCulloch 2020). Each leaf carries one
@@ -337,6 +390,16 @@ struct ConstantVarianceLeaf {
     return logIntegratedLikelihood(node.sumWeights, node.sumWeightedResponse);
   }
 
+  /// What a cut scan asks (CutScanLeafModel), of counts for weights and the
+  /// squares r_i for a response.
+  static constexpr ScalarLeafSlots slots() { return {}; }
+  static constexpr bool slotsSuffice(const double*, double, double) {
+    return true;
+  }
+  double scoreSlot(const double* slot, double, double) const {
+    return logIntegratedLikelihood(slot[0], slot[1]);
+  }
+
   /// s^2_k | z ~ chi^-2(nu + n, [nu scale + ssr] / (nu + n)) (paper eq. 6),
   /// drawn as (nu scale + ssr) / chisq(nu + n) - ChiSquaredScalePrior's update
   /// per leaf. A leaf of no counted row draws from the prior (no data term).
@@ -354,7 +417,8 @@ struct ConstantVarianceLeaf {
   }
 };
 
-static_assert(ScalarLeafModel<ConstantVarianceLeaf>);
+static_assert(ScalarLeafModel<ConstantVarianceLeaf> &&
+              CutScanLeafModel<ConstantVarianceLeaf>);
 
 // ---- Monotone (mBART) constrained constant leaf ---------------------------
 //
@@ -1856,6 +1920,15 @@ struct MonotoneConstantGaussianLeaf {
                                  double sumWeightedResponse) const {
     return ConstantGaussianLeaf{scale}.logIntegratedLikelihood(
       k, residualVariance, sumWeights, sumWeightedResponse);
+  }
+  /// What a cut scan asks (CutScanLeafModel), to grow a forest from its roots
+  /// by: the scores of leaves without the constraint.
+  static constexpr ScalarLeafSlots slots() { return {}; }
+  static constexpr bool slotsSuffice(const double*, double, double) {
+    return true;
+  }
+  double scoreSlot(const double* slot, double k, double residualVariance) const {
+    return logIntegratedLikelihood(k, residualVariance, slot[0], slot[1]);
   }
   double logIntegratedLikelihoodForNode(const Tree& tree, const double* y,
                                         const double* w, double k,

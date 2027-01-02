@@ -341,9 +341,9 @@ tree's shape; it ships at zero pending a benefit measurement
 Rule_gibbs replaces the split rule at a nog node - an interior node whose two
 children are both leaves - with an exact draw from that rule's own full
 conditional over the available ordinal variables and their admissible cuts,
-at acceptance one; it ships at zero pending a benefit measurement
-(docs/design/nog-gibbs.md). All five structural probabilities exactly zero
-freezes the structures: [`Chain::run`](../src/bartcore/chain.hpp)
+at acceptance one, on mean and variance forests alike; it ships at zero
+pending a benefit measurement (docs/design/nog-gibbs.md). All five structural
+probabilities exactly zero freezes the structures: [`Chain::run`](../src/bartcore/chain.hpp)
 reads [`structureIsFrozen`](../src/bartcore/moves.hpp) once per forest, on
 that forest's own mixture or else the control's (`MoveSettings`, installed
 by `Sampler::setMoveSettings`), and skips `metropolisJumpForTree` for every

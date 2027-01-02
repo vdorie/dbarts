@@ -1565,7 +1565,6 @@ resolveSamplerSpec <- function(
   } else {
     NULL
   }
-  refuseVarianceRuleGibbs(varianceSpec$proposal.probs)
   # vars = NULL on the OBJECT means every column (resolveVarianceColumns'
   # TRUE reading), unlike variance = NULL's "no variance forest" - the two
   # NULLs mean opposite things, so the object's own NULL is translated to

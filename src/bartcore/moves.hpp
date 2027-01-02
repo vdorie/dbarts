@@ -30,9 +30,9 @@
 
 namespace bartcore {
 
-/// Leaf models a cut scan can score: a scalar leaf carrying the four-argument
-/// (k, sigma^2, sum w, sum wz) marginal, which neither a vector-parameter leaf
-/// (linear) nor the variance forest's scale leaf has.
+/// Scalar leaves whose marginal is a function of (k, sigma^2, sum w, sum wz),
+/// so that of several leaves put together can be taken from their nodes' sums.
+/// The variance forest's scale leaf is none.
 template <typename L>
 concept ScannableLeafModel =
   ScalarLeafModel<L> && requires(const L leaf, double d) {
@@ -68,7 +68,7 @@ struct MoveScratch {
   // reused, so an enumeration allocates nothing
   std::vector<NogRuleCandidate> candidates;
   std::vector<std::uint8_t> available;
-  std::vector<ConstantLeafScanBin> scanBins;
+  std::vector<double> scanSlots;
   std::vector<double> scanScores;
 };
 
@@ -328,11 +328,17 @@ inline void resolveEmptyLeafVeto(const BranchScore& current,
 /// empty leaf, and a child of only zero-weight members is a child like any
 /// other, scoring 0.
 ///
+/// The candidates are scored from sums by code. Whether the leaf model scores
+/// the node's cuts accurately that way (CutScan::sumsSuffice) is asked once, of
+/// all the node's rows and before any candidate is scored, so the answer does
+/// not depend on the rule held: asked of each candidate, it could leave that
+/// rule out. Where it is no, there is no candidate.
+///
 /// Under the private BARTCORE_RULE_GIBBS_CUT_ONLY build the variable loop is
 /// held at the incumbent's own variable and the set is that variable's cuts
 /// alone, one scan a proposal; the note below the function states why that
 /// restriction is still an exact Gibbs step and what it gives up.
-template <ScannableLeafModel L, typename ResidT = double>
+template <CutScanLeafModel L, typename ResidT = double>
 bool enumerateNogRuleNeighborhood(const MoveContext& ctx, const L& leaf,
                                   Tree& tree, int32_t node,
                                   const index_t* members, const ResidT* y,
@@ -360,6 +366,8 @@ bool enumerateNogRuleNeighborhood(const MoveContext& ctx, const L& leaf,
   const CGMTreePrior::AvailableWeight availableWeight =
     ctx.treePrior.availableWeight(available, data.numPredictors);
 
+  bool sumsSuffice = false;
+
   // a throw part way, out of a scan or a candidate's push, puts the incumbent
   // back before it goes on, so the node's rule routes the rows it holds
   try {
@@ -377,10 +385,14 @@ bool enumerateNogRuleNeighborhood(const MoveContext& ctx, const L& leaf,
       std::size_t numCuts = static_cast<std::size_t>(data.numCuts[j]);
       if (scratch.scanScores.size() < 2 * numCuts)
         scratch.scanScores.resize(2 * numCuts);
-      std::size_t written = scanOrdinalCuts(
-        data, j, members, numMembers, y, ctx.weights, leaf, ctx.k, sigma * sigma,
-        scratch.scanBins, scratch.scanScores.data(), true);
+      CutScan<L> scan(data, j, members, numMembers, y, ctx.weights, leaf, ctx.k,
+                      sigma * sigma, scratch.scanSlots);
       if (numVariablesScanned != nullptr) ++*numVariablesScanned;
+      if (!sumsSuffice) {
+        sumsSuffice = scan.sumsSuffice();
+        if (!sumsSuffice) return false;
+      }
+      std::size_t written = scan.scoreCuts(scratch.scanScores.data(), true);
 
       // the doubled layout says the node routes missing rows, so the direction
       // is part of the candidate and the rule prior widens by the same factor
@@ -444,7 +456,7 @@ bool enumerateNogRuleNeighborhood(const MoveContext& ctx, const L& leaf,
 //
 // When it is defined, enumerateNogRuleNeighborhood holds the node's
 // INCUMBENT variable and enumerates that variable's admissible cuts alone, so
-// a proposal takes ONE scanOrdinalCuts pass rather than one per available
+// a proposal takes ONE CutScan pass rather than one per available
 // ordinal variable. Nothing else in the distribution moves: a candidate's
 // weight is the same marginal times the same prior factors, the missing
 // direction is scored or coined exactly as before, and a node whose own rule
@@ -526,8 +538,8 @@ bool enumerateNogRuleNeighborhood(const MoveContext& ctx, const L& leaf,
 // jointRank is the incumbent's position by weight, 1 being the largest. The
 // cut* fields repeat the summary restricted to the incumbent variable.
 // scanned is 0 - and the ten summary fields NA - when the node is not a nog
-// node, when any variable available there is categorical, or when the leaf
-// model carries no scalar (sum w, sum wz) marginal for the scan to score.
+// node, when any variable available there is categorical, or when the scan
+// does not score the leaf model's cuts there.
 //
 // An 'x' record prices informed death: at every death proposal the nog nodes
 // are weighted by exp of the merged-leaf marginal ratio, the merged leaf's
@@ -875,7 +887,7 @@ void nogProbe(const MoveContext& ctx, const L& leaf, Tree& tree,
   bool scanned = false;
   Neighborhood joint, cut;
 
-  if constexpr (ScannableLeafModel<L>) {
+  if constexpr (CutScanLeafModel<L> && !ParamScoringLeafModel<L>) {
     const ColumnStore& data(ctx.data);
     static thread_local std::vector<std::uint8_t> available;
     static thread_local std::vector<double> logWeight;
@@ -2164,12 +2176,16 @@ double perturbMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
 /// rule is a fixed point of this component - the restricted candidate set is
 /// still ancestor-determined, so the draw is a Gibbs step on the rule
 /// conditional on the rule being ordinal - and the move is inert on an
-/// all-categorical design, exactly as perturb is. The leaf model must carry
-/// the scan's scalar marginal and must not score against the leaf-parameter
-/// vector: the monotone leaf's branch score is a constrained joint over the
-/// touched leaves given frozen neighbors and NOT the sum of two unconstrained
-/// scan entries, and the variance forest's scale leaf has no such marginal at
-/// all. Both are a no-op here that consumes no draw.
+/// all-categorical design, exactly as perturb is. The leaf model must meet
+/// CutScanLeafModel, which linear leaves do not, and must not score against the
+/// leaf-parameter vector: the monotone leaf's branch score is a constrained
+/// joint over the touched leaves given frozen neighbors and NOT the sum of two
+/// unconstrained scan entries. Both are a no-op here that consumes no draw.
+///
+/// A node whose cuts the leaf model does not score accurately from sums keeps
+/// its rule. It is one of the eligible nodes all the same, and is left alone
+/// from every rule it could hold, so the step still leaves the posterior as it
+/// is.
 ///
 /// Under the private BARTCORE_RULE_GIBBS_CUT_ONLY build the draw runs over
 /// the incumbent variable's cuts alone and the split variable never moves
@@ -2181,7 +2197,7 @@ double ruleGibbsMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
                      int32_t* changedNode = nullptr) {
   *stepTaken = false;
 
-  if constexpr (!ScannableLeafModel<L> || ParamScoringLeafModel<L>) {
+  if constexpr (!CutScanLeafModel<L> || ParamScoringLeafModel<L>) {
     (void)ctx;
     (void)leaf;
     (void)rng;
@@ -2221,9 +2237,9 @@ double ruleGibbsMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
       &numScanned);
     const std::vector<NogRuleCandidate>& candidates(ctx.scratch.candidates);
     if (!anyCandidate) {
-      // no admissible rule at all: only a column mask barring every variable
-      // the node could split on gets here, the incumbent otherwise being a
-      // candidate of its own
+      // the node's cuts are not scored from sums, or there is no admissible
+      // rule at all: a column mask bars every variable the node could split on,
+      // the incumbent otherwise being a candidate of its own
       BARTCORE_CENSUS_NOOP("rule_gibbs", tree, nodeToDraw);
       BARTCORE_CENSUS_GIBBS(numEligible, numScanned, candidates.size(), -1);
       return -1.0;

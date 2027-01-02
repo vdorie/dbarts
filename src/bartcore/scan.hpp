@@ -8,24 +8,25 @@
 #include <limits>
 #include <vector>
 
+#include "compiler.hpp"
 #include "data.hpp"
 #include "model.hpp"
 #include "rowtest.hpp"
 
 // Leaf-model-templated cut-scan primitive: for one ordinal variable over a
-// node's rows, histogram the members' sufficient statistics per code,
-// prefix-scan the histogram into every candidate cut's collapsed left/right
-// statistics, and score each cut by the leaf's integrated log-likelihood. The
-// shared building block of grow-from-root (grow.hpp) and the informed-proposal
-// birth/death; landed once here so both consumers include it unchanged.
+// node's rows, sum per code what the leaf model scores rows by
+// (CutScanLeafModel), prefix-scan those sums into every candidate cut's two
+// sides, and score each cut by the leaf's integrated log-likelihood. The
+// shared building block of grow-from-root (grow.hpp) and the rule_gibbs move
+// (moves.hpp).
 //
 // Occupancy-aware: a cut with a zero-count side gets the never-selected
 // sentinel, so a scan-based builder never creates an empty leaf and the MH
 // empty-leaf veto (logLikelihoodForBranch) never fires on this path.
-// The scan omits sum wz^2: it is dead weight for the constant leaf (additive
-// over any partition of a node's fixed member set, so it cancels in every
-// within-node comparison, cut-vs-cut and split-vs-no-split), so the bin and
-// the marginal both carry only (count, sum w, sum wz).
+// A score leaves out what every leaf model's does, a sum over the rows (of wz^2
+// for a Gaussian leaf) that is additive over any partition of a node's fixed
+// member set, so it cancels in every within-node comparison, cut-vs-cut and
+// split-vs-no-split.
 
 namespace bartcore {
 
@@ -34,13 +35,196 @@ namespace bartcore {
 inline constexpr double cutScanEmptySentinel =
   -std::numeric_limits<double>::infinity();
 
+/// The cuts of ordinal variable \c variable scored over some rows of a node: the
+/// rows are summed by their codes as it is made, and scoreCuts() scores every
+/// cut from those sums. It works in \c scratch, the caller's to reuse, which it
+/// sizes to numCuts[variable] + 2 slots and a few more.
+///
+/// RNG-free and residual-only: it reads y (the current tree residual) and
+/// weights exactly as a leaf's own sums do, so a builder's cut scores are
+/// consistent with the leaf sums taken once the tree is split, missing rows
+/// included.
+template <CutScanLeafModel L>
+class CutScan {
+public:
+  /// Sums the \p numRows rows that \p rows lists, in any order.
+  template <typename ResidT>
+  CutScan(const ColumnStore& data, std::size_t variable, const index_t* rows,
+          std::size_t numRows, const ResidT* y, const double* weights,
+          const L& leaf, double k, double residualVariance,
+          std::vector<double>& scratch)
+    : leaf_(leaf), k_(k), residualVariance_(residualVariance),
+      numCuts_(static_cast<std::size_t>(data.numCuts[variable])) {
+    const std::size_t missingSlot = numCuts_ + 1;
+    scratch.assign((missingSlot + 1 + numOwnSlots) * slotSize(), 0.0);
+    slots_ = scratch.data();
+    withColumnCodes(data.train, variable, [&](auto codes) {
+      leaf.slots().addRows(
+        rows, numRows, y, weights,
+        [=](std::size_t row) BARTCORE_ALWAYS_INLINE {
+          const xint_t code = codes.at(row);
+          return code == naCode ? missingSlot : std::size_t{code};
+        },
+        slots_);
+    });
+    // in the order scoreCuts() adds up a left side, so that the right side of a
+    // cut with no weight there, total - left, has a weight of exactly 0
+    for (std::size_t code = 0; code <= numCuts_; ++code)
+      addSlot(total(), slot(code));
+  }
+
+  /// Whether the leaf model scores the sides of the cuts accurately from sums,
+  /// asked of all the rows, missing ones included, and so of no one cut.
+  bool sumsSuffice() {
+    return leaf_.slotsSuffice(withMissing(total()), k_, residualVariance_);
+  }
+
+  /// Writes the scores to \p logLikelihood and returns how many: one a cut, or
+  /// two where a row is missing. scanOrdinalCuts() has what they are.
+  std::size_t scoreCuts(double* logLikelihood, bool routedOccupancy) {
+    const bool routesMissing = count(missing()) > 0.0;
+    const std::size_t size = slotSize();
+    double* const left = own(ofLeft);
+    double* const right = own(ofRight);
+    std::fill_n(left, size, 0.0);
+    for (std::size_t cut = 0; cut < numCuts_; ++cut) {
+      addSlot(left, slot(cut));  // codes 0..cut go left
+      for (std::size_t e = 0; e < size; ++e) right[e] = total()[e] - left[e];
+      // Occupancy is membership, the moves' own emptiness: a side holding none
+      // but zero-weight members is a legal leaf, scored at no weight, so a
+      // weight or a mask moves a candidate's score and never the candidate set.
+      // The counts are whole numbers, so the subtraction is exact.
+      const bool bothOccupied = count(left) > 0.0 && count(right) > 0.0;
+      if (!routesMissing) {
+        logLikelihood[cut] = bothOccupied ? score(left) + score(right)
+                                          : cutScanEmptySentinel;
+        continue;
+      }
+      // the missing rows occupy the side they are routed to, which only the
+      // moves' reading counts
+      const bool leftRoutedLegal =
+        bothOccupied || (routedOccupancy && count(right) > 0.0);
+      const bool rightRoutedLegal =
+        bothOccupied || (routedOccupancy && count(left) > 0.0);
+      double* const entry = logLikelihood + 2 * cut;
+      entry[0] = leftRoutedLegal ? score(withMissing(left)) + score(right)
+                                 : cutScanEmptySentinel;
+      entry[1] = rightRoutedLegal ? score(left) + score(withMissing(right))
+                                  : cutScanEmptySentinel;
+    }
+    return routesMissing ? 2 * numCuts_ : numCuts_;
+  }
+
+private:
+  /// The slots after those of the codes and of the missing rows: the sum over
+  /// the codes, a cut's two sides, and a side with the missing rows added.
+  enum OwnSlot : std::size_t {
+    ofAllCodes, ofLeft, ofRight, ofJoined, numOwnSlots
+  };
+
+  /// A constant where the leaf model's is.
+  auto slotSize() const { return leaf_.slots().size(); }
+
+  double* slot(std::size_t code) { return slots_ + code * slotSize(); }
+  double* missing() { return slot(numCuts_ + 1); }
+  double* own(OwnSlot which) { return slot(numCuts_ + 2 + which); }
+  double* total() { return own(ofAllCodes); }
+
+  double count(const double* slot) const { return slot[slotSize() - 1]; }
+
+  void addSlot(double* to, const double* from) const {
+    for (std::size_t e = 0; e < slotSize(); ++e) to[e] += from[e];
+  }
+  /// A side with the missing rows added, which stands until the next is asked
+  /// for.
+  const double* withMissing(const double* side) {
+    double* const joined = own(ofJoined);
+    for (std::size_t e = 0; e < slotSize(); ++e)
+      joined[e] = side[e] + missing()[e];
+    return joined;
+  }
+
+  double score(const double* slot) const {
+    return leaf_.scoreSlot(slot, k_, residualVariance_);
+  }
+
+  const L& leaf_;
+  double k_, residualVariance_;
+  std::size_t numCuts_;
+  double* slots_ = nullptr;
+};
+
+/// Scan every candidate cut of ordinal variable `variable` over the member ids
+/// in indices[0, numMembers), returning how many entries it wrote into
+/// logLikelihood. The caller sizes that buffer for the worst case: numCuts
+/// entries when no member of the node is missing, 2 * numCuts when one is.
+///
+/// Entry k of the plain layout scores the split "codes <= k go left"; where the
+/// node holds missing members the layout doubles and entry 2k + s scores that
+/// same cut with the missing rows routed LEFT (s = 0) or RIGHT (s = 1). A
+/// candidate scores as the sum of the leaf's scores of its two sides
+/// (CutScanLeafModel), or cutScanEmptySentinel when a side holds no member.
+///
+/// Constraint the two layouts exist to hold: a candidate's children must
+/// partition the SAME member set the caller's no-split term covers. Under MIA a
+/// missing row is routed by the rule's own missing direction, so the
+/// direction belongs to the candidate wherever it moves a statistic, and
+/// the missing rows' sums join the child that direction names - the rule
+/// scanCategoricalPartitions already follows, a missing value there being the
+/// column's reserved pseudo-category and a real histogram bin the partition
+/// routes like any other. Scoring a cut over the non-missing members alone leaves every split
+/// score short the missing rows' leaf marginal, which then no longer cancels
+/// against the no-split term. Where the node holds NO missing member the
+/// direction moves nothing, the plain layout stands, and the caller draws the
+/// direction from the prior after the fact.
+///
+/// Occupancy is read off the NON-MISSING members of both sides rather than
+/// the children's totals. That is what keeps a cut every non-missing member
+/// falls to one side of undrawable, which is how the scan subsumes the ancestor
+/// split interval (grow.hpp); a candidate that survives it leaves neither child
+/// empty a fortiori, routing only ever adding members to the side it joins.
+///
+/// routedOccupancy asks for the MOVES' reading of occupancy instead, which
+/// differs from the one above only where the node routes missing rows:
+/// Tree::leafIsEmpty asks of each child's ACTUAL members, routed rows
+/// included, so a cut every non-missing member falls to one side of is legal
+/// in the direction that sends the missing rows to the other. A caller that
+/// holds the ancestor interval itself and draws on the distribution the
+/// acceptance would have applied passes true; the sentinel then marks
+/// exactly the candidates logLikelihoodForBranch would refuse, and every
+/// other entry is the sum that function forms for the same split, before what
+/// it takes off where the residual is in single precision.
+template <CutScanLeafModel L, typename ResidT = double>
+std::size_t scanOrdinalCuts(const ColumnStore& data, std::size_t variable,
+                            const index_t* indices, std::size_t numMembers,
+                            const ResidT* y, const double* weights,
+                            const L& leaf, double k, double residualVariance,
+                            std::vector<double>& scratch,
+                            double* logLikelihood,
+                            bool routedOccupancy = false) {
+  return CutScan<L>(data, variable, indices, numMembers, y, weights, leaf, k,
+                    residualVariance, scratch)
+    .scoreCuts(logLikelihood, routedOccupancy);
+}
+
+// ---------------------------------------------------------------------------
+// The categorical sibling of scanOrdinalCuts.
+//
+// INIT-ONLY. The candidate set below is not a valid Metropolis-Hastings
+// neighborhood and must not be reused as one: above the cap it is truncated to
+// a sorted-prefix family and REWEIGHTED so the family carries the whole
+// variable's prior mass, and even below it the enumeration is over the
+// partitions of the categories PRESENT at the node, with the absent reachable
+// positions filled in by post-draw coins - which changes the reverse move's
+// reachable sets. The grown forest is handed to the exact MH sweeps, which own
+// stationarity; a proposal kernel needs the full 2^R - 2 mask space
+// (CGMTreePrior::drawRuleForVariable) instead.
+
 /// Constant-leaf histogram bin: the (count, sum w, sum wz) reduction the
 /// ConstantGaussianLeaf marginal consumes. count is the member tally, and is
 /// what the occupancy contract reads: emptiness is membership
 /// (Tree::leafIsEmpty), so a bin of zero-weight members is occupied and its
-/// side scores the marginal at no weight, 0. A matrix-valued leaf
-/// (linear) replaces this triple with its (U'WU, U'Wz) block without
-/// touching the scan's control flow.
+/// side scores the marginal at no weight, 0.
 struct ConstantLeafScanBin {
   double count = 0.0;
   double sumWeights = 0.0;
@@ -57,145 +241,6 @@ struct ConstantLeafScanBin {
     sumWeightedResponse += other.sumWeightedResponse;
   }
 };
-
-/// Scan every candidate cut of ordinal variable `variable` over the member ids
-/// in indices[0, numMembers), returning how many entries it wrote into
-/// logLikelihood. The caller sizes that buffer for the worst case: numCuts
-/// entries when no member of the node is missing, 2 * numCuts when one is.
-///
-/// Entry k of the plain layout scores the split "codes <= k go left"; where the
-/// node holds missing members the layout doubles and entry 2k + s scores that
-/// same cut with the missing rows routed LEFT (s = 0) or RIGHT (s = 1). A
-/// candidate scores as leaf.logIntegratedLikelihood(left) +
-/// logIntegratedLikelihood(right), or cutScanEmptySentinel when a side holds
-/// no member.
-///
-/// Constraint the two layouts exist to hold: a candidate's children must
-/// partition the SAME member set the caller's no-split term covers. Under MIA a
-/// missing row is routed by the rule's own missing direction, so the
-/// direction belongs to the candidate wherever it moves a statistic, and
-/// the missing rows' (count, sum w, sum wz)
-/// join the child that direction names - the rule scanCategoricalPartitions
-/// already follows, a missing value there being the column's reserved
-/// pseudo-category and a real histogram bin the partition routes like any
-/// other. Scoring a cut over the non-missing members alone leaves every split
-/// score short the missing rows' leaf marginal, which then no longer cancels
-/// against the no-split term. Where the node holds NO missing member the
-/// direction moves nothing, the plain layout stands, and the caller draws the
-/// direction from the prior after the fact.
-///
-/// Occupancy is read off the NON-MISSING members of both sides rather than
-/// the children's totals. That is what keeps a cut every non-missing member
-/// falls to one side of undrawable, which is how the scan subsumes the ancestor
-/// split interval (grow.hpp); a candidate that survives it leaves neither child
-/// empty a fortiori, routing only ever adding members to the side it joins.
-///
-/// binScratch is caller-owned reused storage (numCuts[variable] + 1 bins).
-/// The marginal carries no sum wz^2: that per-node total is identical under
-/// every candidate and under no-split - both partition the whole member set -
-/// so it cancels against the no-split term the caller assembles and is never
-/// accumulated.
-///
-/// RNG-free and residual-only: the scan reads y (the current tree residual)
-/// and weights exactly as computeLeafStats does, so a builder's cut scores are
-/// consistent with the leaf stats tree.birth later caches, missing rows
-/// included.
-///
-/// routedOccupancy asks for the MOVES' reading of occupancy instead, which
-/// differs from the one above only where the node routes missing rows:
-/// Tree::leafIsEmpty asks of each child's ACTUAL members, routed rows
-/// included, so a cut every non-missing member falls to one side of is legal
-/// in the direction that sends the missing rows to the other. A caller that
-/// holds the ancestor interval itself and draws on the distribution the
-/// acceptance would have applied passes true; the sentinel then marks
-/// exactly the candidates logLikelihoodForBranch would refuse, and every
-/// other entry is the sum that function forms for the same split, before what
-/// it takes off where the residual is in single precision.
-template <ScalarLeafModel L, typename ResidT = double>
-std::size_t scanOrdinalCuts(const ColumnStore& data, std::size_t variable,
-                            const index_t* indices, std::size_t numMembers,
-                            const ResidT* y, const double* weights,
-                            const L& leaf, double k, double residualVariance,
-                            std::vector<ConstantLeafScanBin>& binScratch,
-                            double* logLikelihood,
-                            bool routedOccupancy = false) {
-  std::size_t numCuts = static_cast<std::size_t>(data.numCuts[variable]);
-  std::size_t numBins = numCuts + 1;
-  binScratch.assign(numBins, ConstantLeafScanBin{});
-  ConstantLeafScanBin missing;
-
-  // histogram the members' statistics per code
-  withColumnCodes(data.train, variable, [&](auto codes) {
-    for (std::size_t i = 0; i < numMembers; ++i) {
-      std::size_t obs = indices[i];
-      xint_t code = codes.at(obs);
-      double weight = weights == nullptr ? 1.0 : weights[obs];
-      // naCode indexes no bin: the missing rows reduce once, into the bin
-      // every candidate adds to one of its two children
-      if (code == naCode) missing.addObservation(weight, y[obs]);
-      else binScratch[code].addObservation(weight, y[obs]);
-    }
-  });
-
-  // node total over the non-missing bins (the left-fold order the prefix scan
-  // reproduces, so a cut's right side is bitwise total - left)
-  ConstantLeafScanBin total;
-  for (std::size_t b = 0; b < numBins; ++b) total.addBin(binScratch[b]);
-
-  bool routesMissing = missing.count > 0.0;
-  auto marginal = [&](const ConstantLeafScanBin& bin) {
-    return leaf.logIntegratedLikelihood(k, residualVariance, bin.sumWeights,
-                                        bin.sumWeightedResponse);
-  };
-
-  ConstantLeafScanBin left;
-  for (std::size_t cut = 0; cut + 1 < numBins; ++cut) {
-    left.addBin(binScratch[cut]);  // codes 0..cut go left
-    double* entry = logLikelihood + (routesMissing ? 2 * cut : cut);
-    ConstantLeafScanBin right;
-    right.count = total.count - left.count;
-    right.sumWeights = total.sumWeights - left.sumWeights;
-    right.sumWeightedResponse =
-      total.sumWeightedResponse - left.sumWeightedResponse;
-    // Occupancy is membership, the moves' own emptiness: a side holding none
-    // but zero-weight members is a legal leaf, scored at no weight, so a
-    // weight or a mask moves a candidate's score and never the candidate set.
-    // The counts are whole numbers, so the subtraction is exact.
-    bool bothOccupied = left.count > 0.0 && right.count > 0.0;
-    if (!routesMissing) {
-      entry[0] = bothOccupied ? marginal(left) + marginal(right)
-                              : cutScanEmptySentinel;  // never selected
-      continue;
-    }
-    // the missing rows occupy the side they are routed to, which only the
-    // moves' reading counts
-    bool leftRoutedLegal =
-      bothOccupied || (routedOccupancy && right.count > 0.0);
-    bool rightRoutedLegal =
-      bothOccupied || (routedOccupancy && left.count > 0.0);
-    ConstantLeafScanBin routedLeft(left), routedRight(right);
-    routedLeft.addBin(missing);
-    routedRight.addBin(missing);
-    entry[0] = leftRoutedLegal ? marginal(routedLeft) + marginal(right)
-                               : cutScanEmptySentinel;
-    entry[1] = rightRoutedLegal ? marginal(left) + marginal(routedRight)
-                                : cutScanEmptySentinel;
-  }
-  return routesMissing ? 2 * numCuts : numCuts;
-}
-
-// ---------------------------------------------------------------------------
-// The categorical sibling of scanOrdinalCuts.
-//
-// INIT-ONLY. The candidate set below is not a valid Metropolis-Hastings
-// neighborhood and must not be reused as one: above the cap it is truncated to
-// a sorted-prefix family and REWEIGHTED so the family carries the whole
-// variable's prior mass, and even below it the enumeration is over the
-// partitions of the categories PRESENT at the node, with the absent reachable
-// positions filled in by post-draw coins - which changes the reverse move's
-// reachable sets. The grown forest is handed to the exact MH sweeps, which own
-// stationarity; a proposal kernel needs the full 2^R - 2 mask space
-// (CGMTreePrior::drawRuleForVariable) instead.
 
 /// One category PRESENT at a node: its code and the (count, sum w, sum wz)
 /// reduction over the members carrying it.

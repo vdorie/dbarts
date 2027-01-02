@@ -3717,15 +3717,7 @@ static void testRuleGibbsMove() {
   double categoricalAlpha = ruleGibbsMove(
     categoricalCtx, constant, categoricalRng, categoricalTree,
     categoricalTree.rows(), y.data(), sigma, &categoricalStepTaken);
-  // the scale leaf carries no scalar marginal for the scan and the monotone
-  // leaf scores against the leaf-parameter vector rather than integrating,
-  // so neither may run this move at all
-  ConstantVarianceLeaf variance;
-  bool varianceStepTaken = true;
-  double varianceAlpha =
-    ruleGibbsMove(categoricalCtx, variance, categoricalRng, categoricalTree,
-                  categoricalTree.rows(), y.data(), sigma, &varianceStepTaken);
-  double afterNoops = ext_rng_simulateContinuousUniform(categoricalRng);
+  double afterNoop = ext_rng_simulateContinuousUniform(categoricalRng);
   ext_rng_destroy(categoricalRng);
   ext_rng* freshRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
   ext_rng_setSeed(freshRng, 20260908u);
@@ -3733,12 +3725,10 @@ static void testRuleGibbsMove() {
   ext_rng_destroy(freshRng);
   check(categoricalAlpha == -1.0 && !categoricalStepTaken,
         "an all-categorical tree offers rule_gibbs no eligible node");
-  check(varianceAlpha == -1.0 && !varianceStepTaken,
-        "a leaf model the scan cannot score is a no-op");
-  check(afterNoops == untouched, "neither no-op consumes a draw");
-  static_assert(!ScannableLeafModel<ConstantVarianceLeaf>,
-                "the variance forest's scale leaf carries no scan marginal");
-  static_assert(ScannableLeafModel<MonotoneConstantGaussianLeaf> &&
+  check(afterNoop == untouched, "the no-op consumes no draw");
+  // the monotone leaf scores against the leaf-parameter vector rather than
+  // integrating, so it may not run this move
+  static_assert(CutScanLeafModel<MonotoneConstantGaussianLeaf> &&
                   ParamScoringLeafModel<MonotoneConstantGaussianLeaf>,
                 "the monotone leaf is excluded on the scoring conjunct, not "
                 "the scan predicate");
@@ -3746,6 +3736,227 @@ static void testRuleGibbsMove() {
   printf("ok: rule_gibbs move (%d candidates, identity %.2e, chi-square %.2f "
          "over %d draws)\n",
          static_cast<int>(states.size()), worstIdentity, chiSquare, numSteps);
+}
+
+/// The node rule_gibbs is tried at on the leaves that are not the constant one:
+/// the left child of a split on a factor, over a numeric column with missing
+/// values, one of six values and one more, which splits it at first and whose
+/// last cuts leave none of the node's rows on the right.
+struct RuleGibbsFixture {
+  static constexpr size_t n = 600, p = 4;
+  ColumnStore store;
+  std::vector<double> residuals;
+  std::vector<double> weights, counts;  // uneven, some counts 0
+  std::vector<double> none = std::vector<double>(n, 0.0);
+
+  RuleGibbsFixture() : residuals(n), weights(n), counts(n) {
+    const uint64_t savedRngState = rngState;
+    rngState = 20270102u;
+    std::vector<double> x(n * p);
+    for (size_t i = 0; i < n; ++i) {
+      x[i] = i % 9 == 0 ? std::nan("") : runif01();
+      x[i + n] = std::floor(6.0 * runif01());
+      x[i + 3 * n] = std::floor(4.0 * runif01());
+      x[i + 2 * n] = (x[i + 3 * n] < 2.0 ? 0.8 : 1.0) * runif01();
+      // the noise level and the slope in the third column change with the second
+      const bool isHigh = x[i + n] > 2.0;
+      residuals[i] = (isHigh ? 0.21 : 0.18) * (2.0 * runif01() - 1.0) +
+                     (isHigh ? 0.10 : 0.04) * x[i + 2 * n];
+      weights[i] = 0.3 + runif01();
+      counts[i] = std::floor(4.0 * runif01());
+    }
+    rngState = savedRngState;
+    const ColumnKind kinds[] = {ColumnKind::numeric, ColumnKind::numeric,
+                                ColumnKind::numeric, ColumnKind::categorical};
+    const size_t gathered[] = {0, 1, 2};
+    built(store.build(x.data(), n, p, 12u, false, kinds, gathered, 3));
+  }
+
+  /// \p given with the rows out that have the least value of the second column,
+  /// so that a cut there leaves one child no counted row.
+  std::vector<double> masked(const std::vector<double>& given) const {
+    std::vector<double> result(given);
+    for (size_t i = 0; i < n; ++i)
+      if (store.codeAt(1, i) == 0) result[i] = 0.0;
+    return result;
+  }
+
+  /// Makes \p tree the two splits and returns the lower one.
+  int32_t plant(RowedTree& tree, const double* y, const double* w) const {
+    Rule top, below;
+    top.variableIndex = 3;
+    top.setCategoryDirections(0x3u);
+    below.variableIndex = 2;
+    below.setSplitIndex(5);
+    tree.initialize(n);
+    tree.sumLeavesUnder(0, y, w);
+    tree.birth(store, 0, top, y, w);
+    const int32_t node = tree.at(0).leftChild;
+    tree.birth(store, node, below, y, w);
+    return node;
+  }
+};
+
+/// The log weight of each rule \p candidates lists at \p node, from the tree
+/// with that rule in it: the prior of the node and of its children and the score
+/// of the branch.
+template <typename L>
+static std::vector<double> logWeightsInstalled(
+  const MoveContext& ctx, const L& leaf, RowedTree& tree, int32_t node,
+  const double* y, double sigma,
+  const std::vector<NogRuleCandidate>& candidates) {
+  const Rule held = tree.at(node).rule;
+  const int32_t child = tree.at(node).leftChild;
+  std::vector<double> result;
+  for (const NogRuleCandidate& candidate : candidates) {
+    Rule rule;
+    rule.variableIndex = candidate.variableIndex;
+    rule.setSplitIndex(candidate.splitIndex);
+    if (candidate.missingDirection >= 0)
+      rule.setMissingGoesRight(candidate.missingDirection == 1);
+    tree.at(node).rule = rule;
+    tree.refresh(ctx.data, y, ctx.weights);
+    const BranchScore score = logLikelihoodForBranch(
+      ctx, leaf, tree, node, tree.rowsAt(node), y, sigma);
+    check(!score.empty, "no rule_gibbs candidate leaves a child empty");
+    // one that names no direction stands for both
+    const bool isBoth = candidate.missingDirection < 0 &&
+                        ctx.data.hasMissing[candidate.variableIndex];
+    const CGMTreePrior& prior = ctx.treePrior;
+    result.push_back(
+      score.logLikelihood +
+      prior.splitVariableLogProbability(tree, ctx.data, node) +
+      prior.ruleForVariableLogProbability(tree, ctx.data, node) +
+      (isBoth ? std::log(2.0) : 0.0) +
+      prior.treeLogProbability(tree, ctx.data, child) +
+      prior.treeLogProbability(tree, ctx.data, child + 1));
+  }
+  tree.at(node).rule = held;
+  tree.refresh(ctx.data, y, ctx.weights);
+  return result;
+}
+
+/// Holds rule_gibbs on \p leaf to the tree as it is scored with each rule in it:
+/// the weight of every rule, and the rules drawn in \p numDraws uses where that
+/// is not 0. The sums the scan subtracts cost it at most \p tolerance.
+template <typename L>
+static void checkRuleGibbsOn(const char* name, const RuleGibbsFixture& fixture,
+                             const L& leaf, const double* y,
+                             const std::vector<double>& weights, double sigma,
+                             int numDraws, double tolerance) {
+  MoveScratch scratch;
+  CGMTreePrior prior;
+  MoveContext ctx{fixture.store,  prior, 0.0, 0.0, 0.0, 1.0, 0.5,
+                  weights.data(), 2.0,   scratch};
+  RowedTree tree;
+  const int32_t node = fixture.plant(tree, y, weights.data());
+
+  check(enumerateNogRuleNeighborhood(ctx, leaf, tree, node,
+                                     tree.rowsUnder(node).data(), y, sigma),
+        "rule_gibbs finds rules to draw from");
+  const std::vector<NogRuleCandidate> candidates(scratch.candidates);
+  check(std::any_of(candidates.begin(), candidates.end(),
+                    [](const NogRuleCandidate& candidate) {
+                      return candidate.missingDirection >= 0;
+                    }),
+        "the node holds rows with a missing value");
+  const std::vector<double> expected =
+    logWeightsInstalled(ctx, leaf, tree, node, y, sigma, candidates);
+  double worst = 0.0;
+  for (size_t i = 0; i < candidates.size(); ++i)
+    worst = std::max(worst, std::fabs((candidates[i].logWeight -
+                                       candidates[0].logWeight) -
+                                      (expected[i] - expected[0])));
+  check(worst < tolerance,
+        "a rule's weight is the tree's with that rule in it");
+
+  double pValue = 1.0;
+  size_t numCells = 0;
+  if (numDraws > 0) {
+    const std::vector<double> probabilities = normalizedFromLogWeights(expected);
+    std::vector<double> drawn(candidates.size(), 0.0);
+    ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+    ext_rng_setSeed(rng, 20270102u);
+    bool isTaken = true;
+    for (int draw = 0; draw < numDraws; ++draw) {
+      bool stepTaken = false;
+      isTaken &= ruleGibbsMove(ctx, leaf, rng, tree, tree.rows(), y, sigma,
+                               &stepTaken) == 1.0 &&
+                 stepTaken;
+      const Rule& rule(tree.at(node).rule);
+      for (size_t i = 0; i < candidates.size(); ++i)
+        drawn[i] += candidates[i].variableIndex == rule.variableIndex &&
+                    candidates[i].splitIndex == rule.splitIndex() &&
+                    (candidates[i].missingDirection < 0 ||
+                     (candidates[i].missingDirection == 1) ==
+                       rule.missingGoesRight());
+    }
+    ext_rng_destroy(rng);
+    check(isTaken, "every draw of a rule is taken");
+
+    const std::vector<std::int32_t> moved = tree.leafOfRows();
+    const double score =
+      logLikelihoodForBranch(ctx, leaf, tree, node, tree.rowsAt(node), y, sigma)
+        .logLikelihood;
+    tree.refresh(fixture.store, y, weights.data());
+    check(moved == tree.leafOfRows() &&
+            score == logLikelihoodForBranch(ctx, leaf, tree, node,
+                                            tree.rowsAt(node), y, sigma)
+                       .logLikelihood,
+          "the rows and their sums are where the drawn rule sends them");
+
+    // rules too rare to count by themselves are one cell
+    std::vector<double> cells(1, 0.0), shares(1, 0.0);
+    for (size_t i = 0; i < candidates.size(); ++i) {
+      const bool isRare = probabilities[i] * numDraws < 10.0;
+      if (!isRare) {
+        cells.push_back(0.0);
+        shares.push_back(0.0);
+      }
+      (isRare ? cells.front() : cells.back()) += drawn[i];
+      (isRare ? shares.front() : shares.back()) += probabilities[i];
+    }
+    if (shares.front() * numDraws < 10.0) {
+      cells[1] += cells.front();
+      shares[1] += shares.front();
+      cells.erase(cells.begin());
+      shares.erase(shares.begin());
+    }
+    numCells = cells.size();
+    check(numCells > 5, "several rules are drawn often enough to count");
+    pValue = chiSquareUpperTail(chiSquareStatistic(cells, shares, numDraws),
+                                static_cast<double>(numCells - 1));
+    check(pValue > 1e-5, "rules are drawn in proportion to their weights");
+  }
+  printf("ok: rule_gibbs on %s (%zu rules, within %.1e, p %.2f of %d draws in "
+         "%zu cells)\n",
+         name, candidates.size(), worst, pValue, numDraws, numCells);
+}
+
+/// checkRuleGibbsOn() with every row counted, with a child that has no counted
+/// row, and with none counted at all, where a leaf's score is 0 and not what
+/// its formula leaves of it.
+template <typename L>
+static void checkRuleGibbsUnderMasks(const char* name,
+                                     const RuleGibbsFixture& fixture,
+                                     const L& leaf, const double* y,
+                                     const std::vector<double>& weights,
+                                     double sigma) {
+  checkRuleGibbsOn(name, fixture, leaf, y, weights, sigma, 20000, 1e-10);
+  checkRuleGibbsOn(name, fixture, leaf, y, fixture.masked(weights), sigma,
+                   20000, 1e-10);
+  checkRuleGibbsOn(name, fixture, leaf, y, fixture.none, sigma, 0, 1e-10);
+}
+
+static void testRuleGibbsOnVarianceLeaves() {
+  const RuleGibbsFixture fixture;
+  std::vector<double> squares(fixture.residuals);
+  for (double& value : squares) value *= value / 0.016;
+  ConstantVarianceLeaf leaf;
+  leaf.degreesOfFreedom = 17.0;
+  leaf.scale = 0.9;
+  checkRuleGibbsUnderMasks("variance leaves", fixture, leaf, squares.data(),
+                           fixture.counts, 1.0);
 }
 
 // The weighted kernels against the exact posterior. A root and its left child
@@ -4060,5 +4271,6 @@ void runMovesTests(ext_rng* rng) {
   testMoveValidityPredicates();
   testPerturbMove();
   testRuleGibbsMove();
+  testRuleGibbsOnVarianceLeaves();
   testWeightedCutKernels();
 }

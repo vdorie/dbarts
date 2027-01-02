@@ -118,6 +118,15 @@
 # family, and the distance to the PRIOR marginal is reported as the arm's
 # power: a kernel that dropped S would sit there.
 #
+# ---- the variance arm ----
+#
+# The confirmation arm again on other leaves, with a marginal of their own in
+# the same recursion. One variance tree, the mean held at the midrange of y by a
+# single frozen leaf of prior sd 1e-9, so that the tree's rows are squared
+# distances from there and its leaves integrate out in closed form; y's scale
+# changes with both columns. The tree's prior is the residual prior, at the
+# sampler's own estimate of sigma.
+#
 # ---- the poison arms ----
 #
 # Both poisons of the design are engine defects, so each is run here the way
@@ -208,6 +217,13 @@ confirmSeed <- 20260908L
 confirmPer <- 2L # replicates per grid cell
 confirmSignal1 <- 0.8
 confirmSignal2 <- 0.5
+
+variancePer <- 2L # replicates of the confirmation arm's rows
+varianceSignal1 <- 0.5 # on the log of the sd
+varianceSignal2 <- 0.3
+varianceSeed <- 20270102L
+residualDf <- 3
+residualQuantile <- 0.9
 
 cuts1 <- (seq_len(K1)[-K1] + seq_len(K1)[-1L]) / 2
 cuts2 <- (seq_len(K2)[-K2] + seq_len(K2)[-1L]) / 2
@@ -473,7 +489,25 @@ acfLadder <- function(seriesByChain) {
 # root's left child, and - where that child is itself a split whose own left
 # child is a leaf - its third and fourth are the two grandchildren.
 
-runChains <- function(x, y, seed, numBurn, numKept, blockSize, mask) {
+#
+# `build` makes the sampler of an arm's model from the arguments all arms share,
+# and `readTrees` reads the trees under test from it.
+
+constantSampler <- function(...) {
+  dbarts(..., leaf.prior = normal(kLeaf), family = gaussian(sigma = fixed(1)))
+}
+
+runChains <- function(
+  x,
+  y,
+  seed,
+  numBurn,
+  numKept,
+  blockSize,
+  mask,
+  build = constantSampler,
+  readTrees = function(sampler) sampler$getTrees()
+) {
   ctl <- dbartsControl(
     n.chains = nChains,
     n.threads = 1L,
@@ -484,14 +518,12 @@ runChains <- function(x, y, seed, numBurn, numKept, blockSize, mask) {
     updateState = TRUE,
     seed = seed
   )
-  sampler <- dbarts(
+  sampler <- build(
     x,
     y,
     control = ctl,
     power = power,
     base = base,
-    leaf.prior = normal(kLeaf),
-    family = gaussian(sigma = fixed(1)),
     proposal.probs = proposalProbs,
     n.trees = 1L,
     useQuantiles = TRUE,
@@ -512,13 +544,41 @@ runChains <- function(x, y, seed, numBurn, numKept, blockSize, mask) {
     } else {
       invisible(sampler$run(0L, blockSize))
     }
-    block <- extractBlock(sampler$getTrees(), blockSize)
+    block <- extractBlock(readTrees(sampler), blockSize)
     rows <- ((b - 1L) * blockSize + 1L):(b * blockSize)
     rootCode[rows, ] <- block$root
     leafCode[rows, ] <- block$leaf
     childCode[rows, ] <- block$child
   }
-  list(root = rootCode, leaf = leafCode, child = childCode)
+  list(
+    root = rootCode,
+    leaf = leafCode,
+    child = childCode,
+    sigest = sampler$data@sigma
+  )
+}
+
+# The variance forest's trees as getTrees() would give them, which lists the
+# mean forest's alone: read from the saved trees of each chain's state.
+varianceTrees <- function(sampler) {
+  sampler$storeState()
+  chains <- lapply(seq_len(nChains), function(chain) {
+    state <- sampler$state[[chain]]
+    data.frame(
+      chain = chain,
+      sample = rep(
+        seq_along(state$variance.saved.sizes),
+        state$variance.saved.sizes
+      ),
+      var = state$variance.saved.vars,
+      value = readBin(
+        state$variance.saved.values,
+        "double",
+        length(state$variance.saved.vars)
+      )
+    )
+  })
+  do.call(rbind, chains)
 }
 
 extractBlock <- function(tr, blockSize) {
@@ -802,15 +862,16 @@ priorOk <- !any(priorResult$rejected)
 # 6. A full factorial leaves every rectangle occupied, so no split is refused
 # by the empty-leaf veto and none has to be skipped here.
 
-makeLogIL <- function(residVar) {
+# The log marginal of the rows of one leaf, up to a sum over the rows, for the
+# scaled responses z of a constant leaf.
+constantMarginal <- function(z, residVar) {
   priorPrecision <- (kLeaf / nodeScale)^2
-  function(n, S, SS) {
-    if (n == 0) {
-      return(0)
-    }
+  function(rows) {
+    n <- length(rows)
+    S <- sum(z[rows])
     posteriorPrecision <- n / residVar
     mean <- S / n
-    centeredSumOfSquares <- SS - S * mean
+    centeredSumOfSquares <- sum(z[rows]^2) - S * mean
     0.5 *
       log(priorPrecision / (priorPrecision + posteriorPrecision)) -
       0.5 * centeredSumOfSquares / residVar -
@@ -820,39 +881,25 @@ makeLogIL <- function(residVar) {
   }
 }
 
-exactRootMarginal <- function(x1, x2, y) {
-  yRange <- max(y) - min(y)
-  yScaled <- (y - min(y)) / yRange - 0.5
-  logIL <- makeLogIL((1 / yRange)^2)
-  i1 <- match(x1, seq_len(K1))
-  i2 <- match(x2, seq_len(K2))
-  cellN <- matrix(0, K1, K2)
-  cellS <- matrix(0, K1, K2)
-  cellSS <- matrix(0, K1, K2)
-  for (o in seq_along(y)) {
-    cellN[i1[o], i2[o]] <- cellN[i1[o], i2[o]] + 1
-    cellS[i1[o], i2[o]] <- cellS[i1[o], i2[o]] + yScaled[o]
-    cellSS[i1[o], i2[o]] <- cellSS[i1[o], i2[o]] + yScaled[o]^2
+# and for the residuals e of a variance leaf, chi^-2(df, scale)
+varianceMarginal <- function(e, df, scale) {
+  function(rows) {
+    n <- length(rows)
+    0.5 *
+      df *
+      log(0.5 * df * scale) -
+      lgamma(0.5 * df) +
+      lgamma(0.5 * (df + n)) -
+      0.5 * (df + n) * log(0.5 * (df * scale + sum(e[rows]^2)))
   }
-  stopifnot(all(cellN > 0))
-  prefix <- function(m) {
-    p <- matrix(0, K1 + 1L, K2 + 1L)
-    p[-1L, -1L] <- m
-    p <- t(apply(p, 1L, cumsum))
-    apply(p, 2L, cumsum)
-  }
-  pn <- prefix(cellN)
-  ps <- prefix(cellS)
-  pss <- prefix(cellSS)
-  rect <- function(P, a1, b1, a2, b2) {
-    P[b1 + 1L, b2 + 1L] - P[a1, b2 + 1L] - P[b1 + 1L, a2] + P[a1, a2]
-  }
+}
+
+# The root's (variable, cut) posterior, the leaves' marginal being
+# logMarginal(rows).
+exactRootMarginal <- function(x1, x2, logMarginal) {
+  stopifnot(all(table(x1, x2) > 0))
   regionIL <- function(a1, b1, a2, b2) {
-    logIL(
-      rect(pn, a1, b1, a2, b2),
-      rect(ps, a1, b1, a2, b2),
-      rect(pss, a1, b1, a2, b2)
-    )
+    logMarginal(which(x1 >= a1 & x1 <= b1 & x2 >= a2 & x2 <= b2))
   }
   memo <- new.env(parent = emptyenv())
   logM <- function(a1, b1, a2, b2, depth) {
@@ -912,7 +959,58 @@ exactRootMarginal <- function(x1, x2, y) {
   exp(logWeights - logSumExp(logWeights))
 }
 
-confirmOk <- NA
+# One arm with a likelihood: the root marginal of a run on (x1, x2, y) against
+# the exact one, which `marginal` gives the leaves' part of from the run's
+# estimate of sigma.
+confirmArm <- function(title, x1, x2, y, marginal, seed, ...) {
+  kept <- nBatches * confirmBatchLen
+  cat(sprintf(
+    "\n  %s: %d rows, positive weights, %d chains x %d kept\n",
+    title,
+    length(y),
+    nChains,
+    kept
+  ))
+  draws <- runChains(
+    cbind(x1 = x1, x2 = x2),
+    y,
+    seed,
+    confirmBurn,
+    kept,
+    confirmBlock,
+    mask = FALSE,
+    ...
+  )
+  exactRoot <- exactRootMarginal(x1, x2, marginal(draws$sigest))
+  stopifnot(
+    identical(names(exactRoot), rootLabels),
+    abs(sum(exactRoot) - 1) < 1e-12
+  )
+  keep <- exactRoot >= massFloor
+  result <- scoreFamily(
+    rootLabels[keep],
+    unname(exactRoot[keep]),
+    lapply(which(keep), function(state) indicatorSeries(draws$root, state)),
+    nBatches
+  )
+  reportFamily(
+    result,
+    sprintf(
+      "%s, exact root marginal (m = %d, Holm at alpha %g)",
+      title,
+      nrow(result),
+      familyAlpha
+    )
+  )
+  powerZ <- (result$engine - unname(rootTarget[keep])) / result$se
+  cat(sprintf(
+    "  power: |z| vs the PRIOR marginal (a dropped likelihood) up to %.1f\n",
+    max(abs(powerZ))
+  ))
+  result
+}
+
+confirmed <- list()
 if (poison == 0L) {
   set.seed(confirmSeed)
   confirmGrid <- expand.grid(x1 = seq_len(K1), x2 = seq_len(K2))
@@ -925,60 +1023,61 @@ if (poison == 0L) {
     (confirmX1 > 3) +
     confirmSignal2 * (confirmX2 > 1)
   confirmY <- confirmSignal + rnorm(length(confirmX1))
-  confirmX <- cbind(x1 = confirmX1, x2 = confirmX2)
-  confirmKept <- nBatches * confirmBatchLen
+  # the response as the sampler scales it
+  scaled <- function(y) (y - min(y)) / diff(range(y)) - 0.5
 
-  exactRoot <- exactRootMarginal(confirmX1, confirmX2, confirmY)
-  stopifnot(
-    identical(names(exactRoot), rootLabels),
-    abs(sum(exactRoot) - 1) < 1e-12
-  )
-  cat(sprintf(
-    "\n  confirmation arm: %d rows, positive weights, %d chains x %d kept\n",
-    nrow(confirmX),
-    nChains,
-    confirmKept
-  ))
-  confirmDraws <- runChains(
-    confirmX,
+  confirmed[["confirmation arm"]] <- confirmArm(
+    "confirmation arm",
+    confirmX1,
+    confirmX2,
     confirmY,
-    confirmSeed,
-    confirmBurn,
-    confirmKept,
-    confirmBlock,
-    mask = FALSE
+    function(sigest) {
+      constantMarginal(scaled(confirmY), 1 / diff(range(confirmY))^2)
+    },
+    confirmSeed
   )
 
-  keep <- exactRoot >= massFloor
-  confirmLabels <- rootLabels[keep]
-  confirmTargets <- unname(exactRoot[keep])
-  confirmPrior <- unname(rootTarget[keep])
-  confirmSeries <- lapply(which(keep), function(state) {
-    indicatorSeries(confirmDraws$root, state)
-  })
-  confirmResult <- scoreFamily(
-    confirmLabels,
-    confirmTargets,
-    confirmSeries,
-    nBatches
+  varianceX1 <- rep(confirmX1, variancePer)
+  varianceX2 <- rep(confirmX2, variancePer)
+  varianceY <- exp(
+    varianceSignal1 * (varianceX1 > 3) + varianceSignal2 * (varianceX2 > 1)
+  ) *
+    rnorm(length(varianceX1))
+  frozen <- c(
+    birth_death = 0,
+    swap = 0,
+    change = 0,
+    perturb = 0,
+    rule_gibbs = 0
   )
-  reportFamily(
-    confirmResult,
-    sprintf(
-      "confirmation arm, exact root marginal (m = %d, Holm at alpha %g)",
-      nrow(confirmResult),
-      familyAlpha
-    )
+  confirmed[["variance arm"]] <- confirmArm(
+    "variance arm",
+    varianceX1,
+    varianceX2,
+    varianceY,
+    function(sigest) {
+      varianceMarginal(
+        scaled(varianceY),
+        residualDf,
+        (sigest / diff(range(varianceY)))^2 *
+          qchisq(1 - residualQuantile, residualDf) /
+          residualDf
+      )
+    },
+    varianceSeed,
+    build = function(...) {
+      dbarts(
+        ...,
+        family = gaussian(sigma = chisq(residualDf, residualQuantile)),
+        forests = list(forest(sd = 1e-9, proposal.probs = frozen)),
+        variance = varianceForest(n.trees = 1L, power = power, base = base)
+      )
+    },
+    readTrees = varianceTrees
   )
-  powerZ <- (confirmResult$engine - confirmPrior) / confirmResult$se
-  cat(sprintf(
-    "  power: |z| vs the PRIOR marginal (a dropped likelihood) up to %.1f\n",
-    max(abs(powerZ))
-  ))
-  confirmOk <- !any(confirmResult$rejected)
 } else {
   cat(
-    "\n  confirmation arm skipped: ",
+    "\n  the arms with a likelihood are skipped: ",
     "the poison arms score the prior distribution\n",
     sep = ""
   )
@@ -994,16 +1093,20 @@ cat(sprintf(
   sum(priorResult$rejected),
   nrow(priorResult)
 ))
-if (poison == 0L) {
+pass <- priorOk
+for (arm in names(confirmed)) {
+  result <- confirmed[[arm]]
+  armOk <- !any(result$rejected)
+  pass <- pass && armOk
   cat(sprintf(
-    "  confirmation arm    : %s (worst |z| = %.2f, %d of %d Holm rejections)\n",
-    if (confirmOk) "PASS" else "FAIL",
-    max(abs(confirmResult$z)),
-    sum(confirmResult$rejected),
-    nrow(confirmResult)
+    "  %-20s: %s (worst |z| = %.2f, %d of %d Holm rejections)\n",
+    arm,
+    if (armOk) "PASS" else "FAIL",
+    max(abs(result$z)),
+    sum(result$rejected),
+    nrow(result)
   ))
 }
-pass <- priorOk && (poison != 0L || confirmOk)
 if (poison != 0L) {
   cat(sprintf(
     "  poison %d target     : the gate must FAIL here, and does: %s\n",

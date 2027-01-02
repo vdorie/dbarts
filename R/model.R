@@ -1908,53 +1908,31 @@ refuseMonotoneForestMixture <- function(probs, label) {
   invisible(NULL)
 }
 
-## The rule_gibbs move redraws no scale leaf, so a share of it stated on the
-## variance forest could move nothing.
-refuseVarianceRuleGibbs <- function(probs) {
-  if (isTRUE(probs[["rule_gibbs"]] > 0)) {
-    stop(
-      "varianceForest()'s 'proposal.probs' gives 'rule_gibbs' a positive ",
-      "share, a move that does nothing on the variance forest's leaves; give ",
-      "it 0 and its share to another move",
-      call. = FALSE
-    )
-  }
-  invisible(NULL)
-}
-
-## A positive rule_gibbs share that no forest taking its mixture can use: the
-## move draws nothing on linear leaves, nor on the variance forest's. Each mean
-## forest takes its own mixture, else the control's, which the variance forest
-## takes where it states none. A constant-leaf mean forest following the control
-## uses the control's share, whatever the variance forest does. A mixture that
-## no forest takes is left to the refusals of an unread control setting.
+## A positive rule_gibbs share on linear leaves, where the move draws nothing.
+## Each forest takes its own mixture, else the control's. A mixture that no
+## forest takes is left to the refusals of an unread control setting.
 refuseUnusableRuleGibbs <- function(control, model) {
-  positive <- function(probs) isTRUE(probs[["rule_gibbs"]] > 0)
+  if (!inherits(model@leaf.prior, "dbartsLinearPrior")) {
+    return(invisible(NULL))
+  }
   own <- lapply(model@forests, function(record) record@moves$proposal.probs)
   if (length(own) == 0L) {
     own <- list(NULL)
   }
-  if (inherits(model@leaf.prior, "dbartsLinearPrior")) {
-    taken <- lapply(own, function(probs) {
-      if (is.null(probs)) control@proposal.probs else probs
-    })
-    if (any(vapply(taken, positive, NA))) {
-      stop(
-        "'rule_gibbs' does nothing with linear leaves; give it 0 and its ",
-        "share to another move",
-        call. = FALSE
-      )
-    }
-  } else if (
-    positive(control@proposal.probs) &&
-      !is.null(model@variance) &&
-      is.null(model@variance@moves$proposal.probs) &&
-      !any(vapply(own, is.null, NA))
-  ) {
+  taken <- vapply(
+    own,
+    function(probs) {
+      if (is.null(probs)) {
+        probs <- control@proposal.probs
+      }
+      isTRUE(probs[["rule_gibbs"]] > 0)
+    },
+    NA
+  )
+  if (any(taken)) {
     stop(
-      "'rule_gibbs' does nothing on the variance forest, which alone would ",
-      "take the control's share; give it 0 on the control and its share to ",
-      "another move",
+      "'rule_gibbs' does nothing with linear leaves; give it 0 and its ",
+      "share to another move",
       call. = FALSE
     )
   }

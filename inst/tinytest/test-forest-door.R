@@ -1680,21 +1680,7 @@ varianceRefusals <- list(
     "unused argument 'interactions'"
   ),
   list("power", list(power = -1), "'power' must be"),
-  list("base with power", list(power = 0.5, base = 2), "'base' must be"),
-  list(
-    "rule_gibbs",
-    list(
-      proposal.probs = c(
-        birth_death = 0.4,
-        swap = 0.1,
-        change = 0.2,
-        perturb = 0.2,
-        rule_gibbs = 0.1,
-        birth = 0.5
-      )
-    ),
-    "gives 'rule_gibbs' a positive share"
-  )
+  list("base with power", list(power = 0.5, base = 2), "'base' must be")
 )
 # a variance call refused on one name writes none of the others
 for (stated in list(

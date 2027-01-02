@@ -26,8 +26,6 @@ moving <- c(
   rule_gibbs = 0.1,
   birth = 0.45
 )
-# rule_gibbs does nothing on the variance forest's leaves, which refuses it
-varianceMoving <- c(birth_death = 0.5, swap = 0.1, change = 0.2, perturb = 0.2)
 frozen <- c(birth_death = 0, swap = 0, change = 0, perturb = 0, rule_gibbs = 0)
 
 forest <- dbarts::dbartsForests$forest
@@ -203,7 +201,7 @@ for (kind in c("one", "hetero", "two", "multi")) {
   }
 }
 # the variance forest's, against a twin whose mean forest states the control's
-cases$mixture$x <- list(proposal.probs = varianceMoving)
+cases$mixture$x <- list(proposal.probs = moving)
 for (case in c("mixture", "window3", "windowInf")) {
   X <- cases[[case]]$x
   Y <- cases[[case]]$y
@@ -269,7 +267,7 @@ sweepsMoved <- function(sampler, shapeOf) {
 apart <- build(
   "hetero",
   ctl(),
-  variance = list(proposal.probs = varianceMoving)
+  variance = list(proposal.probs = moving)
 )
 invisible(apart$run(20L, 1L))
 restate(apart, list(proposal.probs = frozen))
@@ -613,11 +611,6 @@ expect_error(
   fixed = TRUE
 )
 expect_error(
-  build("hetero", ctl(), variance = list(proposal.probs = moving)),
-  "varianceForest()'s 'proposal.probs' gives 'rule_gibbs' a positive share",
-  fixed = TRUE
-)
-expect_error(
   build("hetero", ctl(), variance = list(n.perturb.cuts = -1)),
   "varianceForest()'s 'n.perturb.cuts'",
   fixed = TRUE
@@ -705,20 +698,95 @@ expect_true(any(grepl(
   printed
 )))
 
-# ---- a rule_gibbs share nothing can use ----
+# ---- a rule_gibbs share at every door ----
 
-# a share is refused where no forest taking it can use it: linear leaves, and
-# the variance forest, which is all that reads the control's share where the
-# mean forest states its own mixture
-gibbs <- c(birth_death = 0.5, change = 0.3, rule_gibbs = 0.2)
+# rule_gibbs is all here that changes a split's rule and leaves the tree's shape
+gibbs <- c(birth_death = 0.5, rule_gibbs = 0.5)
+onlyGibbs <- c(birth_death = 0, rule_gibbs = 1)
 noGibbs <- c(birth_death = 0.5, change = 0.5)
+# of 40 sweeps, how many changed a shape and how many rules alone
+changesOf <- function(sampler, rulesOf) {
+  rules <- rulesOf(sampler)
+  changes <- c(shape = 0L, rule = 0L)
+  for (sweep in seq_len(40L)) {
+    invisible(sampler$run(0L, 1L))
+    before <- rules
+    rules <- rulesOf(sampler)
+    changes <- changes +
+      if (!identical(is.na(rules), is.na(before))) {
+        1:0
+      } else {
+        c(0L, !identical(rules, before))
+      }
+  }
+  changes
+}
+# by node, NA where it is a leaf
+varianceRules <- function(sampler) {
+  sampler$storeState()
+  state <- sampler$state[[1L]]
+  cuts <- readBin(state$variance.values, "double", length(state$variance.vars))
+  ifelse(state$variance.vars < 0L, NA, paste(state$variance.vars, cuts))
+}
+# a sampler made with a share redraws rules, and on a grown one a mixture of
+# nothing else leaves every shape
+expectRedrawn <- function(made, grown, doors, rulesOf) {
+  for (name in names(made)) {
+    expect_true(changesOf(made[[name]], rulesOf)[["rule"]] > 0L, info = name)
+  }
+  for (name in names(doors)) {
+    sampler <- grown()
+    invisible(sampler$run(30L, 1L))
+    doors[[name]](sampler)
+    changes <- changesOf(sampler, rulesOf)
+    expect_identical(changes[["shape"]], 0L, info = name)
+    expect_true(changes[["rule"]] > 0L, info = name)
+  }
+}
+
+# a variance forest, beside a mean forest that states a mixture without it
+beside <- list(proposal.probs = noGibbs)
+grown <- function() build("hetero", ctl(), mean = beside)
+expectRedrawn(
+  list(
+    control = build("hetero", ctl(proposal.probs = gibbs), mean = beside),
+    varianceForest = build(
+      "hetero",
+      ctl(),
+      variance = list(proposal.probs = gibbs)
+    ),
+    new = new(
+      "dbartsSampler",
+      ctl(proposal.probs = gibbs),
+      grown()$model,
+      grown()$data
+    )
+  ),
+  grown,
+  list(
+    setControl = function(sampler) {
+      sampler$setControl(ctl(proposal.probs = onlyGibbs))
+    },
+    setVarianceForest = function(sampler) {
+      sampler$setVarianceForest(proposal.probs = onlyGibbs)
+    },
+    setModel = function(sampler) {
+      model <- sampler$model
+      model@variance@moves$proposal.probs <- ctl(
+        proposal.probs = onlyGibbs
+      )@proposal.probs
+      sampler$setModel(model)
+    }
+  ),
+  varianceRules
+)
+rm(beside, grown)
+
+# ---- a rule_gibbs share linear leaves cannot use ----
+
 onLinear <- paste0(
   "'rule_gibbs' does nothing with linear leaves; give it 0 and its share to ",
   "another move"
-)
-onVariance <- paste0(
-  "'rule_gibbs' does nothing on the variance forest, which alone would take ",
-  "the control's share; give it 0 on the control and its share to another move"
 )
 linearFit <- function(control = ctl(), ...) {
   dbarts::dbarts(
@@ -729,9 +797,6 @@ linearFit <- function(control = ctl(), ...) {
     n.trees = 3L,
     ...
   )
-}
-constantFit <- function(control) {
-  dbarts::dbarts(y ~ a + b + c, dat, control = control, n.trees = 3L)
 }
 expect_error(linearFit(ctl(proposal.probs = gibbs)), onLinear, fixed = TRUE)
 expect_error(
@@ -784,63 +849,6 @@ expect_error(
   fixed = TRUE
 )
 
-# the variance forest inherits the control's share: refused only where no mean
-# forest does
-expect_error(
-  build(
-    "hetero",
-    ctl(proposal.probs = gibbs),
-    mean = list(proposal.probs = noGibbs)
-  ),
-  onVariance,
-  fixed = TRUE
-)
-expect_error(
-  build(
-    "hetero",
-    ctl(proposal.probs = gibbs),
-    mean = list(proposal.probs = gibbs)
-  ),
-  onVariance,
-  fixed = TRUE
-)
-expect_silent(build("hetero", ctl(proposal.probs = gibbs)))
-# a variance forest with its own mixture leaves the share to the mean forest
-expect_silent(build(
-  "hetero",
-  ctl(proposal.probs = gibbs),
-  variance = list(proposal.probs = noGibbs)
-))
-expect_silent(build("hetero", ctl(), mean = list(proposal.probs = gibbs)))
-# constant leaves and an all-factor design keep the share
-expect_silent(constantFit(ctl(proposal.probs = gibbs)))
-expect_silent(dbarts::dbarts(
-  y ~ z,
-  dat,
-  control = ctl(proposal.probs = gibbs),
-  n.trees = 3L
-))
-# at the live doors: setForest may not leave the share to the variance forest
-# alone, and setControl may not write one there
-following <- build("hetero", ctl(proposal.probs = gibbs))
-expect_error(
-  following$setForest(1L, proposal.probs = noGibbs),
-  onVariance,
-  fixed = TRUE
-)
-expect_identical(
-  following$getForest(1L)$proposal.probs,
-  following$control@proposal.probs
-)
-apart <- build("hetero", ctl(), mean = list(proposal.probs = noGibbs))
-expect_error(
-  apart$setControl(ctl(proposal.probs = gibbs)),
-  onVariance,
-  fixed = TRUE
-)
-expect_identical(apart$control@proposal.probs, ctl()@proposal.probs)
-rm(constantFit, following, apart)
-
 # ---- the remedy each refusal names, at each door that prints it ----
 
 # "give it 0 and its share to another move": birth_death takes it
@@ -873,39 +881,6 @@ expect_silent(invisible(dbarts::xbart(
   n.threads = 1L
 )))
 rm(linearFit, record, sampler)
-
-# the variance forest's own share, given the same way
-expect_silent(build("hetero", ctl(), variance = list(proposal.probs = zeroed)))
-own <- build("hetero", ctl())
-expect_silent(own$setVarianceForest(proposal.probs = zeroed))
-rm(own)
-
-# "give it 0 on the control", at creation, $setControl, new(), $setForest and
-# $setModel
-stating <- list(proposal.probs = noGibbs)
-expect_silent(build("hetero", ctl(proposal.probs = zeroed), mean = stating))
-apart <- build("hetero", ctl(), mean = stating)
-expect_silent(apart$setControl(ctl(proposal.probs = zeroed)))
-expect_silent(new(
-  "dbartsSampler",
-  ctl(proposal.probs = zeroed),
-  apart$model,
-  apart$data
-))
-following <- build("hetero", ctl(proposal.probs = gibbs))
-following$setControl(ctl(proposal.probs = zeroed))
-expect_silent(following$setForest(1L, proposal.probs = noGibbs))
-following <- build("hetero", ctl(proposal.probs = gibbs))
-record <- following$model
-record@forests[[1L]]@moves <- list(
-  proposal.probs = dbarts::dbartsControl(
-    proposal.probs = noGibbs
-  )@proposal.probs
-)
-expect_error(following$setModel(record), onVariance, fixed = TRUE)
-following$setControl(ctl(proposal.probs = zeroed))
-expect_silent(following$setModel(record))
-rm(apart, following, record, stating)
 
 # ---- a treeShift nothing reads ----
 

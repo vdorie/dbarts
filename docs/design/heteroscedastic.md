@@ -224,7 +224,8 @@ RESOLVE: the variance forest uses the EXISTING conjugate move (metropolisJumpFor
 over an integrable leaf), NOT a new non-conjugate MoveStrategy. Section 0 and
 section 3 establish the conjugacy; the move machinery requires only that the leaf
 expose a closed-form marginal, which it does. No Laplace, no pseudo-marginal, no
-prior-grown reversible jump.
+prior-grown reversible jump. Every move of the mixture runs on it, rule_gibbs from the same two sums
+([3. Leaf models and families](nog-gibbs.md#3-leaf-models-and-families)).
 
 The M-access seam (MoveContext::leafParams, [`MoveContext::leafParams`](../../src/bartcore/moves.hpp);
 logLikelihoodForBranchWithParams, [`MonotoneConstantGaussianLeaf::logLikelihoodForBranchWithParams`](../../src/bartcore/model.hpp)) is UNUSED by the variance forest.

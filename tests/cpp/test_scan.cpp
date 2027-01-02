@@ -122,7 +122,7 @@ void testScanAgreement() {
   double k = 2.0, residualVariance = 0.7;
   size_t numCuts = store.numCuts[0];
 
-  std::vector<ConstantLeafScanBin> binScratch;
+  std::vector<double> binScratch;
   std::vector<double> scan(numCuts), brute, bitwise;
 
   // whole-node scan, unweighted and weighted
@@ -259,7 +259,7 @@ void testCountWeightSplit() {
   // side's marginal alone
   size_t isolatingCut = static_cast<size_t>(boundaryCode) - 1;
   ConstantGaussianLeaf leaf{0.5};
-  std::vector<ConstantLeafScanBin> binScratch;
+  std::vector<double> binScratch;
   std::vector<double> scan(numCuts), unweighted(numCuts);
   scanOrdinalCuts(store, 0, members.data(), n, y.data(), w.data(), leaf, 2.0,
                   0.7, binScratch, scan.data());
@@ -309,7 +309,7 @@ void testOccupancySentinel() {
   check(!members.empty(), "interior band is populated");
 
   ConstantGaussianLeaf leaf{0.5};
-  std::vector<ConstantLeafScanBin> binScratch;
+  std::vector<double> binScratch;
   std::vector<double> scan(numCuts);
   scanOrdinalCuts(store, 0, members.data(), members.size(), y.data(), nullptr,
                   leaf, 2.0, 0.7, binScratch, scan.data());
@@ -377,7 +377,7 @@ void testMissingRouted() {
   ConstantGaussianLeaf leaf{0.5};
   double k = 2.0, residualVariance = 0.7;
   size_t numCuts = store.numCuts[0];
-  std::vector<ConstantLeafScanBin> binScratch;
+  std::vector<double> binScratch;
   std::vector<double> scan(2 * numCuts), dropped;
   size_t numEmitted =
     scanOrdinalCuts(store, 0, members.data(), n, y.data(), nullptr, leaf, k,
@@ -581,7 +581,7 @@ void testOrdinalCategoricalScanAgreement() {
 
   ConstantGaussianLeaf leaf{0.5};
   double k = 2.0, residualVariance = 0.7;
-  std::vector<ConstantLeafScanBin> binScratch;
+  std::vector<double> binScratch;
   std::vector<double> ordinalScan(2 * numCuts);
   size_t numEmitted =
     scanOrdinalCuts(store, 0, members.data(), n, y.data(), w.data(), leaf, k,

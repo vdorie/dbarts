@@ -33,7 +33,7 @@ namespace bartcore {
 /// reused down the whole recursion (a node's assembly is over before its
 /// children recurse, so nothing aliases).
 struct GrowScratch {
-  std::vector<ConstantLeafScanBin> binScratch;  // scan.hpp ordinal histogram
+  std::vector<double> cutScan;                  // scan.hpp ordinal sums
   CategoricalScanScratch categoryScan;          // scan.hpp category histogram
   std::vector<std::uint8_t> available;          // per-predictor availability
   std::vector<double> cutLogLikelihood;         // per-variable candidate scores
@@ -280,7 +280,7 @@ void growTreeFromRoot(const ColumnStore& data, const CGMTreePrior& treePrior,
     scratch.cutLogLikelihood.resize(2 * numCuts);
     std::size_t numEmitted =
       scanOrdinalCuts(data, j, members, numMembers, y, weights, leaf, k,
-                      residualVariance, scratch.binScratch,
+                      residualVariance, scratch.cutScan,
                       scratch.cutLogLikelihood.data());
     bool routesMissing = numEmitted > numCuts;
 

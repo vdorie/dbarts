@@ -1475,6 +1475,28 @@ mutations <- c(
       "      false;\n",
       kCppSuite("gammablock"),
       "rows of large totals: a block that begins with every leaf value at 0 is judged by its ratio, so that a fit can stay at its start while k is drawn with nothing to go by"
+    ),
+    r3(
+      "m133",
+      "src/bartcore/scan.hpp",
+      "const bool bothOccupied = count(left) > 0.0 && count(right) > 0.0;",
+      "const bool bothOccupied = true;",
+      kCppSuite("moves"),
+      "cut scan: the row counts are not read, so a cut that leaves a child no row is a candidate"
+    ),
+    r3(
+      "m134",
+      mh,
+      "    return logIntegratedLikelihood(slot[0], slot[1]);\n",
+      paste0(
+        "    double priorScale = degreesOfFreedom * scale;\n",
+        "    return logIntegratedLikelihood(slot[0], slot[1]) -\n",
+        "           (slot[0] == 0.0 ? 0.0\n",
+        "              : 0.5 * degreesOfFreedom * std::log(0.5 * priorScale) -\n",
+        "                  misc_logGamma(0.5 * degreesOfFreedom));\n"
+      ),
+      kCppSuite("moves"),
+      "cut scan on variance leaves: the score's terms free of the data are left off, which favors the cuts that leave a child only masked rows; the other cuts all lose the same"
     )
   )
 )

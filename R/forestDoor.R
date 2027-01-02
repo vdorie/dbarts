@@ -840,7 +840,6 @@ writeVarianceForestDoor <- function(sampler, given, supplied, updateState) {
     )
     return(invisible(NULL))
   }
-  refuseVarianceRuleGibbs(changed$proposal.probs)
   written <- modelWithVarianceDepth(sampler$model, changed)
   movesChanged <- any(forestMoveNames %in% names(changed))
   if (movesChanged) {
