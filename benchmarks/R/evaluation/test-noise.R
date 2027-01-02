@@ -91,12 +91,17 @@ near(anyDuplicated(sums), 0)
 
 ## -------------------------------------------------------------- the size
 
-# In fits of 500 rows: 2,330 simulated and 1,090 real, and what the cuts save.
+# In fits of 500 rows: 2,430 simulated, 100 of them the second hundred of the setting
+# that the pilot named, and 1,090 real, and what the cuts save.
 workOf <- function(names, size = full) {
   rows <- vapply(noiseProblems[names], function(p) as.double(p$rows), 0)
   sum(usualSets(size)[names] * rows) / 500
 }
-near(workOf(simulatedNoise()), 2330)
+near(workOf(simulatedNoise()), 2430)
+holds(identical(
+  names(which(usualSets(full)[simulatedNoise()] == 200)),
+  moreSets
+))
 near(workOf(realNoise()), 1090, 5)
 near(workOf(realNoise()) - workOf(realNoise("real")), 400)
 near(workOf(simulatedNoise()) - workOf(simulatedNoise("both-5000")), 500)
@@ -219,6 +224,36 @@ near(r[["sd.chain.var"]], runVariance(f))
 near(r[["rmse"]], sqrt(mean(apply(f, 3L, mean)^2)))
 near(length(notFinite(r)), 0)
 near(length(notFinite(c(r, f.chain.var = NA))), 0)
+
+# R-hat and effective draws read at some of the rows: they are those of these rows,
+# and all else is the same to the last bit. The rows are the data set's, whatever
+# the version, and all of them where there are no more than 250.
+rows <- chainRows(400L, 11L)
+holds(length(rows) == 250L && !is.unsorted(rows, strictly = TRUE))
+holds(rows[1L] >= 1L && rows[250L] <= 400L)
+holds(identical(rows, chainRows(400L, 11L)))
+holds(!identical(rows, chainRows(400L, 12L)))
+holds(identical(chainRows(181L, 11L), 1:181))
+whole <- scoreNoise(d, list(f = f, s = exp(f)))
+some <- scoreNoise(d, list(f = f, s = exp(f)), rows)
+holds(identical(some$rows$new, whole$rows$new))
+# the variance that comes from the length of the run is of every row
+ofChains <- function(names) isChainMetric(names) & !endsWith(names, "chain.var")
+of <- ofChains(names(whole$metrics))
+near(sum(of), 14)
+holds(identical(some$metrics[!of], whole$metrics[!of]))
+holds(identical(names(some$metrics), names(whole$metrics)))
+for (kind in c("f", "sd")) {
+  holds(identical(some$rows$chains[[kind]], whole$rows$chains[[kind]][rows, ]))
+}
+near(some$metrics[["f.worst.rhat"]], max(whole$rows$chains$f[rows, 1L]))
+holds(identical(some$rows$chains$row, rows))
+real <- list(yNew = d$yNew, low = d$yNew - 1, high = d$yNew + 1, sdTrain = 1)
+whole <- scoreNoise(real, list(f = f, s = exp(f)))
+some <- scoreNoise(real, list(f = f, s = exp(f)), rows)
+of <- ofChains(names(whole$metrics))
+holds(identical(some$metrics[!of], whole$metrics[!of]))
+holds(identical(some$rows$new, whole$rows$new))
 
 # a real set: what a value stands for has the chance of its interval, at a ceiling
 # that of all above, and 2 rows of one value do not add up without end
@@ -496,6 +531,50 @@ for (name in names(versions)) {
 }
 refused(fitNoise(d, list(no.such = 1), 1L, 1), "no.such")
 
+# the versions of the study of the noise's prior: what a chisq() prior split over 40
+# trees says of log s, by the trees' own df and the digamma and trigamma functions
+near(length(noisePriorArms), 29)
+priorOf <- function(a) {
+  prior <- a$args$family$sigma
+  df <- prior[[2L]]
+  each <- 2 / (1 - (1 - 2 / df)^(1 / 40))
+  scale <- log(qchisq(1 - prior[[3L]], df) / df)
+  c(
+    exp((scale + 40 * (log(each / 2) - digamma(each / 2))) / 2),
+    sqrt(40 * trigamma(each / 2)) / 2
+  )
+}
+centers <- c(lm26 = 0.26, lm58 = 0.58, lm100 = 1, sdy = 1)
+for (name in grep("^spread", names(noisePriorArms), value = TRUE)) {
+  parts <- strsplit(sub("spread", "", name), "-")[[1L]]
+  stated <- c(centers[[parts[2L]]], as.numeric(parts[1L]) / 100)
+  near(priorOf(noisePriorArms[[name]]), stated, 0.006)
+  onSdY <- !is.null(noisePriorArms[[name]]$args$sigest)
+  holds(onSdY == (parts[2L] == "sdy"))
+}
+near(noiseQuant(3, 0.579393), 0.9, 1e-5)
+# the control has today's prior and starts at the sd of y
+modelOf <- function(name) {
+  data <- d$x
+  data$outcome. <- d$y
+  args <- arms[[name]]$args
+  args <- c(args, list(variance = TRUE, samplerOnly = TRUE, verbose = FALSE))
+  sampler <- eval(as.call(c(
+    quote(dbarts::bart),
+    quote(outcome. ~ .),
+    quote(data),
+    args
+  )))
+  prior <- sampler$model@resid.prior
+  scale <- sampler$data@sigma^2 * qchisq(1 - prior@quantile, prior@df)
+  c(sampler$data@sigma, prior@df, scale)
+}
+usual <- modelOf("default")
+other <- modelOf("default-from-sdy")
+near(other[1L], sd(d$y))
+holds(abs(usual[1L] - other[1L]) > 0.001)
+near(other[-1L], usual[-1L], 1e-8)
+
 # the runner, on short fits: a question's log line, a failed fit given one normal,
 # the report, and none while a fit is missing
 suite <- Sys.getenv("DBARTS_EVALUATION_DIR")
@@ -538,6 +617,18 @@ text <- study(quick, arms = "default,small,broken")
 stored <- readResults(quick)
 holds(all(table(stored$arm)[c("broken", "oneNormal", "small")] == 4L))
 holds(all(is.finite(stored$f.chain.var[stored$arm == "small"])))
+# a cut file is not taken for one without a fit
+holds(file.rename(resultsPath(quick), cutPath(quick)))
+refused(reportAction(asked), "reads the whole file of results")
+holds(file.rename(cutPath(quick), resultsPath(quick)))
+# two versions of a data set have their chains read at the same rows, and another
+# data set at others
+readAt <- function(arm, rep) {
+  readRDS(fitPath(quick, "steps", arm, rep))$rows$chains$row
+}
+holds(identical(readAt("small", 1L), readAt("default", 1L)))
+holds(length(readAt("small", 1L)) == 250L)
+holds(!identical(readAt("small", 1L), readAt("small", 2L)))
 text <- printed(reportAction(asked))
 holds(says("Pairs: 2. Comparisons held together: 20."))
 holds(says("broken  2 of 2") && says("scored as one normal"))

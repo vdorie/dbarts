@@ -1,0 +1,8 @@
+# what the scripts and pdflatex write
+tab-*.tex
+fig-*.pdf
+reading.html
+*.aux
+*.log
+*.out
+rebuilt.*

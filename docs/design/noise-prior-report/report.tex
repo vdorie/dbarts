@@ -1,0 +1,249 @@
+\documentclass[10pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{mathptmx}
+\usepackage[scaled=.9]{helvet}
+\usepackage[margin=.92in]{geometry}
+\usepackage{graphicx,booktabs,amsmath,caption,enumitem,titlesec,microtype}
+\usepackage{pdflscape}
+\usepackage[hidelinks]{hyperref}
+\captionsetup{font=small,labelfont=bf,skip=4pt}
+\setlist{nosep,leftmargin=1.3em}
+\titlespacing*{\section}{0pt}{9pt plus 2pt}{3pt}
+\titleformat{\section}{\large\bfseries}{\thesection}{.6em}{}
+\newcommand{\para}[1]{\smallskip\noindent\textbf{#1}\ }
+\setlength{\parskip}{3pt}\setlength{\textfloatsep}{9pt}\setlength{\floatsep}{9pt}\setlength{\intextsep}{9pt}
+\renewcommand{\topfraction}{.95}\renewcommand{\bottomfraction}{.9}\renewcommand{\textfraction}{.05}\renewcommand{\floatpagefraction}{.7}
+\setcounter{totalnumber}{5}\clubpenalty=9000 \setcounter{topnumber}{4}
+\makeatletter\newcommand{\rowsof}[1]{\@@input tab-#1.tex }\makeatother
+\begin{document}
+\begin{center}
+{\Large\bfseries Should dbarts change its default prior on the noise?}\\[4pt]
+{\small The variance forest's prior, compared with 29 others \quad January 1, 2027}
+\end{center}
+
+\section*{The question}
+With \texttt{variance = TRUE}, dbarts fits $y = f(x) + s(x)\,e$, where the noise sd $s(x)$ differs by row and is a product of 40 trees. The prior on those trees has a \emph{center}, the noise sd expected of a row, and a \emph{width}, the factor either way within which a row's noise sd lies with probability 95 percent. Today the center is 0.58 times the residual sd of a linear model and the width is 2.8, both carried over from the prior for constant noise (Chipman and others 2010). A narrower prior suits constant noise; when noise varies, it makes forecast intervals too wide for quiet rows and too narrow for noisy ones.
+
+\para{Ruled, January 2, 2027.} The default stays \texttt{chisq(3, 0.9)}. A model with a noise level of its own waits until after 1.0-0.
+
+\section*{The answer}
+\textbf{No width beats today's both when noise is constant and when it varies strongly:} not in the noise sd, not in forecasts and not, detectably, in $f$. \textbf{The real outcomes, as far as 13 go, speak against a narrower one.} A center of 1 times the linear model's residual sd is a small gain at little cost.
+
+The best case for narrowing is width 2.1 with that higher center, a pair we chose after seeing the results, when we also worked out the shares and the figures for the real outcomes below. When noise is constant, it cuts the typical error of a row's noise sd from 18 to 13 percent. When the noisy rows' sd is 5 times the quiet rows', that error hardly moves, from 27 to 28 percent. But with 200 rows the 95 percent intervals for the noise sd then hold the truth for 76 percent of rows, not 91. Narrowing pays only if enough data sets have constant noise: if the rest vary strongly, 11 percent judged by the noise sd and 67 judged by the forecasts. None of our 13 real outcomes looks constant, and on 9 of them the narrower prior forecast worse, though by little.
+
+\section*{What was run}
+We compared the priors in 14 simulated settings, each with 100 or 200 data sets, and on 13 real outcomes, in 87 core-hours. Table~\ref{main} averages four settings with constant noise and four where it varies strongly.
+
+\begin{table}[h!]\centering\small\setlength{\tabcolsep}{5pt}
+\caption{\textbf{What each change would do.} Noise sd: percent by which a row's estimate is typically off. Cover: percent of rows whose noise sd the 95 percent intervals hold, lowest and highest of the four settings. Density: percent change in what the forecast gives a new observation; higher is better. Real outcomes: the median change, and on how many of the 13 it was a loss. Centers are in residual sds of a linear model. Bold: detected; covers and real outcomes are not marked. The last row, BART without a variance forest, was not tested.}\label{main}
+\begin{tabular}{l rr rcr rr}\toprule
+& \multicolumn{2}{c}{Constant noise} & \multicolumn{3}{c}{Strongly varying noise} & \multicolumn{2}{c}{Real outcomes}\\\cmidrule(lr){2-3}\cmidrule(lr){4-6}\cmidrule(lr){7-8}
+& noise sd & density & noise sd & cover & density & density & worse on\\\midrule
+\rowsof{main}\bottomrule
+\end{tabular}
+\end{table}
+
+\section*{Narrower}
+Under constant noise, width 2.1 with the higher center also shortens the intervals for the noise sd by a fifth. Under strongly varying noise, the noise sd suffers most when the signal in $f$ is also strong: its error rises by 17 percent, and its intervals cover 78 percent of rows, not 93. With 500 rows, forecast intervals for the noisiest tenth hold 85 percent of new observations, not 88.
+
+When the noise varies less, width 2.1 lowers the error of the noise sd by 4 to 9 percent without a detected change in density. Width 1.7 gains more when noise is constant and loses more when it varies strongly. No width in the table moves the average error of $f$ by more than 2.5 percent.
+
+\section*{Wider, or centered higher}
+Width 4.3 estimates the noise sd worse in both cases. When noise varies strongly its intervals cover more, and forecasts gain 0.4 percent of density, but that gain was detected only with 200 rows.
+
+At today's width, the higher center lowers the error of the noise sd detectably in 8 of the 14 settings, by 2 to 8 percent, and raises it in two, by 2.
+
+\section*{The real outcomes}
+They were chosen from two public collections without a look at their noise. Fitting one noise sd for all rows shows whether it varies. In simulation that costs nothing when noise is constant, 1 to 7 percent of density when it varies less, and 9 to 19 when it varies strongly. On the real outcomes it costs 7 to 87 percent, median 15. None looks constant, though a few may vary less than strongly. Width 2.1 forecast worse on 9 of 13 and width 1.7 on 11, a loss just detected. The 13 are no sample of what users fit; seven are amounts of money.
+
+\section*{Limits}
+\begin{itemize}
+\item \textbf{Large data.} In the one simulated setting with 5,000 rows, widths 2.1 to 4.3 hardly differ.
+\item \textbf{Our choice of settings.} Our tests allow for all 2,204 simulated comparisons, but not for which settings we chose. In seven of the eight behind the averages $f$ makes at most a fifth of the variance of $y$; on the real outcomes the forest explains a median of 83 percent. The four with strongly varying noise share one noise function.
+\item \textbf{The length of the run.} We made no longer run. Judged by how far the chains disagree, run length does not explain the results for the noise sd. By R-hat below 1.01 and 400 effective draws, the default run is too short for $f$ in 95 percent of simulated rows.
+\item \textbf{$k$, the setting that shrinks $f$.} A larger $k$ helped $f$ more than any noise prior did in simulation, but raised the error of $y$ on real outcomes.
+\end{itemize}
+
+{\footnotesize\smallskip\noindent\textbf{Reference.} Chipman, George, McCulloch (2010), BART: Bayesian additive regression trees, \emph{Annals of Applied Statistics} 4.\par}
+
+\clearpage\appendix
+\setcounter{table}{0}\setcounter{figure}{0}\renewcommand{\thetable}{A\arabic{table}}\renewcommand{\thefigure}{A\arabic{figure}}
+\section*{Appendix}
+Priors are named by width and center; ``linear sd'' is the residual sd of a linear model. Settings called ``strong'' have strongly varying noise. Bold, or a filled point, marks a detected difference.
+
+\begin{table}[h]\centering\small
+\caption{\textbf{What the protocol asked, and what came out.} ``Better'' and ``worse'' mean detected. An average is over the four settings with constant or the four with strongly varying noise, of the error of $f$, the error of the noise sd or the density.}
+\begin{tabular}{p{2.5in}p{3.7in}}\toprule
+None is better on any average & No \\\addlinespace[2pt]
+Better on an average, worse nowhere & None. This says little: of the 24 pairs of a width and a center, 18 have no better one among the other 23 in this sense \\\addlinespace[2pt]
+Better on an average, worse somewhere & 23: widths 1.4 to 2.1 at every center, except 1.4 at 0.26 linear sd; today's width at 1 linear sd and at the sd of $y$; width 4.3 at every center; all six with a larger $k$ \\\addlinespace[2pt]
+Better only in single settings, worse elsewhere & 6: width 1.4 at 0.26 linear sd; today's width at 0.26 linear sd; width 7.8 at every center \\\addlinespace[2pt]
+Worse, nowhere better & None \\\addlinespace[2pt]
+The best lies at an end of the grid & Constant noise: the narrowest width, for both errors and the log score, and for $f$ also the highest center. Varying noise: no prior is better in either error; in the log score the best is width 4.3 at today's center, not an end \\\addlinespace[2pt]
+The order of the two noise priors changes with $k$ & Not detected. The size of a difference does change: with varying noise the narrow prior's loss in $f$ is 0.8 percent at $k = 2$ and 3.7 at $k = 10$ (Table~\ref{byk}) \\\addlinespace[2pt]
+The log score has broken down (below one normal's) & For width 1.4 at 0.26 linear sd, with 200 rows, constant and varying \\\addlinespace[2pt]
+The control differs from today's prior & On no average \\\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]\centering\small
+\caption{\textbf{The priors.} All are reached through \texttt{gaussian(sigma = chisq(df, quant))} and \texttt{sigest}; each width was run at all four centers. ``In use near it'' is the protocol's survey; for this report only Pratola's was checked against the paper (arXiv:1709.07542v2).}
+\begin{tabular}{rrrl}\toprule
+Width & sd of log noise sd & df & In use near it \\\midrule
+1.4 & .18 & 16.45 & flexBART; DR-BART's advice \\
+1.7 & .26 & 8.44 & HBART (Pratola and others); Linero and others 2020 \\
+2.1 & .37 & 4.74 & DR-BART as applied; Murray as described \\
+2.8 & .52 & 3 & dbarts today \\
+4.3 & .74 & 2.25 & stochtree \\
+7.8 & 1.05 & 2.024 & none; ours \\\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]\centering\footnotesize\setlength{\tabcolsep}{3.5pt}
+\caption{\textbf{The simulated settings.} Share: the part of the variance of $y$ that $f$ makes. Variation: the sd of the log noise sd over rows. Sources as the list's own page gives them.}
+\begin{tabular}{lrrrrl}\toprule
+Noise & Rows & Predictors & Share & Variation & Source \\\midrule
+Constant, strong signal & 500 & 10 & .96 & 0 & Friedman's function \\
+Constant, weak signal & 500; 200 & 15 & .19 & 0 & Hothorn and Zeileis 2021; ours at 200 \\
+Constant, no signal & 500 & 15 & 0 & 0 & Hothorn and Zeileis 2021 \\
+Variance follows $|f|$ & 1,000 & 10 & .50 & .15 & Zhang and others 2020 \\
+Mild & 500 & 15 & .18 & .24 & ours \\
+Noise sd 1 or 2 & 250 & 7 & .09 & .35 & Hothorn and Zeileis 2021 \\
+Strong & 500; 200; 5,000 & 15 & .14 & .49 & Hothorn and Zeileis 2021; Alakus and others 2022 \\
+Strong, 60 predictors & 500 & 60 & .14 & .49 & Hothorn and Zeileis 2021 \\
+Strong, strong signal & 500 & 15 & .94 & .49 & ours \\
+One predictor & 500 & 1 & .73 & .58 & Pratola and others 2020 \\
+Falls in one predictor & 1,000 & 10 & .64 & .64 & Lei and Candes 2021 \\\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[p]\centering
+\includegraphics[width=\textwidth]{fig-main.pdf}
+\caption{\textbf{The simulated averages over the width and the center.} Change from today's prior, on average over four settings with constant noise (top) and four with strongly varying noise (bottom). Errors are root mean squared errors, that of the noise sd on the log scale; lower is better. Higher density is better. Bars are intervals that hold together, at 95 percent, over all 2,204 comparisons on simulated data. Filled points differ detectably from today's prior.}\label{curves}
+\end{figure}
+
+\begin{landscape}
+\begin{table}[h!]\centering\small\setlength{\tabcolsep}{3pt}
+\caption{\textbf{Every version on the averages.} Percent change from today's prior, with the interval that holds together over the study: its ends are the largest gain and the largest loss still allowed. Real outcomes: difference in mean log score over the 13 (intervals hold together over the 29), and how many of the 13 were worse; * signed ranks detect a loss.}\label{means}
+\resizebox{\linewidth}{!}{\begin{tabular}{ll lll lll lr}\toprule
+&& \multicolumn{3}{c}{Constant noise} & \multicolumn{3}{c}{Strongly varying noise} & \multicolumn{2}{c}{Real outcomes}\\\cmidrule(lr){3-5}\cmidrule(lr){6-8}\cmidrule(lr){9-10}
+Width & Center & error of $f$ & error of noise sd & density & error of $f$ & error of noise sd & density & log score & worse \\\midrule
+\rowsof{means}\bottomrule
+\end{tabular}}
+\end{table}
+\end{landscape}
+
+\begin{landscape}
+\begin{table}[h!]\centering\small\setlength{\tabcolsep}{3pt}
+\caption{\textbf{The setting where each version's loss could be largest,} and the interval there: percent for the errors and the density, points for the coverage of 95 percent intervals. ``Const.'' is constant noise; the others vary.}
+\resizebox{\linewidth}{!}{\begin{tabular}{ll ll ll ll ll ll}\toprule
+Width & Center & \multicolumn{2}{l}{Error of $f$} & \multicolumn{2}{l}{Coverage of $f$} & \multicolumn{2}{l}{Error of noise sd} & \multicolumn{2}{l}{Coverage of noise sd} & \multicolumn{2}{l}{Density} \\\midrule
+\rowsof{worst}\bottomrule
+\end{tabular}}
+\end{table}
+\end{landscape}
+
+\begin{figure}[p]\centering
+\includegraphics[width=\textwidth]{fig-s-sd.pdf}
+\caption{\textbf{Error of the noise sd in each setting,} percent change from today's prior. In parentheses, the sd of the log noise sd over rows. Colors as in Figure~\ref{curves}; each panel has its own scale.}\bigskip
+\includegraphics[width=\textwidth]{fig-s-sdcover.pdf}
+\caption{\textbf{Coverage of the noise sd's 95 percent intervals in each setting,} change in points.}
+\end{figure}
+\begin{figure}[p]\centering
+\includegraphics[width=\textwidth]{fig-s-score.pdf}
+\caption{\textbf{Density of a new observation in each setting,} percent change; higher is better.}\bigskip
+\includegraphics[width=\textwidth]{fig-s-f.pdf}
+\caption{\textbf{Error of $f$ in each setting,} percent change.}
+\end{figure}
+\begin{figure}[p]\centering
+\includegraphics[width=\textwidth]{fig-s-cover.pdf}
+\caption{\textbf{Coverage of the intervals for $f$ in each setting,} change in points.}\bigskip
+\includegraphics[width=\textwidth]{fig-real.pdf}
+\caption{\textbf{Each real outcome,} with its training rows: percent change in the density of a new observation; for the rents, whose two odd rows make percents meaningless, the difference in log score. Estimates alone: no single outcome differed detectably under any of these priors, and the intervals are wider than most panels.}\label{real}
+\end{figure}
+
+\begin{table}[p]\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\caption{\textbf{Coverage in percent and width of 95 percent intervals,} under today's prior and widths 2.1 and 1.7 centered at 1 linear sd. The width for the noise sd is on the log scale.}
+\resizebox{\textwidth}{!}{\begin{tabular}{l rrr rrr rrr rrr rrr rrr}\toprule
+& \multicolumn{6}{c}{Intervals for $f$} & \multicolumn{6}{c}{Intervals for the noise sd} & \multicolumn{6}{c}{Forecast intervals} \\\cmidrule(lr){2-7}\cmidrule(lr){8-13}\cmidrule(lr){14-19}
+& \multicolumn{3}{c}{coverage} & \multicolumn{3}{c}{width} & \multicolumn{3}{c}{coverage} & \multicolumn{3}{c}{width} & \multicolumn{3}{c}{coverage} & \multicolumn{3}{c}{width} \\
+Noise & today & 2.1 & 1.7 & today & 2.1 & 1.7 & today & 2.1 & 1.7 & today & 2.1 & 1.7 & today & 2.1 & 1.7 & today & 2.1 & 1.7 \\\midrule
+\rowsof{cover}\bottomrule
+\end{tabular}}
+\bigskip
+
+\caption{\textbf{The quietest and the noisiest tenth of rows,} under the same three priors: by how many percent the noise sd is over- or underestimated, and the percent of new observations that 95 percent forecast intervals hold.}
+\begin{tabular}{l rrr rrr rrr rrr}\toprule
+& \multicolumn{6}{c}{Bias of the noise sd, \%} & \multicolumn{6}{c}{Forecast coverage, \%} \\\cmidrule(lr){2-7}\cmidrule(lr){8-13}
+& \multicolumn{3}{c}{quietest} & \multicolumn{3}{c}{noisiest} & \multicolumn{3}{c}{quietest} & \multicolumn{3}{c}{noisiest} \\
+Noise & today & 2.1 & 1.7 & today & 2.1 & 1.7 & today & 2.1 & 1.7 & today & 2.1 & 1.7 \\\midrule
+\rowsof{tenths}\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{landscape}
+\begin{table}[h!]\centering\small\setlength{\tabcolsep}{3pt}
+\caption{\textbf{Each real outcome.} Coverage of 95 percent forecast intervals, and percent change from today's prior in the density of a new observation, the error of $y$ and the continuous ranked probability score (CRPS; lower is better), for widths 2.1 and 1.7 centered at 1 linear sd, width 4.3 at today's center, $k$ of 3 and 5, and BART with one noise sd. Estimates; none of the five versions' changes in density was detected for a single outcome, and the rest was not tested. In the rents two odd rows decide the density.}
+\resizebox{\linewidth}{!}{\begin{tabular}{lrr rrrrrr rrrrrr rrrrr rrrrr}\toprule
+& & & \multicolumn{6}{c}{Coverage, \%} & \multicolumn{6}{c}{Density} & \multicolumn{5}{c}{Error of $y$} & \multicolumn{5}{c}{CRPS} \\\cmidrule(lr){4-9}\cmidrule(lr){10-15}\cmidrule(lr){16-20}\cmidrule(lr){21-25}
+Outcome & Rows & Splits & today & 2.1 & 1.7 & 4.3 & $k$ 3 & $k$ 5 & one sd & 2.1 & 1.7 & 4.3 & $k$ 3 & $k$ 5 & 2.1 & 1.7 & 4.3 & $k$ 3 & $k$ 5 & 2.1 & 1.7 & 4.3 & $k$ 3 & $k$ 5 \\\midrule
+\rowsof{real}\bottomrule
+\end{tabular}}
+\end{table}
+\end{landscape}
+
+\begin{table}[p]\centering\small
+\caption{\textbf{Every version on the real outcomes, by three scores.} Percent change from today's prior: median over the 13 for the density, mean for the other two; and on how many of the 13 it was worse. The last row is what other seeds alone give, so a mean change of 0.2 percent in the error of $y$ that is worse on 8 of 13 says nothing.}\label{scores}
+\begin{tabular}{ll rr rr rr}\toprule
+& & \multicolumn{2}{c}{Density} & \multicolumn{2}{c}{Error of $y$} & \multicolumn{2}{c}{CRPS} \\\cmidrule(lr){3-4}\cmidrule(lr){5-6}\cmidrule(lr){7-8}
+Width & Center & median & worse & mean & worse & mean & worse \\\midrule
+\rowsof{scores}\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[p]\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\caption{\textbf{The narrow prior (1.7, sd of $y$) against today's noise prior at the same $k$,} percent change. The comparisons at $k$ of 3, 5 and 10 hold together apart from the rest.}\label{byk}
+\begin{tabular}{ll llll}\toprule
+Noise & & $k = 2$ & $k = 3$ & $k = 5$ & $k = 10$ \\\midrule
+\rowsof{k}\bottomrule
+\end{tabular}
+\bigskip
+
+\caption{\textbf{The control and the yardsticks.} Averages in their own units: RMSE of $f$, RMSE of the log noise sd, and the log score less that of the truth.}
+\begin{tabular}{l rrr rrr}\toprule
+& \multicolumn{3}{c}{Constant noise} & \multicolumn{3}{c}{Strongly varying noise} \\\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+& $f$ & noise sd & log score & $f$ & noise sd & log score \\\midrule
+\rowsof{yard}\bottomrule
+\end{tabular}
+\bigskip
+
+\caption{\textbf{Time and chains.} Core-hours of fitting; time over today's prior; percent of simulated new rows that miss R-hat below 1.01 with 400 effective draws. On the real sets nearly all rows miss it under every version. No version failed a fit or warned. By the clock all 59,630 fits took 31.3 core-hours and their scores 55.4, 86.7 in all on one machine (dbarts-x86); by processor time 86.4. We had estimated 86.}
+\begin{tabular}{l rrr cc}\toprule
+& \multicolumn{2}{c}{Core-hours} & & \multicolumn{2}{c}{Rows that miss, \%} \\\cmidrule(lr){2-3}\cmidrule(lr){5-6}
+Version & simulated & real & ratio & $f$ & noise sd \\\midrule
+\rowsof{time}\bottomrule
+\end{tabular}
+\end{table}
+
+\clearpage
+\begin{figure}[h]\centering
+\includegraphics[width=\textwidth]{fig-corrected.pdf}
+\caption{\textbf{The two errors with the part due to the run's length removed,} percent change from today's prior, averaged as in Figure~\ref{curves}. Scales differ between panels. Of 928 comparisons of the errors, 66 then change their word; in 61 of them the sampler may be the cause.}\label{corrected}
+\end{figure}
+
+\subsection*{Notes on the analysis}
+\begin{itemize}
+\item \textbf{Comparisons.} Differences are paired by data set: log ratios for the two errors, plain differences otherwise. An average gives each of its four settings equal weight. Intervals are $t$ intervals at the Bonferroni level. A difference $d$ in the log score is shown as $100(e^{d} - 1)$ percent of density; 1 percent is what a noise sd wrong by 10 percent in every row costs. ``Typically off by'' is $e^{r} - 1$, with $r$ the RMSE of the log noise sd.
+\item \textbf{What a prior expects between rows} is from 3,000 draws of it for 500 rows of 15 uniform predictors. About 60 percent of the variance of the log noise sd is shared by all rows. The ratio of the 95 to the 5 percent point of the rows' sds is 2.1 to 4.0 in 95 percent of the draws today (median 2.8), and 1.7 to 2.6 at width 2.1.
+\item \textbf{Typically off.} With constant noise, half to seven tenths of today's squared log error is one shift of all rows: their noise sds are too low, by 10 to 16 percent on average.
+\item \textbf{Worked out after the results were seen:} the pairing of widths 2.1 and 1.7 with 1 linear sd; the shares of constant noise at which a prior comes out even, $b/(a+b)$ for a gain $a$ on the log scale with constant noise and a loss $b$ with strongly varying (at width 1.7 they are 77 and 19 percent); the comparison of BART with one noise sd, a yardstick that the protocol shows but does not test; the error of $y$ and the CRPS on the real outcomes; medians over the 13 and counts of how many were worse; the count of 18 in this appendix's first table; the draws above; which rows decide the mean log score over the real outcomes; that mean without the rents, 1.4 percent less density at width 1.7 (1 linear sd) and 0.2 percent less at 2.1; the gain of width 4.3 without the setting of 200 rows, 0.1 percent and not detected; and the bias of $f$, at most 7 percent of its error in any setting under any of the 24 priors.
+\item \textbf{The mean log score over the real outcomes} detects no difference, and says almost nothing. Two rows of the rents hold 1.1 million, surely a mistake, and decide it: they are tested in two of the ten splits, where every version's score collapses. Other seeds alone move it by as much as many priors do. By the protocol's signed ranks five versions are worse, all narrow: 1.4 at 0.26 linear sd, 1.7 at 0.26, 0.58 and 1, and 1.7 at the sd of $y$ with $k = 3$.
+\item \textbf{Seen before the run ended.} From a pilot of today's prior alone: its errors, coverage and log scores. From a quick trial of four versions: seconds and failures only. Whoever chose the grid knew the settings' true values; published values fix all of it but the widest width and the center at 1 linear sd.
+\item \textbf{Changed between the first fit and the first look at a result:} how the order by $k$ is told, how the averages with the run's part removed are formed, when a best prior is said to lie at an end of the grid, and when a log score is said to have broken down. Each is dated in the protocol.
+\item \textbf{Not tried:} noise that is not normal in simulation, widths below 1.4, other than 40 variance trees, and a prior that separates the level all rows share from the differences between rows.
+\item \textbf{Checks.} The simulated comparisons in Table~\ref{main}, Figure~\ref{curves} and Table~\ref{means} were computed twice, by the script written before the results and by separate code. They agree to within one in the last printed digit.
+\item \textbf{Build.} dbarts 1.0-0 in development, commit 00cff3e4b, R 4.6.1, x86-64 Linux, one thread a fit. Protocol: docs/plans/\allowbreak noise-prior-study.md. Results: benchmarks/R/evaluation/results/\allowbreak noise-accuracy-1/\allowbreak full.csv.bz2.
+\end{itemize}
+\end{document}

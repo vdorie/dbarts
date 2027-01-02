@@ -21,3 +21,6 @@
 "2026-12-22","published","published","contest","acic","1:770","1","","","no","","7c6c9d5a53a2","",""
 "2026-12-22","published","published","contest","acic","1:7700","1","","","no","","7c6c9d5a53a2","",""
 "2026-12-26","published","published","heHahn30","trig10kUniform,index10kUniform","1:100","1","","","no","","0e047e5e2dc9","",""
+"2026-12-30","noise-accuracy-1/pilot","noise-prior","default again","all","all","1","","","no","","94b4315982c4","",""
+"2026-12-30","noise-accuracy-1/quick","noise-prior","default spread18-lm26 spread105-sdy default-from-sdy","all","all","1","","","no","","241f7f250131","",""
+"2026-12-30","noise-accuracy-1/full","noise-prior","default spread18-lm26 spread18-lm58 spread18-lm100 spread18-sdy spread26-lm26 spread26-lm58 spread26-lm100 spread26-sdy spread37-lm26 spread37-lm58 spread37-lm100 spread37-sdy spread52-lm26 spread52-lm100 spread52-sdy spread74-lm26 spread74-lm58 spread74-lm100 spread74-sdy spread105-lm26 spread105-lm58 spread105-lm100 spread105-sdy k3 k5 k10 k3-spread26-sdy k5-spread26-sdy k10-spread26-sdy oneNormal constantNoise additiveNoise truth default-from-sdy","all","all","1","","","yes","","ca9c6ecba97b","",""

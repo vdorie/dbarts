@@ -1386,6 +1386,10 @@ problems$made$kind <- "effects"
 text <- function(r, pair = c("tiny", "default")) {
   printed(spreadReport(r, pair, list(0.03, 0.05)))
 }
+# with a spread of their own: errors in one and the same ratio would leave that of
+# rounding, which is 0 on one machine and not on another
+wide$ite.rmse <- wide$ite.rmse * exp(withSeed(7L, rnorm(nrow(wide))))
+holds(grepl("ite.rmse +19 +0.03 +0[.][1-9]", text(wide)))
 better <- wide
 for (metric in c("ate.error", "ite.rmse")) {
   better[[metric]] <- better[[metric]] * ifelse(wide$arm == "tiny", 1 / 3, 1)

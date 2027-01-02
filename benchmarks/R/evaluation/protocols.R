@@ -228,6 +228,26 @@ protocols <- list(
         contest = contest
       )
     )
+  }),
+  # the default prior of a variance forest: six spreads by four centers, today's the
+  # default, and three values of k under two of them
+  `noise-prior` = local({
+    study <- noiseProtocol(
+      names(noisePriorArms),
+      hours = 86,
+      would = c(
+        better = "named as better on a mean and worse nowhere, with its numbers",
+        worse = "by how much and where",
+        mixed = "both amounts side by side and where each arises",
+        none = "that none was detected, with what the intervals still allow",
+        several = "all of them, in the order of the grid, without a ranking"
+      ),
+      page = "docs/plans/noise-prior-study.md",
+      yardsticks = TRUE
+    )
+    # shown beside the versions and never compared with them
+    study$arms$`default-from-sdy` <- study$arms$default
+    study
   })
 )
 

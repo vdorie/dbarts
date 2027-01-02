@@ -164,7 +164,7 @@ noiseProblem <- function(
 }
 
 # The settings that the pilot gave 200 data sets in a full study.
-moreSets <- character()
+moreSets <- "flat-strong"
 
 noiseProblems <- c(
   local({

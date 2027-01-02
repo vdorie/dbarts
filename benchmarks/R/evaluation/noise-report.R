@@ -416,6 +416,41 @@ noiseLimits <- c(
   "for the shipped chains and draws."
 )
 
+# All comparisons of a study with the words that stand, the failed fits scored as
+# one normal: `d` on the simulated `settings` and `real`, a list of pairs, on the
+# real outcomes, of which the study has `planned`. Beside them the same where both
+# versions finished, the scores and the means.
+compareNoise <- function(results, rates, pairs, settings, real, planned) {
+  means <- noiseMeans(settings)
+  scored <- standInRates(results, rates, noiseScores, "one normal")
+  ok <- results[results$status == "ok", ]
+  compare <- function(results) {
+    results <- results[results$problem %in% settings, ]
+    d <- compareCounts(results, pairs, settings, noiseMeasures, means)
+    # a mean of errors is one of their logs, and is shown as an error
+    logs <- d$setting %in% familyNames & d$measure %in% errorMeasures
+    d[logs, c("own", "other")] <- exp(d[logs, c("own", "other")])
+    d
+  }
+  finished <- compare(ok)
+  all <- list(
+    d = confirmCounts(compare(scored), finished, results, means),
+    finished = finished,
+    scored = scored,
+    means = means
+  )
+  if (length(real) > 0L) {
+    onReal <- function(results) {
+      results <- results[results$problem %in% real, ]
+      shown <- c("mean", "ranks")
+      compareReal(results, pairs, realFacts(real), planned, shown)
+    }
+    all$finishedReal <- onReal(ok)
+    all$real <- confirmReal(onReal(scored), all$finishedReal, results)
+  }
+  all
+}
+
 # Takes what countsReport() does; `rates` are the rows of one normal.
 noiseReport <- function(
   results,
@@ -440,31 +475,17 @@ noiseReport <- function(
   pairs <- countPairs(candidates, isTRUE(protocol$among))
   results <- results[order(match(results$arm, c("default", candidates))), ]
   sameData(results)
-  means <- noiseMeans(settings)
   planned <- length(real) + length(lost)
-  compare <- function(results) {
-    results <- results[results$problem %in% settings, ]
-    d <- compareCounts(results, pairs, settings, noiseMeasures, means)
-    # a mean of errors is one of their logs, and is shown as an error
-    logs <- d$setting %in% familyNames & d$measure %in% errorMeasures
-    d[logs, c("own", "other")] <- exp(d[logs, c("own", "other")])
-    d
-  }
-  onReal <- function(results) {
-    results <- results[results$problem %in% real, ]
-    shown <- c("mean", "ranks")
-    compareReal(results, pairs, realFacts(real), planned, shown)
-  }
   eachPair <- function(d, f) {
     for (i in seq_len(nrow(pairs))) {
       cat("\n", pairs$arm[i], " less ", pairs$against[i], "\n", sep = "")
       f(d[d$arm == pairs$arm[i] & d$against == pairs$against[i], ])
     }
   }
-  scored <- standInRates(results, rates, noiseScores, "one normal")
-  ok <- results[results$status == "ok", ]
-  finished <- compare(ok)
-  d <- confirmCounts(compare(scored), finished, results, means)
+  all <- compareNoise(results, rates, pairs, settings, real, planned)
+  d <- all$d
+  finished <- all$finished
+  scored <- all$scored
 
   reportHead(
     noiseList,
@@ -474,15 +495,15 @@ noiseReport <- function(
     protocol,
     candidates,
     pairs,
-    comparisonCount(settings, pairs, noiseMeasures, means),
+    comparisonCount(settings, pairs, noiseMeasures, all$means),
     earlier,
     lost,
     length(real),
     tried
   )
   if (length(real) > 0L) {
-    finishedReal <- onReal(ok)
-    compared <- confirmReal(onReal(scored), finishedReal, results)
+    finishedReal <- all$finishedReal
+    compared <- all$real
     cat(sprintf(
       "Held together apart from these: means over real outcomes, %d; outcomes, %d.\n",
       nrow(pairs),
@@ -604,8 +625,9 @@ noiseReport <- function(
   cat("\nTime: mean processor seconds of a fit\n")
   timeTable(results, c(settings, real))
   cat(
-    "\nChains, at the new rows: median over fits, worst; the share of rows not",
-    "below an R-hat of 1.01 with over 400 draws\n"
+    "\nChains, at no more than 250 of the new rows, the same for every version:",
+    "median over fits, worst; the share of rows not below an R-hat of 1.01 with",
+    "over 400 draws\n"
   )
   chainsTable(results, c(settings, real))
   cat("\n")

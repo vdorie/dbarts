@@ -1174,6 +1174,14 @@ reportCounts <- function(option, size) {
   }
   block <- blockOf(log, size, question)
   stored <- readResults(size)
+  if (is.null(stored) && file.exists(cutPath(size))) {
+    stop(
+      "this report reads the whole file of results, ",
+      basename(resultsPath(size)),
+      ", and here is its cut alone, ",
+      basename(cutPath(size))
+    )
+  }
   usual <- usualSets(size)[stored$problem]
   stored <- stored[(stored$rep - 1L) %/% usual + 1L == block, ]
   own <- log[log$size == size & log$question == question, ]
