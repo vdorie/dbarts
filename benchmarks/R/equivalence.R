@@ -1558,10 +1558,10 @@ makeScenarios <- function() {
     )
   )
 
-  # storage = "single", the residual held in single precision, which serves a
-  # gaussian response with constant leaves alone: unweighted and weighted, the
-  # two sums its sweep takes by leaf. 503 rows, so that the rows left over from
-  # its batches of four and of five are summed too.
+  # storage = "single", the residual held in single precision: a gaussian
+  # response unweighted and weighted, the two sums its sweep takes by leaf. 503
+  # rows, so that the rows left over from its batches of four and of five are
+  # summed too. The scenarios of its other paths are at the end.
   set.seed(5155L)
   n.si <- 503L
   x.si <- matrix(runif(n.si * 10L), n.si)
@@ -1634,6 +1634,43 @@ makeScenarios <- function() {
     binary = TRUE,
     samplerApi = TRUE,
     samplerArgs = list(family = "binomial")
+  )
+
+  # storage = "single" off the gaussian response, a scenario for each path that
+  # one leaves alone: a response drawn each sweep (probit), weights drawn each
+  # sweep, with rows far enough from the fit that their trees are summed
+  # (counts of shape .02), weights from a variance forest, and leaves held in
+  # order, whose moves score against a leaf held as they are
+  set.seed(5160L)
+  x <- matrix(runif(n.si * 10L), n.si)
+  signal <- as.vector(scale(friedman(x)))
+  singleFamily <- function(y, binary, ...) {
+    list(
+      x = x,
+      y = y,
+      x.test = x.test.si,
+      binary = binary,
+      samplerApi = TRUE,
+      nTrees = 50L,
+      storage = "single",
+      samplerArgs = list(...)
+    )
+  }
+  result$singleprobit <- singleFamily(rbinom(n.si, 1L, pnorm(signal)), TRUE)
+  result$singlenbinom <- singleFamily(
+    as.double(rnbinom(n.si, size = 0.02, mu = 20 * exp(signal))),
+    TRUE,
+    family = dbarts:::nbinom(shape = 0.02)
+  )
+  result$singlevariance <- singleFamily(
+    signal + (0.1 + x[, 6L]) * rnorm(n.si),
+    TRUE,
+    variance = dbartsForests$varianceForest(n.trees = 20L)
+  )
+  result$singlemonotone <- singleFamily(
+    signal + 0.5 * rnorm(n.si),
+    FALSE,
+    monotone = c(0L, 0L, 0L, 1L, 1L, 0L, 0L, 0L, 0L, 0L)
   )
 
   result

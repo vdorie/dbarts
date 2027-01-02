@@ -737,6 +737,27 @@ runScenarios <- function() {
     recordChannels(bc, res)
   })
 
+  # (t) a numeric column of both signs with the residuals in single precision:
+  # a forest's weights and working response change with the forest, and a row
+  # whose dose is near 0 has a working response far from its fit
+  result$numeric_single <- local({
+    d <- makeData(n, p, 8020L)
+    d$dose <- rnorm(n)
+    d$y <- d$y + d$dose * (1 + 2 * d$x[, 3L])
+    set.seed(9020L)
+    control <- makeControl()
+    control@storage <- "single"
+    bc <- dbarts(
+      d$x,
+      d$y,
+      forests = numericForests(d),
+      control = control,
+      n.trees = n.trees.mu
+    )
+    res <- bc$run(n.burn, n.samples)
+    recordChannels(bc, res)
+  })
+
   result
 }
 
