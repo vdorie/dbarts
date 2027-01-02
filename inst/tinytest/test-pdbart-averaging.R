@@ -227,7 +227,7 @@ expect_identical(
 )
 # the rows, and the settings, are taken in pieces where the draws at all of them
 # would be many: the averages are the same however few a piece has
-averagesAt <- function(fit, rows, bound, weights = NULL) {
+averagesAt <- function(fit, rows, bound, weights = NULL, offset = NULL) {
   isSampler <- inherits(fit, "dbartsSampler")
   dbarts:::pdbart.draws(
     list(
@@ -241,7 +241,8 @@ averagesAt <- function(fit, rows, bound, weights = NULL) {
         rows = rows,
         source = rows,
         weights = weights,
-        index = seq_len(n)
+        index = seq_len(n),
+        offset = offset
       )
     ),
     list(
@@ -278,7 +279,7 @@ for (bound in c(420, 100, 1)) {
     averagesAt(gaussianFit, ownRows, 5e6, rowWeights)
   )
   expect_equal(
-    averagesAt(matrixFit, x, bound)[, 2L],
+    averagesAt(matrixFit, x, bound, offset = shift)[, 2L],
     rowMeanAt(matrixFit, x, list(a = 2), offset = shift)
   )
   expect_equal(
@@ -286,7 +287,7 @@ for (bound in c(420, 100, 1)) {
     rowMeanAt(matrixFit, x, list(a = 2), offset = shift)
   )
   expect_equal(
-    averagesAt(mixedFit, x, bound)[, 1:3],
+    averagesAt(mixedFit, x, bound, offset = a * shift)[, 1:3],
     cbind(
       rowMeanAt(mixedFit, x, list(a = 1.5), offset = 1.5 * shift),
       rowMeanAt(mixedFit, x, list(a = 2), offset = 2 * shift),
@@ -337,6 +338,66 @@ set.seed(6)
 drawn <- sort(sample.int(n, 20L))
 expect_equal(mixedCurves(n.average.rows = 20L), mixedByHand(drawn))
 rm(mixedCurves, mixedByHand, drawn)
+# and of a fit that dropped rows, whose values outside the data are for every
+# row that it was given
+someRows <- setdiff(seq_len(n), c(4L, 31L, 32L))
+keptRows <- list(all = seq_len(n), missing = someRows, subset = 11:50)
+mixedResponses <- list(gaussian = df$y, hurdle.lognormal = df$semi)
+fitKept <- function(family, rows, offset) {
+  kept <- keptRows[[rows]]
+  response <- mixedResponses[[family]]
+  arguments <- list(x, response, family = family, offset = offset)
+  if (rows == "missing") {
+    arguments[[2L]][-kept] <- NA
+  } else if (rows == "subset") {
+    arguments$subset <- kept
+  }
+  settings <- as.list(body(fitSmall)[[2L]])[-(1:2)]
+  do.call(dbarts::bart, c(arguments, settings))
+}
+curveOf <- function(fit, key = "a", values = c(1.5, 2.5), ...) {
+  dbarts::pdbart(fit, xind = key, levs = list(values), pl = FALSE, ...)$fd[[1L]]
+}
+for (family in names(mixedResponses)) {
+  for (rows in names(keptRows)) {
+    kept <- keptRows[[rows]]
+    fit <- fitKept(family, rows, quote(a * shift))
+    at <- function(a) {
+      offset <- a * shift[kept]
+      rowMeanAt(fit, x[kept, ], list(a = a), offset = offset, type = "ev")
+    }
+    expect_equal(
+      curveOf(fit),
+      cbind(at(1.5), at(2.5)),
+      info = paste(family, rows)
+    )
+  }
+}
+# each part of a hurdle fit has an offset of its own to follow
+fit <- fitKept("hurdle.lognormal", "all", quote(list(zero = a * shift)))
+at <- function(a) {
+  offset <- list(zero = a * shift)
+  rowMeanAt(fit, x, list(a = a), offset = offset, type = "prob")
+}
+expect_equal(curveOf(fit, type = "prob"), cbind(at(1.5), at(2.5)))
+# so does one whose values are for the training rows however it is given others,
+# which has none to go by once rows are dropped
+byShift <- list(v = shift)
+fit <- fitKept("gaussian", "all", quote(a * byShift$v))
+at <- function(a) rowMeanAt(fit, x, list(a = a), offset = a * shift)
+expect_equal(curveOf(fit), cbind(at(1.5), at(2.5)))
+fit <- fitKept("gaussian", "subset", quote(a * byShift$v))
+expect_error(curveOf(fit), "'a * byShift$v', which cannot be", fixed = TRUE)
+expect_equal(
+  curveOf(fit, "b", 1),
+  cbind(rowMeanAt(fit, x[11:50, ], list(b = 1), offset = (a * shift)[11:50]))
+)
+# the rows of a data frame are held as numbers, and not the labels it reads
+f <- df$f
+fit <- fitSmall(df[c("a", "f")], df$y, offset = (f == "u") * shift)
+expect_error(curveOf(fit, "f", "v"), "cannot be evaluated again")
+rm(someRows, keptRows, mixedResponses, fitKept, curveOf, rows, kept, at)
+rm(byShift, f)
 rm(a, mixedFit, basisFit)
 rm(averagesAt, shift, matrixFit, rowWeights, ownRows, bound, byHand)
 rm(autoTypes, family, fit, pd, pdEv, pdLink, pdProb, pdCount, pdPpd)

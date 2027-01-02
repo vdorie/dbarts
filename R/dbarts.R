@@ -1952,15 +1952,26 @@ dbarts <- function(
     # what na.action returned is read over the subjects, and repeated
     basisRows <- settled$rows
     basisExpansion <- expansion$subject
-  } else if (hazardExpandedFirst && !is.null(basisReads)) {
+    hazardOffsetArgument <- argumentAtRows(
+      hazardOffsetArgument,
+      settled$rows,
+      settled$total
+    )
+  } else if (hazardExpandedFirst) {
     subjects <- seq_len(NROW(formula))
     if (!missing(subset)) {
       subjects <- subjects[subset]
     }
-    basisRows <- subjects[expansion$subject]
+    subjectOf <- expansion$subject
     if (!is.null(data@rows)) {
-      basisRows <- basisRows[data@rows]
+      subjectOf <- subjectOf[data@rows]
     }
+    basisRows <- subjects[subjectOf]
+    hazardOffsetArgument <- argumentAtRows(
+      hazardOffsetArgument,
+      subjects[unique(subjectOf)],
+      NROW(formula)
+    )
   }
 
   if (!is.null(multinomialCounts)) {
@@ -2016,6 +2027,11 @@ dbarts <- function(
       data@varTypes <- c(data@varTypes, ORDINAL_VARIABLE)
       # the rows are the subjects' periods now, not rows handed over
       basisExpansion <- expansion$subject
+      dataWritten(data, "offset") <- argumentAtRows(
+        dataWritten(data, "offset"),
+        data@rows,
+        data@rows.total
+      )
       data@rows <- NULL
       data@rows.total <- NULL
       dataResponse(data) <- expansion$y

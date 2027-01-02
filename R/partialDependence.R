@@ -969,25 +969,51 @@ pdbart.averageWeights <- function(weights, n, rows) {
 }
 
 # The offset predict is to add to a frame's rows at the first setting of a grid,
-# NULL where predict evaluates the fit's own on them, as it does at 'newdata'. An
-# offset argument that belongs to the training rows is evaluated at the setting
-# on every row of the fit, and each of the frame's takes its own. 'stored' is the
-# fit's offset at every row, for an argument that has no value there.
+# NULL where predict evaluates the fit's own on them, as it does at 'newdata'.
+# Where the offset argument belongs to the training rows it is 'stored', the fit's
+# offset at every row, or, for one that reads a variable set, its value there. Each
+# of the frame's rows takes its own.
 pdbart.offsetAt <- function(sampler, frame, stored, grid) {
   argument <- dataWritten(sampler$data, "offset")
-  atFirst <- function(rows, training) {
-    values <- lapply(grid$values, `[`, 1L)
-    rows <- pdbart.setVariables(rows, grid$keys, values)
-    evaluateOffsetArgument(argument, rows, training)
-  }
-  if (is.null(argument) || !isFALSE(atFirst(frame$rows, FALSE))) {
+  if (
+    is.null(argument) || !isFALSE(evaluateOffsetArgument(argument, frame$rows))
+  ) {
     return(NULL)
   }
-  share <- atFirst(frame$source, TRUE)
-  if (isFALSE(share)) {
-    share <- stored
+  if (any(grid$keys %in% columnsNamed(argument$needs)[[1L]])) {
+    stored <- pdbart.offsetSet(argument, frame, stored, grid)
   }
-  if (length(share) == 1L) share else share[frame$index]
+  if (length(stored) == 1L) stored else stored[frame$index]
+}
+
+# Such an argument at the first setting of a grid, on every row of the fit. It is
+# refused, as at() refuses it, where it cannot be evaluated again: on the fit's
+# rows as they are it then does not give the offset 'stored'.
+pdbart.offsetSet <- function(argument, frame, stored, grid) {
+  n <- NROW(frame$source)
+  argument <- argumentAtRows(argument, frame$kept$rows, frame$kept$total)
+  # what it reads that has no value for each row kept may be of another length
+  own <- suppressWarnings(
+    evaluateOffsetArgument(argument, frame$source, training = TRUE)
+  )
+  share <- if (isTRUE(all.equal(rep_len(own, n), rep_len(stored, n)))) {
+    values <- lapply(grid$values, `[`, 1L)
+    rows <- pdbart.setVariables(frame$source, grid$keys, values)
+    evaluateOffsetArgument(argument, rows, training = TRUE)
+  } else {
+    FALSE
+  }
+  if (isFALSE(share)) {
+    stop(
+      "the fit's 'offset' was given as ",
+      describeOffsetArgument(argument),
+      ", which cannot be evaluated again with another '",
+      intersect(grid$keys, columnsNamed(argument$needs)[[1L]])[1L],
+      "'; write it with vectors that have one value for each row",
+      call. = FALSE
+    )
+  }
+  share
 }
 
 # The offset predict is to add to pd2bart's grid rows when every row has one
@@ -1053,7 +1079,7 @@ pdbart.offsetReads <- function(setup, keys) {
   for (sampler in samplers) {
     argument <- dataWritten(sampler$data, "offset")
     if (
-      any(keys %in% argument$needs$columns[[1L]]) &&
+      any(keys %in% columnsNamed(argument$needs)[[1L]]) &&
         isFALSE(evaluateOffsetArgument(argument, rows))
     ) {
       return(TRUE)
@@ -1119,7 +1145,8 @@ pdbart.base <- function(fit, subjects, caller) {
 # 'newdata' as given, or the fit's own rows less those it weights 0 or masks
 # out, subsampled when asked. 'source' is where the default grid is read:
 # 'newdata', or every row the fit was made on. Of a matrix fit 'index' has the
-# places of the rows averaged over among those, and 'offset' the offset of them all.
+# places of the rows averaged over among those, 'offset' the offset of them all and
+# 'kept' which 'rows' they are of the 'total' that the fit was given.
 pdbart.frame <- function(
   sampler,
   formulaFit,
@@ -1181,6 +1208,7 @@ pdbart.frame <- function(
     weights = weights,
     index = index,
     offset = dataOffset(sampler$data),
+    kept = list(rows = data@rows, total = data@rows.total),
     source = all
   )
 }

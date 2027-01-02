@@ -480,11 +480,9 @@ for (name in c("pdbart", "pd2bart")) {
           code(leaf.prior = normal(2))
         )
       ),
-      # the quantiles are the plot's; an offset is read again on a matrix fit's
-      # rows of the grid's settings, as predict reads it
+      # the quantiles are the plot's
       counts = list(
         plquants = 0L,
-        offset = if (iface == "formula") 1L else c(2L, 2L, 2L, 1L),
         weights = if (iface == "formula") c(4L, 4L, 4L, 1L) else 1L
       ),
       formalValues = qualified[setdiff(names(qualified), "offset")],

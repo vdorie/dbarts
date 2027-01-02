@@ -2558,6 +2558,17 @@ evaluateArgument <- function(argument, rows, training = FALSE) {
   eval(expr, columns, storedValues(argument$needs, training = own))
 }
 
+## An argument's record with the values for each of the `total` rows that a fit was
+## given cut to the `rows` it kept, NULL for all of them.
+argumentAtRows <- function(argument, rows, total) {
+  if (!is.null(rows) && !is.null(argument$training)) {
+    argument$training <- lapply(argument$training, function(value) {
+      if (NROW(value) == total) rowsOf(value, rows) else value
+    })
+  }
+  argument
+}
+
 ## A formula fit's 'offset' expression evaluated as model.frame evaluates
 ## one: in 'data', with 'env' for every name it does not carry. Returns the
 ## error rather than signaling it.

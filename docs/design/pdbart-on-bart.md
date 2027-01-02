@@ -81,8 +81,9 @@ noise at a seed is in the order of the grid, and so does an offset that reads th
 variable beside values of the training rows
 ([`pdbart.offsetReads`](../../R/partialDependence.R)). A sampler passed
 in has no fit to transform through and keeps the slice-1 route on the link
-scale. The result records the type and the family, and the plot labels read
-both ([`pdScaleLabel`](../../R/plot.R)).
+scale, with the offset it holds at every grid value. The result records the
+type and the family, and the plot labels read both
+([`pdScaleLabel`](../../R/plot.R)).
 
 In a formula fit the rows are those the fit holds, as [`at()`](at.md) has them
 ([`pdbart.base`](../../R/partialDependence.R)): a varied variable is set in them,
@@ -98,8 +99,13 @@ fit's order, before the grid loop
 offset is applied once. A formula fit's own rows have it as `at()` gives it
 ([`pdbart.ownRowsAt`](../../R/partialDependence.R)). For other rows, where the
 fit's offset argument can be evaluated on the rows, `predict` evaluates it there; where it cannot, it belongs to the
-training rows, and is evaluated on all of them with the grid value set, each row averaged over taking its own
-([`pdbart.offsetAt`](../../R/partialDependence.R)). pd2bart's
+training rows, and each row averaged over takes its own share of the offset the fit holds
+([`pdbart.offsetAt`](../../R/partialDependence.R)). If it reads a variable
+that is set, it is evaluated instead on every row the fit kept, with the grid
+value set and what it reads from outside the data cut to those rows
+([`pdbart.offsetSet`](../../R/partialDependence.R)). One that does not give the
+fit's own offset on the rows as they are, such as `a * rates$v` in a fit that
+dropped rows, is refused, as `at()` refuses it. pd2bart's
 single-row shortcut applies only on two predictors with one offset for
 every row and outside `type = "ppd"`; `newdata` still gives the grid
 there, and `n.average.rows` and `average.weights` are ignored with a

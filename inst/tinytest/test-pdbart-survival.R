@@ -108,7 +108,8 @@ curvesAt <- function(
   rows,
   bound,
   type = "survival",
-  weights = NULL
+  weights = NULL,
+  offset = NULL
 ) {
   isHazard <- inherits(fit, "bart") && startsWith(fit$family, "hazard")
   dbarts:::pdbart.draws(
@@ -126,6 +127,7 @@ curvesAt <- function(
         source = rows,
         weights = weights,
         index = seq_len(n),
+        offset = offset,
         raw = !is.matrix(rows)
       )
     ),
@@ -483,7 +485,7 @@ byHand <- simplify2array(lapply(atValues, function(a) {
 }))
 for (bound in c(5e6, 5 * predictions)) {
   expect_equal(
-    curvesAt(offsetHazard, xHazard, bound),
+    curvesAt(offsetHazard, xHazard, bound, offset = offsetValues),
     byHand,
     check.attributes = FALSE
   )
@@ -508,7 +510,7 @@ byHand <- simplify2array(lapply(atValues, function(a) {
 }))
 for (bound in c(5e6, 5 * predictions)) {
   expect_equal(
-    curvesAt(mixedHazard, xHazard, bound),
+    curvesAt(mixedHazard, xHazard, bound, offset = a * offsetValues),
     byHand,
     check.attributes = FALSE
   )
@@ -534,6 +536,45 @@ expect_equal(
   )),
   check.attributes = FALSE
 )
+# and of the subjects of a fit that dropped some, in either form
+kept <- setdiff(11:50, 20:22)
+someTimes <- replace(df$t, 20:22, NA)
+droppedHazards <- list(
+  fitSmall(
+    xHazard,
+    Surv(someTimes, df$s),
+    family = "hazard",
+    offset = a * offsetValues,
+    subset = 11:50
+  ),
+  fitSmall(
+    Surv(someTimes, s) ~ a + b,
+    df,
+    family = "hazard",
+    offset = a * offsetValues,
+    subset = 11:50
+  )
+)
+for (fit in droppedHazards) {
+  expect_equal(
+    dbarts::pdbart(
+      fit,
+      xind = "a",
+      levs = list(0.7),
+      times = times,
+      pl = FALSE
+    )$fd[[1L]][,, 1L],
+    subjectMean(predict(
+      fit,
+      atA(0.7)[kept, ],
+      type = "survival",
+      times = times,
+      offset = 0.7 * offsetValues[kept]
+    )),
+    check.attributes = FALSE
+  )
+}
+rm(kept, someTimes, droppedHazards)
 rm(a, mixedHazard, pdMixed, byHand, bound, curvesAt, atValues, predictions)
 # averaging weights, on both families
 subjectWeights <- runif(n)
