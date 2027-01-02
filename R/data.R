@@ -2019,7 +2019,24 @@ dropUnusedVariables <- function(terms) {
   }
   classes <- attr(terms, "dataClasses")
   attr(terms, "dataClasses") <- classes[names(classes) %not_in% unused]
+  # and the formula as written out, which still has y ~ . - z
+  terms[[2L]] <- rightHandSide(terms)
   terms
+}
+
+## The right-hand side of a formula of the terms of a record and its offset()s,
+## for terms with no interaction.
+rightHandSide <- function(terms) {
+  parts <- c(
+    lapply(attr(terms, "term.labels"), str2lang),
+    as.list(attr(terms, "variables"))[-1L][attr(terms, "offset")]
+  )
+  intercept <- attr(terms, "intercept") == 1L
+  if (length(parts) == 0L) {
+    return(as.numeric(intercept))
+  }
+  sum <- Reduce(function(left, right) call("+", left, right), parts)
+  if (intercept) sum else call("-", sum, 1)
 }
 
 ## A terms record whose variables are stored to be evaluated on other rows, with

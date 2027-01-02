@@ -604,7 +604,8 @@ refuses(
 
 # plain terms are stored as they are written, so a fit whose forests add no
 # term stores the terms of the same formula with no forest, and predict asks
-# of new rows what it asks then: a column '.' brought in and '-' took out
+# of new rows what it asks then: nothing of a column '.' brought in and '-'
+# took out
 withForest <- fit(
   y ~ . - x3 - z + forest(x1, basis = ~z),
   data = small,
@@ -612,16 +613,14 @@ withForest <- fit(
 )
 withoutForest <- fit(y ~ . - x3 - z, data = small, keepTrees = TRUE)
 expect_identical(storedTerms(withForest), storedTerms(withoutForest))
-lacking <- small[1:5, c("x1", "x2", "z")]
-expect_error(
-  predict(withoutForest, lacking),
-  "has no column 'x3', which the model needs",
-  fixed = TRUE
+expect_identical(
+  predict(withoutForest, small[1:5, c("x1", "x2")]),
+  predict(withoutForest, small[1:5, ])
 )
-expect_error(
-  predict(withForest, lacking),
-  "has no column 'x3', which the model needs",
-  fixed = TRUE
+# the basis reads z all the same
+expect_identical(
+  predict(withForest, small[1:5, c("x1", "x2", "z")]),
+  predict(withForest, small[1:5, ])
 )
 expect_identical(dim(predict(withForest, small[1:5, ])), c(3L, 5L))
 expect_identical(
@@ -631,7 +630,7 @@ expect_identical(
 # the terms the forests add follow them
 expect_identical(
   storedFormula(fit(y ~ . - x3 - z + forest(x3, basis = ~z), data = small)),
-  "~(x1 + x2 + x3 + z) - x3 - z + x3"
+  "~x1 + x2 + x3"
 )
 
 # no first argument: every predictor of the fit
