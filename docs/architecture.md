@@ -580,9 +580,11 @@ built on top of `FlatNode`.
   Where the residual is held in single precision that pass is single
   throughout: leaf values, weights, and sums of 2,048 rows at a time
   ([`singleSumRows`](../src/bartcore/rowpass.hpp)), added to totals in double. A
-  move's sums are in double, and a set of leaves is scored less one leaf of its
-  own total ([`logLikelihoodForBranch`](../src/bartcore/moves.hpp)), so a
-  decision does not hang on the last digits, in which the two kinds of sum part.
+  move sums its leaves in the same order, in either precision, so a leaf's sums
+  are the same to the bit whoever takes them. In single a set of leaves is scored
+  less one leaf of its own total
+  ([`logLikelihoodForBranch`](../src/bartcore/moves.hpp)), so a decision does not
+  hang on the digits that rows summed in other groups part in.
   A linear leaf's rows are listed all the same where its cross-products do not
   stand, a logistic fit's changing with every sweep, and where it is drawn from
   the square-root factor

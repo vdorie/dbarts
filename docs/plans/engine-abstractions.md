@@ -1441,10 +1441,11 @@ good on a processor without AVX2.
   - The weights are turned to single when they change and not as a block is read, in units of a power of two near the
     largest. No sum reads a mask, so none is kept.
   - A set of leaves is scored less one leaf of its own total, in single alone: sums of the same rows by two routes differ.
-  - A tree that a move changed sums its weights again in its next pass; in double the move's own sums stand.
+  - A tree that a move changed sums its weights again in its next pass; in double the move's own sums stand. S7e ended
+    the difference, as it takes a move's sums as the pass does.
   - One chain's single fit takes 0.84 to 0.88 of its parent's time at 5,000 and 100,000 rows, and four chains' 0.96 at
-    1,000,000; with weights the last is 1.045, since each chain rounds the weights for itself. One copy for all the
-    chains is not built.
+    1,000,000; with weights the last is 1.045, since each chain rounds the weights for itself. S7e has one copy for all
+    the chains.
   - Of the five designs, the mean far from 0 tests nothing, the response being centered, and weights from 1e-40 to 1e40
     are a case for tests/cpp. In their place: counts on a few cells, 20,000 rows; and a factor, missing values and a
     jump, 10,000 rows. Beside them, single against double from one seed.
@@ -1466,7 +1467,7 @@ good on a processor without AVX2.
 
 #### S7e. Eight rows at a time, on x86
 
-- **As built,** steps 1 to 3. Where the text below and this differ, this holds
+- **As built.** Where the text below and this differ, this holds
   (docs/design/kernel-vocabulary.md, "A tree's rows, many at a time").
   - Scoring takes a whole branch, rules above a split too, of up to 16 leaves, those it had before being nodes below
     32, and a kept move is written by the same loops. All the map's rows go by, so a node with under 1 in 32 of them is
@@ -1474,6 +1475,10 @@ good on a processor without AVX2.
   - The single pass takes trees of up to 16 leaves, all nodes below 32. The double pass takes up to 6 leaves with nodes
     below 16: a row's change is read from a table by its two nodes, which beats looking up either leaf's place first.
   - The first tree's pass, factors, sparse columns and the variance forest's roll stay with the plain loops.
+  - Last, a move in a single-precision fit sums as the pass does, in single by blocks of 2,048 rows over the rounded
+    weights, where it summed in double (docs/design/reduced-precision-storage.md, section 9). It moves single fits in
+    their last digits, and no other. The sampler rounds the weights once for all its chains. On the i3-14100 a single
+    fit takes 0.82 to 0.85 of its time before at 5,000 and 100,000 rows, and 0.68 to 0.74 of double's.
 
 - **Where the code lives (C43).** In src/misc, one C file for AVX2, behind the table in simd.c that picks the vector
   adds today; no intrinsics in src/bartcore (C14). The choice at run time, the flags in `configure` and src/Makevars.win

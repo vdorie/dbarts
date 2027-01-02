@@ -900,12 +900,12 @@
             1.6 times for a probit fit. The gap widens with the number of
             observations. \code{storage = "single"} (a
             \code{\link{dbartsControl}}, \code{bart} and \code{xbart}
-            argument) keeps the running residual in single precision. At
-            about a million observations, with four chains running at the
-            same time, a fit took from two thirds to nine tenths of the
-            time, depending on the machine. With one chain the gain is
-            small, and at 100,000 observations or fewer there is none. It is
-            opt-in, for continuous responses with constant leaves and no
+            argument) keeps the running residual in single precision. On
+            an Intel processor it made a fit 1.3 to 1.5 times faster from
+            5,000 to a million observations, and 1.8 times at a million with
+            four chains running at the same time. On Apple silicon, when
+            last timed, one chain was no faster. It is opt-in, for
+            continuous responses with constant leaves and no
             \code{monotone} constraint.
       \item A step of a user's own sampling loop, \code{$run(0, 1)} and the
             calls that set the offset, the response or the weights, takes

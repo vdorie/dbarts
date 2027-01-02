@@ -18,7 +18,7 @@ equivalence trio staying bitwise-identical - the largest hot array in the
 engine, narrowed for free. Track 2 (opt-in fp32 residual storage, draw-
 changing) landed at commit d384211 after a falsification gate (drift + SBC)
 showed it safe to ship un-anchored; the speedup measured in July was
-1.10x-1.30x depending on thread/chain count (section 8 has the present one), and
+1.10x-1.30x depending on thread/chain count (sections 8 and 9 have the present one), and
 grows with n and with multi-chain bandwidth pressure (the default multi-chain
 configuration on commodity hardware benefits most). A follow-on fp32
 scratch-and-fits bundle and a leafOf uint16 narrowing were both designed and then declined by measurement - the residual gather carries
@@ -524,11 +524,9 @@ The ratios are computed from the timing's raw rounds (scratch/fp32-land/bsbd.txt
 200 trees, and weighted fits at 5,000 and 20,000 rows). The figures against main's double, the control arm, and one
 pass against two are in scratch/fp32-timing/tables.md.
 
-NEWS and `?dbartsControl` say what this timing and section 9's show: at a million observations with four chains running
-at the same time, a single fit takes two thirds to nine tenths of double's time, depending on the machine; it gains
-little with one chain, and nothing at 100,000 observations or fewer. `?bart` points there. That replaces July's "a
-further 10 to 30 percent at a million observations" in NEWS, and the help's "largest where memory bandwidth binds - very large `n` and multi-chain
-runs". Every cell of several chains ran one thread a chain; chains that take turns on one thread were not timed.
+On x86 the pass and the scores in single have since changed all of this (section 9), which is what NEWS and
+`?dbartsControl` say; of the Macs they say what this timing found. `?bart` points there. Every cell of several chains
+ran one thread a chain; chains that take turns on one thread were not timed.
 
 ## 9. The pass in single precision
 
@@ -541,50 +539,61 @@ weights in double and added in double, two conversions a row, and on the i3 the 
   ([`PassWeights`](../../src/bartcore/rowpass.hpp)); the eight sums a node are single over 2,048 rows, then added
   to totals in double ([`NodeSums`](../../src/bartcore/rowpass.hpp)). A sweep's first tree is still formed from the
   response in double and rounded.
-- **Who asks.** What differs between the two precisions is stated once, by these types and by
-  [`passSumsRoundApart`](../../src/bartcore/rowpass.hpp), which the chain and the moves ask; neither names the residual's
-  type.
-- **What stays in double:** the sums a move compares, scores, leaf draws, the total fits and sigma.
-- **Scores.** A move compares two sets of leaves over the same rows, whose sums now come from two places and differ by
-  the single pass's rounding. A score holds a term that grows with the rows, and where a leaf's residuals are all alike
-  that rounding moved a log ratio by up to 8 in 1,000,000 rows. Each set is therefore scored less one leaf of its own
+- **A move's sums** are taken as the pass takes them: the same eight sums by the same blocks of rows, over the same
+  rounded weights, whether the rows come as a list, as the two sides of a split or many at a time (S7e's fourth step;
+  until then they were in double). A leaf's sums are the same to the bit whoever takes them, as in double, so a run of
+  ten sweeps draws as ten runs of one.
+- **Who asks.** A sum is in the precision of the weights it is given
+  ([`HeldWeights`](../../src/bartcore/rowpass.hpp)). What else differs between the two is stated once, by these types and
+  by [`sumsInSingle`](../../src/bartcore/rowpass.hpp); neither the chain nor the moves name the residual's type.
+- **What stays in double:** totals, scores, leaf draws, the total fits and sigma; and the scans and sums of growing from
+  the root and of merging leaves after a change of data.
+- **Scores.** A move compares two sets of leaves over the same rows, whose sums come from rows grouped in two ways and
+  differ by the rounding of single sums. A score holds a term that grows with the rows, and where a leaf's residuals are
+  all alike that rounding moved a log ratio by up to 8 in 1,000,000 rows. Each set is therefore scored less one leaf of its own
   total ([`logLikelihoodForBranch`](../../src/bartcore/moves.hpp)). In exact arithmetic the term is the same on both
   sides, so nothing else changes; the error left was under 1e-3 in every case tried. This is the project's own device.
-- **Weights that stand.** Where the weights do not change, a leaf's sum of them is taken in a run's first sweep and read
-  after. In single a tree that a move has changed sums them again: the move's sum is not the pass's to the last digit,
-  and reading it would make a run of ten sweeps draw otherwise than ten runs of one.
+- **One copy of the weights.** Every chain holds the same weights, so where they stand through a run the sampler rounds
+  them as it begins and lends all its chains that copy
+  ([`Chain::takeStandingWeights`](../../src/bartcore/chain.hpp)). No setter has to keep it. Where they change from sweep
+  to sweep, as under Student-t errors, or a hook may change them, each chain rounds its own.
 - **Draws.** Given one seed a single fit keeps double's very trees: in 45 of 45 pairs, of 60 to 150 sweeps at 20,000 and
-  200,000 rows, on four designs, with fits within 2.3e-5 standard deviations of the response.
-- **The posterior.** 200 chains in single against 200 in double from other seeds, on five designs of 1,000 to 20,000 rows:
-  plain, weighted, Student-t errors, tied responses, and a factor with missing values. The bars, set before the run, were
-  every |z| under 4 and a mean z^2 under 1.6 in each group of numbers. The largest |z| was 3.04, and two means failed:
-  2.38 for the mean and log sd of sigma over the designs, and 1.65 for the sds of f in the last design. Double run from
-  single's own seeds fails both against the same double chains, with 2.33 and 1.68, so the seeds did it and not the
-  precision. Of those 1,000 chains in single 939 are double's own from the same seed, to 1e-3 sd. In the others a move
-  was decided otherwise, which happens about twice in 100,000 sweeps, and over all the designs they lean to no side.
+  200,000 rows, on four designs, with fits within 1.7e-5 standard deviations of the response.
+- **The posterior.** 200 chains in single against 400 in double from other seeds, on five designs of 1,000 to 20,000
+  rows: plain, weighted, Student-t errors, tied responses, and a factor with missing values; sigma's mean and log sd, and
+  the means and sds of 25 fits. The rule, set before the run: in no group of numbers may single's mean z^2 pass that of
+  200 chains in double from single's own seeds by more than three errors of the difference and 0.1, and where ten chains
+  or more part from double's, no number may lean to one side. It held. The largest difference was 0.07, with an error of
+  0.08, and the largest |z| 3.05, where double from the same seeds has 3.09. 47 of the 1,000 chains part from double's of
+  the same seed by more than 1e-3 sd. The rule S7d set, bars on z alone, failed on two means that double failed as well,
+  since 200 chains of other seeds are that far off by chance.
 
-Timed on the i3-14100 (gcc 13.3), shipped builds, 75 trees, 5 or 10 rounds, 95 percent intervals. The parent is the
-commit before the pass, whose double is the same.
+Timed on the i3-14100 (gcc 13.3), shipped builds, 75 trees, 5 rounds (6 in the last row), 95 percent intervals. The
+parent is the commit before the scores in single: it has S7e's loops, and its double is the same.
 
 | rows | chains | weights | single / the parent's single | single / double |
 |---|---|---|---|---|
-| 200 | 1 | no | 1.012 [1.012, 1.028] | not timed |
-| 5,000 | 1 | no | 0.880 [0.873, 0.909] | 1.114 [1.082, 1.146] |
-| | 1 | yes | 0.871 [0.852, 0.900] | 1.143 [1.101, 1.186] |
-| 100,000 | 1 | no | 0.870 [0.854, 0.871] | 1.053 [1.027, 1.081] |
-| | 1 | yes | 0.842 [0.838, 0.861] | 1.026 [1.005, 1.048] |
-| | 4 | no | 0.885 [0.865, 0.900] | 1.047 [1.027, 1.067] |
-| 1,000,000 | 1 | no | 0.879 [0.882, 0.899] | 0.949 [0.938, 0.960] |
-| | 1 | yes | 0.898 [0.864, 0.919] | 0.966 [0.938, 0.995] |
-| | 4 | no | 0.961 [0.955, 0.967] | 0.631 [0.623, 0.639] |
-| | 4 | yes | **1.045 [1.034, 1.048]** | 0.767 [0.755, 0.780] |
+| 200 | 1 | no | 0.964 [0.950, 0.971] | 0.961 [0.944, 0.978] |
+| | 1 | yes | 0.927 [0.914, 0.936] | 0.992 [0.978, 1.006] |
+| 5,000 | 1 | no | 0.851 [0.818, 0.851] | 0.690 [0.683, 0.696] |
+| | 1 | yes | 0.819 [0.784, 0.845] | 0.711 [0.696, 0.725] |
+| | 4 | no | 0.833 [0.822, 0.837] | 0.695 [0.689, 0.700] |
+| | 4 | yes | 0.828 [0.819, 0.830] | 0.716 [0.710, 0.721] |
+| 100,000 | 1 | no | 0.830 [0.821, 0.848] | 0.713 [0.696, 0.730] |
+| | 1 | yes | 0.820 [0.812, 0.839] | 0.679 [0.667, 0.691] |
+| | 4 | no | 0.837 [0.832, 0.857] | 0.738 [0.721, 0.755] |
+| | 4 | yes | 0.828 [0.814, 0.849] | 0.700 [0.666, 0.736] |
+| 1,000,000 | 1 | no | 0.878 [0.865, 0.910] | 0.776 [0.734, 0.819] |
+| | 1 | yes | 0.843 [0.819, 0.877] | 0.724 [0.698, 0.751] |
+| | 4 | no | 0.976 [0.974, 0.988] | 0.563 [0.557, 0.568] |
+| | 4 | yes | 0.740 [0.734, 0.754] | 0.560 [0.553, 0.566] |
 
-A ratio to the parent is the median over the rounds and its interval is of their mean, so one can lie outside the other.
-At 5,000 and 100,000 rows and one chain, single and double ran in separate runs, minutes apart. The Ryzen and the M1 Max
-of section 8 were not timed again.
+A ratio to the parent is of each side's fastest round and its interval is of the rounds' mean, so one can lie outside the
+other. The Ryzen and the M1 Max of section 8 were not timed again, nor any AMD processor.
 
-- The gain over double is still at a million rows alone: 1.6 times there with four chains, 1.3 with weights.
-- With weights, a million rows and four chains the pass is 4 percent slower than its parent. Each chain holds rounded
-  weights of its own, 4 bytes a row, where all chains had read one set in double. Rounding them as they are read instead
-  draws the same and takes 0.94 [0.89, 0.97] of the time there, but 1.10 and 1.11 at 5,000 and 100,000 rows with one
-  chain. One rounded copy shared by the chains should have both; it is not built.
+- Single now gains from 5,000 rows on, 1.3 to 1.5 times, and 1.8 times at a million rows with four chains, where it
+  saves memory bandwidth too. What gains below that is that eight rows go at a time where double takes four.
+- So it needs AVX2. With those loops switched off, as on an older processor, single took 0.98 to 1.06 of double's time
+  at 5,000 and 100,000 rows.
+- The one copy of the weights takes 0.832 [0.813, 0.833] of the time at a million rows with weights and four chains,
+  where each chain held its own.
