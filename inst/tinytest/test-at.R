@@ -313,6 +313,64 @@ expect_error(
   "missing values"
 )
 
+# --- linear leaves ------------------------------------------------------------
+# settings of a variable that the leaves fit a line in: one value each, by row,
+# missing, beside a factor, and beside another such variable
+holes$u <- rev(d$x) + d$z
+holes$u[7L] <- NA
+setX <- function(value) function(r) transform(r, x = value)
+setXG <- function(value, label) {
+  function(r) transform(r, x = value, g = factor(label, levels(g)))
+}
+for (leafPrior in list(
+  quote(linear("x")),
+  quote(linear(c("x", "u"))),
+  quote(linear(c("u", "x", "o")))
+)) {
+  for (formula in c(y ~ x + u + o + g, b ~ x + u + o + g)) {
+    lines <- fitBart(formula, data = holes, leaf.prior = leafPrior)
+    same <- function(changes, ..., rows = holes) {
+      expect_true(
+        sameAsStacked(
+          predict(lines, changes),
+          predict(lines, stackSettings(rows, ...)),
+          tolerance = atRounding
+        ),
+        info = paste(deparse(leafPrior), deparse(formula))
+      )
+    }
+    same(at(x = list(0.1, 0.5, 0.9)), setX(0.1), setX(0.5), setX(0.9))
+    same(at(x = 0.3), setX(0.3))
+    same(
+      at(x = list(x, NA, x / 2)),
+      identity,
+      setX(NA_real_),
+      function(r) transform(r, x = x / 2)
+    )
+    same(
+      at(x = list(0.2, 0.8), g = list("a", "c")),
+      setXG(0.2, "a"),
+      setXG(0.8, "a"),
+      setXG(0.2, "c"),
+      setXG(0.8, "c")
+    )
+    same(
+      at(x = list(0.2, 0.8), u = 1 - x),
+      function(r) transform(r, x = 0.2, u = 1 - 0.2),
+      function(r) transform(r, x = 0.8, u = 1 - 0.8)
+    )
+    row <- holes[2L, ]
+    same(at(x = list(0.2, 0.8), data = row), setX(0.2), setX(0.8), rows = row)
+  }
+}
+expect_equal(
+  suppressWarnings(
+    pdbart(lines, xind = "x", levs = list(c(0.2, 0.8)), pl = FALSE)
+  )$fd[[1L]],
+  apply(predict(lines, at(x = list(0.2, 0.8)), type = "bart"), c(1L, 3L), mean),
+  check.attributes = FALSE
+)
+
 # --- evaluation ---------------------------------------------------------------
 # a later change reads the ones before it, at each of their settings
 expect_true(sameAsStacked(
