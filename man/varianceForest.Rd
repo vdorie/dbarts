@@ -72,18 +72,45 @@ varianceForest(
   Under \code{"aft"} the surface is the dispersion of log survival time, and
   a right-censored observation's latent log-time is redrawn at its own
   \eqn{s(x_i)}. Every value is validated when a sampler is built.
+
+  \strong{The prior on the noise, and where it comes from.} The model and
+  the form of its prior are HBART's (Pratola and others 2020): a prior for one
+  residual variance is split over the variance trees, so that their product has
+  the same prior mean. The prior that is split is the residual prior of
+  the family, \code{gaussian(sigma = chisq(df = 3, quant = 0.9))} unless you
+  say otherwise. Those two numbers are the defaults of Chipman, George,
+  and McCulloch (2010) for \emph{constant} noise, carried over here; they were
+  not derived for noise that varies. HBART's authors use \code{df = 10} in
+  their examples, and center the prior on the standard deviation of the
+  response.
+
+  With a variance forest \code{df} also says how far the noise may differ
+  between rows. At the default of 40 trees, the prior puts a row's \eqn{s(x)}
+  within a factor of 2.8 of its center with probability 0.95 at \code{df = 3},
+  and within a factor of 1.6 at \code{df = 10}. The center, the prior median of
+  \eqn{s(x)}, is 0.58 times \code{sigest} at \code{df = 3} and 0.74 times at
+  \code{df = 10}, both with \code{quant = 0.9}. In our simulations a \code{df} of
+  about 8 estimated the noise better than 3 where it was constant, and worse
+  where it varied strongly, with intervals for \eqn{s(x)} that were too narrow.
+  So if you expect the noise to vary little, consider a larger value:
+  \code{family = gaussian(sigma = chisq(10, 0.9))}. The default may change in a
+  later version; write the prior out where a result must not move with it.
 }
 \value{
   A \code{dbartsVarianceForest} specification object, resolved when a
   sampler is built.
 }
 \references{
+Chipman, H.A., George, E.I., and McCulloch, R.E. (2010)
+   BART: Bayesian additive regression trees.
+        \emph{The Annals of Applied Statistics}, \bold{4}(1), 266--298.
+
 Pratola, M.T., Chipman, H.A., George, E.I., and McCulloch, R.E. (2020)
    Heteroscedastic BART via multiplicative regression trees.
         \emph{Journal of Computational and Graphical Statistics}, \bold{29}(2), 405--417.
 }
 \seealso{
-  \code{\link{dbartsForests}},
+  \code{\link{dbartsForests}}, \code{\link{dbartsPriors}},
   \code{\link{dbarts}}, \code{\link{dbartsSpec}}, \code{\link{bart}}
 }
 \examples{
