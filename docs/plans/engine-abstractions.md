@@ -1605,6 +1605,7 @@ In 1.0-0 (dec-B1010): without it most families on a Mac would be offered an opti
   (docs/design/reduced-precision-storage.md, section 10).
   - The order by family fell away: no family needed code of its own. The engine changed in three places, once for all:
     the total of a row far from its fit, the score of a monotone move, and one place that picks the stored type.
+  - Multinomial models do not take it.
   - The gates are two sweeps from one state and the totals over a run, which see rounding, and chains against chains,
     which see the wiring, on one hard design a family and judged by relabeling. S7d's rule rests on paired chains, and a
     latent draw takes more or fewer random numbers as the fit moves, so latent families' chains part in a few sweeps.

@@ -1,4 +1,4 @@
-# storage = "single" under every model with constant leaves. A single sampler
+# storage = "single" under every model that takes it. A single sampler
 # that starts an iteration from a double one's state, its generator with it,
 # draws the same latents from the same fits, so it makes the same trees, and
 # fits that differ by rounding alone. Over a longer run the two part, since a
@@ -48,7 +48,6 @@ models <- list(
     family = "logistic"
   ),
   dose = list(noisy + dose, forests = dosed),
-  multinomial = list(factor(thirds), family = "multinomial"),
   monotone = list(noisy, monotone = c(0L, 0L, 1L)),
   "monotone, probit" = list(as.integer(noisy > 0), monotone = c(0L, 0L, 1L))
 )
@@ -149,6 +148,16 @@ expect_error(
     control = dbarts::dbartsControl(storage = "single")
   ),
   "storage = \"single\" does not work with linear leaves",
+  fixed = TRUE
+)
+expect_error(
+  dbarts::dbarts(
+    x,
+    factor(thirds),
+    family = "multinomial",
+    control = dbarts::dbartsControl(storage = "single")
+  ),
+  "does not work with a multinomial model; use storage = \"double\"",
   fixed = TRUE
 )
 

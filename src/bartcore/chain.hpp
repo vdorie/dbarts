@@ -349,7 +349,8 @@ struct SamplerOptions {
   // opt-in fp32 running residual: stores Forest::treeY in fp32, and the
   // passes and the moves sum it in fp32 by blocks of rows, added to totals in
   // double (NodeSums). It runs the fp64 engine's own passes. Constant leaves
-  // take it, constrained or not, and linear ones do not.
+  // take it, constrained or not, and linear ones and a multinomial response do
+  // not.
   bool fp32Residual = false;
 };
 

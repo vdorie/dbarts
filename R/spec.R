@@ -1508,6 +1508,13 @@ resolveSamplerSpec <- function(
         names(unsupportedMultinomial)[unsupportedMultinomial]
       )
     }
+    if (identical(control@storage, "single")) {
+      stop(
+        "storage = \"single\" does not work with a multinomial model; use ",
+        "storage = \"double\"",
+        call. = FALSE
+      )
+    }
     if (any(nzchar(names(forests)))) {
       stop(
         "a multinomial model's one forest entry states every category forest ",

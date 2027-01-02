@@ -179,8 +179,8 @@ outside, and a const sampler hands out the reads alone.
 residual storage (`storage = "single"`;
 docs/design/reduced-precision-storage.md). It mints two extra
 instantiations, the constant leaf and the monotone one with `ResidT = float`,
-for every family and for several forests. Linear leaves and the variance
-forest are in `double` always.
+for every family but multinomial and for several forests. Linear leaves,
+a multinomial response and the variance forest are in `double` always.
 
 Selection of `ResidT` happens in
 [`withStoredType`](../src/bartcore/factory.hpp) alone, and of `L` in

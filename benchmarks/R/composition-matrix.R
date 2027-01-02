@@ -2085,7 +2085,7 @@ leafPriors <- list(
   linear = function() dbarts:::linear(columns = 1L)
 )
 
-singleAnchor <- "`storage = \"single\"` is taken on every row"
+singleAnchor <- "`storage = \"single\"` is taken on every row but multinomial"
 for (fixture in c(
   "gaussian",
   "student",
@@ -2093,7 +2093,6 @@ for (fixture in c(
   "logistic",
   "ordinal",
   "nbinom",
-  "multinom",
   "aft",
   "hazard",
   "hetero",
@@ -2158,6 +2157,16 @@ addCheck(
   },
   anchor = singleAnchor,
   msg = "does not work with linear leaves"
+)
+addCheck(
+  "prose",
+  "single precision multinom",
+  "M",
+  function(s, seed) {
+    buildBase("multinom", seed, list(control = ctl(seed, storage = "single")))
+  },
+  anchor = singleAnchor,
+  msg = "does not work with a multinomial model"
 )
 for (family in c("gaussian", "probit")) {
   local({

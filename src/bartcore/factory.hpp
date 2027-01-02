@@ -84,7 +84,7 @@ inline bool leafCovariateDesignationIsValid(const SamplerOptions& options,
 ///   shared sigma. A residual df stated for a kind that has none is refused
 ///   beside it.
 /// - The single-precision residual is the constant leaf's, constrained or not,
-///   in one forest or several.
+///   in one forest or several; a multinomial response does not take it.
 template <typename Predictors>
 inline bool compositionIsRefused(SamplerForm form,
                                  const SamplerOptions& options,
@@ -114,7 +114,8 @@ inline bool compositionIsRefused(SamplerForm form,
       (!plainForest || !facts.precisionChannelFree ||
        (std::isfinite(options.residualDf) && !facts.carriesResidualDf)))
     return true;
-  return options.fp32Residual && covariates;
+  return options.fp32Residual &&
+         (covariates || facts.kind == ResponseKind::multinomial);
 }
 
 /// Calls make<ResidT>() on the precision \p options have the running residual
@@ -220,9 +221,9 @@ inline std::unique_ptr<SamplerBase> createAmplitudeSampler(
   });
 }
 
-/// A K-forest multinomial (softmax) sampler: constant leaves only. Its counts
-/// and their totals ride the spec, never options.trials. Null as createSampler's
-/// is.
+/// A K-forest multinomial (softmax) sampler: constant leaves only, in double.
+/// Its counts and their totals ride the spec, never options.trials. Null as
+/// createSampler's is.
 inline std::unique_ptr<SamplerBase> createMultinomialSampler(
   const double* x, std::size_t numObservations, std::size_t numPredictors,
   const SamplerOptions& options, const MultinomialSpec& spec,
@@ -231,10 +232,8 @@ inline std::unique_ptr<SamplerBase> createMultinomialSampler(
                            responseFacts(ResponseKind::multinomial),
                            options.predictors, numPredictors))
     return nullptr;
-  return withStoredType(options, [&]<typename ResidT>() {
-    return makeSampler<ConstantGaussianLeaf, ResidT>(
-      x, numObservations, numPredictors, options, spec, rngs);
-  });
+  return makeSampler<ConstantGaussianLeaf>(
+    x, numObservations, numPredictors, options, spec, rngs);
 }
 
 }  // namespace bartcore

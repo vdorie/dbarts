@@ -224,7 +224,7 @@ struct ParsedControl {
   bool rescaleTrees = true;
   bool keepTrees = false;
   // opt-in fp32 running residual (control@storage == "single"), refused with
-  // linear leaves
+  // linear leaves and a multinomial response
   bool fp32Residual = false;
   size_t defaultNumSamples = 0;
   size_t numChains = 1;

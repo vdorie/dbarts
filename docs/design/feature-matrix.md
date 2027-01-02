@@ -210,10 +210,11 @@ What the engine's builders take beyond the family. Each rule has its probes in
 [composition-matrix.R](../../benchmarks/R/composition-matrix.R), on some of the families it names and
 not on all; a refusal below is `M`, a thing not built, but the last rule's, which is `R`.
 
-- **Single precision.** `storage = "single"` is taken on every row, by monotone leaves, beside a
-  variance forest and by several forests, weighted or not, over dense or sparse predictors, and by
-  `xbart()`. Linear leaves refuse it
-  (["does not work with linear leaves"](../../src/sampler_build.cpp)).
+- **Single precision.** `storage = "single"` is taken on every row but multinomial, by monotone
+  leaves, beside a variance forest and by several forests, weighted or not, over dense or sparse
+  predictors, and by `xbart()`. Linear leaves refuse it
+  (["does not work with linear leaves"](../../src/sampler_build.cpp)), and so does a multinomial
+  response ([`refuseMultinomialStatement`](../../R/spec.R)).
 - **Sparse predictors.** A `dgCMatrix` is taken at creation by every family but hurdle, the survival
   ones, hetero, several forests and multinomial included, by its test rows where it takes any, by
   `$setData` wherever a dense one is, whatever the sampler held, and by `xbart()`; hurdle

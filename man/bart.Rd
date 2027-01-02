@@ -388,7 +388,7 @@ bart(
    \strong{Engine.}
 
    \item{storage}{
-     Passed through to \code{\link{dbartsControl}}; a \code{bart} formal. The precision in which a fit does the arithmetic of its trees, \code{"double"} (the default) or \code{"single"}. \code{"single"} can be faster, depending on the data and the machine, and gives other draws from the same posterior, to within rounding. It works for every model but one with linear leaves; see \code{dbartsControl}'s \code{storage}.
+     Passed through to \code{\link{dbartsControl}}; a \code{bart} formal. The precision in which a fit does the arithmetic of its trees, \code{"double"} (the default) or \code{"single"}. \code{"single"} can be faster, depending on the data and the machine, and gives other draws from the same posterior, to within rounding. It works for every model but a multinomial one and one with linear leaves; see \code{dbartsControl}'s \code{storage}.
    }
    \item{updateState}{
      Passed through to \code{\link{dbartsControl}}. A logical setting the default behavior for many \code{\link[=dbartsSampler-class]{sampler}} methods with regards to the immediate updating of the cached state of the object; see \code{dbartsControl}'s \code{updateState}.

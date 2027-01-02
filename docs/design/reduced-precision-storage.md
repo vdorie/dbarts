@@ -606,17 +606,17 @@ other. The Ryzen and the M1 Max of section 8 were not timed again, nor any AMD p
 
 ## 10. Which models take it
 
-Built as S7h of [engine-abstractions.md](../plans/engine-abstractions.md) (dec-B1032): every model with constant leaves,
-monotone ones and several forests included. Linear leaves refuse it, since their fits and matrices are double and little
-of a sweep would be single.
+Built as S7h of [engine-abstractions.md](../plans/engine-abstractions.md) (dec-B1032): every model with constant leaves
+but a multinomial one, monotone leaves and several forests included. A multinomial model does not take it. Linear leaves
+refuse it, since their fits and matrices are double and little of a sweep would be single.
 
 - **What is single** is what section 9 makes single, for each mean forest: the residual, the leaf values and weights the
   pass reads, and a block's sums. Latent draws, the working response and weights as they are drawn, totals, scores, leaf
   draws, the variance forest and all that is reported are double.
 - **Who decides.** A sampler's stored type is chosen in one place ([`withStoredType`](../../src/bartcore/factory.hpp)),
-  for all four factories, and refused in one ([`compositionIsRefused`](../../src/bartcore/factory.hpp)). No family has
-  rounding code of its own: weights that change each sweep, or from forest to forest, are rounded anew by the chain, as
-  Student-t's were.
+  for the three factories that take it, and refused in one
+  ([`compositionIsRefused`](../../src/bartcore/factory.hpp)). No family has rounding code of its own: weights that
+  change each sweep, or from forest to forest, are rounded anew by the chain, as Student-t's were.
 - **Far rows.** A row's total is its response less its residual, so it carries the residual's rounding over the 100
   sweeps between sums of the trees, about 3e-6 of the residual's size. In single a row whose residual is past a limit
   takes the sum of its trees as its total ([`farRowLimit`](../../src/bartcore/chain.hpp)). The limit is the smaller of

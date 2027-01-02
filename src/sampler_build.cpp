@@ -651,7 +651,7 @@ void SamplerBuild::fillOptions() {
 }
 
 // The single-precision residual is the constant leaf's. The factory refuses it
-// for linear leaves too, without a reason.
+// for linear leaves too, without a reason, and for a multinomial response.
 void SamplerBuild::refuseSinglePrecision() const {
   if (options_.fp32Residual && options_.numLeafCovariates != 0)
     refuse(DBARTS_UNSUPPORTED,
@@ -841,8 +841,8 @@ std::unique_ptr<bartcore::SamplerBase> SamplerBuild::createEngine() {
   const char* message;
   if (isMultinomial()) {
     message = "a multinomial (softmax) model does not support a "
-              "heteroscedastic variance forest, a monotone constraint or leaf "
-              "covariates";
+              "heteroscedastic variance forest, a monotone constraint, leaf "
+              "covariates or storage = \"single\"";
     sampler = bartcore::createMultinomialSampler(
       x, numObservations_, numPredictors_, options_, multinomial_, rngs);
   } else if (hasSeveralForests()) {

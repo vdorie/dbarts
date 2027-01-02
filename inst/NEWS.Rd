@@ -906,8 +906,8 @@
             1.8 times at a million with four chains running at the same
             time. Other models gain as much or less, a negative binomial one
             1.1 times at 100,000. On Apple silicon, when last timed, one
-            chain was no faster. It is opt-in, for every model but one with
-            linear leaves.
+            chain was no faster. It is opt-in, for every model but a
+            multinomial one and one with linear leaves.
       \item A step of a user's own sampling loop, \code{$run(0, 1)} and the
             calls that set the offset, the response or the weights, takes
             six to nine tenths of its 0.9-34 time at 200 observations and
