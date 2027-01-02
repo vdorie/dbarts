@@ -7816,6 +7816,30 @@ Each call with its alternative:
 Reviews: one of the engine, LAND AFTER four wordings, ten planted faults of ten caught; the wordings are made, and no engine line has changed since but a comment.
 Record: src/bartcore/rowpass.hpp, moves.hpp, tree_rows.hpp, leaf_loops.hpp, chain.hpp, sampler.hpp; src/misc/leafLoops_avx2.c; docs/design/reduced-precision-storage.md, section 9; docs/plans/engine-abstractions.md, S7e; benchmarks/baselines/MANIFEST, 18a92b39; scratch/single-scores/. See also: [dec-A806], [dec-A812], [dec-B1030]. Marked: blank. [dec-A815]
 
+**`pdbart`'s grids go in pieces of five million numbers, `"ppd"` among them, and its hazard and several-forest fits are mended: the calls made**
+Revises the piece size and the route of `"ppd"` in [dec-A813], as the docket of 2027-01-01 judged its calls. On dbarts's main (bbec74693 to ad561907c, pull request 288), board 365871608. R alone; no draw of the engine moves, and `"ppd"` draws of `pdbart` at a seed do, which no release had. On the laptop, one thread: 1,000 columns 3.48 to 1.48 s; `"ppd"` 1.38 to .58 s, and 9.4 to 4.1 s at 2,000 draws, where its peak falls from 621 to 199 MB; `predict(type = "survival")` at the first of 20 periods .070 to .013 s; 200 times over 10 periods 30.6 to 10.3 s. Accepted: a grid of 100 x 100 peaks at 383 MB and not 140, a hazard fit of one forest at about 700 MB and not 480. Old and new agree to rounding in 4,273 cases over 41 kinds of fit, but for what was wrong before.
+1. [Orchestrator] A piece holds five million numbers, not one million, which made fits of many columns slower than before. The alternatives were two million; a count of rows; or one million with five where that is under 10,000 rows.
+2. [Orchestrator] `"ppd"` goes in the same pieces. The alternative was one prediction a value.
+3. [Orchestrator] Two faults that main had are mended on the same branch: `pdbart` on a hazard fit whose second forest has a basis stopped, or gave .238 for .615 where the basis reads `period`; and the chains of a fit of several forests were laid out backwards. The alternative was a board item for each.
+4. [Builder] A hazard fit of several forests takes its survival from `predict`; one of one forest keeps its own code, 30 to 40 percent faster on formula fits. The alternative was `predict` for both.
+5. [Builder] A hazard curve is worked out once for each step between periods and repeated over the times asked for. The alternative was to size the pieces by the times alone.
+6. [Builder] One function takes the product over the periods, for `pdbart` and `predict`, and returns every period. The alternative was to return the times asked for alone, which a long `times` takes past the bound.
+7. [Builder, on the review] The trials of `"ppd"` draws are worked out on all the rows at once, and value by value where the variable set is part of them. The alternative was to count them once over `newdata`.
+8. [Builder, on the review] The warning on rows with no weights comes once a call, held by a class of its own, `dbartsWeightOneWarning`, which the help lists. The alternatives were to hold every warning, which loses its call, or a class left out of the help.
+9. [Builder] A column `period` of `newdata` that the fit does not read is warned of once a call on every hazard fit, as `predict` does. The alternative was silence for both.
+10. [Builder] One function reads a fit's chain layout, from `varcount`'s margins and the count of forests the fit records; `pdbart`, `extract` and the printed summary use it. The alternative was to record `combineChains` on the fit.
+11. [Builder] `summary(fit, vars = "varcount")` of several forests, which stopped or gave wrong figures, has a line for each predictor in each forest, `varcount[x,forest1]`. The alternatives were sums over the forests, or a refusal.
+12. [Builder] No NEWS entry, since `type`, hazard fits and several forests are all new since the release.
+Reviews: one in three rounds: LAND AFTER one, LAND AFTER two, LAND.
+Record: R/partialDependence.R, bart.R, generics.R, diagnostics.R, forestPrint.R; docs/design/pdbart-on-bart.md; docs/plans/test-mutations.md, Landing note, S2; scratch/pdbart-pieces/. See also: [dec-A813], [dec-A814]. Marked: blank. [dec-A816]
+
+**`predict` of a bartc fit tells dbarts that its rows under each treatment are two settings of the same rows: the calls made**
+On bartCause's main (8940729, pull request 89), board 365871674. Treatment effects at new rows come 1.27 to 2.06 times as fast, with values moved by rounding only: of 1,287 calls compared 88 differ, by at most 2.1e-15 relative.
+1. [Builder] No NEWS line. The alternative was one.
+2. [Builder] Rows that go to a caller's own `na.action` keep the old path, and so do fits by stan4bart, whose interface takes no settings. The alternative was to carry the mark through dbarts's route for such rows.
+3. [Builder] `predict` of a fit by `bcf()` itself keeps its two calls. The alternative was to stack them.
+Record: bartCause R/generics.R, bcf.R; scratch/bc-two-settings/report.md. See also: [dec-A813]. Marked: blank. [dec-A817]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
