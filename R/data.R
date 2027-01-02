@@ -1961,7 +1961,8 @@ storedValues <- function(needs, parent = baseenv(), training = NULL) {
 }
 
 ## A formula fit's predictor terms, kept on the design matrix as its "terms"
-## attribute: the training terms without the response, carrying the predvars
+## attribute: the training terms without the response and without the variables
+## no term uses (dropUnusedVariables), carrying the predvars
 ## model.frame stamped on them, so that a data-dependent basis (poly(), ns(),
 ## scale()) is rebuilt on the test set and on predict's newdata from the
 ## training values, as predict.lm rebuilds it, and the offset() terms can be
@@ -1986,7 +1987,39 @@ predictorTerms <- function(modelTerms, data) {
   # the data classes keep the response's entry first, as lm's record has it;
   # R from 4.7.0 drops it in delete.response()
   attr(terms, "dataClasses") <- attr(modelTerms, "dataClasses")
-  storeTerms(terms, data)
+  storeTerms(dropUnusedVariables(terms), data)
+}
+
+## The terms without the variables that no term uses and no offset() is of, as z
+## in y ~ . - z: the model has no need of their values, so new rows need not
+## have them. What else reads one, an offset or a basis, keeps its own record.
+dropUnusedVariables <- function(terms) {
+  factors <- attr(terms, "factors")
+  used <- if (is.matrix(factors)) {
+    unname(rowSums(factors) > 0)
+  } else {
+    logical(length(attr(terms, "variables")) - 1L)
+  }
+  offsets <- attr(terms, "offset")
+  used[offsets] <- TRUE
+  if (all(used)) {
+    return(terms)
+  }
+  unused <- modelFrameNames(terms)[!used]
+  keep <- c(TRUE, used)
+  attr(terms, "variables") <- attr(terms, "variables")[keep]
+  if (!is.null(attr(terms, "predvars"))) {
+    attr(terms, "predvars") <- attr(terms, "predvars")[keep]
+  }
+  if (is.matrix(factors)) {
+    attr(terms, "factors") <- factors[used, , drop = FALSE]
+  }
+  if (!is.null(offsets)) {
+    attr(terms, "offset") <- match(offsets, which(used))
+  }
+  classes <- attr(terms, "dataClasses")
+  attr(terms, "dataClasses") <- classes[names(classes) %not_in% unused]
+  terms
 }
 
 ## A terms record whose variables are stored to be evaluated on other rows, with

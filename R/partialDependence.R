@@ -725,7 +725,10 @@ pdbart.resolveXind <- function(
     unknown <- xind %not_in% available
     if (formulaFit) {
       offsetOnly <- xind[unknown] %in%
-        all.vars(predictorAttr(sampler$data, "terms"))
+        expressionDataNames(attr(
+          predictorAttr(sampler$data, "terms"),
+          "variables"
+        ))
       if (any(offsetOnly)) {
         stop(
           "'",
