@@ -21,6 +21,7 @@ and [The noise problems](#the-noise-problems).
 | `counts-real.R`, `counts-real.csv`, `counts-report-real.R` | its real sets: how each is read and prepared, every line judged with its verdict, and their part of the report; [counts-real.md](counts-real.md) has the rule that chose them |
 | `noise-problems.R`, `noise-scoring.R`, `noise-report.R` | the list of problems whose noise differs between rows, in the same parts |
 | `noise-real.R`, `noise-real.csv` | its real sets: how each is read, and all 47 outcomes judged with their verdicts; [noise-real.md](noise-real.md) has the rule |
+| `noise-prior-reading.R`, `test-noise-prior-reading.R` | the tables and figures of one study, of a variance forest's default prior ([its report](../../../docs/design/noise-prior-report/README.md)), and their tests |
 | `timing.R` | the seconds and memory of `bart()` by number of trees, apart from the fits |
 | `test.R` | metrics, rules, truths, the runner and the reports, against answers known by hand or in closed form; `test-counts.R` and `test-counts-real.R` have those of the count list, `test-noise.R` those of the noise list |
 | `overlap.R` | how many of the real sets a held-out list may name, as a count; with `counts`, of those of the count list |

@@ -1,7 +1,8 @@
 # The default prior of a variance forest: a study protocol
 
-Status: written 2026-12-30, before the first full fit (dec-B1141). Nothing of the versions, the list or the rules
-changes after that fit; what else is learned goes at the end, with its date.
+Status: done. Written 2026-12-30, before the first full fit (dec-B1141); run 2026-12-30 to 2026-12-31; its report is
+[report.pdf](../design/noise-prior-report/report.pdf); today's prior stays the default (dec-B1157, 2027-01-02). Nothing of
+the versions, the list or the rules changed after that fit; what else was learned is at the end, with its date.
 
 The study runs on the noise list, `noise-accuracy-1`, and by its rules: [The noise
 problems](../../benchmarks/R/evaluation/README.md#the-noise-problems). "Ours" marks a choice with no published source.
