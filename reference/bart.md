@@ -1331,12 +1331,17 @@ nobs(object, ...)
   [`varianceForest`](https://vdorie.github.io/dbarts/reference/varianceForest.md)`(vars = , n.trees = , base = , power = )`
   object, which additionally sets the variance forest's own tree count
   and tree-structure prior (defaulting to `40` trees and the mean
-  forest's `power` and `base`, exactly as the plain selector does).
-  Gaussian and `"aft"` (survival) responses only - the latent families
-  route their own precisions through the channel it divides into;
-  `family = student()` residuals are refused with it too (see
-  [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)). The
-  fit gains `s.train`/`s.test` (posterior draws of \\s(x)\\), and
+  forest's `power` and `base`, exactly as the plain selector does). Its
+  prior is split from the residual prior,
+  `gaussian(sigma = chisq(3, 0.9))` by default, a choice made for
+  constant noise;
+  [`varianceForest`](https://vdorie.github.io/dbarts/reference/varianceForest.md)
+  says where it comes from and what it assumes about how far the noise
+  differs between rows. Gaussian and `"aft"` (survival) responses only -
+  the latent families route their own precisions through the channel it
+  divides into; `family = student()` residuals are refused with it too
+  (see [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)).
+  The fit gains `s.train`/`s.test` (posterior draws of \\s(x)\\), and
   `predict` attaches an `"s"` attribute carrying \\s(x)\\ for new data:
   its draws, or under `ci.level` its estimate and credible band per row,
   as the value carries. \\s(x)\\ is the residual scale the reporting
@@ -2854,7 +2859,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000973
+#> total seconds in loop: 0.001003
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 2 2 1 3 3 3 2 1 2 2 3 2 3 
@@ -2891,7 +2896,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000518
+#> total seconds in loop: 0.000595
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 1 1 2 3 1 3 1 1 1 1 1 1 2 1 1 
@@ -2926,7 +2931,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001413
+#> total seconds in loop: 0.001695
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 3 3 2 3 3 1 3 2 2 3 2 2 2 2 3 2 2 
@@ -2980,7 +2985,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001303
+#> total seconds in loop: 0.001425
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 2 3 3 2 4 3 

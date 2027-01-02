@@ -134,6 +134,31 @@ The constructor is not exported: it resolves by bare name inside the
   Under <code>"aft"</code> the surface is the dispersion of log survival time, and
   a right-censored observation's latent log-time is redrawn at its own
   \(s(x_i)\). Every value is validated when a sampler is built.</p>
+<p><strong>The prior on the noise, and where it comes from.</strong> The model and
+  the form of its prior are HBART's (Pratola and others 2020): a prior for one
+  residual variance is split over the variance trees, so that their product has
+  the same prior mean. The prior that is split is the residual prior of
+  the family, <code>gaussian(sigma = chisq(df = 3, quant = 0.9))</code> unless you
+  say otherwise (<code>aft(sigma = )</code> under <code>"aft"</code>). Those two numbers are the defaults of Chipman, George,
+  and McCulloch (2010) for <em>constant</em> noise, carried over here; they were
+  not derived for noise that varies. HBART's authors use <code>df = 10</code> in
+  their examples, and center the prior on the standard deviation of the
+  response.</p>
+<p>With a variance forest <code>df</code> also says how far the prior lets the noise
+  move, both as a whole and from row to row. At the default of 40 trees, the prior puts a row's \(s(x)\)
+  within a factor of 2.8 of its center with probability 0.95 at <code>df = 3</code>,
+  and within a factor of 1.6 at <code>df = 10</code>. The center, the prior median of
+  \(s(x)\), is 0.58 times <code>sigest</code> at <code>df = 3</code> and 0.74 times at
+  <code>df = 10</code>, both with <code>quant = 0.9</code>. In our simulations a <code>df</code> of
+  about 8, with <code>quant</code> chosen to keep the center or to raise it to
+  <code>sigest</code>, estimated the noise better than 3 where the noise was
+  constant. Where it varied strongly it did worse, and its intervals for
+  \(s(x)\) were too narrow. If you expect the noise to be nearly constant, you
+  may want a larger value, such as
+  <code>family = gaussian(sigma = chisq(10, 0.9))</code>, or
+  <code>aft(sigma = chisq(10, 0.9))</code> under <code>"aft"</code>; we have not tested that
+  one. The default may change in a
+  later version; write the prior out where a result must not move with it.</p>
     </div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
@@ -142,13 +167,16 @@ The constructor is not exported: it resolves by bare name inside the
     </div>
     <div class="section level2">
     <h2 id="references">References<a class="anchor" aria-label="anchor" href="#references"></a></h2>
-    <p>Pratola, M.T., Chipman, H.A., George, E.I., and McCulloch, R.E. (2020)
+    <p>Chipman, H.A., George, E.I., and McCulloch, R.E. (2010)
+   BART: Bayesian additive regression trees.
+        <em>The Annals of Applied Statistics</em>, <b>4</b>(1), 266–298.</p>
+<p>Pratola, M.T., Chipman, H.A., George, E.I., and McCulloch, R.E. (2020)
    Heteroscedastic BART via multiplicative regression trees.
         <em>Journal of Computational and Graphical Statistics</em>, <b>29</b>(2), 405–417.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
-    <div class="dont-index"><p><code><a href="dbartsForests.html">dbartsForests</a></code>,
+    <div class="dont-index"><p><code><a href="dbartsForests.html">dbartsForests</a></code>, <code><a href="dbartsPriors.html">dbartsPriors</a></code>,
   <code><a href="dbarts.html">dbarts</a></code>, <code><a href="dbartsSpec.html">dbartsSpec</a></code>, <code><a href="bart.html">bart</a></code></p></div>
     </div>
 

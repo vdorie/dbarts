@@ -82,12 +82,43 @@ through the same channel; monotone constraints are not supported. Under
 right-censored observation's latent log-time is redrawn at its own
 \\s(x_i)\\. Every value is validated when a sampler is built.
 
+**The prior on the noise, and where it comes from.** The model and the
+form of its prior are HBART's (Pratola and others 2020): a prior for one
+residual variance is split over the variance trees, so that their
+product has the same prior mean. The prior that is split is the residual
+prior of the family, `gaussian(sigma = chisq(df = 3, quant = 0.9))`
+unless you say otherwise (`aft(sigma = )` under `"aft"`). Those two
+numbers are the defaults of Chipman, George, and McCulloch (2010) for
+*constant* noise, carried over here; they were not derived for noise
+that varies. HBART's authors use `df = 10` in their examples, and center
+the prior on the standard deviation of the response.
+
+With a variance forest `df` also says how far the prior lets the noise
+move, both as a whole and from row to row. At the default of 40 trees,
+the prior puts a row's \\s(x)\\ within a factor of 2.8 of its center
+with probability 0.95 at `df = 3`, and within a factor of 1.6 at
+`df = 10`. The center, the prior median of \\s(x)\\, is 0.58 times
+`sigest` at `df = 3` and 0.74 times at `df = 10`, both with
+`quant = 0.9`. In our simulations a `df` of about 8, with `quant` chosen
+to keep the center or to raise it to `sigest`, estimated the noise
+better than 3 where the noise was constant. Where it varied strongly it
+did worse, and its intervals for \\s(x)\\ were too narrow. If you expect
+the noise to be nearly constant, you may want a larger value, such as
+`family = gaussian(sigma = chisq(10, 0.9))`, or
+`aft(sigma = chisq(10, 0.9))` under `"aft"`; we have not tested that
+one. The default may change in a later version; write the prior out
+where a result must not move with it.
+
 ## Value
 
 A `dbartsVarianceForest` specification object, resolved when a sampler
 is built.
 
 ## References
+
+Chipman, H.A., George, E.I., and McCulloch, R.E. (2010) BART: Bayesian
+additive regression trees. *The Annals of Applied Statistics*, **4**(1),
+266–298.
 
 Pratola, M.T., Chipman, H.A., George, E.I., and McCulloch, R.E. (2020)
 Heteroscedastic BART via multiplicative regression trees. *Journal of
@@ -96,6 +127,7 @@ Computational and Graphical Statistics*, **29**(2), 405–417.
 ## See also
 
 [`dbartsForests`](https://vdorie.github.io/dbarts/reference/dbartsForests.md),
+[`dbartsPriors`](https://vdorie.github.io/dbarts/reference/dbartsPriors.md),
 [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md),
 [`dbartsSpec`](https://vdorie.github.io/dbarts/reference/dbartsSpec.md),
 [`bart`](https://vdorie.github.io/dbarts/reference/bart.md)

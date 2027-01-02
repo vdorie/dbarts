@@ -445,20 +445,22 @@ dbarts(
   at its own \\s(x_i)\\; the survival curves of
   [`predict`](https://vdorie.github.io/dbarts/reference/bartBT.md)`(type = "survival")`
   then divide by that surface rather than a scalar. `family = student()`
-  residuals are also refused together with `variance`. The per-tree leaf
-  prior is calibrated from the residual prior's
-  (`family = gaussian(sigma = )`) hyperparameters so that a constant
-  variance surface reproduces the homoscedastic `sigma` posterior. With
-  two or more variance trees that calibration matches the prior mean of
-  \\\sigma^2\\, which is finite only above `df` 2, so a `chisq()`
-  residual prior of `df` 2 or below is refused there, at creation and by
-  `setModel`; a variance forest of one tree takes the residual prior
-  itself, at any `df`. The fit gains posterior draws `s.train`/`s.test`
-  of \\s(x)\\, and `predict` attaches an `"s"` attribute with \\s(x)\\
-  at new predictors, of the shape of the values it returns. \\s(x)\\ is
-  the fit's residual scale wherever one is reported or drawn at:
-  `extract(type = "loglik")` scores at \\s(x_i)/\sqrt{w_i}\\,
-  `type = "ppd"` draws its noise there, and
+  residuals are also refused together with `variance`. The prior on
+  \\s^2(x)\\ is split from the residual prior
+  (`family = gaussian(sigma = )`, or `aft(sigma = )`), whose default,
+  `chisq(3, 0.9)`, was chosen for constant noise;
+  [`varianceForest`](https://vdorie.github.io/dbarts/reference/varianceForest.md)
+  says where it comes from and what it assumes about how far the noise
+  differs between rows. With two or more variance trees the split
+  matches the prior mean of \\\sigma^2\\, which is finite only above
+  `df` 2, so a `chisq()` residual prior of `df` 2 or below is refused
+  there, at creation and by `setModel`; a variance forest of one tree
+  takes the residual prior itself, at any `df`. The fit gains posterior
+  draws `s.train`/`s.test` of \\s(x)\\, and `predict` attaches an `"s"`
+  attribute with \\s(x)\\ at new predictors, of the shape of the values
+  it returns. \\s(x)\\ is the fit's residual scale wherever one is
+  reported or drawn at: `extract(type = "loglik")` scores at
+  \\s(x_i)/\sqrt{w_i}\\, `type = "ppd"` draws its noise there, and
   [`summary.bart`](https://vdorie.github.io/dbarts/reference/summary.bart.md)
   summarizes `mean.s` in place of `sigma`; `extract` and `predict`
   return it as `type = "sigma"`. Such a fit carries no `sigma` or
