@@ -6,7 +6,8 @@ queued. Since float32-residual-fused-pass (LANDED 2026-12-22) both precisions
 run one set of loops, and the speeds that hold are those of
 [8. One set of loops (2026-12-20, dec-B984)](#8-one-set-of-loops-2026-12-20-dec-b984),
 not section 6's, as changed by
-[9. The pass in single precision](#9-the-pass-in-single-precision). Motivation and the measured upside live in memory-wall-frontier.md
+[9. The pass in single precision](#9-the-pass-in-single-precision); which models take it is
+[10. Which models take it](#10-which-models-take-it). Motivation and the measured upside live in memory-wall-frontier.md
 section 8 (the fp32-precision lever writeup); this doc is the concrete build design plus its full implementation
 and measurement record. Directive (VD 2026-07-20): "Build it, keep it
 optional, think about other ways to optionally decrease storage sizes at the
@@ -602,3 +603,65 @@ other. The Ryzen and the M1 Max of section 8 were not timed again, nor any AMD p
   at 5,000 and 100,000 rows.
 - The one copy of the weights takes 0.832 [0.813, 0.833] of the time at a million rows with weights and four chains,
   where each chain held its own.
+
+## 10. Which models take it
+
+Built as S7h of [engine-abstractions.md](../plans/engine-abstractions.md) (dec-B1032): every model with constant leaves,
+monotone ones and several forests included. Linear leaves refuse it, since their fits and matrices are double and little
+of a sweep would be single.
+
+- **What is single** is what section 9 makes single, for each mean forest: the residual, the leaf values and weights the
+  pass reads, and a block's sums. Latent draws, the working response and weights as they are drawn, totals, scores, leaf
+  draws, the variance forest and all that is reported are double.
+- **Who decides.** A sampler's stored type is chosen in one place ([`withStoredType`](../../src/bartcore/factory.hpp)),
+  for all four factories, and refused in one ([`compositionIsRefused`](../../src/bartcore/factory.hpp)). No family has
+  rounding code of its own: weights that change each sweep, or from forest to forest, are rounded anew by the chain, as
+  Student-t's were.
+- **Far rows.** A row's total is its response less its residual, so it carries the residual's rounding over the 100
+  sweeps between sums of the trees, about 3e-6 of the residual's size. In single a row whose residual is past a limit
+  takes the sum of its trees as its total ([`farRowLimit`](../../src/bartcore/chain.hpp)). The limit is the smaller of
+  two, in the residual's own units, so a dose's unit cancels, and no row moves another's total by its residual.
+  - 64 prior standard deviations of the forest at k = 1. It is for residuals that are large while the data say little: a
+    dose or a drawn coefficient near 0, a zero count under a small shape.
+  - What keeps the rounding under a twentieth of the least the posterior standard deviation of a fit can be, which is
+    sigma over the root of the summed weights. It is for weights or trials so many that a fit is known as closely as
+    single can hold it. Without it, fits of rows with up to 1e9 trials or weight were off the sum of their trees by up
+    to a tenth of a posterior standard deviation, and with 1e11 by three quarters. With it the most is .013, and at 1e11
+    every row is summed.
+  - A sweep in which every row is summed took about a tenth longer. At one observation a row, 100,000 rows and the usual
+    noise no row is, and the time is the same (0.990 to 1.004 on three models). By arithmetic that holds at 1,000,000
+    rows, and past 5 million a few in the tails are summed.
+  - Double keeps its own rule, for counts of a shape under 1e-6.
+- **Monotone moves.** Section 9's term, one leaf's score taken off, is for a monotone leaf the score of one leaf held
+  between the branch's frozen neighbors. A free leaf's would bring an error in where a neighbor binds.
+- **From one state.** 50 times for each of 24 cases, a single sampler took double's state and generator, and both ran
+  two sweeps, at 2,000 and at 200,000 rows. The cases are each family on an easy design and a hard one: separated
+  classes, 2 events in 1,000, a category of 5 rows, shape .001, 90 percent censored, variances 1,000-fold apart, a
+  coefficient near 0, 10,000 trials or counts a row. Every tree was the same in the first sweep of all, and in the
+  second at 2,000 rows; fits differed by at most 5.6e-5 S, where S is a forest's prior standard deviation at k = 1.
+- **Over a run.** After 99 sweeps at 20,000 rows each forest's totals were within 1.7e-4 S of the sum of its trees, for
+  a dose, a coefficient near 0, a count of shape .001 and a logistic fit.
+- **The posterior.** 200 chains in single against 200 in double from other seeds, for each of nine models on its hard
+  design at 1,000 rows, a count model with its shape drawn among them: 25 test fits and each scalar, by their mean and
+  log sd. The largest |z| and the mean z^2 are each judged by 10,000 relabelings of the chains, and a model fails where
+  either p is under .001. None did; the smallest was .025, for counts of shape .001.
+- **The exact checks** of benchmarks/R, run once with single by default, found the exact posterior, with one miss that
+  is the script's own: monotone-successive-conditional.R counts leaves as the fits that differ in their ninth digit,
+  where single's rounding shows. Counting by the fifth it passes.
+
+Timed on the i3-14100 (gcc 13.3), shipped builds, 75 trees, single over double, 95 percent intervals: 3 rounds at
+100,000 rows with one chain and at 1,000,000 with four.
+
+| model | 100,000 rows, 1 chain | 1,000,000 rows, 4 chains |
+|---|---|---|
+| gaussian | 0.714 [0.708, 0.722] | 0.563 (section 9) |
+| probit | 0.715 [0.709, 0.720] | 0.566 [0.537, 0.595] |
+| several forests | 0.721 [0.698, 0.750] | - |
+| monotone | 0.785 [0.735, 0.909] | - |
+| logistic | 0.824 [0.810, 0.830] | 0.630 [0.455, 0.838] |
+| a variance forest | 0.826 [0.795, 0.851] | - |
+| ordinal | 0.850 [0.806, 0.910] | - |
+| nbinom | 0.922 [0.824, 1.037] | 0.838 [0.769, 0.962] |
+
+The limit of 64 took 1.06 times as long as one of 256 for counts of shape .02, whose far rows are many, and .93 of
+double's time. At 256 the totals were off the sums of the trees by up to 3.6e-4 S and not 1.7e-4 S.

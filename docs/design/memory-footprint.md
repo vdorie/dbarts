@@ -52,7 +52,7 @@ differently.
 | dense tree fits | [`Forest::treeFits`](../../src/bartcore/combiner.hpp) | chain | 8 | n*T per forest | non-constant leaf, beside the leaf map |
 | total fits | [`Forest::totalFits`](../../src/bartcore/combiner.hpp) | chain | 8 | n per forest | always |
 | residual store | [`Forest::treeY`](../../src/bartcore/combiner.hpp) | chain | 8, or 4 under storage="single" | n per forest | always |
-| single weights | [`PassWeights`](../../src/bartcore/rowpass.hpp), the weights as the passes over the rows read them | sampler; chain under Student-t errors or a sweep hook | 4 | n | storage="single" and weights, the user's or Student-t errors' |
+| single weights | [`PassWeights`](../../src/bartcore/rowpass.hpp), the weights as the passes over the rows read them | sampler; chain where a sweep or a forest changes them | 4 | n, whatever the forests | storage="single" and weights: the user's, or those of Student-t errors, logistic and nbinom latents, a variance forest or a basis |
 | move scratch | [`RowScratch`](../../src/bartcore/tree_rows.hpp), two lists of rows lent to every tree of the chain in turn | chain | 4 | 2*n, whatever the forests | always |
 | live trees | [`Tree::nodes`](../../src/bartcore/tree.hpp) | tree | 56 | T*m per forest, plus 296 per tree for the Tree object | always |
 | live leaf values | [`Forest::muByTree`](../../src/bartcore/combiner.hpp) | tree | 8 | T*m per forest, plus 24 per tree | constant leaf |

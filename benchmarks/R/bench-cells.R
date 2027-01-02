@@ -267,6 +267,11 @@ cells <- list(
     control = list(storage = "single"),
     default = FALSE
   ),
+  monotone = cell(
+    gaussianData,
+    list(monotone = rep(c(0L, 1L, 0L), c(3L, 2L, 5L))),
+    default = FALSE
+  ),
   testFactor10 = testCell(factorData(10L), default = FALSE),
   testThin10 = testCell(
     gaussianData,

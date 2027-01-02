@@ -136,7 +136,7 @@ xbart(
      A positive integer; as in \code{\link{dbartsControl}}, thins each cell's chain against serial correlation. \code{n.samples} are still returned regardless.
    }
    \item{storage}{
-     The precision in which each fit keeps its running residual, \code{"double"} (the default) or \code{"single"}; see \code{\link{dbartsControl}}'s \code{storage}. \code{"single"} is supported only for continuous responses with constant leaves and no \code{monotone} constraint, and changes the losses slightly.
+     The precision in which each fit does the arithmetic of its trees, \code{"double"} (the default) or \code{"single"}; see \code{\link{dbartsControl}}'s \code{storage}. \code{"single"} works for every model but one with linear leaves, and changes the losses slightly.
    }
 }
 \details{

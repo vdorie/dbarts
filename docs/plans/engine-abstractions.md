@@ -1601,6 +1601,17 @@ In 1.0-0 (dec-B1010): without it most families on a Mac would be offered an opti
 
 #### S7h. Single precision for more models
 
+- **As built.** Where the text below and this differ, this holds
+  (docs/design/reduced-precision-storage.md, section 10).
+  - The order by family fell away: no family needed code of its own. The engine changed in three places, once for all:
+    the total of a row far from its fit, the score of a monotone move, and one place that picks the stored type.
+  - The gates are two sweeps from one state and the totals over a run, which see rounding, and chains against chains,
+    which see the wiring, on one hard design a family and judged by relabeling. S7d's rule rests on paired chains, and a
+    latent draw takes more or fewer random numbers as the fit moves, so latent families' chains part in a few sweeps.
+  - There are five new scenarios, one for each path and not each family: `singleprobit`, `singlenbinom`,
+    `singlevariance` and `singlemonotone`, and bcf's `numeric_single`.
+  - The library's code grows by 14 percent on x86-64, under the third that was the bar.
+
 Every model with constant leaves, monotone ones included, before 1.0-0 (C50, dec-B1032). Today these fits refuse
 `storage = "single"`, in [src/sampler_build.cpp](../../src/sampler_build.cpp) and
 [`refuseMultinomialStatement`](../../R/spec.R). What is single is what S7d makes single; latent draws, totals and
