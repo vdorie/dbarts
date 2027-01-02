@@ -87,7 +87,7 @@ public:
   bool sumsSuffice() {
     auto joined = ownSide(ofJoined);
     setSum(joined, total(), missing());
-    return leaf_.slotsSuffice(&joined[0], k_, residualVariance_);
+    return leaf_.slots().suffice(&joined[0], k_, residualVariance_);
   }
 
   /// Writes the scores to \p logLikelihood and returns how many: one a cut, or
@@ -224,7 +224,11 @@ private:
 /// exactly the candidates logLikelihoodForBranch would refuse, and every
 /// other entry is the sum that function forms for the same split, before what
 /// it takes off where the residual is in single precision.
+///
+/// A leaf model of one parameter alone: another's slots may not suffice, which
+/// the caller of a CutScan asks.
 template <CutScanLeafModel L, typename ResidT = double>
+  requires ScalarLeafModel<L>
 std::size_t scanOrdinalCuts(const ColumnStore& data, std::size_t variable,
                             const index_t* indices, std::size_t numMembers,
                             const ResidT* y, const double* weights,

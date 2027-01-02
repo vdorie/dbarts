@@ -700,7 +700,7 @@ expect_true(any(grepl(
 
 # ---- a rule_gibbs share at every door ----
 
-# rule_gibbs is all here that changes a split's rule and leaves the tree's shape
+# a move that changes rules leaves the tree's shape, and birth and death do not
 gibbs <- c(birth_death = 0.5, rule_gibbs = 0.5)
 onlyGibbs <- c(birth_death = 0, rule_gibbs = 1)
 noGibbs <- c(birth_death = 0.5, change = 0.5)
@@ -780,7 +780,19 @@ expectRedrawn(
   ),
   varianceRules
 )
-rm(beside, grown)
+# a share of it is not one of change, which redraws rules too
+varianceUnder <- function(proposal.probs) {
+  sampler <- grown()
+  invisible(sampler$run(30L, 1L))
+  sampler$setVarianceForest(proposal.probs = proposal.probs)
+  invisible(sampler$run(0L, 5L))
+  sampler$getVariance()
+}
+expect_false(identical(
+  varianceUnder(onlyGibbs),
+  varianceUnder(c(birth_death = 0, change = 1))
+))
+rm(beside, grown, varianceUnder)
 
 # linear leaves, of a plain split prior and of dart()
 linearFit <- function(control = ctl(), ...) {

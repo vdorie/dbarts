@@ -207,7 +207,7 @@ concept NormalizedLeafModel =
 /// a cut.
 ///
 /// scoreSlot() is then logIntegratedLikelihoodForNode() of a leaf with those
-/// rows. slotsSuffice() says of the slot of all a node's rows whether slots
+/// rows. slots().suffice() says of the slot of all a node's rows whether slots
 /// taken from it by subtraction score the sides of its cuts accurately.
 template <typename L>
 concept CutScanLeafModel =
@@ -217,7 +217,7 @@ concept CutScanLeafModel =
     { leaf.slots().size() } -> std::convertible_to<std::size_t>;
     { leaf.slots().addRows(rows, n, y, weights, slotOf, slots) }
       -> std::same_as<void>;
-    { leaf.slotsSuffice(slot, k, sigma2) } -> std::same_as<bool>;
+    { leaf.slots().suffice(slot, k, sigma2) } -> std::same_as<bool>;
     { leaf.scoreSlot(slot, k, sigma2) } -> std::same_as<double>;
   };
 
@@ -225,6 +225,7 @@ concept CutScanLeafModel =
 /// the number of rows.
 struct ScalarLeafSlots {
   static constexpr std::integral_constant<std::size_t, 3> size() { return {}; }
+  static constexpr bool suffice(const double*, double, double) { return true; }
 
   /// Adds the \p n rows \p rows lists, in any order, to their slots, each of
   /// weight 1 where \p weights is null.
@@ -282,9 +283,6 @@ struct ConstantGaussianLeaf {
 
   /// What a cut scan asks (CutScanLeafModel).
   static constexpr ScalarLeafSlots slots() { return {}; }
-  static constexpr bool slotsSuffice(const double*, double, double) {
-    return true;
-  }
   double scoreSlot(const double* slot, double k, double residualVariance) const {
     return logIntegratedLikelihood(k, residualVariance, slot[0], slot[1]);
   }
@@ -395,9 +393,6 @@ struct ConstantVarianceLeaf {
   /// What a cut scan asks (CutScanLeafModel), of counts for weights and the
   /// squares r_i for a response.
   static constexpr ScalarLeafSlots slots() { return {}; }
-  static constexpr bool slotsSuffice(const double*, double, double) {
-    return true;
-  }
   double scoreSlot(const double* slot, double, double) const {
     return logIntegratedLikelihood(slot[0], slot[1]);
   }
@@ -1926,9 +1921,6 @@ struct MonotoneConstantGaussianLeaf {
   /// What a cut scan asks (CutScanLeafModel), to grow a forest from its roots
   /// by: the scores of leaves without the constraint.
   static constexpr ScalarLeafSlots slots() { return {}; }
-  static constexpr bool slotsSuffice(const double*, double, double) {
-    return true;
-  }
   double scoreSlot(const double* slot, double k, double residualVariance) const {
     return logIntegratedLikelihood(k, residualVariance, slot[0], slot[1]);
   }
@@ -2386,7 +2378,7 @@ static_assert(ParamScoringLeafModel<MonotoneConstantGaussianLeaf>);
 /// In-place lower Cholesky of a symmetric positive-definite matrix; callers
 /// guarantee definiteness - the linear leaf's ridge is large enough against
 /// the leaf's sums of squares that rounding cannot cancel it
-/// (LinearGaussianLeaf::choleskyIsAccurate and slotsSuffice) - so there is no
+/// (LinearGaussianLeaf::choleskyIsAccurate and Slots::suffice) - so there is no
 /// failure path.
 inline void choleskyDecompose(double* m, std::size_t p) {
   for (std::size_t j = 0; j < p; ++j) {
@@ -3225,22 +3217,23 @@ struct LinearGaussianLeaf {
         }
       });
     }
+
+    /// Whether the sides of a cut, the right one being \p total less the left,
+    /// are scored accurately: where theta of \p total
+    /// (minCholeskyRelativeRidge) is at least minSlotRelativeRidge. A side's is
+    /// no smaller, its diagonal being no larger.
+    bool suffice(const double* total, double k, double residualVariance) const {
+      const std::size_t p = leaf.numParams();
+      return pinsCoefficientsAtZero((k / leaf.scale) *
+                                    std::sqrt(residualVariance)) ||
+             relativeRidgeIsAtLeast(minSlotRelativeRidge, total + p, p,
+                                    leaf.ridgeOf(k, residualVariance));
+    }
   };
   Slots slots() const { return {*this}; }
 
-  /// Whether the sides of a cut, the right one being \p total less the left, are
-  /// scored accurately: where theta of \p total (minCholeskyRelativeRidge) is at
-  /// least minSlotRelativeRidge. A side's is no smaller, its diagonal being no
-  /// larger.
-  bool slotsSuffice(const double* total, double k,
-                    double residualVariance) const {
-    return pinsCoefficientsAtZero((k / scale) * std::sqrt(residualVariance)) ||
-           relativeRidgeIsAtLeast(minSlotRelativeRidge, total + numParams(),
-                                  numParams(), ridgeOf(k, residualVariance));
-  }
-
   /// The score of \p slot by Cholesky, at any ridge: the scan asks
-  /// slotsSuffice() first.
+  /// Slots::suffice() first.
   double scoreSlot(const double* slot, double k, double residualVariance) const {
     const std::size_t p = numParams();
     const double* const crossproduct = slot + p;

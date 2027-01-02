@@ -3993,6 +3993,12 @@ static void testRuleGibbsOnLinearLeaves() {
     checkRuleGibbsUnderMasks(name, fixture, linearLeafOf(fixture, q),
                              fixture.residuals.data(), fixture.weights, 0.12);
   }
+  // an infinite k: every leaf scores 0, and the rules follow their prior
+  LinearGaussianLeaf pinned = linearLeafOf(fixture, 1);
+  pinned.scale = 0.0;
+  checkRuleGibbsOn("linear leaves pinned at 0", fixture, pinned,
+                   fixture.residuals.data(), fixture.weights, 0.12, 20000,
+                   1e-10);
 }
 
 /// A node of linear leaves whose ridge is too small for sums keeps its rule,
@@ -4037,7 +4043,7 @@ static void testRuleGibbsBelowTheSums() {
   check(hasCandidates(), "a node just above the limit has rules to draw from");
   const std::vector<NogRuleCandidate> candidates(scratch.candidates);
 
-  setRelativeRidge(0.7e-9);
+  setRelativeRidge(0.95e-9);
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
   ext_rng_setSeed(rng, 20270102u);
   bool isKept = true, sidesPass = false;
@@ -4045,8 +4051,8 @@ static void testRuleGibbsBelowTheSums() {
     const Rule rule = ruleOf(candidate);
     tree.at(node).rule = rule;
     tree.refresh(fixture.store, y, nullptr);
-    sidesPass |= largestSquare(child) < 0.69 * ofAll &&
-                 largestSquare(child + 1) < 0.69 * ofAll;
+    sidesPass |= largestSquare(child) < 0.94 * ofAll &&
+                 largestSquare(child + 1) < 0.94 * ofAll;
     bool stepTaken = true;
     isKept &= !hasCandidates() &&
               ruleGibbsMove(ctx, leaf, rng, tree, tree.rows(), y, sigma,

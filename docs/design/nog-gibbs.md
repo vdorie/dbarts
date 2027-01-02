@@ -230,7 +230,7 @@ on covariates constant on one side, nearly equal or heavy-tailed, on outliers, o
 its powers, which was the worst, a candidate's score erred by at most 2e-6 nats at theta 1e-7, 2e-4 at 1e-9 and 2e-2 at 1e-11. A
 leaf scores from its own sums down to 5.5e-6 and reads its rows below, which here would be a pass over them a candidate; stopping
 there would lose the move on ordinary large data, a noise of a third of sd(y) at 1,000,000 rows and 75 trees. So
-[`LinearGaussianLeaf::slotsSuffice`](../../src/bartcore/model.hpp) goes down to 1e-9, where a candidate's probability moves by at most
+[`LinearGaussianLeaf::Slots`](../../src/bartcore/model.hpp) goes down to 1e-9, where a candidate's probability moves by at most
 .04 percent of itself, and a node below it keeps its rule.
 
 **The limit is asked of the node, once, before a candidate is scored.** It reads a sum over every row the node holds, missing ones
