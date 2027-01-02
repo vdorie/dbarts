@@ -204,16 +204,18 @@ dbartsControl(
 
   The precision in which a fit keeps its running residual: `"double"`
   (the default) or `"single"`, which takes half the memory for the
-  residual. Leaf draws stay in double precision. Use `"double"` unless
-  the data have about a million observations and several chains run at
-  the same time (see `n.threads`). In our timings at that size, with
-  four chains, a fit in `"single"` took from about two thirds to about
-  nine tenths of the time, depending on the machine; it gained least on
-  Apple silicon. With one chain the gain is small. At 100,000
-  observations or fewer expect no gain, and on some machines a fit is up
-  to about 15 percent slower. `"single"` changes the sampled values
-  slightly. It is supported only for continuous responses with the
-  default constant leaves and no
+  residual. Leaf draws stay in double precision. `"single"` changes the
+  sampled values slightly, and how much time it saves depends on the
+  machine. On the Intel processor where we timed it, a fit took about
+  0.7 of the time from 5,000 to a million observations, a little over
+  half at a million with four chains running at the same time (see
+  `n.threads`), and the same time at 200. An older processor without
+  AVX2 instructions gains nothing at 100,000 observations or fewer, and
+  can take a few percent longer. AMD processors were not timed. On Apple
+  silicon one chain was no faster at any size, and four chains at a
+  million observations took about nine tenths of the time; that was not
+  timed again for this version. It is supported only for continuous
+  responses with the default constant leaves and no
   [`monotone`](https://vdorie.github.io/dbarts/reference/monotone.md)
   constraint; other models signal an error. Fixed when the sampler is
   created.

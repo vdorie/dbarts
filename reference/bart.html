@@ -402,7 +402,7 @@
    </dl><p><strong>Engine.</strong></p>
 <p></p>
 <dl><dt id="arg-storage">storage<a class="anchor" aria-label="anchor" href="#arg-storage"></a></dt>
-<dd><p>Passed through to <code><a href="dbartsControl.html">dbartsControl</a></code>; a <code>bart</code> formal. The precision in which a fit keeps its running residual, <code>"double"</code> (the default) or <code>"single"</code>. <code>"single"</code> changes the sampled values slightly and can be faster at about a million observations with several chains; see <code>dbartsControl</code>'s <code>storage</code>. It is supported only for continuous responses with constant leaves and no <code>monotone</code> constraint.</p></dd>
+<dd><p>Passed through to <code><a href="dbartsControl.html">dbartsControl</a></code>; a <code>bart</code> formal. The precision in which a fit keeps its running residual, <code>"double"</code> (the default) or <code>"single"</code>. <code>"single"</code> changes the sampled values slightly and can be faster, depending on the machine; see <code>dbartsControl</code>'s <code>storage</code>. It is supported only for continuous responses with constant leaves and no <code>monotone</code> constraint.</p></dd>
 
    <dt id="arg-updatestate">updateState<a class="anchor" aria-label="anchor" href="#arg-updatestate"></a></dt>
 <dd><p>Passed through to <code><a href="dbartsControl.html">dbartsControl</a></code>. A logical setting the default behavior for many <code><a href="dbartsSampler-class.html">sampler</a></code> methods with regards to the immediate updating of the cached state of the object; see <code>dbartsControl</code>'s <code>updateState</code>.</p></dd>
@@ -686,7 +686,7 @@ Vincent Dorie: <a href="mailto:vdorie@gmail.com">vdorie@gmail.com</a>.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Number of cutoffs: (var: number of possible c):</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> (1: 59) (2: 59) </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.001240</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.001266</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 2 2 2 2 3 2 2 1 3 3 3 2 1 2 2 3 2 3 </span>
@@ -723,7 +723,7 @@ Vincent Dorie: <a href="mailto:vdorie@gmail.com">vdorie@gmail.com</a>.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Number of cutoffs: (var: number of possible c):</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> (1: 59) (2: 59) </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000744</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000703</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1 2 2 1 1 2 3 1 3 1 1 1 1 1 1 2 1 1 </span>
@@ -758,7 +758,7 @@ Vincent Dorie: <a href="mailto:vdorie@gmail.com">vdorie@gmail.com</a>.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Number of cutoffs: (var: number of possible c):</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> (1: 59) (2: 59) </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.002614</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.001956</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 3 3 3 2 3 3 1 3 2 2 3 2 2 2 2 3 2 2 </span>
@@ -812,7 +812,7 @@ Vincent Dorie: <a href="mailto:vdorie@gmail.com">vdorie@gmail.com</a>.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   trees: 10, 50; 60 in all</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.001725</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.001738</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 2 2 2 2 2 3 3 2 4 3 </span>
