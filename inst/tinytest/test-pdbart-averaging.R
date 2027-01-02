@@ -424,6 +424,50 @@ ownAction <- function(object, ...) transform(object, b = b - 2)
 own <- fitKept("gaussian", "all", quote(a), na.action = ownAction)
 fit <- fitSmall(cbind(a = a, b = x[, "b"] - 2), df$y, offset = a)
 expect_equal(predict(own, new), predict(fit, new))
+# a row that it filled in does not tell: its offset is not that of the value put
+# there, and is once the variable is set
+fills <- function(with) {
+  function(object, ...) {
+    for (name in names(object)) {
+      gap <- is.na(object[[name]])
+      object[[name]][gap] <- with(object[[name]][!gap])
+    }
+    object
+  }
+}
+a[c(3L, 9L)] <- NA
+gaps <- data.frame(y = df$y, a = a, b = df$b)
+filled <- as.matrix(fills(mean)(gaps)[c("a", "b")])
+offsets <- replace(log(a), c(3L, 9L), mean(log(a), na.rm = TRUE))
+for (own in list(
+  fitSmall(y ~ a + b, gaps, offset = log(a), na.action = fills(mean)),
+  fitSmall(as.matrix(gaps[-1L]), df$y, offset = log(a), na.action = fills(mean))
+)) {
+  byHand <- function(rows, offset) {
+    t(matrix(own$fit$predict(rows, rep_len(offset, nrow(rows))), nrow(rows)))
+  }
+  isHand <- function(draws, hand) {
+    expect_equal(as.vector(draws), as.vector(hand))
+  }
+  isHand(predict(own, as.data.frame(new)), byHand(new, log(c(1, 2))))
+  hand <- byHand(cbind(a = 2, b = df$b), log(2))
+  isHand(predict(own, dbarts::at(a = 2)), hand)
+  isHand(curveOf(own, values = 2), rowMeans(hand))
+  hand <- byHand(cbind(a = filled[, "a"], b = 1), offsets)
+  isHand(predict(own, dbarts::at(b = 1)), hand)
+  isHand(curveOf(own, "b", 1), rowMeans(hand))
+}
+# and with every row filled in none does
+gaps$a[1:30] <- NA
+gaps$b[31:60] <- NA
+own <- fitSmall(
+  y ~ a + b,
+  gaps,
+  offset = ifelse(is.na(a), 0, a) + ifelse(is.na(b), 0, b),
+  na.action = fills(function(v) 0)
+)
+expect_error(predict(own, as.data.frame(new)), "one value for each training")
+a <- df$a
 # but not where it no longer gives the fit's offset: each row then has its own
 ownAction <- function(object, ...) transform(object, a = a - 2)
 moved <- cbind(a = a - 2, b = x[, "b"])
@@ -494,6 +538,7 @@ fit <- fitSmall(df[c("a", "f")], df$y, offset = (f == "u") * shift)
 expect_error(curveOf(fit, "f", "v"), "cannot be evaluated again")
 rm(someRows, keptRows, mixedResponses, fitKept, curveOf, rows, kept, at)
 rm(byShift, f, own, ownAction, missingB, new, moved, moves, level, given, link)
+rm(fills, gaps, filled, offsets, byHand, isHand, hand)
 rm(a, mixedFit, basisFit)
 rm(averagesAt, shift, matrixFit, rowWeights, ownRows, bound, byHand)
 rm(autoTypes, family, fit, pd, pdEv, pdLink, pdProb, pdCount, pdPpd)

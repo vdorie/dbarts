@@ -2529,6 +2529,10 @@ offsetArgumentRecord <- function(
     known = if (is.null(settled)) value
   )
   if (!is.null(x)) {
+    if (!is.null(settled)) {
+      total <- settled$total
+      record <- withFilledRows(record, settled$x, total, settled$rows, value)
+    }
     again <- argumentAtRows(record, settled$rows, settled$total)
     record$needs <- offsetNeeds(again, x, value)
   }
@@ -2551,14 +2555,42 @@ offsetNeeds <- function(argument, rows, offset) {
   needs
 }
 
-## Whether an 'offset' argument gives `offset` on `rows`, the training rows.
+## An 'offset' argument's record with, as "(filled)" among its training values,
+## the fit's `offset` at the rows where a variable that it reads was missing from
+## `data`, the `total` rows that a caller's own 'na.action' was given: what was
+## filled in there need not be what the expression gives. `rows` are those kept.
+withFilledRows <- function(argument, data, total, rows, offset) {
+  read <- columnsNamed(argument$needs)[[1L]]
+  values <- if (length(dim(data)) == 2L) {
+    list(data[, colnames(data) %in% read, drop = FALSE])
+  } else {
+    valuesFrom(data, read)
+  }
+  values <- c(values, argument$training)
+  values <- Filter(function(value) NROW(value) == total, values)
+  missing <- lapply(values, rowsWithMissingPredictors)
+  missing <- which(Reduce(`|`, missing, logical(total)))
+  if (length(missing) > 0L) {
+    kept <- match(missing, if (is.null(rows)) seq_len(total) else rows)
+    own <- rep_len(NA_real_, total)
+    own[missing] <- if (length(offset) == 1L) offset else offset[kept]
+    argument$training[["(filled)"]] <- own
+  }
+  argument
+}
+
+## Whether an 'offset' argument gives `offset` on `rows`, the training rows, at all
+## but those filled in. Where no other is left, nothing tells that it does.
 givesOffset <- function(argument, rows, offset) {
   restoreSeed <- protectRandomSeed()
   on.exit(restoreSeed())
   # what it reads that has no value for each of them may be of another length
   again <- suppressWarnings(evaluateOffsetArgument(argument, rows, TRUE))
   n <- NROW(rows)
-  isTRUE(all.equal(rep_len(again, n), rep_len(as.double(offset), n)))
+  tell <- setdiff(seq_len(n), which(!is.na(argument$training[["(filled)"]])))
+  again <- rep_len(again, n)[tell]
+  length(tell) > 0L &&
+    isTRUE(all.equal(again, rep_len(as.double(offset), n)[tell]))
 }
 
 ## A multinomial fit's offset matrix as an offset argument: one row for each
@@ -6032,6 +6064,13 @@ dbartsData <- function(
     frameData
   }
   if (is.formula(formula) && ownAction && !is.null(offsetArgument)) {
+    offsetArgument <- withFilledRows(
+      offsetArgument,
+      source,
+      rowsTotal,
+      framePositions,
+      argumentOffset
+    )
     # the frame has variables as they were returned, and the data the others
     again <- offsetArgument
     others <- setdiff(columnsNamed(again$needs)[[1L]], names(modelFrame))

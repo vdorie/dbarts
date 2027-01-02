@@ -976,15 +976,21 @@ pdbart.averageWeights <- function(weights, n, rows) {
 # of 0: NULL would have predict evaluate the argument.
 pdbart.offsetAt <- function(sampler, frame, stored, grid) {
   argument <- dataWritten(sampler$data, "offset")
-  if (
-    is.null(argument) || !isFALSE(evaluateOffsetArgument(argument, frame$rows))
-  ) {
+  if (is.null(argument)) {
     return(NULL)
+  }
+  reads <- any(grid$keys %in% columnsNamed(argument$needs)[[1L]])
+  share <- evaluateOffsetArgument(argument, frame$rows)
+  if (!isFALSE(share)) {
+    # predict adds to that what a row that an 'na.action' filled in has beside
+    own <- argumentAtRows(argument, frame$kept$rows, frame$kept$total)
+    own <- own$training[["(filled)"]][frame$index]
+    return(if (!reads && !is.null(own)) ifelse(is.na(own), 0, own - share))
   }
   if (is.null(stored)) {
     stored <- 0
   }
-  if (any(grid$keys %in% columnsNamed(argument$needs)[[1L]])) {
+  if (reads) {
     stored <- pdbart.offsetSet(argument, frame, stored, grid)
   }
   if (length(stored) == 1L) stored else stored[frame$index]

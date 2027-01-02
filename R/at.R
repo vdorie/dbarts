@@ -1206,6 +1206,10 @@ atOffsetChange <- function(data, base, settings, rows, pieces = base$pieces) {
     if (isFALSE(share)) {
       refuseOffsetElsewhere(argument, "at()", "give an 'offset' for them")
     }
+    own <- if (is.data.frame(rows)) rows[["(filled)"]]
+    if (!is.null(own)) {
+      share <- ifelse(is.na(own), share, own)
+    }
     terms <- if ("offset" %in% kinds[again]) {
       formulaTermOffset(dataPredictors(data), rows, "newdata")
     }
@@ -1217,6 +1221,8 @@ atOffsetChange <- function(data, base, settings, rows, pieces = base$pieces) {
       unlist(lapply(pieces[kinds == "offset"], `[[`, "reads"))
     }
   )
+  # a row that an 'na.action' filled in has the offset that it was given there
+  reads <- c(reads, intersect(names(argument$training), "(filled)"))
   before <- rep_len(as.double(shares(atBaseFrame(base, reads))), base$n)
   shares(rows) - before[atStackIndex(base, settings)]
 }
