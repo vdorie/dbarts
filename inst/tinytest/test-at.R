@@ -752,6 +752,27 @@ if (requireNamespace("survival", quietly = TRUE)) {
   both$x[3L] <- NA
   expect_null(prepare(both, list(n.settings = 2L)))
   both$x[3L] <- d$x[3L]
+  # and the engine is told so where the rows are the fit's own, at a sampler's
+  # $predict and in pdbart
+  told <- NULL
+  note <- function(n.settings) told <<- c(told, n.settings)
+  suppressMessages(trace(
+    "predictCodedTest",
+    tracer = bquote(.(note)(n.settings)),
+    where = asNamespace("dbarts"),
+    print = FALSE
+  ))
+  predict(hazard, type = "survival")
+  hazard$fit$predict(at(z = list(0, 1)))
+  pdbart(
+    hazard,
+    xind = "z",
+    levs = list(c(0, 1)),
+    times = max(hazard$periods),
+    pl = FALSE
+  )
+  suppressMessages(untrace("predictCodedTest", where = asNamespace("dbarts")))
+  expect_equal(told, c(1, 2, 2) * periods)
   expect_error(
     predict(hazard, at(period = 1), type = "survival"),
     "cannot set 'period'"

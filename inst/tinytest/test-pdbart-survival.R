@@ -99,93 +99,86 @@ expect_equal(
 expect_true(
   max(abs(pdCumhaz$fd[[1L]][,, 1L] - -log(subjectMean(aftSurvival)))) > 1e-4
 )
-# across chunk boundaries: a small bound replays a few subjects at a time
-hazardRows <- {
-  x <- dbarts:::dataPredictorMatrix(hazardFit$fit$data)
-  x[x[, "period"] == 1, c("a", "b"), drop = FALSE]
-}
-hazardRows[, "a"] <- 0.7
-for (type in c("survival", "cumhaz")) {
-  whole <- dbarts:::pdbart.hazardAverage(
-    hazardFit,
-    hazardFit$fit,
-    hazardRows,
-    NULL,
-    times,
-    type,
-    NULL,
-    5e6
-  )
-  chunked <- dbarts:::pdbart.hazardAverage(
-    hazardFit,
-    hazardFit$fit,
-    hazardRows,
-    NULL,
-    times,
-    type,
-    NULL,
-    500
-  )
-  expect_equal(chunked, whole, info = type)
-}
-# and with weights, each chunk taking its own subjects
-subjectWeights <- runif(nrow(hazardRows))
-subjectWeights <- subjectWeights / sum(subjectWeights)
-weighted <- function(bound) {
-  dbarts:::pdbart.hazardAverage(
-    hazardFit,
-    hazardFit$fit,
-    hazardRows,
-    NULL,
-    times,
-    "survival",
-    subjectWeights,
-    bound
-  )
-}
-expect_equal(weighted(500), weighted(5e6))
-# subjects at two settings at once, and each alone
-otherRows <- hazardRows
-otherRows[, "a"] <- 0.2
-twoSettings <- dbarts:::pdbart.hazardAverage(
-  hazardFit,
-  hazardFit$fit,
-  rbind(hazardRows, otherRows),
-  NULL,
-  times,
-  "survival",
-  subjectWeights,
-  500,
-  2L
-)
-expect_equal(twoSettings[,, 1L], weighted(5e6)[,, 1L])
-hazardRows <- otherRows
-expect_equal(twoSettings[,, 2L], weighted(5e6)[,, 1L])
-# an aft fit's rows likewise
-aftCurves <- function(bound) {
+# the subjects, and the values they are set to, are taken in pieces where the
+# draws at all of them would be many: the averages are the same however few a
+# piece has
+atValues <- c(0.2, 0.5, 0.7)
+curvesAt <- function(
+  fit,
+  rows,
+  bound,
+  type = "survival",
+  weights = NULL,
+  offset = NULL
+) {
+  isHazard <- inherits(fit, "bart") && startsWith(fit$family, "hazard")
   dbarts:::pdbart.draws(
     list(
-      fit = aftFit,
-      sampler = aftFit$fit,
+      fit = fit,
+      sampler = fit$fit,
       isSampler = FALSE,
-      hazard = FALSE,
+      caller = "pdbart",
+      hazard = isHazard,
       survival = TRUE,
-      type = "event",
+      type = type,
       times = times,
-      frame = list(rows = atA(0), weights = NULL, offset = NULL)
+      frame = list(
+        rows = rows,
+        weights = weights,
+        offset = offset,
+        raw = !is.matrix(rows)
+      )
     ),
-    list(list(keys = "a", values = list(c(0.3, 0.7)))),
+    list(list(keys = "a", values = list(atValues))),
     bound
   )$fd
 }
-expect_equal(aftCurves(50), aftCurves(5e6))
-expect_equal(
-  aftCurves(5e6)[,, 2L],
-  1 - subjectMean(aftSurvival),
-  check.attributes = FALSE
+subjectWeights <- runif(n)
+subjectWeights <- subjectWeights / sum(subjectWeights)
+predictions <- length(hazardFit$periods) * 12
+for (fit in list(aftFit, hazardFit)) {
+  byHand <- lapply(atValues, function(a) {
+    predict(fit, atA(a), type = "survival", times = times)
+  })
+  ownRows <- dbarts:::pdbart.base(fit, TRUE, "pdbart")
+  # every subject at every value, 2 subjects at 2 values, and one at one
+  for (bound in c(5e6, 5 * predictions, 1)) {
+    for (rows in list(ownRows, atA(0))) {
+      expect_equal(
+        curvesAt(fit, rows, bound),
+        simplify2array(lapply(byHand, subjectMean)),
+        check.attributes = FALSE
+      )
+      expect_equal(
+        curvesAt(fit, rows, bound, "cumhaz", subjectWeights),
+        simplify2array(lapply(byHand, function(survival) {
+          apply(-log(survival), c(1L, 2L), function(v) sum(v * subjectWeights))
+        })),
+        check.attributes = FALSE
+      )
+    }
+  }
+}
+rm(fit, byHand, ownRows, bound, rows, subjectWeights)
+# an offset that reads the variable set is another at each of its values
+offsetFit <- fitSmall(
+  Surv(t, s) ~ a + b + offset(2 * a),
+  df,
+  family = "hazard"
 )
-rm(subjectWeights, weighted, otherRows, twoSettings, aftCurves)
-rm(hazardRows, type, whole, chunked)
+byHand <- simplify2array(lapply(atValues, function(a) {
+  subjectMean(predict(offsetFit, atA(a), type = "survival", times = times))
+}))
+for (bound in c(5e6, 5 * predictions)) {
+  for (rows in list(dbarts:::pdbart.base(offsetFit, TRUE, "pdbart"), atA(0))) {
+    expect_equal(
+      curvesAt(offsetFit, rows, bound),
+      byHand,
+      check.attributes = FALSE
+    )
+  }
+}
+rm(offsetFit, byHand, bound, rows)
 
 # shapes: chains lead when split; the times margin is kept at length 1
 splitFit <- dbarts::pd2bart(
@@ -477,19 +470,52 @@ expect_error(
   dbarts::pdbart(offsetHazard, newdata = xAt[1:10, ], pl = FALSE),
   "write the offset as a column of the data"
 )
-chunks <- function(bound) {
-  dbarts:::pdbart.hazardAverage(
+# each subject has its own in every piece
+byHand <- simplify2array(lapply(atValues, function(a) {
+  xAt[, "a"] <- a
+  subjectMean(predict(
     offsetHazard,
-    offsetHazard$fit,
     xAt,
-    offsetValues,
-    times,
-    "survival",
-    NULL,
-    bound
+    type = "survival",
+    times = times,
+    offset = offsetValues
+  ))
+}))
+for (bound in c(5e6, 5 * predictions)) {
+  for (offset in list(NULL, offsetValues)) {
+    expect_equal(
+      curvesAt(offsetHazard, xHazard, bound, offset = offset),
+      byHand,
+      check.attributes = FALSE
+    )
+  }
+}
+# and one that reads a column beside the training rows' values follows it
+a <- df$a
+mixedHazard <- fitSmall(
+  xHazard,
+  Surv(df$t, df$s),
+  family = "hazard",
+  offset = a * offsetValues
+)
+byHand <- simplify2array(lapply(atValues, function(a) {
+  xAt[, "a"] <- a
+  subjectMean(predict(
+    mixedHazard,
+    xAt,
+    type = "survival",
+    times = times,
+    offset = a * offsetValues
+  ))
+}))
+for (bound in c(5e6, 5 * predictions)) {
+  expect_equal(
+    curvesAt(mixedHazard, xHazard, bound),
+    byHand,
+    check.attributes = FALSE
   )
 }
-expect_equal(chunks(500), chunks(5e6))
+rm(a, mixedHazard, byHand, bound, offset, curvesAt, atValues, predictions)
 # averaging weights, on both families
 subjectWeights <- runif(n)
 weightedMean <- function(survival) {
@@ -511,7 +537,7 @@ for (fit in list(aftFit, hazardFit)) {
   )
 }
 rm(termHazard, pdTerms, onGrid, logisticHazard, offsetValues, xHazard)
-rm(offsetHazard, xAt, pdSubsample, sampled, chunks, subjectWeights)
+rm(offsetHazard, xAt, pdSubsample, sampled, subjectWeights)
 rm(weightedMean, fit)
 
 # --- times and the default time, in detail ---

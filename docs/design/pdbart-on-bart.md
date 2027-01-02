@@ -72,10 +72,14 @@ first and averaged last ([`pdbart.fitDrawsAt`](../../R/partialDependence.R)).
 `"auto"` resolves to the link scale, except the mean response on a hurdle
 fit ([`pdbart.resolveType`](../../R/partialDependence.R)). Every value of a
 variable, or every pair of pd2bart's, is asked for in one prediction, which
-costs far less than one each (at.md, [Cost](at.md#cost)), in chunks of whole rows
-whose draws stay under a bound
-([`pdbart.sumChunks`](../../R/partialDependence.R)); `type = "ppd"` keeps one
-each, so that its noise at a seed is in the order of the grid. A sampler passed
+costs far less than one each (at.md, [Cost](at.md#cost)), in pieces that hold at
+most a million predictions or predictors at once
+([`pdbart.averagePieces`](../../R/partialDependence.R)). A piece has as many rows
+as grid values where there are enough of both, which is the fastest shape, and
+memory grows with neither. `type = "ppd"` keeps one prediction each, so that its
+noise at a seed is in the order of the grid, and so does an offset that reads the
+variable beside values of the training rows
+([`pdbart.offsetReads`](../../R/partialDependence.R)). A sampler passed
 in has no fit to transform through and keeps the slice-1 route on the link
 scale. The result records the type and the family, and the plot labels read
 both ([`pdScaleLabel`](../../R/plot.R)).
@@ -114,12 +118,11 @@ grid values, the times margin kept and named, chains leading when split.
 
 An aft fit's survival comes from `predict(type = "survival")` as any other
 average does. A hazard fit's subjects are, in a formula fit, its own
-period-1 rows without the period, or `newdata`; otherwise its coded period-1 rows. Each grid value is set in them
-and they are coded with their offset
-([`pdbart.hazardSubjectsAt`](../../R/partialDependence.R)), their rows
-expanded to the periods up to the largest time only and replayed through the
-sampler in chunks of whole subjects, and each chunk's hazards cumulated into
-survival per subject ([`pdbart.hazardAverage`](../../R/partialDependence.R)).
+period-1 rows without the period, or `newdata`; otherwise its coded period-1 rows. In the same pieces as any other fit's
+rows, each grid value is set in them, they are coded with their offset, expanded to
+the periods up to the largest time only and replayed through the sampler, and
+their hazards are cumulated into survival per subject
+([`pdbart.hazardDrawsAt`](../../R/partialDependence.R)).
 The period is the
 time axis, never a predictor, and a hazard sampler, whose rows are
 person-period rows, is refused.

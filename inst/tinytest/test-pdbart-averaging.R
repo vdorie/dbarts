@@ -225,8 +225,8 @@ expect_identical(
     )
   )
 )
-# the rows are taken in chunks where the draws at every setting would be many:
-# the averages are the same however few a chunk has
+# the rows, and the settings, are taken in pieces where the draws at all of them
+# would be many: the averages are the same however few a piece has
 averagesAt <- function(fit, rows, bound, weights = NULL, offset = NULL) {
   isSampler <- inherits(fit, "dbartsSampler")
   dbarts:::pdbart.draws(
@@ -263,8 +263,14 @@ byHand <- cbind(
   rowMeanAt(gaussianFit, df, list(a = 2, b = 1)),
   deparse.level = 0L
 )
-# 20 draws at 3 settings of 60 rows: chunks of 7 rows, and of 1
-for (bound in c(420, 1)) {
+# an offset that reads a column beside the training rows' values follows it
+a <- df$a
+mixedFit <- fitSmall(x, df$y, offset = a * shift)
+# a sampler whose forest has a basis of a variable that is no predictor
+basisFit <- fitSmall(y ~ forest(a + b) + forest(a, basis = count), df)
+# 20 draws at 3 settings of 60 rows: pieces of 7 rows at all of them, of 2 rows
+# at 2, and of 1 at 1
+for (bound in c(420, 100, 1)) {
   expect_equal(averagesAt(gaussianFit, df, bound), byHand)
   expect_equal(averagesAt(gaussianFit, ownRows, bound), byHand)
   expect_equal(
@@ -279,7 +285,21 @@ for (bound in c(420, 1)) {
     averagesAt(matrixFit$fit, x, bound)[, 2L],
     rowMeanAt(matrixFit, x, list(a = 2), offset = shift)
   )
+  expect_equal(
+    averagesAt(mixedFit, x, bound)[, 1:3],
+    cbind(
+      rowMeanAt(mixedFit, x, list(a = 1.5), offset = 1.5 * shift),
+      rowMeanAt(mixedFit, x, list(a = 2), offset = 2 * shift),
+      rowMeanAt(mixedFit, x, list(a = 2.5), offset = 2.5 * shift),
+      deparse.level = 0L
+    )
+  )
+  expect_equal(
+    averagesAt(basisFit$fit, x, bound)[, 2L],
+    rowMeanAt(basisFit, df, list(a = 2))
+  )
 }
+rm(a, mixedFit, basisFit)
 rm(averagesAt, shift, matrixFit, rowWeights, ownRows, bound, byHand)
 rm(autoTypes, family, fit, pd, pdEv, pdLink, pdProb, pdCount, pdPpd)
 rm(heteroFit, pdSigma, hurdleFit)

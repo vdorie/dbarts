@@ -90,7 +90,7 @@ Today's shapes and routes:
 - pdbart: [`pdbart.setVariables`](../../R/partialDependence.R) copies the rows per grid value;
   [`pdbart.fitDrawsAt`](../../R/partialDependence.R) predicts each copy; without saved trees
   [`pdbart.drawsAt`](../../R/partialDependence.R) stacks the copies as test rows and runs again; the hazard route
-  builds person-period rows in R ([`pdbart.hazardAverage`](../../R/partialDependence.R)). 0.9-34's pdbart did the
+  builds person-period rows in R ([`pdbart.hazardDrawsAt`](../../R/partialDependence.R)). 0.9-34's pdbart did the
   same: `x.test <- sampler$data@x; x.test[, xind[j]] <- levs[[j]][i]`, then `sampler$predict(x.test)` or
   `rbind` into `setTestPredictor` [ran on scratch/libs/cran, p3-cran.R]. No snapshot file
   (`test-reproducibility-*.R`) calls pdbart [read].
@@ -722,4 +722,6 @@ Built 2027-01-01 on branch at-predict, as the slice's text above has it. Where i
   trees: 506 of its 3,720 values move, by at most 3.4e-16. With the number of settings dropped the same build gives the
   old values to the bit. The other 62 scenarios, and the two sibling baselines, do not move.
 - pdbart's aft averages have no function of their own now: they are those of any other fit, with a margin of times.
-  A hazard fit's subjects are coded at every value of a grid before they are cut into chunks.
+- pdbart and pd2bart take a grid in pieces of as many rows as values, each of at most a million predictions or
+  predictors. The review found the whole grid held at once, of a hazard fit's coded subjects and of an offset, which took
+  3.1 GB where main took 0.1, and thin chunks at 100 x 100 that were slower than one prediction a value.
