@@ -169,6 +169,67 @@ expect_equal(
   check.attributes = FALSE
 )
 
+# pdbart and pd2bart average predict's curves with the variable set in every
+# subject, which a basis may read, as it may a column named for the time axis
+d$period <- runif(n, 1, 3)
+grid <- expand.grid(x = c(-1, 1), z = c(-0.5, 0, 0.5))
+# one chain's draws after another's, as predict gives them
+drawsFirst <- function(fd) {
+  if (length(dim(fd)) == 4L) {
+    fd <- aperm(fd, c(2L, 1L, 3L, 4L))
+    dim(fd) <- c(prod(dim(fd)[1:2]), dim(fd)[3:4])
+  }
+  fd
+}
+for (basis in c("w", "period", "x")) {
+  for (n.chains in 1:2) {
+    curves <- do.call(
+      bart,
+      c(
+        list(
+          reformulate(
+            c("x", sprintf("forest(z, basis = %s)", basis)),
+            quote(Surv(time, status))
+          ),
+          d
+        ),
+        modifyList(fitArgs, list(n.chains = n.chains, seed = 5L))
+      )
+    )
+    for (rows in list(NULL, d[5:20, ])) {
+      subjects <- if (is.null(rows)) d else rows
+      averageAt <- function(set) {
+        subjects[names(set)] <- set
+        drawn <- predict(curves, subjects, type = "survival", times = c(0.5, 3))
+        rowMeans(drawn, dims = 2L)
+      }
+      args <- list(curves, newdata = rows, times = c(0.5, 3), pl = FALSE)
+      oneWay <- do.call(
+        pdbart,
+        c(args, list(xind = "x", levs = list(c(-1, 1))))
+      )
+      expect_equal(
+        drawsFirst(oneWay$fd[[1L]]),
+        simplify2array(lapply(c(-1, 1), function(x) averageAt(list(x = x)))),
+        check.attributes = FALSE,
+        info = basis
+      )
+      levs <- list(c(-1, 1), c(-0.5, 0, 0.5))
+      twoWay <- do.call(
+        pd2bart,
+        c(args, list(xind = c("x", "z"), levs = levs))
+      )
+      expect_equal(
+        drawsFirst(twoWay$fd),
+        simplify2array(lapply(1:6, function(i) averageAt(grid[i, ]))),
+        check.attributes = FALSE,
+        info = basis
+      )
+    }
+  }
+}
+d$period <- NULL
+
 # a fit made with keepFits = FALSE replays its trees at the training subjects
 # and at new ones as the fit that kept its fits does, its bases read from the
 # sampler (dec-B743)

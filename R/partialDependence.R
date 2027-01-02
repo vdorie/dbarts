@@ -1536,8 +1536,12 @@ pdbart.fitDrawsAt <- function(setup, grids, bound) {
     arguments <- list(type = "survival", times = setup$times)
   }
   n <- pdbart.numRows(frame$rows)
-  numTimes <- max(1L, length(setup$times))
-  size <- pdbart.pieceSize(setup$sampler, bound, numTimes)
+  size <- if (setup$hazard) {
+    numPeriods <- max(1L, sum(fit$periods <= max(setup$times)))
+    pdbart.pieceSize(setup$sampler, bound, numPeriods = numPeriods)
+  } else {
+    pdbart.pieceSize(setup$sampler, bound, max(1L, length(setup$times)))
+  }
   fd <- lapply(grids, function(grid) {
     rowsAt <- pdbart.rowsAtGrid(fit, frame, setup$type, grid)
     if (setup$type == "ppd" && fitIsBinomial(fit)) {
@@ -2065,7 +2069,12 @@ pdbart.draws <- function(setup, grids, bound = 5e6) {
   if (pdbart.offsetReads(setup, keys) || pdbart.trialsRead(setup, keys)) {
     grids <- unlist(lapply(grids, pdbart.eachSetting), recursive = FALSE)
   }
-  drawsAt <- if (setup$hazard) pdbart.hazardDrawsAt else pdbart.fitDrawsAt
+  # several forests are combined, with the bases of each row, by predict alone
+  drawsAt <- if (setup$hazard && !fitIsCoupled(setup$fit)) {
+    pdbart.hazardDrawsAt
+  } else {
+    pdbart.fitDrawsAt
+  }
   # each piece's prediction says that its rows have no weights
   fd <- withWarningsHeld(drawsAt(setup, grids, bound), "dbartsWeightOneWarning")
   list(fd = fd, samples = NULL)

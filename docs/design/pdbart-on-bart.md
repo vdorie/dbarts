@@ -135,7 +135,8 @@ period-1 rows without the period, or `newdata`; otherwise its coded period-1 row
 rows, each grid value is set in them, they are coded with their offset, expanded to
 the periods up to the largest time only and replayed through the sampler, and
 their hazards are cumulated into survival per subject
-([`pdbart.hazardDrawsAt`](../../R/partialDependence.R)).
+([`pdbart.hazardDrawsAt`](../../R/partialDependence.R)). A hazard fit of several forests has its survival from
+`predict(type = "survival")`, as an aft fit has, which gives each forest its subjects' bases.
 The period is the
 time axis, never a predictor, and a hazard sampler, whose rows are
 person-period rows, is refused.
