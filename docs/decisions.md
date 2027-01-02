@@ -7840,6 +7840,16 @@ On bartCause's main (8940729, pull request 89), board 365871674. Treatment effec
 3. [Builder] `predict` of a fit by `bcf()` itself keeps its two calls. The alternative was to stack them.
 Record: bartCause R/generics.R, bcf.R; scratch/bc-two-settings/report.md. See also: [dec-A813]. Marked: blank. [dec-A817]
 
+**A variable that a formula takes out is no longer asked for, by `pdbart`, `at()` or `predict`: the calls made**
+On dbarts's main (65379475e to 5b2d61c08, pull request 289). R alone; no draw moves. After `bart(y ~ . - z, d)`, `pdbart`, `pd2bart` and `at()` stopped for want of a column `z`, on the fit's own rows too, where 0.9-34 worked. The fit's stored terms kept `z` among their variables.
+1. [Orchestrator] Mended at once. The alternative was a board item.
+2. [Builder] `predict` asks new rows for no such column either, as in 0.9-34 and ranger; `lm`, `glm`, rpart, randomForest and nnet ask for it. The alternative was to ask, as `lm` does; two tests of the development version held that and were rewritten.
+3. [Builder] The variable is cut from the stored terms, in one place, and the stored formula is written without it; `formula(fit)` and `update` read the call as before. The alternative was to keep it and to skip it in each reader.
+4. [Orchestrator, on the review] `model.frame(fit, data)` and `model.matrix(fit, data)` still let it count for `na.action` where `data` has it, as the fit did and as `lm` does. The alternative, the reviewer's, was a sentence of help saying that a row the fit dropped is kept.
+5. [Builder, on the review] The stored classes of cut variables go by name; by position, the wrong one went where the response came first. Nothing a user sees had shown it.
+Reviews: one, LAND AFTER two, then LAND.
+Record: R/data.R, fitFrame.R, partialDependence.R; inst/tinytest/test-dropped-variable.R, test-formula-terms.R; scratch/dropped-variable/. Marked: blank. [dec-A818]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
