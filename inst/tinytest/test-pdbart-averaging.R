@@ -472,7 +472,11 @@ expect_equal(
   predict(own, dbarts::at(a = 2)),
   predict(fit, dbarts::at(a = 2))
 )
-ownAction <- function(object, ...) transform(object, b = b - 2)
+# not by transform(), which on R 4.2 renames the offset's column
+ownAction <- function(object, ...) {
+  object$b <- object$b - 2
+  object
+}
 own <- fitKept("gaussian", "all", quote(a), na.action = ownAction)
 fit <- fitSmall(cbind(a = a, b = x[, "b"] - 2), df$y, offset = a)
 expect_equal(predict(own, new), predict(fit, new))
