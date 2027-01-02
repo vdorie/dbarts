@@ -1487,6 +1487,32 @@ pdbart.rowsAtGrid <- function(fit, frame, type, grid) {
   }
 }
 
+# The same function of a fit to successes and failures, whose pieces also have the
+# trials that predictive draws are of. Those are worked out on all 'n' rows at the
+# first setting of 'grid': where no row's are known each is one trial, and where
+# some are, the others are missing, which a piece of the rows cannot tell.
+pdbart.withTrials <- function(rowsAt, fit, n, grid) {
+  rows <- rowsAt(seq_len(n), pdbart.cutGrid(grid, 1L))$newdata$rows
+  response <- fit[["trials.response"]]
+  trials <- countNewDataTrials(response, rows, 2L, binomialCountsWhat)
+  columns <- attr(trials, "columns")
+  function(chunk, piece) {
+    at <- rowsAt(chunk, piece)
+    if (!is.null(trials)) {
+      share <- rep(as.vector(trials)[chunk], pdbart.numSettings(piece))
+      trials <- structure(share, columns = columns)
+    }
+    at$newdata$trials <- list(trials)
+    at
+  }
+}
+
+# Whether predictive draws are of trials that another value of 'keys' changes.
+pdbart.trialsRead <- function(setup, keys) {
+  setup$type == "ppd" &&
+    any(keys %in% all.vars(setup$fit[["trials.response"]]))
+}
+
 # An offset, none, one value or one for each row, for the rows 'chunk' at so many
 # settings.
 pdbart.repeatOffset <- function(offset, chunk, n.settings) {
@@ -1514,6 +1540,9 @@ pdbart.fitDrawsAt <- function(setup, grids, bound) {
   size <- pdbart.pieceSize(setup$sampler, bound, numTimes)
   fd <- lapply(grids, function(grid) {
     rowsAt <- pdbart.rowsAtGrid(fit, frame, setup$type, grid)
+    if (setup$type == "ppd" && fitIsBinomial(fit)) {
+      rowsAt <- pdbart.withTrials(rowsAt, fit, n, grid)
+    }
     pdbart.averagePieces(grid, n, size, function(chunk, piece) {
       at <- rowsAt(chunk, piece)
       pred <- withCodedPredictors(
@@ -2033,7 +2062,7 @@ pdbart.draws <- function(setup, grids, bound = 5e6) {
     return(pdbart.drawsAt(setup$sampler, rows, grids, bound))
   }
   keys <- unlist(lapply(grids, `[[`, "keys"))
-  if (pdbart.offsetReads(setup, keys)) {
+  if (pdbart.offsetReads(setup, keys) || pdbart.trialsRead(setup, keys)) {
     grids <- unlist(lapply(grids, pdbart.eachSetting), recursive = FALSE)
   }
   drawsAt <- if (setup$hazard) pdbart.hazardDrawsAt else pdbart.fitDrawsAt

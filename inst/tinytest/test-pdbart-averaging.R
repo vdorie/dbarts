@@ -302,6 +302,32 @@ for (bound in c(5e6, 420, 100)) {
   }
 }
 rm(grids, weights, draw, drawn, noise)
+# the trials of new rows are those of all the rows together, whichever a piece
+# has: where some are not known the call stops, as predict does
+set.seed(12)
+tried <- data.frame(a = df$a, m = rep(4:8, length.out = n))
+tried$s <- rbinom(n, tried$m, plogis(df$b))
+fit <- fitSmall(cbind(s, m - s) ~ a, tried, family = "logistic")
+unknown <- tried
+unknown[31:60, c("m", "s")] <- NA
+grids <- list(list(keys = "a", values = list(c(1.5, 2, 2.5))))
+for (bound in c(5e6, 420, 100)) {
+  expect_error(
+    averagesAt(fit, unknown, bound, type = "ppd", grids = grids),
+    "'s' and 'm' have missing values"
+  )
+}
+# and they follow the variable set
+fit <- fitSmall(cbind(s, m - s) ~ a + m, tried, family = "logistic")
+unknown <- tried[c("a", "m")]
+grids <- list(list(keys = "m", values = list(c(1, 1000))))
+for (bound in c(5e6, 420)) {
+  draws <- averagesAt(fit, unknown, bound, type = "ppd", grids = grids)
+  means <- averagesAt(fit, unknown, bound, type = "ev", grids = grids)
+  expect_true(all(draws[, 1L] <= 1))
+  expect_true(all(abs(draws[, 2L] / 1000 - means[, 2L]) < 0.02))
+}
+rm(tried, fit, unknown, grids, draws, means)
 # that a weighted fit's rows are drawn with no weights is said once
 weightedFit <- fitSmall(y ~ a + b, df, weights = rep(1:2, n / 2))
 expect_equal(
