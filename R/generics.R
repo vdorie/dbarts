@@ -239,6 +239,33 @@ fitNumForests <- function(object) {
   if (is.null(object[["n.forests"]])) 1L else object[["n.forests"]]
 }
 
+# The margins of a fit's varcount after its draws: the predictors, and the forests
+# where there are several. Its rank alone does not tell a margin of forests from
+# one of chains.
+varcountTrailing <- function(object) {
+  if (fitNumForests(object) > 1L) 2L else 1L
+}
+
+# The varcount of a fit of several forests as draws x columns, the chains merged, a
+# column for each predictor in each forest.
+varcountByForest <- function(object) {
+  counts <- reshapeChainedChannel(
+    object$varcount,
+    fitNChains(object),
+    TRUE,
+    varcountTrailing(object)
+  )
+  names <- dimnames(counts)
+  columns <- outer(names[[2L]], names[[3L]], paste, sep = ",")
+  matrix(counts, nrow(counts), dimnames = list(NULL, columns))
+}
+
+# Whether a fit holds its draws with a margin of chains, as its varcount, which
+# every fit has, shows.
+fitHoldsChainMargin <- function(object) {
+  length(dim(object[["varcount"]])) == varcountTrailing(object) + 2L
+}
+
 # extract's model- and predictor-level types (sigma, k, shape,
 # thresholds, varcount) refuse a caller-supplied 'sample' by name
 refuseSampleOnModelType <- function(type, sampleSupplied) {
@@ -2274,12 +2301,11 @@ extract.bart <- function(
   if (type %in% c("sigma", "k", "leaf.prior.sd", "varcount")) {
     refuseSampleOnModelType(type, sampleSupplied)
     if (type == "varcount") {
-      trailing <- if (fitNumForests(object) > 1L) 2L else 1L
       return(reshapeChainedChannel(
         object$varcount,
         fitNChains(object),
         combineChains,
-        trailing
+        varcountTrailing(object)
       ))
     }
     return(extractParameter(object, type, combineChains, forest))
@@ -6135,26 +6161,12 @@ fitSynopsis <- function(x) {
   control <- if (!is.null(fit)) fit$control else NULL
 
   varcountDims <- dim(x[["varcount"]])
-  # a multi-forest fit's varcount carries a trailing forest margin (the
-  # draws x p x n.forests shape), so its rank is one higher throughout and the
-  # single-forest arms below would read the predictor count as the draw count.
-  # n.forests, not the rank, is what separates the two - a single-forest
-  # uncombined varcount is rank 3 as well.
-  n.forests <- fitNumForests(x)
   n.kept <- if (is.null(varcountDims)) {
     if (!is.null(control)) control@n.samples else NA_integer_
-  } else if (n.forests > 1L) {
-    if (length(varcountDims) == 4L) {
-      varcountDims[2L]
-    } else {
-      varcountDims[1L] %/% n.chains
-    }
-  } else if (length(varcountDims) == 3L) {
+  } else if (fitHoldsChainMargin(x)) {
     varcountDims[2L]
-  } else if (n.chains > 1L) {
-    varcountDims[1L] %/% n.chains
   } else {
-    varcountDims[1L]
+    varcountDims[1L] %/% n.chains
   }
 
   cat("family: ", fitFamily(x), "\n", sep = "")

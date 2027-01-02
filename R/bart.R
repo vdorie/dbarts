@@ -588,8 +588,8 @@ packageBartResults <- function(
 
   # the forest count, a descriptor every fit carries (1 for a single forest):
   # the widened varcount channel's trailing margin, the multi-forest analog
-  # of the multinomial packager's K. fitSynopsis reads it to tell a forest
-  # margin from a chain margin, which the packaged rank alone cannot do
+  # of the multinomial packager's K, and what tells a forest margin from a
+  # chain margin (varcountTrailing)
   result$n.forests <- numForests
   # the monotone prior the fit was drawn under, absent without a constraint
   result$monotone.prior <- fit$model@monotone.prior

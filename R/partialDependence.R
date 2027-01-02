@@ -1741,14 +1741,10 @@ pdbart.drawsAt <- function(sampler, rows, grids, bound) {
   list(fd = fd, samples = samples)
 }
 
-# Whether a fit reports its draws split by chain, as its varcount does.
+# Whether a fit of several chains reports its draws split by chain.
 pdbart.chainsSplit <- function(fit, n.chains) {
-  varcount <- if (inherits(fit, "bartHurdle")) {
-    fit$zero$varcount
-  } else {
-    fit$varcount
-  }
-  n.chains > 1L && length(dim(varcount)) == 3L
+  part <- if (inherits(fit, "bartHurdle")) fit$zero else fit
+  n.chains > 1L && fitHoldsChainMargin(part)
 }
 
 # Draws x settings, the chains in turn, as chains x draws x settings.

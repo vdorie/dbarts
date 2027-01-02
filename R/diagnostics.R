@@ -92,6 +92,9 @@ drawsField <- function(object, v) {
     }
     return(prior$k.scale / object[["k"]])
   }
+  if (identical(v, "varcount") && fitNumForests(object) > 1L) {
+    return(varcountByForest(object))
+  }
   if (!identical(v, "mean.s")) {
     return(object[[v]])
   }

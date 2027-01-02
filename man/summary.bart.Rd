@@ -79,7 +79,8 @@
     \code{object} are silently dropped. \code{sigma}, \code{k} and
     \code{leaf.prior.sd} contribute one summarized variable each; any other field (\code{varcount}, \code{varprobs},
     \code{yhat.train}, \code{yhat.test}) contributes one variable per
-    column, named \code{"field[column]"}.
+    column, named \code{"field[column]"}. The \code{varcount} of a fit of several forests has one for each
+    predictor in each forest, named \code{"varcount[predictor,forest]"}.
 
     On a heteroscedastic fit the \code{sigma} token resolves to
     \code{mean.s}: the mean over the training observations of that
