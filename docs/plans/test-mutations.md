@@ -748,3 +748,7 @@ Built 2027-01-01 on branch at-predict, as the slice's text above has it. Where i
   another variable with linear leaves 0.999 to 1.007 (at two settings, by row and at 11 values, four calls a timing).
   A constant leaf's run no more instructions than before (45.9 million and 45.9, 74.7 and 74.7, 47.0 and 47.0), and
   with functions and loops aligned in both builds they are within 1.01: where the compiler puts the loops, not work.
+- With linear leaves and two settings that differ by row in all five columns that the signal is in, a prediction takes
+  1.1 to 1.3 times as long as on the plain route, which it took before that mend (the reviewer's timing, 10,000 rows, on
+  the laptop): 1.2 with one covariate and 1.3 with three. With three such columns it takes 1.04 and 1.05 times as long,
+  and with one .79 and .68. No route is chosen by it.

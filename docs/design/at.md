@@ -241,7 +241,9 @@ same in every setting, so the slopes of a row's leaves have a total too, and eac
 setting multiplies it by its own values
 ([`SettingCovariates`](../../src/bartcore/row_settings.hpp)) once a block of
 rows, not once a tree. That keeps, for each such covariate, one number a row of a
-block for each distinct setting of it.
+block for each distinct setting of it. Where two settings differ by row in
+all five columns that the signal is in there is little to share, and linear
+leaves take 1.1 to 1.3 times as long as for rows of no relation.
 
 On a 4-core x86 machine with 200 trees and 10,000 rows, 11 values of a number
 take a sixth of the time they took as rows of no relation at one thread and a
