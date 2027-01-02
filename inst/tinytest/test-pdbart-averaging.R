@@ -430,7 +430,9 @@ fills <- function(with) {
   function(object, ...) {
     for (name in names(object)) {
       gap <- is.na(object[[name]])
-      object[[name]][gap] <- with(object[[name]][!gap])
+      if (any(gap)) {
+        object[[name]][gap] <- with(object[[name]][!gap])
+      }
     }
     object
   }
@@ -457,6 +459,85 @@ for (own in list(
   isHand(predict(own, dbarts::at(b = 1)), hand)
   isHand(curveOf(own, "b", 1), rowMeans(hand))
 }
+# so in every family, from a formula and a matrix, with rows left out before or
+# after one filled in, which the record of the filled rows is put to in turn
+given <- list(
+  gaussian = list(response = df$y, type = "ev"),
+  hurdle.lognormal = list(response = df$semi, type = "ev")
+)
+if (requireNamespace("survival", quietly = TRUE)) {
+  given$hazard <- list(
+    response = survival::Surv(rep_len(1:3, n), rep_len(c(1, 1, 0, 1), n)),
+    type = "survival",
+    times = 2
+  )
+}
+settings <- list(a = list(a = 2), b = list(b = 1), both = list(a = 2, b = 1))
+changed <- function(rows, values) {
+  rows[, names(values)] <- rep(unlist(values), each = nrow(rows))
+  rows
+}
+for (family in names(given)) {
+  asked <- given[[family]][-1L]
+  response <- given[[family]]$response
+  drawsAt <- function(fit, ...) {
+    draws <- do.call(predict, c(list(fit, ...), asked))
+    matrix(draws, ncol = dim(draws)[length(dim(draws))])
+  }
+  curve <- function(...) {
+    do.call(curveOf, c(list(...), asked[names(asked) == "times"]))
+  }
+  gaps$y <- response
+  for (left in list(integer(), 1:2, 50:55)) {
+    kept <- setdiff(seq_len(n), left)
+    action <- function(object, ...) fills(mean)(object)[kept, , drop = FALSE]
+    fitFilled <- function(...) {
+      fitSmall(..., family = family, na.action = action)
+    }
+    rows <- filled[kept, ]
+    # the same draws, with an offset that every prediction is given
+    fit <- fitSmall(
+      rows,
+      if (is.matrix(response)) response[kept, ] else response[kept],
+      family = family,
+      offset = offsets[kept]
+    )
+    offsetAt <- function(key) if (key == "b") offsets[kept] else log(2)
+    for (form in c("formula", "matrix")) {
+      info <- paste(family, form, length(left))
+      isHand <- function(draws, hand) {
+        expect_equal(as.vector(draws), as.vector(hand), info = info)
+      }
+      own <- if (form == "formula") {
+        fitFilled(y ~ a + b, gaps, offset = log(a))
+      } else {
+        fitFilled(as.matrix(gaps[c("a", "b")]), response, offset = log(a))
+      }
+      for (key in names(settings)) {
+        set <- settings[[key]]
+        hand <- drawsAt(fit, changed(rows, set), offset = offsetAt(key))
+        isHand(drawsAt(own, do.call(dbarts::at, set)), hand)
+        if (key == "both") {
+          next
+        }
+        isHand(curve(own, key, set[[1L]]), rowMeans(hand))
+        weights <- rep_len(0:1, length(kept))
+        isHand(
+          curve(own, key, set[[1L]], average.weights = weights),
+          rowMeans(hand[, weights == 1])
+        )
+        # rows of the user's own have none filled in
+        others <- changed(cbind(a = c(1, 1.5, 3), b = c(-1, 0, 1)), set)
+        hand <- drawsAt(fit, others, offset = log(others[, "a"]))
+        isHand(
+          curve(own, key, set[[1L]], newdata = as.data.frame(others)),
+          rowMeans(hand)
+        )
+      }
+    }
+  }
+}
+gaps$y <- df$y
 # and with every row filled in none does
 gaps$a[1:30] <- NA
 gaps$b[31:60] <- NA
@@ -538,7 +619,9 @@ fit <- fitSmall(df[c("a", "f")], df$y, offset = (f == "u") * shift)
 expect_error(curveOf(fit, "f", "v"), "cannot be evaluated again")
 rm(someRows, keptRows, mixedResponses, fitKept, curveOf, rows, kept, at)
 rm(byShift, f, own, ownAction, missingB, new, moved, moves, level, given, link)
-rm(fills, gaps, filled, offsets, byHand, isHand, hand)
+rm(fills, gaps, filled, offsets, isHand, hand)
+rm(asked, response, fitFilled, drawsAt, curve, settings, changed, left)
+rm(action, offsetAt, form, info, key, set, weights, others)
 rm(a, mixedFit, basisFit)
 rm(averagesAt, shift, matrixFit, rowWeights, ownRows, bound, byHand)
 rm(autoTypes, family, fit, pd, pdEv, pdLink, pdProb, pdCount, pdPpd)

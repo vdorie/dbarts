@@ -982,10 +982,15 @@ pdbart.offsetAt <- function(sampler, frame, stored, grid) {
   reads <- any(grid$keys %in% columnsNamed(argument$needs)[[1L]])
   share <- evaluateOffsetArgument(argument, frame$rows)
   if (!isFALSE(share)) {
-    # predict adds to that what a row that an 'na.action' filled in has beside
+    # predict adds to that what a row of the fit's has beside, one that an
+    # 'na.action' filled in
+    own <- argument$training[["(filled)"]]
+    if (reads || is.null(own) || is.null(frame$index)) {
+      return(NULL)
+    }
     own <- argumentAtRows(argument, frame$kept$rows, frame$kept$total)
     own <- own$training[["(filled)"]][frame$index]
-    return(if (!reads && !is.null(own)) ifelse(is.na(own), 0, own - share))
+    return(ifelse(is.na(own), 0, own - share))
   }
   if (is.null(stored)) {
     stored <- 0

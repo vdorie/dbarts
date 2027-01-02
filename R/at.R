@@ -1201,14 +1201,13 @@ atOffsetChange <- function(data, base, settings, rows, pieces = base$pieces) {
     return(NULL)
   }
   argument <- if ("(offset)" %in% kinds[again]) dataWritten(data, "offset")
-  shares <- function(rows) {
+  shares <- function(rows, filled = NULL) {
     share <- evaluateOffsetArgument(argument, rows)
     if (isFALSE(share)) {
       refuseOffsetElsewhere(argument, "at()", "give an 'offset' for them")
     }
-    own <- if (is.data.frame(rows)) rows[["(filled)"]]
-    if (!is.null(own)) {
-      share <- ifelse(is.na(own), share, own)
+    if (!is.null(filled)) {
+      share <- ifelse(is.na(filled), share, filled)
     }
     terms <- if ("offset" %in% kinds[again]) {
       formulaTermOffset(dataPredictors(data), rows, "newdata")
@@ -1222,8 +1221,18 @@ atOffsetChange <- function(data, base, settings, rows, pieces = base$pieces) {
     }
   )
   # a row that an 'na.action' filled in has the offset that it was given there
-  reads <- c(reads, intersect(names(argument$training), "(filled)"))
-  before <- rep_len(as.double(shares(atBaseFrame(base, reads))), base$n)
+  filled <- argument$training[["(filled)"]]
+  filled <- atKeptRows(filled, data, NROW(filled))
+  n <- NROW(dataResponse(data))
+  if (!is.null(filled) && length(filled) < n) {
+    # of a hazard fit one for each subject, whose rows are its periods
+    filled <- filled[cumsum(seq_len(n) %in% hazardFirstRows(data))]
+  }
+  if (!is.null(base$rows)) {
+    filled <- filled[base$rows]
+  }
+  before <- shares(atBaseFrame(base, reads), filled)
+  before <- rep_len(as.double(before), base$n)
   shares(rows) - before[atStackIndex(base, settings)]
 }
 
