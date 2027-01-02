@@ -991,8 +991,9 @@ pdbart.offsetAt <- function(sampler, frame, stored, grid) {
 }
 
 # Such an argument at the first setting of a grid, on every row of the fit. It is
-# refused, as at() refuses it, where it cannot be evaluated again: on the fit's
-# rows as they are it then does not give the offset 'stored'.
+# refused where on the fit's rows as they are it does not give the offset 'stored':
+# it cannot be evaluated again, or $setOffset gave the sampler another, to which
+# at() adds what the settings change.
 pdbart.offsetSet <- function(argument, frame, stored, grid) {
   argument <- argumentAtRows(argument, frame$kept$rows, frame$kept$total)
   share <- if (givesOffset(argument, frame$source, stored)) {
@@ -1019,13 +1020,13 @@ pdbart.offsetSet <- function(argument, frame, stored, grid) {
 }
 
 # The offset predict is to add to pd2bart's grid rows when every row has one
-# offset: NULL when predict evaluates the fit's own on them.
-pdbart.gridOffset <- function(sampler, rows) {
+# offset, the first of 'stored': NULL when predict evaluates the fit's own on them.
+pdbart.gridOffset <- function(sampler, rows, stored) {
   argument <- dataWritten(sampler$data, "offset")
   if (is.null(argument) || !isFALSE(evaluateOffsetArgument(argument, rows))) {
     return(NULL)
   }
-  dataOffset(sampler$data)[1L]
+  if (is.null(stored)) 0 else stored[1L]
 }
 
 # A hurdle fit's parts as (name, sampler, offset at the fit's n rows): each
@@ -1056,11 +1057,7 @@ pdbart.hurdleOffsetAt <- function(fit, frame, grid) {
 # The same for pd2bart's grid rows when every row has one offset.
 pdbart.hurdleGridOffset <- function(fit, rows) {
   shares <- lapply(pdbart.hurdleParts(fit), function(part) {
-    argument <- dataWritten(part$sampler$data, "offset")
-    if (is.null(argument) || !isFALSE(evaluateOffsetArgument(argument, rows))) {
-      return(NULL)
-    }
-    part$offset[1L]
+    pdbart.gridOffset(part$sampler, rows, part$offset)
   })
   if (all(vapply(shares, is.null, NA))) NULL else shares
 }
@@ -2355,7 +2352,7 @@ pd2bart <- function(
               offset = if (hurdleFit) {
                 pdbart.hurdleGridOffset(setup$fit, gridRows)
               } else {
-                pdbart.gridOffset(sampler, gridRows)
+                pdbart.gridOffset(sampler, gridRows, dataOffset(sampler$data))
               }
             )
           }

@@ -443,6 +443,33 @@ for (own in list(
   )
 }
 expect_error(curveOf(own), "cannot be evaluated again")
+# so in the zero part of a hurdle fit, whose offset is read beside the data
+for (moves in c(TRUE, FALSE)) {
+  own <- dbarts::bart(
+    semi ~ a + b,
+    df,
+    family = "hurdle.lognormal",
+    offset = list(zero = a),
+    na.action = if (moves) ownAction else function(object, ...) object,
+    n.trees = 5L,
+    n.samples = 10L,
+    n.burn = 5L,
+    n.chains = 2L,
+    n.threads = 1L,
+    keepTrees = TRUE,
+    verbose = FALSE
+  )
+  new <- data.frame(a = c(1, 2), b = 0)
+  given <- if (moves) list(zero = new$a)
+  link <- own$zero$fit$predict(as.matrix(new), new$a)
+  expect_equal(
+    unname(predict(own, new, offset = given, type = "prob")),
+    t(pnorm(matrix(link, 2L)))
+  )
+  if (moves) {
+    expect_error(predict(own, new), "the zero part's offset")
+  }
+}
 # a sampler left with no offset adds 0
 fit <- fitKept("gaussian", "all", quote(a * shift))
 fit$fit$setOffset(NULL)
@@ -455,12 +482,18 @@ expect_error(
   "set 'a' in rows of your own and give predict()",
   fixed = TRUE
 )
+# it adds 0 to the grid of pd2bart too, where every row had one offset
+level <- rep_len(0.7, n)
+fit <- fitKept("gaussian", "all", quote(level))
+fit$fit$setOffset(NULL)
+pd <- dbarts::pd2bart(fit, xind = c("a", "b"), levs = list(1:2, 0), pl = FALSE)
+expect_equal(pd$fd, unname(predict(fit, cbind(a = 1:2, b = 0), offset = 0)))
 # the rows of a data frame are held as numbers, and not the labels it reads
 f <- df$f
 fit <- fitSmall(df[c("a", "f")], df$y, offset = (f == "u") * shift)
 expect_error(curveOf(fit, "f", "v"), "cannot be evaluated again")
 rm(someRows, keptRows, mixedResponses, fitKept, curveOf, rows, kept, at)
-rm(byShift, f, own, ownAction, missingB, new, moved)
+rm(byShift, f, own, ownAction, missingB, new, moved, moves, level, given, link)
 rm(a, mixedFit, basisFit)
 rm(averagesAt, shift, matrixFit, rowWeights, ownRows, bound, byHand)
 rm(autoTypes, family, fit, pd, pdEv, pdLink, pdProb, pdCount, pdPpd)
