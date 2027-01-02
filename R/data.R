@@ -1993,6 +1993,7 @@ predictorTerms <- function(modelTerms, data) {
 ## The terms without the variables that no term uses and no offset() is of, as z
 ## in y ~ . - z: the model has no need of their values, so new rows need not
 ## have them. What else reads one, an offset or a basis, keeps its own record.
+## They are kept as "left.out", for na.action over rows that do have them.
 dropUnusedVariables <- function(terms) {
   factors <- attr(terms, "factors")
   used <- if (is.matrix(factors)) {
@@ -2000,43 +2001,21 @@ dropUnusedVariables <- function(terms) {
   } else {
     logical(length(attr(terms, "variables")) - 1L)
   }
-  offsets <- attr(terms, "offset")
-  used[offsets] <- TRUE
+  used[attr(terms, "offset")] <- TRUE
   if (all(used)) {
     return(terms)
   }
-  unused <- modelFrameNames(terms)[!used]
-  keep <- c(TRUE, used)
-  attr(terms, "variables") <- attr(terms, "variables")[keep]
-  if (!is.null(attr(terms, "predvars"))) {
-    attr(terms, "predvars") <- attr(terms, "predvars")[keep]
-  }
-  if (is.matrix(factors)) {
-    attr(terms, "factors") <- factors[used, , drop = FALSE]
-  }
-  if (!is.null(offsets)) {
-    attr(terms, "offset") <- match(offsets, which(used))
-  }
-  classes <- attr(terms, "dataClasses")
-  attr(terms, "dataClasses") <- classes[names(classes) %not_in% unused]
+  leftOut <- as.list(attr(terms, "variables"))[-1L][!used]
+  terms <- dropTermVariables(terms, which(!used))
   # and the formula as written out, which still has y ~ . - z
-  terms[[2L]] <- rightHandSide(terms)
+  offsets <- as.list(attr(terms, "variables"))[-1L][attr(terms, "offset")]
+  rhs <- c(attr(terms, "term.labels"), vapply(offsets, deparse1, ""))
+  terms[[2L]] <- stats::reformulate(
+    if (length(rhs) > 0L) rhs else "1",
+    intercept = attr(terms, "intercept") == 1L
+  )[[2L]]
+  attr(terms, "left.out") <- leftOut
   terms
-}
-
-## The right-hand side of a formula of the terms of a record and its offset()s,
-## for terms with no interaction.
-rightHandSide <- function(terms) {
-  parts <- c(
-    lapply(attr(terms, "term.labels"), str2lang),
-    as.list(attr(terms, "variables"))[-1L][attr(terms, "offset")]
-  )
-  intercept <- attr(terms, "intercept") == 1L
-  if (length(parts) == 0L) {
-    return(as.numeric(intercept))
-  }
-  sum <- Reduce(function(left, right) call("+", left, right), parts)
-  if (intercept) sum else call("-", sum, 1)
 }
 
 ## A terms record whose variables are stored to be evaluated on other rows, with
@@ -2328,8 +2307,7 @@ modelFrameNames <- function(terms) {
 
 ## The column name of each term. A term's label is code, `the x` in its
 ## backticks, so a term of one variable is named as that variable's column is;
-## an interaction, which has no column, keeps its label. Not for a record whose
-## offset() variables have been dropped, whose factors no longer line up.
+## an interaction, which has no column, keeps its label.
 termNames <- function(terms) {
   labels <- attr(terms, "term.labels")
   single <- which(attr(terms, "order") == 1L)
@@ -2411,18 +2389,26 @@ dropOffsetTerms <- function(terms) {
   dropTermVariables(terms, offsets)
 }
 
-## The terms without the variables at 'positions'; model.frame reads only the
-## variables and predvars.
+## The terms without the variables at 'positions'.
 dropTermVariables <- function(terms, positions) {
+  gone <- modelFrameNames(terms)[positions]
   keep <- -(positions + 1L)
   attr(terms, "variables") <- attr(terms, "variables")[keep]
   if (!is.null(attr(terms, "predvars"))) {
     attr(terms, "predvars") <- attr(terms, "predvars")[keep]
   }
-  if (!is.null(attr(terms, "dataClasses"))) {
-    attr(terms, "dataClasses") <- attr(terms, "dataClasses")[-positions]
+  classes <- attr(terms, "dataClasses")
+  if (!is.null(classes)) {
+    attr(terms, "dataClasses") <- classes[names(classes) %not_in% gone]
   }
-  attr(terms, "offset") <- NULL
+  factors <- attr(terms, "factors")
+  if (is.matrix(factors)) {
+    attr(terms, "factors") <- factors[-positions, , drop = FALSE]
+  }
+  offsets <- setdiff(attr(terms, "offset"), positions)
+  attr(terms, "offset") <- if (length(offsets) > 0L) {
+    offsets - findInterval(offsets, sort(positions))
+  }
   terms
 }
 

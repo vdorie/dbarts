@@ -85,3 +85,29 @@ expectSame(
   rows,
   "basis"
 )
+
+# model.frame() and model.matrix() of other rows: one with the dropped variable
+# missing is dropped where the fit dropped it, and kept where it kept it
+d$z[3L] <- NA
+formula <- y ~ . - z - w
+for (f in list(
+  fit(formula),
+  fit(formula, na.action = na.omit),
+  fit(formula, na.action = function(object, ...) na.omit(object)),
+  bartBT(formula, d, ntree = 3L, ndpost = 3L, nskip = 2L, verbose = FALSE)
+)) {
+  rows <- nrow(model.frame(f))
+  expect_identical(nrow(model.frame(f, data = d)), rows)
+  expect_identical(nrow(model.matrix(f, data = d)), rows)
+  expect_identical(names(model.frame(f, data = d)), names(model.frame(f)))
+  expect_identical(nrow(model.frame(f, data = d[c("y", "a", "b")])), n)
+}
+
+# the classes of the variables that are left when some are cut
+d$z[3L] <- 0
+f <- fit(y ~ a + offset(b) + z)
+terms <- dbarts:::predictorAttr(f$fit$data, "terms")
+expect_identical(
+  names(attr(dbarts:::dropOffsetTerms(terms), "dataClasses")),
+  c("y", "a", "z")
+)

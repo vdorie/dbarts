@@ -203,6 +203,8 @@ fitFrame <- function(object, env, dots = list(), generic = NULL) {
   call <- call[!names(call) %in% c("factors", "family")]
   call[[1L]] <- quote(stats::model.frame)
   offsets <- attr(terms, "offset")
+  # what the formula takes out counts for na.action all the same, as at the fit
+  leftOut <- attr(terms, "left.out")
   if ("data" %in% names(given)) {
     if (is.list(given$data) && !is.object(given$data)) {
       # those of its columns that are read, by name
@@ -213,6 +215,7 @@ fitFrame <- function(object, env, dots = list(), generic = NULL) {
         all.vars(call$weights),
         all.vars(call$subset),
         all.vars(dataWritten(data, "offset")$formula),
+        all.vars(as.expression(leftOut)),
         names(frame)
       ))
       given$data <- given$data[names(given$data) %in% read]
@@ -264,9 +267,17 @@ fitFrame <- function(object, env, dots = list(), generic = NULL) {
   if (!is.null(rows)) {
     call$data <- withReadColumnsDense(
       rows,
-      c(all.vars(call$formula), all.vars(call$weights), all.vars(call$subset))
+      c(
+        all.vars(call$formula),
+        all.vars(call$weights),
+        all.vars(call$subset),
+        all.vars(as.expression(leftOut))
+      )
     )
   }
+  # those of them that the rows have
+  had <- vapply(leftOut, function(x) all(all.vars(x) %in% names(rows)), NA)
+  call[sprintf("dbartsLeftOut%d", seq_along(leftOut))[had]] <- leftOut[had]
   if (length(sparse) > 0L) {
     call$dbartsRowIndex <- seq_len(NROW(sparse[[1L]]))
   }
@@ -278,7 +289,7 @@ fitFrame <- function(object, env, dots = list(), generic = NULL) {
     call$xlev <- levels
     call$dbartsSparseMissing <-
       sparseMissingColumn(sparse, NROW(sparse[[1L]]))$dbartsSparseMissing
-    made <- eval(call, env)
+    made <- withoutLeftOut(eval(call, env))
     if (length(sparse) == 0L) {
       return(made)
     }
@@ -292,11 +303,22 @@ fitFrame <- function(object, env, dots = list(), generic = NULL) {
   call$na.action <- besideRowIndex(na.action, told, sparse, variables)
   # evaluated first, since it is what gives `told` its columns
   made <- eval(call, env)
-  made <- frameWithLevels(frameColumnsPut(made, told$columns), levels)
+  made <- withoutLeftOut(frameColumnsPut(made, told$columns))
+  made <- frameWithLevels(made, levels)
   if (length(sparse) == 0L) {
     return(made)
   }
   frameWithSparse(dropRowIndex(made)$frame, told$sparse, held, variables)
+}
+
+## A model frame without the columns of what the formula takes out.
+withoutLeftOut <- function(frame) {
+  prefix <- "(dbartsLeftOut"
+  classes <- attr(attr(frame, "terms"), "dataClasses")
+  kept <- classes[!startsWith(names(classes), prefix)]
+  attr(attr(frame, "terms"), "dataClasses") <- kept
+  frame[startsWith(names(frame), prefix)] <- NULL
+  frame
 }
 
 ## The column `name` of model.frame()'s 'data', stored sparse as `held`, the one
