@@ -2226,14 +2226,10 @@ FlatPlace routeSettingsBelow(const FlatTree& tree, const Columns& x,
   const FlatPlace end = below(right, rows, ofOneValue.after(numOnLeft));
 
   RouteList byRow = which.after(numOfOneValue);
-  std::sort(byRow.numbers, byRow.numbers + byRow.count,
-            [&](index_t a, index_t b) { return firstRow[a] < firstRow[b]; });
   while (byRow.count > 0) {
     const index_t start = firstRow[byRow.numbers[0]];
-    size_t numAlike = 1;
-    while (numAlike < byRow.count &&
-           firstRow[byRow.numbers[numAlike]] == start)
-      ++numAlike;
+    const size_t numAlike =
+      byRow.part([&](size_t s) { return firstRow[s] != start; });
     const RouteList alike = byRow.first(numAlike);
     const size_t numRowsOnLeft = partRows(start);
     below(left, rows.first(numRowsOnLeft), alike);

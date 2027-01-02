@@ -473,7 +473,7 @@ public:
   PredictionCheck(const Cell& cell, SamplerBase& sampler,
                   const SamplerStateData& state)
     : cell_(cell), sampler_(sampler),
-      fits_(2 * numRows * numCategories * numSweeps) {
+      fits_(3 * numRows * numCategories * numSweeps) {
     const ChainStateData& chain = state.chains[0];
     for (const ForestStateData& forest : chain.forests) {
       const auto& replayed = cell.weighted ? forest.savedTrees : forest.trees;
@@ -501,16 +501,8 @@ public:
 
   /// Predicts \p dense, rows in a matrix, at two values of their first column.
   void runSettings(const std::vector<double>& dense) {
-    std::vector<double> stacked(numRows, 0.0);
-    stacked.insert(stacked.end(), numRows, 1.0);
-    for (auto column = dense.begin() + numRows; column != dense.end();
-         column += numRows)
-      for (int s = 0; s < 2; ++s)
-        stacked.insert(stacked.end(), column, column + numRows);
-    PredictorSource source = densePredictorSource(stacked.data(), 2 * numRows,
-                                                  dense.size() / numRows);
-    source.numSettings = 2;
-    predict(source, [&](bool ofVariance) {
+    const std::vector<double> low(numRows, 0.0), high(numRows, 1.0);
+    predictSettings(dense, {low, high}, [&](bool ofVariance) {
       // every leaf of a tree has rows, so those of its uppermost splits on the
       // first column do
       const bool splitsFirst =
@@ -523,7 +515,45 @@ public:
     });
   }
 
+  /// Predicts \p dense with its first column as it is and turned around, and
+  /// then as it is once more: settings of the same cells go down a tree
+  /// together, so that the third takes no row test of its own.
+  void runSettingsAlike(const std::vector<double>& dense) {
+    const std::vector<double> given(dense.begin(), dense.begin() + numRows);
+    const std::vector<double> turned(given.rbegin(), given.rend());
+    std::size_t numParted[2];
+    predictSettings(dense, {given, turned}, [&](bool ofVariance) {
+      numParted[ofVariance] = flatTrees.taken(Path::flatRowsParted);
+    });
+    predictSettings(dense, {given, turned, given}, [&](bool ofVariance) {
+      expect(ofVariance, "settings by row, two of them alike",
+             flatTrees.taken(Path::flatRowsParted) == numParted[ofVariance],
+             "those alike are parted once");
+    });
+  }
+
 private:
+  /// predict() of \p dense at a setting for each of \p firstColumns, which stand
+  /// in place of its own.
+  template <typename Look>
+  void predictSettings(const std::vector<double>& dense,
+                       const std::vector<std::vector<double>>& firstColumns,
+                       const Look& look) {
+    const std::size_t numSettings = firstColumns.size();
+    std::vector<double> stacked;
+    stacked.reserve(numSettings * dense.size());
+    for (const std::vector<double>& column : firstColumns)
+      stacked.insert(stacked.end(), column.begin(), column.end());
+    for (auto column = dense.begin() + numRows; column != dense.end();
+         column += numRows)
+      for (std::size_t s = 0; s < numSettings; ++s)
+        stacked.insert(stacked.end(), column, column + numRows);
+    PredictorSource source = densePredictorSource(
+      stacked.data(), numSettings * numRows, dense.size() / numRows);
+    source.numSettings = numSettings;
+    predict(source, look);
+  }
+
   /// Predicts what the sampler has of \p source, calling look(ofVariance) after
   /// each part with the counts it left.
   template <typename Look>
@@ -694,6 +724,7 @@ void runCell(const Cell& cell, ext_rng* rng) {
     prediction.run(rows.valuesAndCodes(), "values and codes");
   }
   prediction.runSettings(rows.dense);
+  prediction.runSettingsAlike(rows.dense);
 }
 
 /// The cells of every grid, each once.
