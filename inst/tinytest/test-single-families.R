@@ -114,6 +114,30 @@ for (name in c("nbinom, far rows", "dose")) {
   expect_true(apart < 1e-3, info = paste(name, apart))
 }
 
+# and where weights up to 1e11 leave next to nothing unknown, the fits at a row
+# are the predictions there, beside the posterior's own standard deviation
+cells <- cbind(rep(0:1, length.out = 60L), rep(0:1, each = 2L, length.out = 60L))
+weights <- rep(10^c(0, 9, 2, 11, 1), each = 12L)
+sampler <- dbarts::dbarts(
+  cells,
+  drop(cells %*% c(0.8, -0.5)) + rnorm(60L) / sqrt(weights),
+  cells,
+  weights = weights,
+  sigest = 1,
+  n.trees = 20L,
+  control = dbarts::dbartsControl(
+    n.chains = 1L,
+    n.threads = 1L,
+    updateState = FALSE,
+    seed = 11L,
+    storage = "single"
+  )
+)
+draws <- sampler$run(300L, 400L)
+apart <- sqrt(rowMeans((draws$train - draws$test)^2)) /
+  apply(draws$test, 1L, sd)
+expect_true(max(apart) < 0.05, info = max(apart))
+
 expect_error(
   dbarts::dbarts(
     x,
@@ -146,5 +170,9 @@ rm(
   sameTrees,
   apart,
   start,
-  held
+  held,
+  cells,
+  weights,
+  sampler,
+  draws
 )

@@ -937,18 +937,21 @@ void testSchedule(const std::string& model, std::size_t offsetLength,
   ext_rng_destroy(rng);
 }
 
-/// A single-precision sampler some of whose rows are far from every fit and
-/// weigh next to nothing, as where a forest's basis is near 0. The response and
-/// the leaf values are in \p unit, a power of two, the far rows at \p far of it.
+/// A single-precision sampler some of whose rows are off every fit and weigh
+/// next to nothing, as where a forest's basis is near 0. The response and the
+/// leaf values are in \p unit, a power of two, the rows off the fits at even
+/// steps from half of \p far to all of it, on both sides, and the others weigh
+/// \p weight.
 struct FarRows {
-  static constexpr std::size_t n = 1001, p = 3, numTrees = 21, every = 50;
-  static constexpr double leafScale = 0.5;
+  static constexpr std::size_t n = 1001, p = 3, numTrees = 21, every = 20;
+  static constexpr double leafScale = 0.5, sigma = 0.1;
   std::vector<double> x, y, w, totals, sums;
-  std::size_t numFar = 0, numPast = 0, numSummed = 0;
+  std::size_t numOff = 0, numPast = 0, numSummed = 0;
   double worst = 0.0;
   bool othersFromResidual = true;
 
-  FarRows(double far, double unit) : x(n * p), y(n), w(n, 1.0) {
+  FarRows(double far, double unit, double weight = 1.0)
+      : x(n * p), y(n), w(n, weight) {
     ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
     ext_rng_setSeed(rng, 41);
     for (double& v : x) v = ext_rng_simulateContinuousUniform(rng);
@@ -966,25 +969,39 @@ struct FarRows {
         x.data(), y.data(), n, p, nullptr, nullptr, ResponseFamily::gaussian,
         0.1, 3.0, 0.1, options, &rng);
       for (std::size_t i = 0; i < n; i += every) {
-        y[i] = i % (2 * every) == 0 ? far : -far;
-        w[i] = 1.0 / (far * far);
+        const double size = far * (0.5 + 0.5 * static_cast<double>(i) / n);
+        y[i] = i % (2 * every) == 0 ? size : -size;
+        w[i] = weight * std::min(1e-6, 1.0 / (far * far));
       }
       for (double& v : y) v *= unit;
       sampler.setResponse(y.data(), false);
       sampler.setWeights(w.data());
-      sampler.setSigma(0.1 * unit);
+      sampler.setSigma(sigma * unit);
       Results results;
       sampler.run(30, 0, results);
-      read(sampler.chain(0), leafScale * unit);
+      read(sampler.chain(0), unit);
     }
     ext_rng_destroy(rng);
   }
 
-  /// Each row's total beside the sum of its trees in tree order, and whether the
-  /// rows within 64 prior standard deviations, \p priorSd, take theirs from the
-  /// residual.
+  /// The size in \p unit past which a row's residual has its trees summed: 64
+  /// prior standard deviations, or where the rounding of 21 trees over 100
+  /// sweeps, and of their leaf values, is a twentieth of sigma / sqrt(W).
+  double limit(double unit) const {
+    double sumWeights = 0.0;
+    for (double each : w) sumWeights += each;
+    const double rounding =
+      std::ldexp(1.0, -24) * std::sqrt(21.0 * 100.0 / 3.0);
+    const double byData = 0.05 * sigma / std::sqrt(sumWeights) / rounding -
+      leafScale / std::sqrt(21.0);
+    return unit * std::min(64.0 * leafScale, byData);
+  }
+
+  /// Each row's total beside the sum of its trees in tree order, and whether
+  /// the rows within the limit take theirs from the residual.
   template <typename C>
-  void read(C& chain, double priorSd) {
+  void read(C& chain, double unit) {
+    const double past = limit(unit);
     totals = TestPeer::totalFitsInForest(chain, 0);
     sums.assign(n, 0.0);
     const double* response = TestPeer::workingResponse(chain);
@@ -992,23 +1009,25 @@ struct FarRows {
       for (std::size_t t = 0; t < numTrees; ++t)
         sums[i] += TestPeer::heldTreeFit(chain, 0, t, i);
       const double residual = TestPeer::residual(chain)[i];
-      const bool isFar = std::fabs(residual) > 64.0 * priorSd;
-      numFar += i % every == 0;
+      const bool isFar = std::fabs(residual) > past;
+      numOff += i % every == 0;
       numPast += isFar;
       numSummed += isFar && totals[i] == sums[i];
       if (!isFar)
         othersFromResidual &=
           totals[i] == response[i] - residual +
                          TestPeer::heldTreeFit(chain, 0, numTrees - 1, i);
-      worst = std::max(worst, std::fabs(totals[i] - sums[i]) / priorSd);
+      worst = std::max(worst,
+                       std::fabs(totals[i] - sums[i]) / (leafScale * unit));
     }
   }
 };
 
 /// In single precision a far row's total is the sum of its trees, whatever the
 /// row's distance and the unit it is in, and every other row's is what its own
-/// residual leaves it. What makes a row far is its residual, past 64 prior
-/// standard deviations at k = 1.
+/// residual leaves it. What makes a row far is its residual, past the smaller
+/// of 64 prior standard deviations at k = 1 and what the weights and sigma
+/// leave the rounding.
 void testFarRowsAreSummed() {
   for (double far : {1e3, 1e5, 1e8}) {
     const FarRows one(far, 1.0);
@@ -1017,7 +1036,7 @@ void testFarRowsAreSummed() {
       std::snprintf(text, sizeof text, "far rows at %.0e: %s", far, what);
       return std::string(text);
     };
-    check(one.numSummed == one.numFar,
+    check(one.numPast == one.numOff && one.numSummed == one.numOff,
           label("each has the sum of its trees").c_str());
     check(one.othersFromResidual,
           label("no other row's total is moved").c_str());
@@ -1030,13 +1049,24 @@ void testFarRowsAreSummed() {
       check(same, label("the totals scale with the unit").c_str());
     }
   }
-  // the far rows' responses at the limit, which their fits put some of their
-  // residuals past and leave others within
-  const FarRows at(64.0 * FarRows::leafScale, 1.0);
-  check(at.numPast > 0 && at.numPast < at.numFar,
-        "far rows at the limit: the fixture has rows on both sides of it");
-  check(at.numSummed == at.numPast && at.othersFromResidual,
-        "far rows at the limit: those past it are summed and no others");
+  // residuals on both sides of 64 prior standard deviations
+  const FarRows byPrior(80.0 * FarRows::leafScale, 1.0);
+  check(byPrior.limit(1.0) == 64.0 * FarRows::leafScale &&
+          byPrior.numPast > 0 && byPrior.numPast < byPrior.numOff,
+        "far rows by the prior: the fixture has rows on both sides of it");
+  check(byPrior.numSummed == byPrior.numPast && byPrior.othersFromResidual,
+        "far rows by the prior: those past it are summed and no others");
+  // and of what the weights leave, here about three leaf scales, so that one
+  // more or less moves rows across
+  const FarRows byData(1.0, 1.0, 5e4);
+  check(byData.limit(1.0) < FarRows::leafScale && byData.numPast > 0 &&
+          byData.numPast < byData.numOff,
+        "far rows by the data: the fixture has rows on both sides of it");
+  check(byData.numSummed == byData.numPast && byData.othersFromResidual,
+        "far rows by the data: those past it are summed and no others");
+  const FarRows nothingLeft(1.0, 1.0, 1e8);
+  check(nothingLeft.limit(1.0) < 0.0 && nothingLeft.numSummed == FarRows::n,
+        "far rows by the data: where it leaves nothing every row is summed");
   printf("ok: single precision sums the trees of far rows\n");
 }
 

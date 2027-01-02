@@ -178,9 +178,14 @@ inline constexpr double forestCacheTolerance<float> = 1.0e-5;
 
 /// The size of a row's residual, in standard deviations of its forest's prior at
 /// k = 1, past which a sweep in single precision sums the row's trees for its
-/// total fit (Chain::sumFarRows) and does not take it from the residual, whose
-/// rounding grows with its size.
+/// total fit whatever the data say of it (Chain::farRowLimit).
 inline constexpr double farResidual = 64.0;
+
+/// The most of the posterior standard deviation of a row's fit that the
+/// rounding in its total may come to in single precision (Chain::farRowLimit).
+/// An independent error of that size makes the deviation sqrt(1 + 0.05^2)
+/// times what it is, an eighth of a percent more.
+inline constexpr double totalRoundingShare = 0.05;
 
 /// One ensemble of the backfitting sampler: its trees, their fits and working
 /// residual, the leaf model, the split selector, and the per-forest prior and

@@ -8517,16 +8517,54 @@ private:
                                       fitOf(last)},
                          StoreRow{forest.totalFits.data()});
     });
-    if constexpr (sumsInSingle<ResidT>) sumFarRows(forest);
+    if constexpr (sumsInSingle<ResidT>) sumFarRows(forest, last);
   }
 
-  /// Gives each row whose residual is past farResidual prior standard deviations
-  /// of \p forest the sum of its trees as its total. The bound is the forest's
-  /// own and is read from no row, so no row's residual moves another's total,
-  /// and it is in the residual's units, whatever those of the forest's basis.
-  void sumFarRows(Forest<L, ResidT>& forest) {
-    const double limit = farResidual * forest.leaf.scale *
-                         std::sqrt(static_cast<double>(forest.numTrees));
+  /// The size past which a row's residual would leave too much rounding in its
+  /// total, for a sweep of \p forest whose tree \p last was drawn last. It is
+  /// the smaller of two, both in the residual's units, whatever those of the
+  /// forest's basis, and where it is not positive every row is past it.
+  ///
+  /// One is farResidual prior standard deviations. It holds where a forest's
+  /// coefficient is near 0: the residual is then large while the data say
+  /// little of the fit, and the total is read again once they say more.
+  ///
+  /// The other keeps the rounding under totalRoundingShare of the posterior
+  /// standard deviation of the row's fit:
+  /// - That deviation is at least sigma / sqrt(W), W the sum of the weights,
+  ///   which is what it would be if every row measured this one fit. sigma and
+  ///   the weights are those the trees were drawn under: case weights, times
+  ///   Student-t draws, or over the variance forest's s^2(x) with sigma 1, or
+  ///   the Polya-Gamma draws with sigma 1, and times the square of the row's
+  ///   multiplier where there are several forests. What is given here, those
+  ///   draws and the other forests, varies as well, which only adds. A
+  ///   monotone leaf held by its neighbors can vary less.
+  /// - A roll to the next tree rounds a residual r by at most u |r|, u half the
+  ///   type's epsilon. Taken as independent and uniform, the rolls of every
+  ///   tree over the sweeps from one sum of the trees to the next come to
+  ///   e |r|, e = u sqrt(numTrees * totalFitsSumInterval / 3).
+  /// - The leaf values a roll takes are rounded too, and are about leaf.scale
+  ///   in size, which comes off what the residual may be.
+  double farRowLimit(Forest<L, ResidT>& forest, size_t last) const {
+    const double numTrees = static_cast<double>(forest.numTrees);
+    Tree& tree = forest.trees[last];
+    tree.bottomScratch.clear();
+    tree.fillBottom(0, tree.bottomScratch);
+    double sumWeights = 0.0;
+    for (int32_t b : tree.bottomScratch) sumWeights += tree.at(b).sumWeights;
+    const double leastSd = sigma_ / std::sqrt(sumWeights);
+    const double rounding =
+      0.5 * static_cast<double>(std::numeric_limits<ResidT>::epsilon()) *
+      std::sqrt(numTrees * static_cast<double>(totalFitsSumInterval) / 3.0);
+    return std::min(
+      farResidual * forest.leaf.scale * std::sqrt(numTrees),
+      totalRoundingShare * leastSd / rounding - forest.leaf.scale);
+  }
+
+  /// Gives each row whose residual is past farRowLimit() the sum of its trees
+  /// as its total. A row of weight 0 moves no other's.
+  void sumFarRows(Forest<L, ResidT>& forest, size_t last) {
+    const double limit = farRowLimit(forest, last);
     withTreeFits(forest, [&](const auto& fitOf) {
       for (size_t i = 0; i < data_.numObservations; ++i) {
         if (std::fabs(forest.treeY[i]) <= limit) continue;
