@@ -246,9 +246,9 @@ block for each distinct setting of it.
 On a 4-core x86 machine with 200 trees and 10,000 rows, 11 values of a number
 take a sixth of the time they took as rows of no relation at one thread and a
 fifth at four, and two settings half to two thirds
-([at-settings-timing.R](../../benchmarks/R/at-settings-timing.R)). On the same
-machine beside other jobs, with 75 trees, `pdbart` of the variable that linear
-leaves fit their line in takes 0.31 s for 1.10 at 11 values, and 0.29 for 1.30
-where it is one of three; at 100 values 2.3 for 10.1 and 1.8 for 11.9. `pdbart` and
-`pd2bart` predict a grid in the same way. A run's test rows do not: each
+([at-settings-timing.R](../../benchmarks/R/at-settings-timing.R)). `pdbart` and
+`pd2bart` predict a grid in the same way. With 75 trees and one thread, `pdbart`
+of the variable that linear leaves fit their line in takes 0.29 s, where it took
+1.03, at 11 values, and 0.27 for 1.22 where it is one of three; at 100 values 2.2
+for 9.5 and 1.7 for 11.3. A run's test rows do not go down together: each
 setting's rows are routed after every tree.

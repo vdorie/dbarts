@@ -739,8 +739,12 @@ Built 2027-01-01 on branch at-predict, as the slice's text above has it. Where i
 - Mended afterwards on branch linear-settings (dec-B969): settings of a linear leaf's covariate, which took the plain
   route, go down a tree together too, and share a total of the slopes. Constant and linear leaves take one walk, which
   has a leaf's fit as a sum of terms, one for each changed covariate beside the part that is the same in all. On
-  dbarts-x86 beside other jobs, 10,000 rows, 75 trees, 100 draws, one thread, CPU time, best of three rounds in turn:
-  pdbart at 11 values x3.5 with one covariate and x4.5 with three, at 100 values x4.3 and x6.6, predict at two settings
-  x1.5 and x1.6, by row x1.3 and x1.5. Values move by at most 5.3e-15, since a row's slopes are added before they are
-  multiplied; those of other settings and of plain predict do not move. A constant leaf's settings run no more
-  instructions than before (45.9 million and 45.9, 74.7 and 74.7, 47.0 and 47.0 in three calls).
+  dbarts-x86, the machine to itself, 10,000 rows, 75 trees, 100 draws, one thread, CPU time, best of three rounds in
+  turn: pdbart at 11 values x3.6 with one covariate and x4.6 with three, at 100 values x4.4 and x6.8, predict at two
+  settings x1.5 and x1.6, by row x1.3 and x1.5. The timing script's lines all pass; those of 11 points with linear
+  leaves are x4.2 and x4.7 at one thread, x3.2 and x3.6 at four. Values move by at most 5.3e-15, since a row's slopes
+  are added before they are multiplied; those of other settings and of plain predict do not move.
+- A constant leaf's settings, whose code that mend shares, take 1.014 to 1.017 of their time before, as shipped, and
+  another variable with linear leaves 1.004 to 1.007 (at two settings, by row and at 11 values, four calls a timing).
+  A constant leaf's run no more instructions than before (45.9 million and 45.9, 74.7 and 74.7, 47.0 and 47.0), and
+  with functions and loops aligned in both builds they take 0.995 to 1.005: where the compiler puts the loops, not work.
