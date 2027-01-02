@@ -2051,6 +2051,108 @@ static void testSingleScoreDropsSharedRounding(double weight) {
   printf("ok: a single-precision score takes off its own leaves' total\n");
 }
 
+/// The same of a monotone birth: the one leaf taken off is held between the same
+/// frozen neighbors as the leaves scored. The root's split on an increasing
+/// column leaves \p below frozen under the leaf that splits, whose million rows
+/// are all at 1/3: far below them, or above where the one leaf of a free
+/// response would leave an error. The new split is on that column or on a free
+/// one.
+static void testSingleMonotoneScoreIsBounded() {
+  const size_t n = 1000000, levels = 8;
+  const double z = 1.0 / 3.0, sigma = 0.1, k = 2.0;
+  std::vector<double> x(2 * levels);
+  for (size_t i = 0; i < x.size(); ++i) x[i] = static_cast<double>(i % levels);
+  ColumnStore store;
+  built(store.build(x.data(), levels, 2, 7));
+  MonotoneConstantGaussianLeaf leaf;
+  leaf.scale = 0.058;
+  leaf.data = &store;
+  leaf.directions = {1, 0};
+  leaf.cInflation = std::sqrt(std::numbers::pi / (std::numbers::pi - 1.0));
+  CGMTreePrior prior;
+  MoveScratch scratch;
+  MoveContext ctx{store,   prior, 1.0, 0.0, 0.0, 0.0, 0.5,
+                  nullptr, k,     scratch};
+  const auto sumsOf = [&](double count, double rounding) {
+    return RowSums{count, count * z * (1.0 + rounding)};
+  };
+  const auto freeLeaf = [&](double rounding) {
+    const RowSums sums = sumsOf(static_cast<double>(n), rounding);
+    return ConstantGaussianLeaf{leaf.scale}.logIntegratedLikelihood(
+      k, sigma * sigma, sums.weight, sums.response);
+  };
+
+  Tree tree;
+  std::vector<double> mu(16, 0.0);
+  ctx.leafParams = mu.data();
+  const auto split = [&](int32_t node, int32_t column, int32_t cut) {
+    Rule rule;
+    rule.variableIndex = column;
+    rule.setSplitIndex(cut);
+    tree.splitLeaf(node, rule);
+    return tree.at(node).leftChild;
+  };
+  const auto score = [&]<typename ResidT>(ResidT, int32_t node) {
+    return logLikelihoodForBranch(ctx, leaf, tree, node, nullptr,
+                                  static_cast<const ResidT*>(nullptr), sigma)
+      .logLikelihood;
+  };
+  for (const double below : {-9.0, 0.4})
+    for (const int32_t column : {0, 1}) {
+      // the log ratio of the birth, its one leaf's sums as a pass leaves them
+      const auto ratio = [&](auto type, double rounding) {
+        tree.initialize(2 * n);
+        const int32_t frozen = split(0, 0, 2), node = frozen + 1;
+        tree.setChildCounts(0, n);
+        mu[frozen] = below;
+        tree.at(node).setSums(sumsOf(static_cast<double>(n), rounding));
+        const double before = score(type, node);
+        if constexpr (std::is_same_v<decltype(type), float>)
+          check(before == 0.0, "single, monotone: a lone leaf scores 0");
+        const int32_t left = split(node, column, 5);
+        tree.setChildCounts(node, 3 * n / 10);
+        tree.at(left).setSums(sumsOf(3e5, 0.0));
+        tree.at(left + 1).setSums(sumsOf(7e5, 0.0));
+        return score(type, node) - before;
+      };
+      const double exact = ratio(0.0, 0.0), plain = ratio(0.0, 5e-7);
+      check(std::fabs(ratio(0.0f, 5e-7) - exact) < 1e-3,
+            "single, monotone: a birth's ratio is free of its sums' rounding");
+      check(std::fabs(plain - exact) > 1.0,
+            "the fixture's rounding is one a ratio of plain scores keeps");
+      if (below > z)
+        check(std::fabs(plain + freeLeaf(5e-7) - freeLeaf(0.0) - exact) > 0.1,
+              "and one a free leaf's score does not take off");
+    }
+
+  // two leaves on the free column, the one bounded from below past where the
+  // other is from above: together they have no room, and apart they do
+  tree.initialize(3 * n);
+  const int32_t low = split(0, 0, 2), rest = low + 1;
+  tree.setChildCounts(0, n);
+  const int32_t node = split(rest, 0, 5), high = node + 1;
+  tree.setChildCounts(rest, n);
+  const int32_t lowPair = split(low, 1, 3);
+  tree.setChildCounts(low, n / 2);
+  const int32_t highPair = split(high, 1, 3);
+  tree.setChildCounts(high, n / 2);
+  mu[lowPair] = 0.5;
+  mu[lowPair + 1] = -9.0;
+  mu[highPair] = 9.0;
+  mu[highPair + 1] = 0.1;
+  tree.at(node).setSums(sumsOf(static_cast<double>(n), 0.0));
+  check(score(0.0f, node) == -HUGE_VAL,
+        "single, monotone: a leaf with no room is refused");
+  const int32_t left = split(node, 1, 3);
+  tree.setChildCounts(node, n / 2);
+  tree.at(left).setSums(sumsOf(5e5, 0.0));
+  tree.at(left + 1).setSums(sumsOf(5e5, 0.0));
+  check(std::isfinite(score(0.0f, node)) &&
+          score(0.0f, node) == score(0.0, node),
+        "single, monotone: and nothing is taken off where one has none");
+  printf("ok: a single-precision monotone score takes off a bounded leaf's\n");
+}
+
 // ---------------------------------------------------------------------------
 // The empty-leaf veto counts MEMBERS, whatever weight they carry. A leaf all
 // of whose rows carry weight zero is in the design and not in the likelihood:
@@ -2427,8 +2529,7 @@ static void testZeroWeightLeafContributesNothing() {
             "and scores its prior cone");
   // a lone leaf's cone is bounded by its sibling's value, here 0: half again
   checkNear(monotone.logLikelihoodForBranchWithParams(
-              tree, leftChild, y.data(), zeros.data(), k, sigma * sigma,
-              mu.data()),
+              tree, leftChild, k, sigma * sigma, mu.data()),
             std::log(0.5), 1e-12,
             "and one such leaf scores the prior mass below its sibling");
 
@@ -4376,6 +4477,7 @@ void runMovesTests(ext_rng* rng) {
   testLinearLeafOneSidedConversion();
   testSingleScoreDropsSharedRounding(1.0);
   testSingleScoreDropsSharedRounding(0.5);
+  testSingleMonotoneScoreIsBounded();
   testEmptyLeafVetoCountsMembers();
   testZeroWeightTreeKeepsMoving();
   testZeroWeightLeafContributesNothing();

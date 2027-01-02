@@ -30,15 +30,6 @@
 
 namespace bartcore {
 
-/// Scalar leaves whose marginal is a function of (k, sigma^2, sum w, sum wz),
-/// so that of several leaves put together can be taken from their nodes' sums.
-/// The variance forest's scale leaf is none.
-template <typename L>
-concept ScannableLeafModel =
-  ScalarLeafModel<L> && requires(const L leaf, double d) {
-    { leaf.logIntegratedLikelihood(d, d, d, d) } -> std::same_as<double>;
-  };
-
 /// One candidate rule in a nog node's closed neighborhood: an ordinal
 /// (variable, cut) pair, the missing direction where the node routes a missing
 /// row, and the enumeration's log weight. Only a rule that leaves neither
@@ -161,7 +152,9 @@ bool readsRowsBelow(const L& leaf, Tree& tree, int32_t branchIndex, double k,
 /// that of one leaf with the same sums, so a lone leaf scores 0. A move compares
 /// two sets of leaves over the same rows, whose sums need not add up to the same
 /// number: each set takes off its own. Left in, that leaf's score, which grows
-/// with the rows, would bring its rounding into the ratio.
+/// with the rows, would bring its rounding into the ratio. Where the leaf is
+/// bounded by frozen neighbors the one leaf is too, and where they leave it no
+/// room nothing is taken off: no move then compares with that leaf.
 template <IntegrableLeafModel L, typename ResidT = double>
 BranchScore logLikelihoodForBranch(const MoveContext& ctx, const L& leaf,
                                    Tree& tree, int32_t branchIndex,
@@ -195,20 +188,23 @@ BranchScore logLikelihoodForBranch(const MoveContext& ctx, const L& leaf,
   }
 
   if constexpr (ParamScoringLeafModel<L>)
-    return {empty, leaf.logLikelihoodForBranchWithParams(tree, branchIndex, y,
-                                                         ctx.weights, ctx.k,
-                                                         sigma * sigma,
-                                                         ctx.leafParams)};
+    result = leaf.logLikelihoodForBranchWithParams(
+      tree, branchIndex, ctx.k, sigma * sigma, ctx.leafParams);
   if constexpr (sumsInSingle<ResidT>) {
-    static_assert(ScannableLeafModel<L> && !ParamScoringLeafModel<L>,
-                  "only the constant leaf's score has one leaf's taken off");
     RowSums ofAll;
     for (int32_t i : bottoms) {
       ofAll.weight += tree.at(i).sumWeights;
       ofAll.response += tree.at(i).sumWeightedResponse;
     }
-    result -= leaf.logIntegratedLikelihood(ctx.k, sigma * sigma, ofAll.weight,
-                                           ofAll.response);
+    double ofOneLeaf;
+    if constexpr (ParamScoringLeafModel<L>)
+      ofOneLeaf = leaf.oneLeafLogMarginal(tree, branchIndex, ofAll,
+                                          ctx.leafParams, ctx.k, sigma * sigma,
+                                          bottoms);
+    else
+      ofOneLeaf = leaf.logIntegratedLikelihood(ctx.k, sigma * sigma,
+                                               ofAll.weight, ofAll.response);
+    if (ofOneLeaf != -HUGE_VAL) result -= ofOneLeaf;
   }
   return {empty, result};
 }
@@ -953,6 +949,15 @@ void nogProbe(const MoveContext& ctx, const L& leaf, Tree& tree,
                number(scanned ? cut.maximum : na, b[8], sizeof(b[8])),
                number(scanned ? cut.rank : na, b[9], sizeof(b[9])));
 }
+
+/// Scalar leaves whose marginal is a function of (k, sigma^2, sum w, sum wz),
+/// so that of several leaves put together can be taken from their nodes' sums.
+/// The variance forest's scale leaf is none.
+template <typename L>
+concept ScannableLeafModel =
+  ScalarLeafModel<L> && requires(const L leaf, double d) {
+    { leaf.logIntegratedLikelihood(d, d, d, d) } -> std::same_as<double>;
+  };
 
 /// Informed death, priced but not drawn from: the nog nodes weighted by exp of
 /// the merged-leaf marginal ratio, with the uniform pick located in that

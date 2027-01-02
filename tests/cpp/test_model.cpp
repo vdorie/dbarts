@@ -11724,9 +11724,13 @@ struct TreeDrawMock {
                              double*) const {}
 };
 struct ParamScoreMock {
-  double logLikelihoodForBranchWithParams(const Tree&, std::int32_t,
-                                          const double*, const double*, double,
+  double logLikelihoodForBranchWithParams(const Tree&, std::int32_t, double,
                                           double, const double*) const {
+    return 0.0;
+  }
+  double oneLeafLogMarginal(const Tree&, std::int32_t, const RowSums&,
+                            const double*, double, double,
+                            const std::vector<std::int32_t>&) const {
     return 0.0;
   }
 };
@@ -11873,7 +11877,7 @@ static void testMonotoneFeasibility() {
   leaf.directions.assign(d1.begin(), d1.end());
   leaf.cInflation = std::sqrt(std::numbers::pi / (std::numbers::pi - 1.0));
   double sentinel = leaf.logLikelihoodForBranchWithParams(
-    tree, midLeaf, yg.data(), nullptr, 2.0, 1.0, mu.data());
+    tree, midLeaf, 2.0, 1.0, mu.data());
   check(sentinel == -HUGE_VAL, "monotone empty cone scores the sentinel");
 
   // the constrained leaf owns the whole branch marginal, but NOT the veto:
@@ -11883,14 +11887,12 @@ static void testMonotoneFeasibility() {
   std::vector<double> muFeasible(tree.nodes.size(), 0.0);
   muFeasible[lowLeaf] = -1.0;
   muFeasible[highLeaf] = 1.0;  // increasing, so every cone is non-degenerate
-  std::vector<double> unitWeights(m, 1.0), midZeroed(m, 1.0);
-  for (index_t i : tree.rowsUnder(midLeaf)) midZeroed[i] = 0.0;
   check(std::isfinite(leaf.logLikelihoodForBranchWithParams(
-          tree, 0, yg.data(), unitWeights.data(), 2.0, 1.0,
-          muFeasible.data())),
+          tree, 0, 2.0, 1.0, muFeasible.data())),
         "monotone branch scores finite under positive weights");
+  tree.at(midLeaf).setSums({0.0, 0.0});
   check(std::isfinite(leaf.logLikelihoodForBranchWithParams(
-          tree, 0, yg.data(), midZeroed.data(), 2.0, 1.0, muFeasible.data())),
+          tree, 0, 2.0, 1.0, muFeasible.data())),
         "monotone branch scores a leaf of only zero-weight rows finite");
   check(!tree.leafIsEmpty(midLeaf) && tree.bottomNodesAreOccupied(),
         "and that leaf is occupied, so its branch is legal");
@@ -12125,8 +12127,8 @@ static void testMonotoneMarginal() {
   // in closed form, undivided by the pair's prior cone mass
   const Node& nL = tree.at(lower);
   const Node& nR = tree.at(upper);
-  double got2d = leaf.logLikelihoodForBranchWithParams(tree, 0, y.data(), nullptr,
-                                                       k, sig2, nullptr);
+  double got2d =
+    leaf.logLikelihoodForBranchWithParams(tree, 0, k, sig2, nullptr);
   double mL, sL, mR, sR;
   refPosterior(kEff, sig2, nL.sumWeights, nL.sumWeightedResponse, leaf.scale, mL,
                sL);

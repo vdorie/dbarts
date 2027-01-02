@@ -2012,9 +2012,8 @@ static void testMonotoneSeamDeepTail() {
                  refBase(nR.sumWeights, nR.sumWeightedResponse, sig2, tauC) +
                  Rf_pnorm5((mR - mL) / std::sqrt(sL * sL + sR * sR), 0.0, 1.0,
                            1, 1);
-    double got = leaf.logLikelihoodForBranchWithParams(tree, 0, y.data(),
-                                                       weights.data(), k, sig2,
-                                                       nullptr);
+    double got =
+      leaf.logLikelihoodForBranchWithParams(tree, 0, k, sig2, nullptr);
     finite = finite && std::isfinite(got);
     worst = std::max(worst, std::fabs(got - ref) / std::max(1.0, std::fabs(ref)));
     ++checked;
@@ -2038,8 +2037,8 @@ static void testMonotoneSeamDeepTail() {
     double ref = refBase(n1.sumWeights, n1.sumWeightedResponse, sig2, tauC) +
                  refBase(n2.sumWeights, n2.sumWeightedResponse, sig2, tauC) +
                  refLogCone(mu[a], HUGE_VAL, mu[a], HUGE_VAL, m1, s1, m2, s2);
-    double got = leaf.logLikelihoodForBranchWithParams(
-      tree, b, y.data(), weights.data(), k, sig2, mu.data());
+    double got =
+      leaf.logLikelihoodForBranchWithParams(tree, b, k, sig2, mu.data());
     finite = finite && std::isfinite(got);
     worst = std::max(worst, std::fabs(got - ref) / std::max(1.0, std::fabs(ref)));
     ++checked;
@@ -2056,9 +2055,7 @@ static void testMonotoneSeamDeepTail() {
     mu[a] = m + 45.0 * s;
     ref = refBase(nB.sumWeights, nB.sumWeightedResponse, sig2, tauC) +
           Rf_pnorm5(45.0, 0.0, 1.0, 0, 1);
-    got = leaf.logLikelihoodForBranchWithParams(tree, b, y.data(),
-                                                weights.data(), k, sig2,
-                                                mu.data());
+    got = leaf.logLikelihoodForBranchWithParams(tree, b, k, sig2, mu.data());
     finite = finite && std::isfinite(got);
     worst = std::max(worst, std::fabs(got - ref) / std::max(1.0, std::fabs(ref)));
     ++checked;

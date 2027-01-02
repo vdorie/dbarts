@@ -134,7 +134,9 @@ concept IntegrableLeafModel = ScalarLeafModel<L> || VectorLeafModel<L>;
 /// per-node draw. A ParamScoringLeafModel scores a structure move against the
 /// current leaf-parameter vector M (the tree's persistent block) rather than
 /// integrating every leaf out - the generic hook a constrained-conjugate
-/// (monotone) or non-conjugate (heteroscedastic) move specializes.
+/// (monotone) or non-conjugate (heteroscedastic) move specializes. It also
+/// scores a branch's rows as one leaf in the branch's place, whose score the
+/// moves take off in single precision (logLikelihoodForBranch).
 template <typename L>
 concept TreeDrawLeafModel =
   requires(const L leaf, ext_rng* rng, const Tree& tree,
@@ -146,11 +148,13 @@ concept TreeDrawLeafModel =
 template <typename L>
 concept ParamScoringLeafModel =
   requires(const L leaf, const Tree& tree, std::int32_t branchIndex,
-           const double* y, const double* weights, double k, double sigma2,
-           const double* leafParams) {
-    { leaf.logLikelihoodForBranchWithParams(tree, branchIndex, y, weights, k,
-                                            sigma2, leafParams) }
+           const RowSums& sums, const double* leafParams, double k,
+           double sigma2, const std::vector<std::int32_t>& leavesBelow) {
+    { leaf.logLikelihoodForBranchWithParams(tree, branchIndex, k, sigma2,
+                                            leafParams) }
       -> std::same_as<double>;
+    { leaf.oneLeafLogMarginal(tree, branchIndex, sums, leafParams, k, sigma2,
+                              leavesBelow) } -> std::same_as<double>;
   };
 
 /// Optional seam for a leaf whose leaves are coupled by an ORDER constraint,
@@ -2203,7 +2207,6 @@ struct MonotoneConstantGaussianLeaf {
   // NormalizedLeafModel seam instead, and "joint" has no normalizer.
   double logLikelihoodForBranchWithParams(const Tree& tree,
                                           std::int32_t branchIndex,
-                                          const double*, const double*,
                                           double k, double residualVariance,
                                           const double* mu) const {
     scratch.branch.clear();
@@ -2237,16 +2240,24 @@ struct MonotoneConstantGaussianLeaf {
     // arrangement (any empty bound gives the sentinel).
     double sum = 0.0;
     for (std::int32_t leaf : scratch.branch) {
+      const Node& node = tree.at(leaf);
       double term =
-        oneLeafLogMarginal(tree, leaf, mu, k, residualVariance, scratch.branch);
+        oneLeafLogMarginal(tree, leaf,
+                           {node.sumWeights, node.sumWeightedResponse}, mu, k,
+                           residualVariance, scratch.branch);
       if (term == -HUGE_VAL) return -HUGE_VAL;
       sum += term;
     }
     return sum;
   }
 
+  /// The log marginal of a leaf at \p leaf whose rows have \p sums, given the
+  /// values \p mu of the tree's other leaves, or -HUGE_VAL where they leave it no
+  /// room. \p leaf may be a split, scored as if it were a leaf: \p skip lists the
+  /// leaves that bound nothing, those being scored and all below it.
   double oneLeafLogMarginal(const Tree& tree, std::int32_t leaf,
-                            const double* mu, double k, double residualVariance,
+                            const RowSums& sums, const double* mu, double k,
+                            double residualVariance,
                             const std::vector<std::int32_t>& skip) const {
     double a, b;
     bool constrained;
@@ -2254,15 +2265,13 @@ struct MonotoneConstantGaussianLeaf {
                            skip.data(), skip.size(), scratch, &a, &b,
                            &constrained);
     if (a > b) return -HUGE_VAL;
-    const Node& node = tree.at(leaf);
     double kEff = constrained ? k / cInflation : k;
     double base = ConstantGaussianLeaf{scale}.logIntegratedLikelihood(
-      kEff, residualVariance, node.sumWeights, node.sumWeightedResponse);
+      kEff, residualVariance, sums.weight, sums.response);
     if (!constrained) return base;
     double sd = priorSd(k, true);
     double m, s;
-    posterior(node.sumWeights, node.sumWeightedResponse, residualVariance, sd,
-              &m, &s);
+    posterior(sums.weight, sums.response, residualVariance, sd, &m, &s);
     double logMass = logStandardNormalMass((a - m) / s, (b - m) / s);
     if (logMass == -HUGE_VAL) return -HUGE_VAL;
     return base + logMass;
