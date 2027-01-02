@@ -39,6 +39,7 @@
 
 #include <algorithm>
 #include <array>
+#include <set>
 #include <utility>
 
 #include <bartcore/paths.hpp>
@@ -277,12 +278,10 @@ std::size_t numSplits(const std::vector<std::vector<FlatNode>>& trees) {
   return result;
 }
 
-bool splitFirstColumn(const std::vector<std::vector<FlatNode>>& trees) {
-  return std::any_of(trees.begin(), trees.end(), [](const auto& tree) {
-    return std::any_of(tree.begin(), tree.end(), [](const FlatNode& node) {
-      return node.variable == 0;
-    });
-  });
+void noteSplitColumns(const std::vector<std::vector<FlatNode>>& trees,
+                      std::set<std::int32_t>& columns) {
+  for (const auto& tree : trees)
+    for (const FlatNode& node : tree) columns.insert(node.variable);
 }
 
 // ---- the counts ------------------------------------------------------------
@@ -476,12 +475,12 @@ public:
     for (const ForestStateData& forest : chain.forests) {
       const auto& replayed = cell.weighted ? forest.savedTrees : forest.trees;
       numMeanSplits_ += numSplits(replayed);
-      meansSplitFirst_ = meansSplitFirst_ || splitFirstColumn(replayed);
+      noteSplitColumns(replayed, meanColumns_);
     }
     const auto& replayed =
       cell.weighted ? chain.savedVarianceTrees : chain.varianceTrees;
     numVarianceSplits_ = numSplits(replayed);
-    variancesSplitFirst_ = splitFirstColumn(replayed);
+    noteSplitColumns(replayed, varianceColumns_);
   }
 
   /// Predicts what the sampler has of \p source, \p layout being its name.
@@ -532,14 +531,17 @@ private:
                             const char* layout) {
     const std::vector<double> low(numRows, 0.0), high(numRows, 1.0);
     predictSettings(dense, changed, {low, high}, [&](bool ofVariance) {
-      // every leaf of a tree has rows, so those of its uppermost splits on the
-      // first column do
-      const bool splitsFirst =
-        ofVariance ? variancesSplitFirst_ : meansSplitFirst_;
+      // every leaf of a tree has rows, so those of its uppermost splits on a
+      // changed column do
+      const auto& columns = ofVariance ? varianceColumns_ : meanColumns_;
+      const bool splitsChanged =
+        std::any_of(changed.begin(), changed.end(), [&](std::size_t j) {
+          return columns.count(static_cast<std::int32_t>(j)) != 0;
+        });
       expect(ofVariance, layout,
              flatTrees.taken(Path::flatRowsParted) <=
                  (ofVariance ? numVarianceSplits_ : numMeanSplits_) &&
-               (flatTrees.taken(Path::settingsParted) > 0) == splitsFirst,
+               (flatTrees.taken(Path::settingsParted) > 0) == splitsChanged,
              "the settings are parted in place of the rows, once a split");
     });
   }
@@ -602,7 +604,7 @@ private:
   SamplerBase& sampler_;
   std::vector<double> fits_;
   std::size_t numMeanSplits_ = 0, numVarianceSplits_ = 0;
-  bool meansSplitFirst_ = false, variancesSplitFirst_ = false;
+  std::set<std::int32_t> meanColumns_, varianceColumns_;
 };
 
 /// Runs a cell and holds its sweeps and its predictions to the quick ways.

@@ -1714,12 +1714,12 @@ resolveSamplerSpec <- function(
     # The amplitude chain builds every forest from its own calibration map (fixed
     # k = 1, leaf scales from the family's own latent scale) and reads neither
     # the DART machinery, the split probabilities, the monotone directions, a
-    # non-constant leaf, a variance forest, an fp32 residual, nor the
-    # Student-t error distribution. Every one of those would
-    # otherwise be dropped in silence, changing the fitted model without a
-    # word; name each one instead. 'proposal.probs' is NOT among them: the
-    # chain carries the control's mixture onto every forest it builds, so a
-    # coupling honors it rather than dropping it.
+    # non-constant leaf, a variance forest, nor the Student-t error
+    # distribution. Every one of those would otherwise be dropped in silence,
+    # changing the fitted model without a word; name each one instead.
+    # 'proposal.probs' is NOT among them: the chain carries the control's mixture
+    # onto every forest it builds, so a coupling honors it rather than dropping
+    # it.
     # the split probabilities are the model's, so a model of several forests
     # takes them where they state the default, equal probabilities
     if (varySplitProbabilities(priors$tree.prior)) {

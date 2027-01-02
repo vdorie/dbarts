@@ -136,7 +136,8 @@ concept IntegrableLeafModel = ScalarLeafModel<L> || VectorLeafModel<L>;
 /// integrating every leaf out - the generic hook a constrained-conjugate
 /// (monotone) or non-conjugate (heteroscedastic) move specializes. It also
 /// scores a branch's rows as one leaf in the branch's place, whose score the
-/// moves take off in single precision (logLikelihoodForBranch).
+/// moves take off in single precision (logLikelihoodForBranch): a call that
+/// follows logLikelihoodForBranchWithParams on the same tree and branch.
 template <typename L>
 concept TreeDrawLeafModel =
   requires(const L leaf, ext_rng* rng, const Tree& tree,
@@ -2254,7 +2255,9 @@ struct MonotoneConstantGaussianLeaf {
   /// The log marginal of a leaf at \p leaf whose rows have \p sums, given the
   /// values \p mu of the tree's other leaves, or -HUGE_VAL where they leave it no
   /// room. \p leaf may be a split, scored as if it were a leaf: \p skip lists the
-  /// leaves that bound nothing, those being scored and all below it.
+  /// leaves that bound nothing, those being scored and all below it. Reads the
+  /// tree's leaves as the last logLikelihoodForBranchWithParams listed them, so
+  /// that call, on the same tree, comes first.
   double oneLeafLogMarginal(const Tree& tree, std::int32_t leaf,
                             const RowSums& sums, const double* mu, double k,
                             double residualVariance,

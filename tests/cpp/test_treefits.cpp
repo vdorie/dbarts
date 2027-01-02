@@ -944,7 +944,7 @@ struct FarRows {
   static constexpr std::size_t n = 1001, p = 3, numTrees = 21, every = 50;
   static constexpr double leafScale = 0.5;
   std::vector<double> x, y, w, totals, sums;
-  std::size_t numFar = 0, numSummed = 0;
+  std::size_t numFar = 0, numPast = 0, numSummed = 0;
   double worst = 0.0;
   bool othersFromResidual = true;
 
@@ -994,6 +994,7 @@ struct FarRows {
       const double residual = TestPeer::residual(chain)[i];
       const bool isFar = std::fabs(residual) > 64.0 * priorSd;
       numFar += i % every == 0;
+      numPast += isFar;
       numSummed += isFar && totals[i] == sums[i];
       if (!isFar)
         othersFromResidual &=
@@ -1006,7 +1007,8 @@ struct FarRows {
 
 /// In single precision a far row's total is the sum of its trees, whatever the
 /// row's distance and the unit it is in, and every other row's is what its own
-/// residual leaves it.
+/// residual leaves it. What makes a row far is its residual, past 64 prior
+/// standard deviations at k = 1.
 void testFarRowsAreSummed() {
   for (double far : {1e3, 1e5, 1e8}) {
     const FarRows one(far, 1.0);
@@ -1028,6 +1030,13 @@ void testFarRowsAreSummed() {
       check(same, label("the totals scale with the unit").c_str());
     }
   }
+  // the far rows' responses at the limit, which their fits put some of their
+  // residuals past and leave others within
+  const FarRows at(64.0 * FarRows::leafScale, 1.0);
+  check(at.numPast > 0 && at.numPast < at.numFar,
+        "far rows at the limit: the fixture has rows on both sides of it");
+  check(at.numSummed == at.numPast && at.othersFromResidual,
+        "far rows at the limit: those past it are summed and no others");
   printf("ok: single precision sums the trees of far rows\n");
 }
 
@@ -1283,8 +1292,6 @@ void testRowsOut(const char* storage) {
   amplitude.z = z.data();
   const SamplerOptions options = sumOptions();
   for (std::size_t numForests = 1; numForests <= 2; ++numForests) {
-    // a coupling keeps fp64
-    if (numForests == 2 && std::is_same_v<R, float>) break;
     ext_rng* rngs[2];
     std::unique_ptr<S> samplers[2];
     for (int which = 0; which < 2; ++which) {
