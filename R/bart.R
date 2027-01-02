@@ -3932,23 +3932,11 @@ ingestHurdleData <- function(
       zero$offset <- merged$offset
     }
     zero$record <- dataWritten(zeroData, "offset")
-    source <- if (dataGiven) data else environment(formula)
-    if (ownAction) {
-      # which may have moved a number that it reads
-      again <- zero$record
-      read <- valuesFrom(source, columnsNamed(again$needs)[[1L]])
-      again$training <- c(again$training, read)
-      again <- argumentAtRows(again, ingested@rows, ingested@rows.total)
-      x <- dataPredictorMatrix(ingested)
-      numbers <- colnames(x) %in% names(Filter(is.numeric, read))
-      rows <- as.data.frame(x[, numbers, drop = FALSE])
-      zero$record$needs <- offsetNeeds(again, rows, zero$offset)
-    }
     # the zero part, which has every row, keeps what both parts read
     ingested <- withReadValues(
       ingested,
       zero$record$needs$columns[[1L]],
-      source
+      if (dataGiven) data else environment(formula)
     )
   }
   zero$offset.test <- zeroTestOffset(

@@ -2540,93 +2540,32 @@ argumentRecord <- function(
 }
 
 ## The record of an 'offset' argument. One forwarded through a wrapper's dots is
-## recovered as written. `value` is its value on the training rows, in `data` or
-## beside the predictors `x`. Where a caller's own 'na.action' has been applied to
-## it and to `x`, `settled`, the expression has another, on the rows it was given.
-offsetArgumentRecord <- function(
-  expr,
-  env,
-  data,
-  value,
-  x = NULL,
-  settled = NULL
-) {
+## recovered as written. `value` is its value on the training rows. That of a matrix
+## or data frame fit, whose predictors have the names `columns`, belongs to those
+## rows: what it reads is not of the predictors, whatever their names, which are
+## kept as those it `named`. One number is every row's.
+offsetArgumentRecord <- function(expr, env, data, value, columns = NULL) {
   if (isDotsReference(expr)) {
     written <- recoverForwardedArgument(expr, env)
     expr <- written$expr
     env <- written$env
   }
-  record <- argumentRecord(
-    "offset",
-    expr,
-    env,
-    data,
-    columns = if (is.null(x)) names(data) else as.character(colnames(x)),
-    known = if (is.null(settled)) value
+  if (is.null(columns)) {
+    return(argumentRecord("offset", expr, env, data, known = value))
+  }
+  if (length(value) == 1L) {
+    return(argumentRecord("offset", value, env, NULL))
+  }
+  named <- as.character(intersect(expressionDataNames(expr), columns))
+  list(
+    formula = stats::as.formula(call("~", expr), env = baseenv()),
+    text = if (is.language(expr)) deparse1(expr),
+    needs = list(
+      columns = list(offset = "offset"),
+      held = "offset",
+      named = list(offset = named)
+    )
   )
-  if (!is.null(x)) {
-    if (!is.null(settled)) {
-      total <- settled$total
-      record <- withFilledRows(record, settled$x, total, settled$rows, value)
-    }
-    again <- argumentAtRows(record, settled$rows, settled$total)
-    record$needs <- offsetNeeds(again, x, value)
-  }
-  record
-}
-
-## An 'offset' argument is evaluated again on other rows where its expression, on
-## the predictors that the fit kept, gives the fit's own offset, and elsewhere is
-## held for the training rows: its values may be of something other than the
-## predictors of the same names. Returns what other rows need for it, where `rows`
-## are those predictors and `offset` is the fit's.
-offsetNeeds <- function(argument, rows, offset) {
-  needs <- argument$needs
-  read <- colnames(rows) %in% expressionDataNames(argument$formula[[2L]])
-  if (any(read) && !givesOffset(argument, rows[, read, drop = FALSE], offset)) {
-    needs$named <- columnsNamed(needs)
-    needs$columns <- list(offset = "offset")
-    needs$held <- "offset"
-  }
-  needs
-}
-
-## An 'offset' argument's record with, as "(filled)" among its training values,
-## the fit's `offset` at the rows where a variable that it reads was missing from
-## `data`, the `total` rows that a caller's own 'na.action' was given: what was
-## filled in there need not be what the expression gives. `rows` are those kept.
-withFilledRows <- function(argument, data, total, rows, offset) {
-  read <- columnsNamed(argument$needs)[[1L]]
-  values <- if (length(dim(data)) == 2L) {
-    list(data[, colnames(data) %in% read, drop = FALSE])
-  } else {
-    valuesFrom(data, read)
-  }
-  values <- c(values, argument$training)
-  values <- Filter(function(value) NROW(value) == total, values)
-  missing <- lapply(values, rowsWithMissingPredictors)
-  missing <- which(Reduce(`|`, missing, logical(total)))
-  if (length(missing) > 0L) {
-    kept <- match(missing, if (is.null(rows)) seq_len(total) else rows)
-    own <- rep_len(NA_real_, total)
-    own[missing] <- if (length(offset) == 1L) offset else offset[kept]
-    argument$training[["(filled)"]] <- own
-  }
-  argument
-}
-
-## Whether an 'offset' argument gives `offset` on `rows`, the training rows, at all
-## but those filled in. Where no other is left, nothing tells that it does.
-givesOffset <- function(argument, rows, offset) {
-  restoreSeed <- protectRandomSeed()
-  on.exit(restoreSeed())
-  # what it reads that has no value for each of them may be of another length
-  again <- suppressWarnings(evaluateOffsetArgument(argument, rows, TRUE))
-  n <- NROW(rows)
-  tell <- setdiff(seq_len(n), which(!is.na(argument$training[["(filled)"]])))
-  again <- rep_len(again, n)[tell]
-  length(tell) > 0L &&
-    isTRUE(all.equal(again, rep_len(as.double(offset), n)[tell]))
 }
 
 ## A multinomial fit's offset matrix as an offset argument: one row for each
@@ -2648,23 +2587,21 @@ weightsArgumentRecord <- function(expr, env, data) {
   if (length(record$needs$columns$weights) > 0L) record
 }
 
-## The value of an argument on `rows`, new rows or, with `training`, the training
-## rows in their order, by what the fit recorded of it (argumentRecord). NULL
-## where they have none: it is the training rows' own, or a column that it reads
-## is not there, which could otherwise be found as something else of its name.
-evaluateArgument <- function(argument, rows, training = FALSE) {
-  isHeld <- length(argument$needs$held) > 0L
-  if (isHeld && !training) {
+## The value of an argument on `rows`, new rows, by what the fit recorded of it
+## (argumentRecord). NULL where they have none: it is the training rows' own, or a
+## column that it reads is not there, which could otherwise be found as something
+## else of its name.
+evaluateArgument <- function(argument, rows) {
+  if (length(argument$needs$held) > 0L) {
     return(NULL)
   }
   expr <- argument$formula[[2L]]
   read <- argument$needs$columns[[1L]]
   columns <- readColumns(rows, c(all.vars(expr), read))
-  own <- if (training) argument$training
-  if (!isHeld && !all(read %in% c(names(columns), names(own)))) {
+  if (!all(read %in% names(columns))) {
     return(NULL)
   }
-  eval(expr, columns, storedValues(argument$needs, training = own))
+  eval(expr, columns, storedValues(argument$needs))
 }
 
 ## An argument's record with the values for each of the `total` rows that a fit was
@@ -2756,9 +2693,8 @@ describeOffsetArgument <- function(argument) {
 ## the wrong length), with the columns they lack as its "lacks", and otherwise
 ## one value or one per row. Every reader of an offset at rows other than the
 ## training ones asks here whether it has one, and refuseOffsetElsewhere says
-## that it has none. 'training' says that the rows are the training rows, all of
-## them and in order.
-evaluateOffsetArgument <- function(argument, newdata, training = FALSE) {
+## that it has none.
+evaluateOffsetArgument <- function(argument, newdata) {
   if (is.null(argument)) {
     return(NULL)
   }
@@ -2767,7 +2703,7 @@ evaluateOffsetArgument <- function(argument, newdata, training = FALSE) {
     setdiff(argument$needs$columns[[1L]], newRowsNames(newdata))
   }
   value <- tryCatch(
-    evaluateArgument(argument, newdata, training),
+    evaluateArgument(argument, newdata),
     error = function(e) NULL
   )
   if (is.null(value)) {
@@ -6012,8 +5948,7 @@ dbartsData <- function(
         parent.frame(),
         NULL,
         offset,
-        formula,
-        attr(na.action, "dbartsSettled")
+        as.character(colnames(formula))
       )
     }
     offsetResult <- validateXYOffset(
@@ -6098,21 +6033,6 @@ dbartsData <- function(
     environment(formula)
   } else {
     frameData
-  }
-  if (is.formula(formula) && ownAction && !is.null(offsetArgument)) {
-    offsetArgument <- withFilledRows(
-      offsetArgument,
-      source,
-      rowsTotal,
-      framePositions,
-      argumentOffset
-    )
-    # the frame has variables as they were returned, and the data the others
-    again <- offsetArgument
-    others <- setdiff(columnsNamed(again$needs)[[1L]], names(modelFrame))
-    again$training <- c(again$training, valuesFrom(source, others))
-    again <- argumentAtRows(again, framePositions, rowsTotal)
-    offsetArgument$needs <- offsetNeeds(again, modelFrame, argumentOffset)
   }
   trials <- if (!is.formula(formula)) {
     attr(formula, "dbartsTrials")

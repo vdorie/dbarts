@@ -470,7 +470,7 @@ expect_equal(
 # on other rows a plain-vector offset is refused, as on every family
 expect_error(
   dbarts::pdbart(offsetHazard, newdata = xAt[1:10, ], pl = FALSE),
-  "write the offset as a column of the data"
+  "fit with a formula and the offset as a column of 'data'"
 )
 # each subject has its own in every piece
 byHand <- simplify2array(lapply(atValues, function(a) {
@@ -490,9 +490,16 @@ for (bound in c(5e6, 5 * predictions)) {
     check.attributes = FALSE
   )
 }
-# and one that reads a column beside the training rows' values follows it
+# one that reads a variable of the data beside other values follows it, and that
+# of a matrix fit, which has the same draws, is not of its columns
 a <- df$a
 mixedHazard <- fitSmall(
+  Surv(t, s) ~ a + b,
+  df,
+  family = "hazard",
+  offset = a * offsetValues
+)
+heldHazard <- fitSmall(
   xHazard,
   Surv(df$t, df$s),
   family = "hazard",
@@ -501,16 +508,17 @@ mixedHazard <- fitSmall(
 byHand <- simplify2array(lapply(atValues, function(a) {
   xAt[, "a"] <- a
   subjectMean(predict(
-    mixedHazard,
+    heldHazard,
     xAt,
     type = "survival",
     times = times,
     offset = a * offsetValues
   ))
 }))
+ownRows <- dbarts:::pdbart.base(mixedHazard, TRUE, "pdbart")
 for (bound in c(5e6, 5 * predictions)) {
   expect_equal(
-    curvesAt(mixedHazard, xHazard, bound, offset = a * offsetValues),
+    curvesAt(mixedHazard, ownRows, bound),
     byHand,
     check.attributes = FALSE
   )
@@ -528,7 +536,7 @@ pdMixed <- dbarts::pdbart(
 expect_equal(
   pdMixed$fd[[1L]][,, 1L],
   subjectMean(predict(
-    mixedHazard,
+    heldHazard,
     xAt[sampled, ],
     type = "survival",
     times = times,
@@ -539,50 +547,71 @@ expect_equal(
 # and of the subjects of a fit that dropped some, in either form
 kept <- setdiff(11:50, 20:22)
 someTimes <- replace(df$t, 20:22, NA)
-droppedHazards <- list(
-  fitSmall(
-    xHazard,
-    Surv(someTimes, df$s),
+for (action in list(
+  dbarts::na.keepPredictors,
+  function(object, ...) stats::na.omit(object)
+)) {
+  follows <- fitSmall(
+    Surv(someTimes, s) ~ a + b,
+    df,
     family = "hazard",
     offset = a * offsetValues,
-    subset = 11:50
-  ),
-  fitSmall(
+    subset = 11:50,
+    na.action = action
+  )
+  asks <- fitSmall(
     xHazard,
     Surv(someTimes, df$s),
     family = "hazard",
     offset = a * offsetValues,
     subset = 11:50,
-    na.action = function(object, ...) stats::na.omit(object)
-  ),
-  fitSmall(
-    Surv(someTimes, s) ~ a + b,
-    df,
-    family = "hazard",
-    offset = a * offsetValues,
-    subset = 11:50
+    na.action = action
   )
-)
-for (fit in droppedHazards) {
-  expect_equal(
+  curve <- function(fit, key) {
     dbarts::pdbart(
       fit,
-      xind = "a",
+      xind = key,
       levs = list(0.7),
       times = times,
       pl = FALSE
-    )$fd[[1L]][,, 1L],
-    subjectMean(predict(
-      fit,
-      atA(0.7)[kept, ],
+    )$fd[[1L]][,, 1L]
+  }
+  expectHand <- function(draws, rows, offset) {
+    byHand <- subjectMean(predict(
+      asks,
+      rows[kept, ],
       type = "survival",
       times = times,
-      offset = 0.7 * offsetValues[kept]
-    )),
-    check.attributes = FALSE
+      offset = offset[kept]
+    ))
+    expect_equal(draws, byHand, check.attributes = FALSE)
+  }
+  expectHand(curve(follows, "a"), atA(0.7), 0.7 * offsetValues)
+  b <- replace(xHazard, cbind(seq_len(n), 2L), 0.7)
+  expectHand(curve(follows, "b"), b, a * offsetValues)
+  expectHand(curve(asks, "b"), b, a * offsetValues)
+  expect_error(curve(asks, "a"), "cannot be evaluated again")
+  expect_error(
+    predict(asks, xHazard, type = "survival", times = times),
+    "give predict an 'offset'"
+  )
+  expect_error(
+    predict(asks, dbarts::at(a = 0.7), type = "survival", times = times),
+    "give an 'offset'"
   )
 }
-rm(kept, someTimes, droppedHazards)
+expect_error(
+  fitSmall(
+    xHazard,
+    Surv(df$t, df$s),
+    xHazard,
+    family = "hazard",
+    offset = a * offsetValues
+  ),
+  "give 'offset.test'"
+)
+rm(kept, someTimes, action, follows, asks, curve, expectHand, b)
+rm(heldHazard, ownRows)
 rm(a, mixedHazard, pdMixed, byHand, bound, curvesAt, atValues, predictions)
 # averaging weights, on both families
 subjectWeights <- runif(n)

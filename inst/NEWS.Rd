@@ -250,7 +250,8 @@
             column of the data, \code{d$o} included, has one value for each
             training row and none for the test rows, as does an expression
             whose value in a row depends on the other rows, such as
-            \code{x - mean(x)}, so the call stops and
+            \code{x - mean(x)}, and any offset but one number given with a
+            matrix or a data frame of predictors, so the call stops and
             asks for \code{offset.test}. 0.9-34 used the same values for a
             test set of as many rows, whichever rows those were. Give
             \code{offset.test} the test rows' values, or write
@@ -711,13 +712,15 @@
             is a 1 x samples matrix rather than a vector.
             \code{extract(type = "trees")} always has a \code{chain}
             column.
-      \item \code{predict} applies the fit's \code{offset} argument at
+      \item \code{predict} applies a formula fit's \code{offset} argument at
             \code{newdata}, as \code{predict.lm} does: the expression it was
             given as, such as \code{offset = log(exposure)}, is evaluated on
             \code{newdata}, and an \code{offset} given to \code{predict}
             adds to it. One given as a vector that is not a column of the
-            data has no values for other rows, so \code{predict} stops
-            unless given an \code{offset} for the new rows.
+            data, or with a matrix or a data frame of predictors, has no
+            values for other rows, so \code{predict} stops
+            unless given an \code{offset} for the new rows. One number
+            applies to every row.
             0.9-34 predicted without the fit's offset. The default
             \code{offset.test} is formed the same way on \code{test}.
       \item A sampler's \code{$setOffset} changes the offset of the training
