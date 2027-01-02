@@ -537,6 +537,51 @@ for (family in names(given)) {
     }
   }
 }
+# and of a test set that is the rows changed, of rows left out or put in another
+# order by 'subset'
+for (family in setdiff(names(given), "hurdle.lognormal")) {
+  response <- given[[family]]$response
+  gaps$y <- response
+  for (chosen in list(seq_len(n), 50:2)) {
+    left <- if (length(chosen) == n) 1:2 else integer()
+    action <- function(object, ...) {
+      object <- fills(mean)(object)
+      object[setdiff(seq_len(nrow(object)), left), , drop = FALSE]
+    }
+    fitFilled <- function(...) {
+      fitSmall(
+        ...,
+        family = family,
+        subset = chosen,
+        na.action = action,
+        test = dbarts::at(a = 2)
+      )
+    }
+    rows <- data.frame(a = a, b = df$b, offset = log(a))[chosen, ]
+    kept <- setdiff(seq_along(chosen), left)
+    rows <- as.matrix(fills(mean)(rows))[kept, ]
+    fit <- fitSmall(
+      rows[, 1:2],
+      if (is.matrix(response)) {
+        response[chosen[kept], ]
+      } else {
+        response[chosen[kept]]
+      },
+      family = family,
+      offset = rows[, "offset"],
+      test = changed(rows[, 1:2], list(a = 2)),
+      offset.test = rep_len(log(2), nrow(rows))
+    )
+    info <- paste(family, length(chosen))
+    for (own in list(
+      fitFilled(y ~ a + b, gaps, offset = log(a)),
+      fitFilled(as.matrix(gaps[c("a", "b")]), response, offset = log(a))
+    )) {
+      draws <- as.vector(own$yhat.test)
+      expect_equal(draws, as.vector(fit$yhat.test), info = info)
+    }
+  }
+}
 gaps$y <- df$y
 # and with every row filled in none does
 gaps$a[1:30] <- NA
@@ -621,7 +666,7 @@ rm(someRows, keptRows, mixedResponses, fitKept, curveOf, rows, kept, at)
 rm(byShift, f, own, ownAction, missingB, new, moved, moves, level, given, link)
 rm(fills, gaps, filled, offsets, isHand, hand)
 rm(asked, response, fitFilled, drawsAt, curve, settings, changed, left)
-rm(action, offsetAt, form, info, key, set, weights, others)
+rm(action, offsetAt, form, info, key, set, weights, others, chosen, draws)
 rm(a, mixedFit, basisFit)
 rm(averagesAt, shift, matrixFit, rowWeights, ownRows, bound, byHand)
 rm(autoTypes, family, fit, pd, pdEv, pdLink, pdProb, pdCount, pdPpd)

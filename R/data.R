@@ -6083,6 +6083,17 @@ dbartsData <- function(
   } else if (!is.null(formulaCounts)) {
     responseFormula(formula)
   }
+  # which of the rows handed over the rows are, NULL for all of them
+  settled <- attr(na.action, "dbartsSettled")
+  if (!is.formula(formula) && !is.null(settled)) {
+    rowsKept <- settled$rows
+    rowsTotal <- settled$total
+  } else if (!is.formula(formula)) {
+    rowsTotal <- countsRows
+    if (!identical(as.integer(countsSubset), seq_len(rowsTotal))) {
+      rowsKept <- as.integer(countsSubset)
+    }
+  }
   # at() is evaluated in the rows kept, and its rows are then a test set as any
   # other is, whose offset and weights are the training rows' own where those
   # are its rows
@@ -6093,12 +6104,8 @@ dbartsData <- function(
       parts = namedList(y, x, weights, offset),
       kept = list(
         term.templates = termTemplates,
-        rows = if (is.formula(formula)) {
-          rowsKept
-        } else if (!identical(as.integer(countsSubset), seq_len(countsRows))) {
-          as.integer(countsSubset)
-        },
-        rows.total = if (is.formula(formula)) rowsTotal else countsRows,
+        rows = rowsKept,
+        rows.total = rowsTotal,
         frame.columns = frameColumns,
         row.names = trainRowNames
       ),
@@ -6455,23 +6462,12 @@ dbartsData <- function(
     result@useQuantiles <- stated$useQuantiles
   }
   result@na.action <- naOmitted
-  settled <- attr(na.action, "dbartsSettled")
   if (!is.formula(formula) && !is.null(settled)) {
     result@na.action <- settled$omitted
-    rowsKept <- settled$rows
-    countsRows <- settled$total
-  } else if (!is.formula(formula)) {
-    rowsKept <- if (identical(as.integer(countsSubset), seq_len(countsRows))) {
-      NULL
-    } else {
-      as.integer(countsSubset)
-    }
   }
   result@rows <- rowsKept
   if (!is.null(rowsKept)) {
-    result@rows.total <- as.integer(
-      if (is.formula(formula)) rowsTotal else countsRows
-    )
+    result@rows.total <- as.integer(rowsTotal)
   }
   result@frame.columns <- frameColumns
   if (!is.null(frameColumns)) {
