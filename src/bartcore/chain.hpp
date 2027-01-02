@@ -941,8 +941,8 @@ constexpr double collapsedRescaleProbability = 0.25;
 /// hundredth of the run. The sweeps are counted and nothing is measured, so no
 /// value at a row, one out of the likelihood included, moves another row's
 /// total. A sweep under a parameter that puts the working response far off
-/// (ResponseModel::workingResponseIsFar) ends in a sum of its own, and the
-/// count goes on.
+/// (ResponseModel::workingResponseIsFar) ends in a sum of its own, as in single
+/// precision a far row does (Chain::sumFarRows), and the count goes on.
 constexpr std::size_t totalFitsSumInterval = 100;
 
 /// Per-worker buffers for the out-of-sample replay entry points. Every vector
@@ -8504,8 +8504,9 @@ private:
   /// Rebuild totalFits after the sweep loop: the new fits of \p last, the tree
   /// drawn last, noTree where there is none, retire here instead of in a pass of
   /// their own. The rounding the total came into the sweep with stays in it, and
-  /// the sweep's own is added; only a sum of the trees (rebuildForestTotalFits)
-  /// clears them.
+  /// the sweep's own is added; only a sum of the trees clears them, which is
+  /// rebuildForestTotalFits() for every row and, in single precision,
+  /// sumFarRows() for those whose own would be large.
   void finalizeTotalFits(Forest<L, ResidT>& forest, size_t last,
                          const double* forestY) {
     if (last == noTree) return;
@@ -8514,6 +8515,24 @@ private:
                          ResponseLess{forestY, forest.treeY.data(),
                                       fitOf(last)},
                          StoreRow{forest.totalFits.data()});
+    });
+    if constexpr (sumsInSingle<ResidT>) sumFarRows(forest);
+  }
+
+  /// Gives each row whose residual is past farResidual prior standard deviations
+  /// of \p forest the sum of its trees as its total. The bound is the forest's
+  /// own and is read from no row, so no row's residual moves another's total,
+  /// and it is in the residual's units, whatever those of the forest's basis.
+  void sumFarRows(Forest<L, ResidT>& forest) {
+    const double limit = farResidual * forest.leaf.scale *
+                         std::sqrt(static_cast<double>(forest.numTrees));
+    withTreeFits(forest, [&](const auto& fitOf) {
+      for (size_t i = 0; i < data_.numObservations; ++i) {
+        if (std::fabs(forest.treeY[i]) <= limit) continue;
+        double total = 0.0;
+        for (size_t t = 0; t < forest.numTrees; ++t) total += fitOf(t)(i);
+        forest.totalFits[i] = total;
+      }
     });
   }
 

@@ -176,6 +176,12 @@ inline constexpr double forestCacheTolerance = 1.0e-8;
 template <>
 inline constexpr double forestCacheTolerance<float> = 1.0e-5;
 
+/// The size of a row's residual, in standard deviations of its forest's prior at
+/// k = 1, past which a sweep in single precision sums the row's trees for its
+/// total fit (Chain::sumFarRows) and does not take it from the residual, whose
+/// rounding grows with its size.
+inline constexpr double farResidual = 64.0;
+
 /// One ensemble of the backfitting sampler: its trees, their fits and working
 /// residual, the leaf model, the split selector, and the per-forest prior and
 /// options. A Chain holds one-or-more (BCF combines a prognostic and a

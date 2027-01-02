@@ -883,11 +883,13 @@ std::vector<double> farOffset(std::size_t length, double size) {
 /// and gone from it on, to within \p rounding; the debug cache check allows for
 /// that offset until then and no longer. A coupling that moves its forests'
 /// levels after the sum (\p movesLevels) adds to total and leaves apart, so
-/// there the sum shows only in what it clears.
+/// there the sum shows only in what it clears. In single precision
+/// (\p sumsFarRows) the far sweep sums every row's trees itself, and leaves no
+/// error.
 template <typename Make, typename Install>
 void testSchedule(const std::string& model, std::size_t offsetLength,
-                  double rounding, bool movesLevels, Make&& make,
-                  Install&& install) {
+                  double rounding, bool movesLevels, bool sumsFarRows,
+                  Make&& make, Install&& install) {
   const auto label = [&](const char* what) {
     return "the total's sums, " + model + ": " + what;
   };
@@ -900,7 +902,7 @@ void testSchedule(const std::string& model, std::size_t offsetLength,
     auto sampler = make(&rng);
     const auto& chain = sampler->chain(0);
     Results results;
-    bool sums = true, onlyThen = true, stays = true, recovers = true,
+    bool sums = true, onlyThen = true, afterFar = true, recovers = true,
          tightens = true;
     for (std::size_t sweep = 1; sweep <= 210; ++sweep) {
       if (sweep == 130) install(*sampler, far.data());
@@ -911,7 +913,11 @@ void testSchedule(const std::string& model, std::size_t offsetLength,
         sums = sums && (movesLevels || largest == 0.0);
       if (sweep == 99 || sweep == 101 || sweep == 199 || sweep == 201)
         onlyThen = onlyThen && smallest > 0.0;
-      if (sweep == 199) stays = largest > 1e-6;
+      if (sumsFarRows) {
+        if (sweep == 130) afterFar = largest == 0.0;
+      } else if (sweep == 199) {
+        afterFar = largest > 1e-6;
+      }
       if (sweep < 130 || sweep >= 200)
         recovers = recovers && largest <= rounding;
       if (sweep == 200 || sweep == 201)
@@ -921,11 +927,108 @@ void testSchedule(const std::string& model, std::size_t offsetLength,
     }
     check(sums, label("sweeps 100 and 200 sum every forest's trees").c_str());
     check(onlyThen, label("the sweeps beside them do not").c_str());
-    check(stays, label("a far sweep's rounding is there until then").c_str());
+    check(afterFar,
+          label(sumsFarRows ? "a far sweep sums them too"
+                            : "a far sweep's rounding is there until then")
+            .c_str());
     check(recovers, label("and gone after it").c_str());
     check(tightens, label("the cache check forgets it then too").c_str());
   }
   ext_rng_destroy(rng);
+}
+
+/// A single-precision sampler some of whose rows are far from every fit and
+/// weigh next to nothing, as where a forest's basis is near 0. The response and
+/// the leaf values are in \p unit, a power of two, the far rows at \p far of it.
+struct FarRows {
+  static constexpr std::size_t n = 1001, p = 3, numTrees = 21, every = 50;
+  static constexpr double leafScale = 0.5;
+  std::vector<double> x, y, w, totals, sums;
+  std::size_t numFar = 0, numSummed = 0;
+  double worst = 0.0;
+  bool othersFromResidual = true;
+
+  FarRows(double far, double unit) : x(n * p), y(n), w(n, 1.0) {
+    ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+    ext_rng_setSeed(rng, 41);
+    for (double& v : x) v = ext_rng_simulateContinuousUniform(rng);
+    for (std::size_t i = 0; i < n; ++i) y[i] = x[i] - 0.5;
+    // a range of 1 about 0, which the chain's own scale then is
+    y[1] = -0.5;
+    y[2] = 0.5;
+    SamplerOptions options;
+    options.numTrees = numTrees;
+    options.nodeScale = leafScale * unit;
+    options.sigmaIsFixed = true;
+    {
+      // the response is mapped as one within range, then put in its unit
+      Sampler<ConstantGaussianLeaf, float> sampler(
+        x.data(), y.data(), n, p, nullptr, nullptr, ResponseFamily::gaussian,
+        0.1, 3.0, 0.1, options, &rng);
+      for (std::size_t i = 0; i < n; i += every) {
+        y[i] = i % (2 * every) == 0 ? far : -far;
+        w[i] = 1.0 / (far * far);
+      }
+      for (double& v : y) v *= unit;
+      sampler.setResponse(y.data(), false);
+      sampler.setWeights(w.data());
+      sampler.setSigma(0.1 * unit);
+      Results results;
+      sampler.run(30, 0, results);
+      read(sampler.chain(0), leafScale * unit);
+    }
+    ext_rng_destroy(rng);
+  }
+
+  /// Each row's total beside the sum of its trees in tree order, and whether the
+  /// rows within 64 prior standard deviations, \p priorSd, take theirs from the
+  /// residual.
+  template <typename C>
+  void read(C& chain, double priorSd) {
+    totals = TestPeer::totalFitsInForest(chain, 0);
+    sums.assign(n, 0.0);
+    const double* response = TestPeer::workingResponse(chain);
+    for (std::size_t i = 0; i < n; ++i) {
+      for (std::size_t t = 0; t < numTrees; ++t)
+        sums[i] += TestPeer::heldTreeFit(chain, 0, t, i);
+      const double residual = TestPeer::residual(chain)[i];
+      const bool isFar = std::fabs(residual) > 64.0 * priorSd;
+      numFar += i % every == 0;
+      numSummed += isFar && totals[i] == sums[i];
+      if (!isFar)
+        othersFromResidual &=
+          totals[i] == response[i] - residual +
+                         TestPeer::heldTreeFit(chain, 0, numTrees - 1, i);
+      worst = std::max(worst, std::fabs(totals[i] - sums[i]) / priorSd);
+    }
+  }
+};
+
+/// In single precision a far row's total is the sum of its trees, whatever the
+/// row's distance and the unit it is in, and every other row's is what its own
+/// residual leaves it.
+void testFarRowsAreSummed() {
+  for (double far : {1e3, 1e5, 1e8}) {
+    const FarRows one(far, 1.0);
+    const auto label = [&](const char* what) {
+      char text[120];
+      std::snprintf(text, sizeof text, "far rows at %.0e: %s", far, what);
+      return std::string(text);
+    };
+    check(one.numSummed == one.numFar,
+          label("each has the sum of its trees").c_str());
+    check(one.othersFromResidual,
+          label("no other row's total is moved").c_str());
+    check(one.worst < 1e-5, label("no total leaves its trees").c_str());
+    for (double unit : {1.0 / 1024.0, 1024.0}) {
+      const FarRows scaled(far, unit);
+      bool same = true;
+      for (std::size_t i = 0; i < FarRows::n; ++i)
+        same = same && scaled.totals[i] == unit * one.totals[i];
+      check(same, label("the totals scale with the unit").c_str());
+    }
+  }
+  printf("ok: single precision sums the trees of far rows\n");
 }
 
 /// The options every sampler below starts from: one chain of 21 trees.
@@ -951,7 +1054,7 @@ void testSchedules() {
                           const SamplerOptions& options, const char* model,
                           double rounding) {
     testSchedule(
-      model, n, rounding, false,
+      model, n, rounding, false, std::is_same_v<R, float>,
       [&](ext_rng** each) {
         return std::make_unique<Sampler<L, R>>(
           data.x.data(), data.y.data(), n, p, nullptr, nullptr,
@@ -985,7 +1088,7 @@ void testSchedules() {
   amplitude.tau.numTrees = 10;
   amplitude.z = z.data();
   testSchedule(
-    "two forests", n, 1e-12, false,
+    "two forests", n, 1e-12, false, false,
     [&](ext_rng** each) {
       return std::make_unique<ConstantLeafSampler>(
         data.x.data(), data.y.data(), n, p, nullptr, nullptr, 1.0, 3.0, 0.1,
@@ -999,7 +1102,7 @@ void testSchedules() {
   multinomial.trials = data.trials.data();
   multinomial.forest.numTrees = 21;
   testSchedule(
-    "multinomial", 3 * n, 1e-12, true,
+    "multinomial", 3 * n, 1e-12, true, false,
     [&](ext_rng** each) {
       return std::make_unique<ConstantLeafSampler>(data.x.data(), n, p, plain,
                                                    multinomial, each);
@@ -1250,6 +1353,7 @@ void runTreeFitsTests() {
   testTestRowThreads();
   printf("ok: the test rows split over threads\n");
   testSchedules();
+  testFarRowsAreSummed();
   testCountIsTheChains();
   testGrowingSweepsSum();
   testShapeNearZeroSums();
