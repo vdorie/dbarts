@@ -349,7 +349,7 @@ From Hothorn and Zeileis (2021, 7: `flat-weak`, `nothing`, `both`, `both-wide`,
 `steps`), Alakus (2022, 3.1: the sizes 200 and 5,000), Zhang (2020, 5: `linked`), Lei
 and Candes (2021, 3.6: `falling`) and Pratola (2020, 4.1: `one`). `tied`, `mild` and
 `flat-200` are ours, as is the choice of the 14. A full study has 100 data sets of
-each, all with 1,000 new rows.
+each and 200 of `flat-strong`, all with 1,000 new rows.
 
 **The real sets** are 13 outcomes of two published collections, chosen by a written rule
 ([noise-real.md](noise-real.md)): 30 splits below 2,500 rows and 10 above, at most 5,000
@@ -382,6 +382,9 @@ average over draws of the normal distributions with that mean and sd.
   the four flat ones and the four called `both`: 76 a pair, held together. There is no
   mean over all settings, and none of coverage. Where the noise is constant a large ratio
   can be two small errors: read the log score beside it.
+- **Chains.** R-hat and effective draws of f and of log s are read at no more than 250 of the
+  new rows, drawn by the data set's own seed and so the same for every version. All else is
+  of every new row.
 - **Real outcomes.** The mean difference in log score over all 13 leads, the signed
   ranks beside it; the 13 single outcomes are a family of their own.
 - **A failed fit** is scored as one normal: the training mean and sd for f and s, with
@@ -395,7 +398,8 @@ average over draws of the normal distributions with that mean and sd.
   be, and no score. A setting where 100 data sets would leave a half-width over .01 in
   the log score or 5 percent in an error is named in `moreSets` in `noise-problems.R`,
   and gets 200; commit that before the first full study, since it sets the data sets of
-  each question. The pilot shows only the sampler's own chance, a floor, so it never
+  each question. The pilot of 2026-12-30 named `flat-strong`, whose half-width in the error
+  of log s would have been 5.1 percent; the next widest was 1.9. The pilot shows only the sampler's own chance, a floor, so it never
   lowers a number.
 
 Its four sizes, each with its own seeds:
@@ -459,14 +463,14 @@ one default fit of each setting and real set (one thread, 4 chains):
 
 | | Fitting | Scoring |
 |---|---|---|
-| Simulated, 1,400 fits | 0.6 | 2.4 |
-| Real, 210 fits | 0.2 | 0.8 |
+| Simulated, 1,500 fits | 0.7 | 1.1 |
+| Real, 210 fits | 0.2 | 0.5 |
 
-So a study of one candidate is about 8 hours, 2 on four cores; the pilot 1.5, and a quick
-study 0.2 a version. A default fit takes 1.1 seconds at 500 rows, 1.8 at 1,000 and 7.5 to
-8 at 5,000, and as long on a real set of so many rows. Scoring takes 5 to 7 seconds in
-a simulated setting and about 30 for 2,500 test rows, most of it reading the chains at
-every new row and the CRPS. So the two cuts save little while a fit is this fast.
+So a study of one candidate is about 5 hours, 1.2 on four cores; the pilot 0.8, and a quick
+study 0.1 a version. With four fits at a time each takes about a tenth longer. A default fit takes 1.1 seconds at 500 rows, 1.8 at 1,000 and 7.5 to
+8 at 5,000, and as long on a real set of so many rows. Scoring takes 2 to 3 seconds in
+a simulated setting and 15 to 20 for 2,500 test rows, there mostly the CRPS and the ends of
+the intervals. So the two cuts save little while a fit is this fast.
 Of the yardsticks only the additive model takes longer than a default fit: up to 14
 seconds in a simulated setting and 70 on a real set, 1.4 hours in all. It is not run
 on the superconductors, whose 81 predictors take it 35 minutes a split, 5.8 hours for

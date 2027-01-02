@@ -158,12 +158,23 @@ runVariance <- function(draws) {
   mean(apply(means, 2L, stats::var)) / chains
 }
 
+# The new rows whose R-hat and effective draws are read, at most 250, since reading
+# them at every row takes longer than the fit. `seed` is the data set's own, so
+# that every version is read at the same rows.
+chainRows <- function(rows, seed, most = 250L) {
+  if (rows <= most) {
+    return(seq_len(rows))
+  }
+  withSeed(seed, sort(sample.int(rows, most)))
+}
+
 # What a fit is scored on. `fit` holds draws as [chain, draw, new row]: `f` and `s`.
 # One with `ends` has a single draw, its estimates, and gives the summaries of f and
 # of log s in place of those of draws. The errors, coverages and widths of s are on
 # the log scale. On a real set, where f and s are not known, the forecast alone is
-# scored, and `tested` is the number of test rows.
-scoreNoise <- function(d, fit) {
+# scored, and `tested` is the number of test rows. `read` is the new rows whose
+# R-hat and effective draws are read; all else is of every row.
+scoreNoise <- function(d, fit, read = seq_along(d$yNew)) {
   Q <- lapply(fit[c("f", "s")], pooled)
   logS <- log(fit$s)
   new <- fit$ends
@@ -203,8 +214,10 @@ scoreNoise <- function(d, fit) {
   }
   rows <- list(new = cbind(new$f, sd = new$sd, forecast = forecast))
   if (is.null(fit$ends)) {
-    chains <- list(f = readChains(fit$f), sd = readChains(logS))
-    rows$chains <- lapply(chains, t)
+    chains <- lapply(list(f = fit$f, sd = logS), function(draws) {
+      readChains(draws[,, read, drop = FALSE])
+    })
+    rows$chains <- c(list(row = read), lapply(chains, t))
     metrics <- c(
       metrics,
       unlist(lapply(chains, chainMetrics)),

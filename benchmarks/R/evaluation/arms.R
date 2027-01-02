@@ -107,6 +107,90 @@ arms <- list(
   oneNormal = arm("fitOneNormal", package = "stats", kinds = "noise")
 )
 
+# The versions of `noise-prior`, the study of a variance forest's default prior. A
+# chisq() prior of sigma^2 is split over the 40 trees so that their product keeps its
+# mean; what it then says of a row's log s before data is two numbers, the sd,
+# `spread`, which the df alone sets, and the center, here a multiple of `sigest`. This
+# is the `quant` that gives a center.
+noiseQuant <- function(df, center, n.trees = 40) {
+  each <- 2 / (1 - (1 - 2 / df)^(1 / n.trees))
+  raised <- n.trees * (log(each / 2) - digamma(each / 2)) / 2
+  stats::pchisq(df * (center / exp(raised))^2, df, lower.tail = FALSE)
+}
+
+# By spread in hundredths, the df that gives it; 3 is today's.
+noiseSpreads <- c(
+  `18` = 16.45,
+  `26` = 8.44,
+  `37` = 4.74,
+  `52` = 3,
+  `74` = 2.25,
+  `105` = 2.024
+)
+
+# `lm26`, `lm58` and `lm100` are centered at .26, .58 and 1 times a linear model's
+# residual sd, which is what `sigest` is unless it is given; `sdy` at the sd of y.
+noisePrior <- function(spread, center) {
+  df <- noiseSpreads[[spread]]
+  times <- c(lm26 = 0.26, lm58 = 0.58, lm100 = 1, sdy = 1)[[center]]
+  quant <- noiseQuant(df, times)
+  c(
+    list(family = bquote(gaussian(sigma = chisq(.(df), .(quant))))),
+    if (center == "sdy") list(sigest = quote(sd(data$outcome.)))
+  )
+}
+
+noisePriorArms <- local({
+  grid <- expand.grid(
+    center = c("lm26", "lm58", "lm100", "sdy"),
+    spread = names(noiseSpreads),
+    stringsAsFactors = FALSE
+  )
+  # today's is the default
+  grid <- grid[!(grid$spread == "52" & grid$center == "lm58"), ]
+  made <- Map(
+    function(spread, center) {
+      arm(args = noisePrior(spread, center), kinds = "noise")
+    },
+    grid$spread,
+    grid$center
+  )
+  names(made) <- paste0("spread", grid$spread, "-", grid$center)
+  ks <- c(k3 = 3, k5 = 5, k10 = 10)
+  today <- lapply(ks, function(k) arm(args = list(k = k), kinds = "noise"))
+  narrow <- lapply(ks, function(k) {
+    arm(args = c(list(k = k), noisePrior("26", "sdy")), kinds = "noise")
+  })
+  names(narrow) <- paste0(names(ks), "-spread26-sdy")
+  c(made, today, narrow)
+})
+
+# The default's prior on another seed, its chains started from the sd of y in place
+# of the linear model's: the quantile of the first that is the default's scale. It is
+# shown beside a study and never compared.
+quantFromSdY <- function(data) {
+  usual <- dbarts::dbarts(outcome. ~ ., data)$data@sigma
+  stats::pchisq(
+    stats::qchisq(0.1, 3) * (usual / sd(data$outcome.))^2,
+    3,
+    lower.tail = FALSE
+  )
+}
+arms <- c(
+  arms,
+  noisePriorArms,
+  list(
+    `default-from-sdy` = arm(
+      args = list(
+        family = quote(gaussian(sigma = chisq(3, quantFromSdY(data)))),
+        sigest = quote(sd(data$outcome.))
+      ),
+      stream = 2L,
+      kinds = "noise"
+    )
+  )
+)
+
 longProblems <- c("friedman", "friedmanLow", "hahn500", "acicYesNo30")
 longRepetitions <- 10L
 longLengths <- c(1, 2, 4, 8, 16)

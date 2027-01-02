@@ -604,8 +604,9 @@ noiseReport <- function(
   cat("\nTime: mean processor seconds of a fit\n")
   timeTable(results, c(settings, real))
   cat(
-    "\nChains, at the new rows: median over fits, worst; the share of rows not",
-    "below an R-hat of 1.01 with over 400 draws\n"
+    "\nChains, at no more than 250 of the new rows, the same for every version:",
+    "median over fits, worst; the share of rows not below an R-hat of 1.01 with",
+    "over 400 draws\n"
   )
   chainsTable(results, c(settings, real))
   cat("\n")

@@ -64,15 +64,15 @@ for (file in c(
 
 # What the arm's fit is scored on, and the draws whose mixing is read: sigma,
 # the mean at the first 25 new rows, and every effect scored, of the individual
-# ones 25.
-scoreFit <- function(d, fit, seed) {
+# ones 25. `read` is the new rows whose chains are read in a fit of the noise list.
+scoreFit <- function(d, fit, seed, read = seq_len(NROW(d$xNew))) {
   if (d$kind %in% c("counts", "noise")) {
     # beside a short fit the scoring is no small part of what a study costs
     time <- system.time(
       s <- if (d$kind == "counts") {
         scoreCounts(d, fit, seed)
       } else {
-        scoreNoise(d, fit)
+        scoreNoise(d, fit, read)
       }
     )
     s$metrics[["scoring"]] <- sum(time[c("user.self", "sys.self")])
@@ -201,7 +201,9 @@ runFit <- function(size, name, armName, rep, length = 1) {
   )
   if (!inherits(fit, "error")) {
     noise <- seedOf(name, size, rep, "noise", a$stream)
-    fit <- tryCatch(scoreFit(d, fit, noise), error = identity)
+    # by the data set alone, and never the arm or its stream
+    read <- chainRows(NROW(d$xNew), seedOf(name, size, rep, "read"))
+    fit <- tryCatch(scoreFit(d, fit, noise, read), error = identity)
   }
   if (inherits(fit, "error")) {
     status <- gsub("[[:space:]]+", " ", conditionMessage(fit))
