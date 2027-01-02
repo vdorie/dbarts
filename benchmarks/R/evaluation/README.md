@@ -373,7 +373,8 @@ average over draws of the normal distributions with that mean and sd.
 - Each fit's row holds the part of its squared error of f and of log s that comes from
   the length of the run (`f.chain.var`, `sd.chain.var`): the variance of the chains'
   means over their number, averaged over the new rows. The squared error less that is,
-  on average, what a run without end would leave.
+  on average, what endlessly many chains of the shipped length would leave. An error that
+  all chains share stays in.
 
 **Where its rules differ.**
 
