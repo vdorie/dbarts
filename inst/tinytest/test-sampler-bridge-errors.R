@@ -265,40 +265,27 @@ expect_error(
   statusRefusal
 )
 rm(statusRefusal)
-# the single-precision residual is a gaussian response's, whatever its errors:
-# with Student-t ones it is built, and is not the double-precision sampler
+# the single-precision residual is the constant leaf's
 expect_identical(
   refusedCreation(
     control = list(storage = "single"),
-    from = binary,
-    family = "probit"
+    from = dbarts(
+      x,
+      y,
+      control = control,
+      n.trees = 10L,
+      leaf.prior = dbarts:::linear(1L)
+    )
   ),
   list(
     paste(
-      "storage = \"single\" is currently supported only for gaussian models",
-      "with constant leaves and no monotone constraint"
+      "storage = \"single\" does not work with linear leaves; use storage =",
+      "\"double\""
     ),
     unmoved
   )
 )
-studentFits <- lapply(c("double", "single"), function(storage) {
-  dbarts(
-    x,
-    y,
-    family = dbartsFamilies$student(5),
-    control = dbartsControl(
-      n.chains = 1L,
-      n.threads = 1L,
-      updateState = FALSE,
-      seed = 7L,
-      storage = storage
-    ),
-    n.trees = 10L
-  )$run(0L, 5L)$train
-})
-expect_true(all(is.finite(studentFits[[2L]])))
-expect_false(identical(studentFits[[1L]], studentFits[[2L]]))
-rm(binary, studentFits, survival)
+rm(binary, survival)
 # a refusal only the finished sampler can give comes in its own words too
 expect_identical(
   refusedCreation(

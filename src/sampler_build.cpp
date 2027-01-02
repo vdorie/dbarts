@@ -22,10 +22,6 @@ constexpr double notStated = std::numeric_limits<double>::quiet_NaN();
 /// hold it, where a NaN does.
 double stated(double value) { return value != 0.0 ? value : notStated; }
 
-const char* const storageSingleUnsupportedMessage =
-  "storage = \"single\" is currently supported only for gaussian models "
-  "with constant leaves and no monotone constraint";
-
 /// Calls \p visit on every value column \p j's storage holds, which of a sparse
 /// column is its stored ones alone.
 template <typename Visit>
@@ -654,19 +650,13 @@ void SamplerBuild::fillOptions() {
   options_.tooFewUnitsIn = extension_.tooFewUnitsIn != 0;
 }
 
-// The single-precision residual is built for the gaussian constant leaf alone,
-// and the factory would otherwise drop the request without a word. Several
-// forests refuse it among the rest of what they do not read.
+// The single-precision residual is the constant leaf's. The factory refuses it
+// for linear leaves too, without a reason.
 void SamplerBuild::refuseSinglePrecision() const {
-  if (!options_.fp32Residual) return;
-  if (!facts_->admitsSinglePrecision ||
-      options_.numLeafCovariates != 0 ||
-      bartcore::monotoneConstraintIsActive(options_, numPredictors_))
-    refuse(DBARTS_UNSUPPORTED, "%s", storageSingleUnsupportedMessage);
-  if (options_.numVarianceTrees > 0)
+  if (options_.fp32Residual && options_.numLeafCovariates != 0)
     refuse(DBARTS_UNSUPPORTED,
-           "storage = \"single\" is not supported with a heteroscedastic "
-           "variance forest");
+           "storage = \"single\" does not work with linear leaves; use "
+           "storage = \"double\"");
 }
 
 // Every option the several-forest constructor does not read, refused rather
@@ -701,7 +691,6 @@ void SamplerBuild::refuseForestComposition() const {
     offender = "a named leaf-prior sd";
   else if (std::isfinite(options_.residualDf)) offender = "Student-t residuals";
   else if (options_.numVarianceTrees > 0) offender = "a variance forest";
-  else if (options_.fp32Residual) offender = "single-precision storage";
   if (offender != nullptr)
     refuse(DBARTS_UNSUPPORTED,
            "a model of several forests does not support %s; drop it or fit a "

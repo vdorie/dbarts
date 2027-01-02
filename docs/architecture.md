@@ -177,15 +177,17 @@ outside, and a const sampler hands out the reads alone.
 
 `ResidT` is a second compile-time parameter, carrying the opt-in fp32
 residual storage (`storage = "single"`;
-docs/design/reduced-precision-storage.md). It mints exactly one extra
-instantiation, the gaussian constant leaf with `ResidT = float`, alongside
-the `double` path everything else uses.
+docs/design/reduced-precision-storage.md). It mints two extra
+instantiations, the constant leaf and the monotone one with `ResidT = float`,
+for every family and for several forests. Linear leaves and the variance
+forest are in `double` always.
 
-Selection of `L` and of `ResidT` happens exactly once, in
-[`withLeaf`](../src/bartcore/factory.hpp), which the two factories for one
-forest call (`createSampler`, and `createSamplerOverStore` for a store built
-beforehand); those for several forests and for a multinomial response build
-constant leaves in double precision only. All four, called from the bridge at
+Selection of `ResidT` happens in
+[`withStoredType`](../src/bartcore/factory.hpp) alone, and of `L` in
+[`withLeaf`](../src/bartcore/factory.hpp), which calls it and which the two
+factories for one forest call (`createSampler`, and `createSamplerOverStore` for
+a store built beforehand); those for several forests and for a multinomial
+response build constant leaves only. All four, called from the bridge at
 sampler creation, first ask one shared predicate,
 [`compositionIsRefused`](../src/bartcore/factory.hpp), so they cannot drift
 apart: a variance forest, say, is refused for any family other than gaussian
@@ -284,8 +286,9 @@ rounding it carries. `Chain::run` checks the rule in debug builds.
 
 Difference updates never give rounding back: a sweep at an offset of 1e16
 would leave errors near 1 in the cache of a fit near 1, single storage
-drifts a little at any size, and the factors of successive rescaling steps
-compound. So every 100th sweep of a chain
+drifts a little at any size (a row whose residual is far has its trees summed
+every sweep, [`sumFarRows`](../src/bartcore/chain.hpp)), and the factors of
+successive rescaling steps compound. So every 100th sweep of a chain
 (`totalFitsSumInterval`) ends each forest by summing its trees in place of the
 last difference update. The chain counts its own sweeps, over any number of
 runs, and nothing it holds decides when, so neither the cutting of a run, the

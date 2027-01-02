@@ -113,7 +113,7 @@ matrixPath <- file.path(
 # Deliberate: update these when the matrix, or the set of checks, changes on
 # purpose. nonDash counts the non-"-" alternatives parsed per table.
 pinNonDash <- c(table1 = 50L, table2 = 24L)
-pinChecks <- c(table1 = 61L, table2 = 27L, prose = 279L)
+pinChecks <- c(table1 = 61L, table2 = 27L, prose = 285L)
 
 pinStop <- function(what, got, pinned) {
   stop(
@@ -2085,22 +2085,35 @@ leafPriors <- list(
   linear = function() dbarts:::linear(columns = 1L)
 )
 
-singleAnchor <- "`storage = \"single\"` is taken by a gaussian or Student-t fit"
-singleFamilyText <- "currently supported only for gaussian models"
-singleForestText <- "does not support storage = \"single\""
+singleAnchor <- "`storage = \"single\"` is taken on every row"
 for (fixture in c(
   "gaussian",
   "student",
+  "probit",
+  "logistic",
+  "ordinal",
+  "nbinom",
+  "multinom",
+  "aft",
+  "hazard",
+  "hetero",
+  "bcf",
+  "bcf.probit",
+  "bcf.logistic",
   "gaussian weighted",
-  "gaussian sparse"
+  "gaussian sparse",
+  "gaussian monotone",
+  "probit monotone"
 )) {
   local({
     fixture <- fixture
     v <- sub(" .*$", "", fixture)
     x <- if (fixture == "gaussian sparse") asSparse
-    extra <- if (fixture == "gaussian weighted") {
-      list(weights = seq(0.5, 1.5, length.out = n))
-    }
+    extra <- switch(
+      sub("^[^ ]* ?", "", fixture),
+      weighted = list(weights = seq(0.5, 1.5, length.out = n)),
+      monotone = list(monotone = c(1L, 0L))
+    )
     addCheck(
       "prose",
       sprintf("single precision %s", fixture),
@@ -2129,71 +2142,47 @@ for (fixture in c(
     )
   })
 }
-# the variant, what more its construction takes, and the refusal
-singleRefusals <- list(
-  probit = list("probit", list, singleFamilyText),
-  logistic = list("logistic", list, singleFamilyText),
-  aft = list("aft", list, singleFamilyText),
-  monotone = list(
-    "gaussian",
-    function() list(monotone = c(1L, 0L)),
-    "with constant leaves and no monotone constraint"
-  ),
-  linear = list(
-    "gaussian",
-    function() list(leaf.prior = leafPriors$linear()),
-    singleFamilyText
-  ),
-  hetero = list(
-    "hetero",
-    list,
-    "not supported with a heteroscedastic variance forest"
-  ),
-  bcf = list("bcf", list, singleForestText),
-  multinom = list("multinom", list, singleForestText)
+addCheck(
+  "prose",
+  "single precision linear",
+  "M",
+  function(s, seed) {
+    buildBase(
+      "gaussian",
+      seed,
+      list(
+        leaf.prior = leafPriors$linear(),
+        control = ctl(seed, storage = "single")
+      )
+    )
+  },
+  anchor = singleAnchor,
+  msg = "does not work with linear leaves"
 )
-for (fixture in names(singleRefusals)) {
+for (family in c("gaussian", "probit")) {
   local({
-    refusal <- singleRefusals[[fixture]]
+    family <- family
     addCheck(
       "prose",
-      sprintf("single precision %s", fixture),
-      "M",
+      sprintf("single precision xbart %s", family),
+      "S",
       function(s, seed) {
-        buildBase(
-          refusal[[1L]],
-          seed,
-          c(refusal[[2L]](), list(control = ctl(seed, storage = "single")))
+        single <- doXbart(family, seed, storage = "single")
+        double <- doXbart(family, seed)
+        # a probit fit's loss counts rows, and may be the same
+        effect(
+          family == "probit" || !identical(single, double),
+          "losses other than double's"
+        )
+        effect(
+          isTRUE(all.equal(single, double, tolerance = 1e-4)),
+          "the losses of the same fit in double"
         )
       },
-      anchor = singleAnchor,
-      msg = refusal[[3L]]
+      anchor = singleAnchor
     )
   })
 }
-addCheck(
-  "prose",
-  "single precision xbart",
-  "S",
-  function(s, seed) {
-    single <- doXbart("gaussian", seed, storage = "single")
-    double <- doXbart("gaussian", seed)
-    effect(!identical(single, double), "losses other than double's")
-    effect(
-      isTRUE(all.equal(single, double, tolerance = 1e-4)),
-      "the losses of the same fit in double"
-    )
-  },
-  anchor = singleAnchor
-)
-addCheck(
-  "prose",
-  "single precision xbart probit",
-  "M",
-  function(s, seed) doXbart("probit", seed, storage = "single"),
-  anchor = singleAnchor,
-  msg = singleFamilyText
-)
 
 sparseAnchor <- "is taken at creation by every family but hurdle"
 for (v in c(

@@ -604,18 +604,6 @@ expect_error(
   ),
   "'variance'"
 )
-expect_error(
-  dbarts(
-    x,
-    y,
-    forests = twoForests,
-    control = seededControlBcfCreation(
-      storage = "single"
-    ),
-    n.trees = 50L
-  ),
-  "storage = \"single\""
-)
 # the tree-move mixture is NOT on the refusal list: it is a property of the
 # fit, carried onto every forest of the declaration, so each of these creates.
 # That the mixture reaches BOTH forests rather than only the prognostic one is

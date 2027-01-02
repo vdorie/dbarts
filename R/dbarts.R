@@ -4799,8 +4799,8 @@ dbartsSampler <- setRefClass(
       # sampler reads once when it is created and never again. Accepting one
       # here would leave the stored control disagreeing with the engine, and a
       # re-creation from that stored control would then move the draws under
-      # storage and categoricalExhaustiveCap, or be refused where the model
-      # takes no single precision.
+      # storage and categoricalExhaustiveCap, or be refused where the leaves are
+      # linear and take no single precision.
       # The move settings are NOT among them: a sweep reads each forest's
       # mixture, window and tree-shift mode afresh, so a change is installed
       # (below) on every forest that states none of its own, and the engine

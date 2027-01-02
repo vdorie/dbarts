@@ -1501,8 +1501,7 @@ resolveSamplerSpec <- function(
       "'monotone'" = !is.null(monotoneDirections),
       "a linear leaf prior" = is(priors$leaf.prior, "dbartsLinearPrior"),
       "a 'k' hyperprior" = is(priors$leaf.prior@k, "dbartsLeafHyperprior"),
-      "a named leaf-prior 'sd'" = !is.null(priors$leaf.prior@prior.sd),
-      "storage = \"single\"" = identical(control@storage, "single")
+      "a named leaf-prior 'sd'" = !is.null(priors$leaf.prior@prior.sd)
     )
     if (any(unsupportedMultinomial)) {
       refuseMultinomialStatement(
@@ -1773,8 +1772,7 @@ resolveSamplerSpec <- function(
       # sd first, so this backstops a model built by hand
       "a named leaf-prior 'sd'" = !shares && !is.na(model@prior.scale),
       "Student-t residuals" = !is.null(residDf),
-      "'variance'" = !is.null(varianceColumns),
-      "storage = \"single\"" = identical(control@storage, "single")
+      "'variance'" = !is.null(varianceColumns)
     )
     if (any(unsupported)) {
       stop(

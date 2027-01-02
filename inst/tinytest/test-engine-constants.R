@@ -283,9 +283,10 @@ reloaded <- function(sampler) {
   sampler$storeState()
   reloadOf(sampler)
 }
-storageSampler <- function(storage, response = y) {
+storageSampler <- function(storage, leaf.prior = dbarts:::normal()) {
   dbarts::dbarts(
-    response ~ x,
+    y ~ x,
+    leaf.prior = leaf.prior,
     control = dbartsControl(
       n.chains = 1L,
       n.threads = 1L,
@@ -320,12 +321,12 @@ for (storage in c("double", "single")) {
   }
 }
 
-## refused, the control leaves a probit sampler able to run after a reload,
-## where single precision is not available
-probitSampler <- storageSampler("double", as.integer(y > median(y)))
-invisible(probitSampler$run(2L, 2L))
+## refused, the control leaves a sampler of linear leaves, which do not take
+## single precision, able to run after a reload
+linearSampler <- storageSampler("double", dbarts:::linear(1L))
+invisible(linearSampler$run(2L, 2L))
 expect_error(
-  probitSampler$setControl(withStorage(probitSampler$control, "single")),
+  linearSampler$setControl(withStorage(linearSampler$control, "single")),
   paste0(
     "'storage' is fixed when the sampler is created: this sampler has ",
     "\"double\" and the new control has \"single\". Change a copy of the ",
@@ -333,9 +334,9 @@ expect_error(
   ),
   fixed = TRUE
 )
-expect_silent(invisible(reloaded(probitSampler)$run(0L, 2L)))
+expect_silent(invisible(reloaded(linearSampler)$run(0L, 2L)))
 rm(reloaded, storageSampler, withStorage, storage, original, other)
-rm(sampler, edited, probitSampler)
+rm(sampler, edited, linearSampler)
 
 rm(defaults, fitAt, growTrees, testFitWorkers, predictWorkers)
 

@@ -168,26 +168,9 @@ expect_identical(
   single
 )
 # a fit that cannot keep it is refused as any other fit of its kind is
-unsupported <- paste(
-  "storage = \"single\" is currently supported only for gaussian models with",
-  "constant leaves"
-)
 expect_error(
   quickXbart(seed = 14L, storage = "single", leaf.prior = linear(1L)),
-  unsupported,
-  fixed = TRUE
-)
-expect_error(
-  xbart(
-    x,
-    as.integer(y > stats::median(y)),
-    n.reps = 1L,
-    n.samples = 2L,
-    n.burn = c(1L, 1L),
-    n.threads = 1L,
-    storage = "single"
-  ),
-  unsupported,
+  "storage = \"single\" does not work with linear leaves",
   fixed = TRUE
 )
 

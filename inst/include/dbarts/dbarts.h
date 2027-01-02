@@ -835,7 +835,7 @@ typedef struct dbarts_sampler_spec_t {
   int verbose;
   size_t printEvery;        ///< with verbose, kept iterations between lines; at
                             ///< least 1 even without it
-  int singlePrecisionResidual; ///< GAUSSIAN only
+  int singlePrecisionResidual; ///< not with linear leaves
   /// Either hasSeed with seed, every value of which is valid and from which
   /// each chain's own is drawn, or chainSeeds, numChains of them used as they
   /// stand; chainSeeds is read first. A description with neither is refused.

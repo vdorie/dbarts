@@ -348,8 +348,8 @@ struct SamplerOptions {
 
   // opt-in fp32 running residual: stores Forest::treeY in fp32, and the
   // passes and the moves sum it in fp32 by blocks of rows, added to totals in
-  // double (NodeSums). It runs the fp64 engine's own passes. The factory mints
-  // the fp32 instantiation only for a gaussian response with constant leaves.
+  // double (NodeSums). It runs the fp64 engine's own passes. Constant leaves
+  // take it, constrained or not, and linear ones do not.
   bool fp32Residual = false;
 };
 
@@ -1122,7 +1122,8 @@ public:
   static_assert(std::is_same_v<ResidT, double> || std::is_same_v<ResidT, float>,
                 "the residual storage type is fp64 (default) or opt-in fp32");
   // ResidT is the running-residual (treeY) element type: double by default,
-  // float only for the opt-in gaussian constant-leaf path the factory mints.
+  // float where a model of constant leaves opts in
+  // (SamplerOptions::fp32Residual).
 
   /// The constant leaf stores compact node-indexed mu tables, read through the
   /// forest's map of rows to leaves, in place of the dense per-tree fit slab;

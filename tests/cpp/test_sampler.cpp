@@ -8727,19 +8727,19 @@ static void testFactoriesRefuseAlike() {
      {false, false, false, false}},
     {"a variance forest under a constraint", both(monotone, variance),
      {false, false, false, false}},
-    {"single precision", single, {true, true, false, false}},
+    {"single precision", single, {true, true, true, true}},
     {"a probit response", [](SamplerOptions&) {}, {true, true, true, true},
      &binary},
     {"single precision under a probit response", single,
-     {false, false, false, false}, &binary},
+     {true, true, true, true}, &binary},
     {"Student-t errors", [](SamplerOptions& o) { o.residualDf = 4.0; },
      {true, true, false, true}},
     {"single precision with a linear leaf", both(linear, single),
      {false, false, false, false}},
     {"single precision under a constraint", both(monotone, single),
-     {false, false, false, false}},
+     {true, true, false, false}},
     {"single precision with a variance forest", both(variance, single),
-     {false, false, false, false}},
+     {true, true, false, false}},
     {"a categorical column", categoricalFirst, {true, true, true, true}},
     {"a constraint on a categorical column", both(monotone, categoricalFirst),
      {false, false, false, false}},
@@ -8756,6 +8756,15 @@ static void testFactoriesRefuseAlike() {
       check((sampler != nullptr) == row.built[r],
             (std::string(nameOf(creationRoutes[r])) + ", " + row.name +
              (row.built[r] ? ": built" : ": refused"))
+              .c_str());
+      if (sampler == nullptr) continue;
+      const bool isSingle =
+        dynamic_cast<Sampler<ConstantGaussianLeaf, float>*>(sampler.get()) ||
+        dynamic_cast<Sampler<MonotoneConstantGaussianLeaf, float>*>(
+          sampler.get());
+      check(isSingle == options.fp32Residual,
+            (std::string(nameOf(creationRoutes[r])) + ", " + row.name +
+             ": the residual is in the precision asked for")
               .c_str());
     }
   }

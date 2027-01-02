@@ -1528,28 +1528,29 @@ void testCreationRefusals(const Samplers& samplers) {
     static const std::size_t trees[2] = { 1, 1 };
     d.extension.blocks = { 2, blockOf, trees };
   });
-  unsupported("storage = \"single\" is not supported with a heteroscedastic "
-              "variance forest", [=](Described& d) {
-    d.extension.variance = twoTrees;
+  static const std::size_t covariate[1] = { 0 };
+  unsupported("storage = \"single\" does not work with linear leaves; use "
+              "storage = \"double\"", [](Described& d) {
+    d.extension.leaf.model = DBARTS_LEAF_LINEAR;
+    d.extension.leaf.covariates = covariate;
+    d.extension.leaf.numCovariates = 1;
     d.spec.singlePrecisionResidual = 1;
   });
-  const std::string single = "storage = \"single\" is currently supported only "
-                             "for gaussian models with constant leaves "
-                             "and no monotone constraint";
-  for (int family : { DBARTS_FAMILY_PROBIT, DBARTS_FAMILY_AFT })
-    unsupported(single, [=](Described& d) {
+  for (int family : { DBARTS_FAMILY_STUDENT, DBARTS_FAMILY_PROBIT,
+                      DBARTS_FAMILY_AFT })
+    checkAccepted(prepared([=](Described& d) {
       d.fit(family);
       d.spec.singlePrecisionResidual = 1;
-    });
-  unsupported(single, [](Described& d) {
+    }), "creation: a family takes the single-precision residual");
+  checkAccepted(prepared([](Described& d) {
     d.extension.leaf.model = DBARTS_LEAF_MONOTONE;
     d.extension.leaf.monotoneDirections = rising;
     d.spec.singlePrecisionResidual = 1;
-  });
-  checkAccepted(prepared([](Described& d) {
-    d.fit(DBARTS_FAMILY_STUDENT);
+  }), "creation: a monotone leaf takes the single-precision residual");
+  checkAccepted(prepared([=](Described& d) {
+    d.extension.variance = twoTrees;
     d.spec.singlePrecisionResidual = 1;
-  }), "creation: Student-t errors take the single-precision residual");
+  }), "creation: a variance forest stands beside the single-precision residual");
   auto severalForests = [](Described& d) {
     static const bartcore_bridge::ForestRecord forests[2] = {
       { 3, 0.9, 1.5, 0.0, 0.0, 1, 0.0, nullptr, 0, 0, nullptr, 0, {}, {},

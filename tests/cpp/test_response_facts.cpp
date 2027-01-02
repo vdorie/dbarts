@@ -289,20 +289,20 @@ void testKindOfRequest() {
 struct FactoryAnswers {
   ResponseFamily family;
   double residualDf;
-  bool varianceForest, trials, amplitudes, singlePrecision, drawnSigma;
+  bool varianceForest, trials, amplitudes, drawnSigma;
 };
 
 /// The rows against the factories and the chains they build.
 void testRowsAgainstFactories(const FactsData& data) {
   const double none = std::numeric_limits<double>::quiet_NaN();
   const FactoryAnswers answers[] = {
-    {ResponseFamily::gaussian, none, true, false, true, true, true},
-    {ResponseFamily::gaussian, 5.0, false, false, false, true, true},
-    {ResponseFamily::probit, none, false, false, true, false, false},
-    {ResponseFamily::logistic, none, false, true, true, false, false},
-    {ResponseFamily::aft, none, true, false, false, false, true},
-    {ResponseFamily::ordinal, none, false, false, false, false, false},
-    {ResponseFamily::nbinom, none, false, false, false, false, false}};
+    {ResponseFamily::gaussian, none, true, false, true, true},
+    {ResponseFamily::gaussian, 5.0, false, false, false, true},
+    {ResponseFamily::probit, none, false, false, true, false},
+    {ResponseFamily::logistic, none, false, true, true, false},
+    {ResponseFamily::aft, none, true, false, false, true},
+    {ResponseFamily::ordinal, none, false, false, false, false},
+    {ResponseFamily::nbinom, none, false, false, false, false}};
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
   ext_rng_setSeed(rng, 17u);
   for (const FactoryAnswers& answer : answers) {
@@ -335,10 +335,9 @@ void testRowsAgainstFactories(const FactsData& data) {
     SamplerOptions single = options;
     single.fp32Residual = true;
     std::unique_ptr<SamplerBase> stored = create(single);
-    expect((dynamic_cast<Sampler<ConstantGaussianLeaf, float>*>(
-              stored.get()) != nullptr) == answer.singlePrecision &&
-             facts.admitsSinglePrecision == answer.singlePrecision,
-           "whether the residual is stored in single precision");
+    expect(dynamic_cast<Sampler<ConstantGaussianLeaf, float>*>(stored.get()) !=
+             nullptr,
+           "the residual can be stored in single precision");
 
     std::unique_ptr<SamplerBase> built = create(options);
     const auto& chain =

@@ -5232,8 +5232,6 @@ struct ResponseFacts {
   bool carriesOrdinalThresholds = false;
   /// Forests can be combined through amplitudes under it.
   bool admittedByAmplitudeCoupling = false;
-  /// The running residual can be stored in single precision.
-  bool admitsSinglePrecision = false;
   /// The rescaling step that moves the latents (scaleLatents).
   bool rescalesLatents = false;
   /// The rescaling move with the latents integrated out
@@ -5671,7 +5669,6 @@ public:
     .hasResidualScale = true,
     .precisionChannelFree = true,
     .admittedByAmplitudeCoupling = true,
-    .admitsSinglePrecision = true,
     .takesSharedLevelShift = true,
     .units = ResponseUnits::range,
     .latentScale = LatentScale::fromResponse,
@@ -7885,7 +7882,6 @@ public:
     .kind = ResponseKind::studentT,
     .hasResidualScale = true,
     .carriesResidualDf = true,
-    .admitsSinglePrecision = true,
     .units = ResponseUnits::range,
     .latentScale = LatentScale::fromResponse,
     .latent = Augmentation::gammaMixture,

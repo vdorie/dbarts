@@ -83,8 +83,8 @@ inline bool leafCovariateDesignationIsValid(const SamplerOptions& options,
 ///   and whose censored latents are drawn at the row's own scale rather than a
 ///   shared sigma. A residual df stated for a kind that has none is refused
 ///   beside it.
-/// - The single-precision residual is that of one forest of unconstrained
-///   constant leaves, under a kind that admits it and with no variance forest.
+/// - The single-precision residual is the constant leaf's, constrained or not,
+///   in one forest or several.
 template <typename Predictors>
 inline bool compositionIsRefused(SamplerForm form,
                                  const SamplerOptions& options,
@@ -114,27 +114,35 @@ inline bool compositionIsRefused(SamplerForm form,
       (!plainForest || !facts.precisionChannelFree ||
        (std::isfinite(options.residualDf) && !facts.carriesResidualDf)))
     return true;
-  return options.fp32Residual &&
-         (!plainForest || !facts.admitsSinglePrecision ||
-          options.numVarianceTrees != 0);
+  return options.fp32Residual && covariates;
+}
+
+/// Calls make<ResidT>() on the precision \p options have the running residual
+/// stored in.
+template <typename Make>
+inline std::unique_ptr<SamplerBase>
+withStoredType(const SamplerOptions& options, Make&& make) {
+  return options.fp32Residual ? make.template operator()<float>()
+                              : make.template operator()<double>();
 }
 
 /// Calls make<L, ResidT>() on the leaf model and the stored precision of the
 /// running residual that \p options choose for one forest: the monotone leaf
-/// under an active constraint, the linear leaf where covariates are
-/// designated, and else the constant leaf. The options are ones
+/// under an active constraint, the linear leaf, in double alone, where
+/// covariates are designated, and else the constant leaf. The options are ones
 /// compositionIsRefused takes, so nothing here is dropped.
 template <typename Make>
 inline std::unique_ptr<SamplerBase> withLeaf(const SamplerOptions& options,
                                              std::size_t numPredictors,
                                              Make&& make) {
-  if (monotoneConstraintIsActive(options, numPredictors))
-    return make.template operator()<MonotoneConstantGaussianLeaf, double>();
   if (options.numLeafCovariates != 0)
     return make.template operator()<LinearGaussianLeaf, double>();
-  return options.fp32Residual
-           ? make.template operator()<ConstantGaussianLeaf, float>()
-           : make.template operator()<ConstantGaussianLeaf, double>();
+  const bool monotone = monotoneConstraintIsActive(options, numPredictors);
+  return withStoredType(options, [&]<typename ResidT>() {
+    return monotone
+             ? make.template operator()<MonotoneConstantGaussianLeaf, ResidT>()
+             : make.template operator()<ConstantGaussianLeaf, ResidT>();
+  });
 }
 
 /// A sampler of one forest over the predictors handed: options.predictors, or
@@ -185,10 +193,9 @@ inline std::unique_ptr<SamplerBase> createSamplerOverStore(
 }
 
 /// A K-forest combining sampler, bcf's two-forest shape being its K = 2
-/// instance: constant leaves only, so the single instantiation - the family
-/// rides the spec and selects a runtime response model, exactly as it does on
-/// the single-forest path. Null as createSampler's is, and on a kind of
-/// response the coupling does not take
+/// instance: constant leaves only - the family rides the spec and selects a
+/// runtime response model, exactly as it does on the single-forest path. Null as
+/// createSampler's is, and on a kind of response the coupling does not take
 /// (ResponseFacts::admittedByAmplitudeCoupling).
 inline std::unique_ptr<SamplerBase> createAmplitudeSampler(
   const double* x, const double* y, std::size_t numObservations,
@@ -206,14 +213,16 @@ inline std::unique_ptr<SamplerBase> createAmplitudeSampler(
       compositionIsRefused(SamplerForm::severalForests, options, facts,
                            options.predictors, numPredictors))
     return nullptr;
-  return makeSampler<ConstantGaussianLeaf>(
-    x, y, numObservations, numPredictors, weights, offset, sigmaEstimate,
-    sigmaDf, sigmaRawScale, options, spec, rngs);
+  return withStoredType(options, [&]<typename ResidT>() {
+    return makeSampler<ConstantGaussianLeaf, ResidT>(
+      x, y, numObservations, numPredictors, weights, offset, sigmaEstimate,
+      sigmaDf, sigmaRawScale, options, spec, rngs);
+  });
 }
 
-/// A K-forest multinomial (softmax) sampler: constant leaves only, so the
-/// single instantiation. Its counts and their totals ride the spec, never
-/// options.trials. Null as createSampler's is.
+/// A K-forest multinomial (softmax) sampler: constant leaves only. Its counts
+/// and their totals ride the spec, never options.trials. Null as createSampler's
+/// is.
 inline std::unique_ptr<SamplerBase> createMultinomialSampler(
   const double* x, std::size_t numObservations, std::size_t numPredictors,
   const SamplerOptions& options, const MultinomialSpec& spec,
@@ -222,8 +231,10 @@ inline std::unique_ptr<SamplerBase> createMultinomialSampler(
                            responseFacts(ResponseKind::multinomial),
                            options.predictors, numPredictors))
     return nullptr;
-  return makeSampler<ConstantGaussianLeaf>(
-    x, numObservations, numPredictors, options, spec, rngs);
+  return withStoredType(options, [&]<typename ResidT>() {
+    return makeSampler<ConstantGaussianLeaf, ResidT>(
+      x, numObservations, numPredictors, options, spec, rngs);
+  });
 }
 
 }  // namespace bartcore

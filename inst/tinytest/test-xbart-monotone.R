@@ -261,11 +261,6 @@ refusedAlike(
     proposal.probs = c(birth_death = 0.5, change = 0.5, swap = 0)
   )
 )
-refusedAlike(
-  "only for gaussian models with constant leaves and no monotone constraint",
-  monotone = directions,
-  storage = "single"
-)
 withFactor <- data.frame(x, group = factor(rep(c("a", "b", "c"), n / 3L)))
 refusedAlike(
   "monotone constraints are undefined for categorical predictors: 'group'",

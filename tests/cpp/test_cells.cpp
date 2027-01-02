@@ -123,12 +123,9 @@ struct Cell {
            : forests == Forests::amplitudes ? 2
                                             : numCategories;
   }
-  /// Whether the engine makes no such sampler. The residual is held in single
-  /// where the weights are the data's own, for one forest of constant leaves.
-  bool isRefused() const {
-    return single && (withVariance || leaf != LeafKind::constant ||
-                      forests != Forests::one);
-  }
+  /// Whether the engine makes no such sampler: linear leaves keep their residual
+  /// in double.
+  bool isRefused() const { return single && leaf == LeafKind::linear; }
 };
 
 /// The rows of a cell. Most cells of a column are zero, a factor's reference
@@ -791,11 +788,18 @@ std::vector<Cell> allCells() {
                      .leaf = LeafKind::linear,
                      .numLeafColumns = numCovariates});
 
-  // single precision, which only one forest of constant leaves has
-  for (LeafKind leaf : {LeafKind::monotone, LeafKind::linear})
-    cells.push_back({.single = true, .leaf = leaf, .numLeafColumns = 1});
-  for (Forests forests : {Forests::amplitudes, Forests::categories})
-    cells.push_back({.single = true, .forests = forests});
+  // single precision, which linear leaves do not take
+  cells.push_back(
+    {.single = true, .leaf = LeafKind::linear, .numLeafColumns = 1});
+  for (bool weighted : {false, true}) {
+    cells.push_back({.weighted = weighted,
+                     .single = true,
+                     .leaf = LeafKind::monotone,
+                     .numLeafColumns = 1});
+    for (Forests forests : {Forests::amplitudes, Forests::categories})
+      cells.push_back(
+        {.weighted = weighted, .single = true, .forests = forests});
+  }
   return cells;
 }
 
