@@ -252,6 +252,10 @@ resultsPath <- function(size) {
   file.path(harnessDir(), "results", paste0(size, ".csv.gz"))
 }
 
+# Where a file of results that is too large for the repository has its cut, which
+# lacks columns and is read by the scripts that it was cut for alone.
+cutPath <- function(size) sub("[.]gz$", ".bz2", resultsPath(size))
+
 readResults <- function(size) {
   path <- resultsPath(size)
   if (file.exists(path)) {

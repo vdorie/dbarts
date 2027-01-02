@@ -26,7 +26,7 @@ and [The noise problems](#the-noise-problems).
 | `overlap.R` | how many of the real sets a held-out list may name, as a count; with `counts`, of those of the count list |
 | `sources.csv`, `tabarena.csv` | every download with its address, sha256 and stated license; the real sets |
 | `published.csv` | published BART results the suite is checked against |
-| `results/`, `log.csv` | one row per fit; one row per question run |
+| `results/`, `log.csv` | one row per fit; one row per question run. A `.csv.bz2` is the cut of a file too large to keep here, for the scripts that name it |
 
 It needs dbarts, bartCause and stan4bart installed, and a Unix-alike, since
 each fit is a forked process. The count list needs jsonlite besides, for one real
@@ -121,7 +121,9 @@ is given `force=<reason>`.
   default anew, drop its rows from `results/` and use an empty directory. The
   same after a change to a problem. The same command is then taken for the first
   one resumed and adds no line to `log.csv`: add one by hand, with the commit.
-- Commit `log.csv` and `results/` after each run, quick ones included.
+- Commit `log.csv` and `results/` after each run, quick ones included. Of a file too
+  large to keep here commit a cut and say what it lacks, as of
+  `noise-accuracy-1/full.csv.gz`; `report` needs the whole one.
 - Seconds are of processor time on one thread. Compare them within one run on
   one machine only.
 

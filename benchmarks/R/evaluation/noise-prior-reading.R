@@ -4,9 +4,10 @@
 # (docs/plans/noise-prior-study.md): its figures and tables in the page's order of
 # reading, from the results' file alone, in one HTML file that holds its figures.
 #
-#   Rscript noise-prior-reading.R [results=<csv.gz>] [to=<html>]
+#   Rscript noise-prior-reading.R [results=<csv>] [to=<html>]
 #
-# Without them it reads the full study's results and writes beside them. It was
+# Without them it reads the cut file of the full study's results, which has all that
+# is used here (docs/design/noise-prior-report/cut.R), and writes beside it. It was
 # written before a score of the study was seen. Every comparison, interval and word
 # is the noise list's own (noise-report.R); what is added here is the comparison with
 # simulation error taken out, that of the two noise priors at the same k, the largest
@@ -2204,7 +2205,7 @@ readingAction <- function(args) {
   ) {
     stop("arguments are results=<file> and to=<file>")
   }
-  from <- resultsPath(noiseSizes[["full"]])
+  from <- cutPath(noiseSizes[["full"]])
   if ("results" %in% names(values)) {
     from <- values[["results"]]
   }

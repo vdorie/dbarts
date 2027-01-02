@@ -617,6 +617,10 @@ text <- study(quick, arms = "default,small,broken")
 stored <- readResults(quick)
 holds(all(table(stored$arm)[c("broken", "oneNormal", "small")] == 4L))
 holds(all(is.finite(stored$f.chain.var[stored$arm == "small"])))
+# a cut file is not taken for one without a fit
+holds(file.rename(resultsPath(quick), cutPath(quick)))
+refused(reportAction(asked), "reads the whole file of results")
+holds(file.rename(cutPath(quick), resultsPath(quick)))
 # two versions of a data set have their chains read at the same rows, and another
 # data set at others
 readAt <- function(arm, rep) {
