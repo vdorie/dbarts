@@ -450,12 +450,13 @@ family(object, ...)
   up the tree. A `"perturb"` element displaces one node's split point by
   a single cut position while keeping its variable and the tree's shape;
   it defaults to zero, and only ordinal (numeric) columns can be
-  perturbed. A `"rule_gibbs"` element replaces one nog node's rule - a
-  node whose two children are both leaves - with a draw from that rule's
-  own full conditional over the available ordinal variables and their
-  admissible cuts, so its acceptance is one; it defaults to zero, it
-  acts only where the node's own rule is ordinal, and it is inert on an
-  all-categorical design.
+  perturbed. A `"rule_gibbs"` element takes one split whose two children
+  are both leaves and replaces its rule with a draw from every cut of
+  every numeric or ordered variable, each with its probability given the
+  data and the rest of the tree, so the draw is always kept. Each use
+  reads the split's rows once for every such variable, so with many
+  variables it is much slower than the other moves. It defaults to zero.
+  A split on an unordered factor is left as it is.
 
 - keepsampler:
 
@@ -1628,7 +1629,7 @@ bartFit <- bartBT(x, y)
 #> iteration: 800 (of 1000)
 #> iteration: 900 (of 1000)
 #> iteration: 1000 (of 1000)
-#> total seconds in loop: 0.134137
+#> total seconds in loop: 0.115926
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 2 2 3 2 2 2 2 2 2 1 2 2 2 3 2 3 3 

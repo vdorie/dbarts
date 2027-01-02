@@ -279,9 +279,7 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   `n.perturb.cuts`, not `treeShift`. The message names `$setForest`, and
   `$setVarianceForest` where the sampler has a variance forest that
   takes the setting. A control equal to the one in force, or stating
-  none of them, is taken. A positive `"rule_gibbs"` share that no forest
-  taking it can use is an error too, here and at `$setForest`; see
-  [`dbartsControl`](https://vdorie.github.io/dbarts/reference/dbartsControl.md).
+  none of them, is taken.
 
 - newModel:
 

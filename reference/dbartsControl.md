@@ -415,15 +415,16 @@ dbartsControl(
   `"perturb"` element displaces one node's split point by at most
   `n.perturb.cuts` cut positions, one by default, while keeping its
   variable and the tree's shape; it defaults to zero, and only ordinal
-  (numeric) columns can be perturbed. A `"rule_gibbs"` element replaces
-  one nog node's rule - a node whose two children are both leaves - with
-  a draw from that rule's own full conditional over the available
-  ordinal variables and their admissible cuts, so its acceptance is one;
-  it defaults to zero, it acts only where the node's own rule is
-  ordinal, and it is inert on an all-categorical design. A positive
-  share that no forest taking it can use is refused: with `linear()`
-  leaves, and where only a variance forest would take it. Unlike the
-  four engine settings above, this one is not fixed at creation:
+  (numeric) columns can be perturbed. A `"rule_gibbs"` element takes one
+  split whose two children are both leaves and replaces its rule with a
+  draw from every cut of every numeric or ordered variable, each with
+  its probability given the data and the rest of the tree, so the draw
+  is always kept. It works with constant and linear leaves and on a
+  variance forest. Each use reads the split's rows once for every such
+  variable, so with many variables it is much slower than the other
+  moves. It defaults to zero. A split on an unordered factor is left as
+  it is. Unlike the four engine settings above, this one is not fixed at
+  creation:
   [`setControl`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
   accepts a changed mixture between runs, installing it on every forest
   that states none of its own, on every sampler, DART fits, models of
